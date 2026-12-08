@@ -11,13 +11,17 @@ import shutil
 from pathlib import Path
 
 import pytest
-from app.crud.schema_revision_crud import SchemaRevisionCRUD
+from app.crud.schema_revision_crud import (
+    SchemaRevisionCRUD,
+    SchemaRevisionUnreadableError,
+)
 from app.services.core import schema_revision_core_service as revision_service
 from app.services.core.schema_revision_core_service import (
     MIGRATE_COMMAND,
     SchemaNotCurrentError,
     SchemaRevisionCoreService,
 )
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -46,6 +50,19 @@ async def test_a_database_behind_the_head_refuses_the_start(
         await SchemaRevisionCoreService.require_current(db)
 
     assert MIGRATE_COMMAND in str(refused.value)
+
+
+async def test_a_role_that_cannot_read_the_table_is_not_told_no_migration_ran(
+    db: AsyncSession,
+) -> None:
+    """A least-privilege server role that may not read alembic_version (nor see
+    it, without its schema's USAGE) is told so, never "no migration", which would
+    send the operator to migrate a database already at the head."""
+    await db.execute(text("CREATE ROLE schema_reader_probe NOLOGIN"))
+    await db.execute(text("SET LOCAL ROLE schema_reader_probe"))
+    with pytest.raises(SchemaRevisionUnreadableError):
+        await SchemaRevisionCRUD.current_revisions(db)
+    await db.execute(text("RESET ROLE"))
 
 
 def _older_release_alembic(tmp_path: Path) -> Path:

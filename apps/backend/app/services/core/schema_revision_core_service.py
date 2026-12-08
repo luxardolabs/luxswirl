@@ -24,7 +24,8 @@ logger = get_logger("luxswirl.services.schema_revision")
 ALEMBIC_INI = Path(__file__).resolve().parents[3] / "alembic.ini"
 
 MIGRATE_COMMAND = (
-    "docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head"
+    "docker compose --env-file <your env file> run --rm luxswirl_server "
+    "alembic -c /app/alembic.ini upgrade head"
 )
 
 
