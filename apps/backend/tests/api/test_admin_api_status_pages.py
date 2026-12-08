@@ -373,7 +373,7 @@ async def test_a_page_naming_too_many_checks_is_refused_before_any_query(
     )
 
     assert created.status_code == 422, created.text[:300]
-    assert "at most 10000 checks" in created.text
+    assert api_body(created)["errors"] == [{"loc": "body.items", "type": "value_error"}]
 
 
 async def _stored_page(db: AsyncSession, items: list[dict[str, object]]) -> str:

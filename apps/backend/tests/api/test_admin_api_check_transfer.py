@@ -256,7 +256,8 @@ async def test_a_viewer_cannot_bulk_create(
         ({}, {"alert_ids": ["{missing}"]}, "No alert"),
         ({}, {"items": []}, "items"),
         ({}, {"items": [{"url": "https://x.test"}] * 10_001}, "items"),
-        ({}, {"owner_id": "x"}, "owner_id"),
+        # A key the schema does not declare is named only by its kind.
+        ({}, {"owner_id": "x"}, "extra_forbidden"),
     ],
     ids=["unadmitted-agent", "unknown-alert", "no-items", "too-many", "extra-field"],
 )

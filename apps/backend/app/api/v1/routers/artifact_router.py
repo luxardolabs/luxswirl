@@ -13,11 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import UploadingAgentId
 from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
-from app.schemas.base_schema import ErrorResponse
 from app.schemas.check_artifact_schema import (
     CheckArtifactCreate,
     CheckArtifactResponse,
 )
+from app.schemas.base_schema import AgentErrorResponse
 from app.schemas.envelope_schema import DataResponse
 from app.services.core.artifact_core_service import ArtifactCoreService
 from app.shared.logger import get_logger
@@ -34,12 +34,12 @@ router = APIRouter(route_class=AgentProtocolRoute, tags=["Artifacts"])
     summary="Create artifact",
     description="An agent uploads an artifact (screenshot, trace, etc.) for one of its checks",
     responses={
-        401: {"model": ErrorResponse, "description": "Not the agent's own key"},
+        401: {"model": AgentErrorResponse, "description": "Not the agent's own key"},
         403: {
-            "model": ErrorResponse,
+            "model": AgentErrorResponse,
             "description": "Agent not approved, or the check is not assigned to it",
         },
-        404: {"model": ErrorResponse, "description": "Agent or check not found"},
+        404: {"model": AgentErrorResponse, "description": "Agent or check not found"},
     },
     name="api.agent.artifacts.create",
 )

@@ -45,12 +45,9 @@ def _check_result():
     )
 
 
-def _provider_mapping(provider_id=None, deleted=False):
+def _provider_mapping(provider_id=None):
     return SimpleNamespace(
-        notification_provider=SimpleNamespace(
-            id=provider_id or uuid4(),
-            deleted_at=("x" if deleted else None),
-        )
+        notification_provider=SimpleNamespace(id=provider_id or uuid4())
     )
 
 
@@ -121,11 +118,9 @@ async def test_suppression_parent_down_first_occurrence_writes_log_per_provider(
     parent_id = uuid4()
     parent = SimpleNamespace(display_name="gateway")
     check = _check(parent_id=parent_id, parent_check=parent)
-    mappings = [
-        _provider_mapping(),
-        _provider_mapping(),
-        _provider_mapping(deleted=True),
-    ]
+    # The live providers' mappings: a deleted provider's is left out by the
+    # read itself (tests/notifications/test_soft_deleted_references.py).
+    mappings = [_provider_mapping(), _provider_mapping()]
 
     with (
         patch(
@@ -147,7 +142,7 @@ async def test_suppression_parent_down_first_occurrence_writes_log_per_provider(
 
     assert result is True
     logs = _logs(written)
-    assert len(logs) == 2  # third mapping was soft-deleted
+    assert len(logs) == 2  # one per live provider
     logged = logs[0]
     assert logged.status == "suppressed"
     assert "gateway" in logged.error_message

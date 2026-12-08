@@ -26,6 +26,7 @@ from app.main import app
 from app.models.session_model import Session
 from app.models.user_model import User
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.password_core_service import PasswordCoreService
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
@@ -101,13 +102,14 @@ async def test_a_locked_account_is_refused_like_a_wrong_password(
     against the fake hash, so it tells a guesser nothing a sign-in would not."""
     uid = await _seed(worker_db, "cp-locked", failed=5, locked=True)
     checked: list[str] = []
-    real = AuthCoreService.verify_password
+    real = PasswordCoreService.verify_password
 
     def spy(password: str, password_hash: str) -> bool:
         checked.append(password_hash)
         return real(password, password_hash)
 
-    monkeypatch.setattr(AuthCoreService, "verify_password", staticmethod(spy))
+    # The bcrypt check every password path runs (AuthCoreService's names alias it).
+    monkeypatch.setattr(PasswordCoreService, "verify_password", staticmethod(spy))
     auth = AuthCoreService()
     async with worker_db() as s:
         assert await _change(auth, s, uid, RIGHT) == WRONG

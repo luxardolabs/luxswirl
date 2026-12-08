@@ -236,7 +236,7 @@ async def test_an_editor_creates_a_scan_held_to_its_params(
         (
             {"job_type": "network_discover", "agent_id": "{agent}", "created_by": "x"},
             422,
-            "created_by",
+            "extra_forbidden",  # an undeclared key is named only by its kind
         ),
         (
             {"job_type": "network_discover", "agent_id": "{agent}", "priority": 101},

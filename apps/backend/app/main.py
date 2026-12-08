@@ -62,7 +62,6 @@ from app.db.database import AsyncSessionLocal, close_db, init_db
 from app.db.db_wait import database_ready, wait_for_database
 from app.db.scheduler_init import init_scheduler_defaults
 from app.mcp.server import create_mcp_app, mcp_session_manager
-from app.metrics.metrics_router import router as metrics_router
 from app.notifications.providers.email import EmailNotificationProvider
 from app.notifications.providers.homeassistant import HomeAssistantNotificationProvider
 from app.notifications.providers.webhook import WebhookNotificationProvider
@@ -93,6 +92,7 @@ from app.web.routers.database_health_router import router as database_health_rou
 from app.web.routers.import_export_router import router as import_export_router
 from app.web.routers.jobs_router import router as jobs_router
 from app.web.routers.maintenance_router import router as maintenance_router
+from app.web.routers.metrics_router import router as metrics_router
 from app.web.routers.notification_logs_router import router as notification_logs_router
 from app.web.routers.notification_providers_router import (
     router as notification_providers_router,
@@ -317,17 +317,6 @@ app.add_middleware(
 # the agent believes (app/core/agent_refusals.py), as every route's refusal does.
 app.add_middleware(AgentRefusalMarkMiddleware)
 
-# Trusted hosts: added last, so it is the outermost layer and a forged Host is refused with
-# 400 before any other middleware or route sees the request (FLEET-BUILD-DEPLOY-STANDARD).
-app.add_middleware(
-    AllowedHostsMiddleware,
-    allowed_hosts=settings.allowed_hosts,
-    health_paths=("/health",),
-    # No www redirect: it builds an http:// URL without the port, while nginx
-    # serves TLS on 9000, so the redirect would land nowhere.
-    www_redirect=False,
-)
-
 
 # Exception handlers
 @app.exception_handler(LuxSwirlException)
@@ -490,6 +479,23 @@ async def health_ready() -> ReadinessResponse:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=ready.detail
         )
     return ReadinessResponse(status="ready", commit=settings.build_commit)
+
+
+# Trusted hosts: added last (after every other middleware, and after the
+# health routes it names), so it is the outermost layer and a forged Host is refused with
+# 400 before any other middleware or route sees the request (FLEET-BUILD-DEPLOY-STANDARD).
+app.add_middleware(
+    AllowedHostsMiddleware,
+    allowed_hosts=settings.allowed_hosts,
+    # The container healthcheck's probes, sent to 127.0.0.1 from inside it.
+    health_paths=(
+        app.url_path_for("health.show"),
+        app.url_path_for("health.ready"),
+    ),
+    # No www redirect: it builds an http:// URL without the port, while nginx
+    # serves TLS on 9000, so the redirect would land nowhere.
+    www_redirect=False,
+)
 
 
 # Root API endpoint (only for /api prefix)

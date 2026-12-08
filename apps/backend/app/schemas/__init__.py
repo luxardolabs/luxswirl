@@ -24,7 +24,7 @@ from app.schemas.auth_schema import (
 )
 from app.schemas.base_schema import (
     BaseSchema,
-    ErrorResponse,
+    AgentErrorResponse,
     ResponseSchema,
     TimestampSchema,
 )
@@ -55,7 +55,7 @@ __all__ = [
     "BaseSchema",
     "TimestampSchema",
     "ResponseSchema",
-    "ErrorResponse",
+    "AgentErrorResponse",
     # Auth
     "ChangePasswordRequest",
     "SessionResponse",

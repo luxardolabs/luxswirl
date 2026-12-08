@@ -487,7 +487,12 @@ async def test_the_admin_openapi_names_the_new_schemas_plainly(
     doc = api_body(await client.get("/api/v1/admin/openapi.json", headers=viewer))
 
     names = set(doc["components"]["schemas"])
-    assert not [n for n in names if "__" in n], sorted(names)
+    # Every schema of the app's own reads plainly; the success envelope's
+    # instances are pydantic's generic names (DataResponse_list_X__), the
+    # emitted envelope's, and no module path qualifies any name.
+    assert not [n for n in names if "__" in n and not n.startswith("DataResponse_")], (
+        sorted(names)
+    )
     assert {
         "AdminBulkChecks",
         "AdminBulkModify",

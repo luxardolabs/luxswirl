@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from app.core.scan_panel import panel_result
+from app.core.scan_panel import panel_result, quick_checks
 from app.web.templates import templates
 from jinja2 import UndefinedError
 from markupsafe import Markup
@@ -368,6 +368,8 @@ def _network_scan_context(hostname: str) -> dict[str, Any]:
         "open_ports": [80, 22, 3306],
         "all_checks_exist": False,
     }
+    # What the view gives each host: its quick-create buttons (app/core/scan_panel.py).
+    host["quick_checks"] = quick_checks(host, set())
     result = {
         "hosts_scanned": 1,
         "hosts_responding": 1,

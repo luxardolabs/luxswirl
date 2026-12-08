@@ -126,7 +126,10 @@ async def test_import_entry_with_a_field_import_does_not_take_is_refused(
         headers=admin,
     )
     assert resp.status_code == 422, resp.text
-    assert "agent_selector" in resp.text
+    # The refusal names where and what kind, never the key the client sent.
+    assert api_body(resp)["errors"] == [
+        {"loc": "body.checks.0.(key)", "type": "extra_forbidden"}
+    ]
     assert SECRET not in resp.text
 
 

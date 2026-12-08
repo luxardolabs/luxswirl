@@ -149,8 +149,16 @@ def web_error(request: Request, exc: Exception, status: int) -> Response | None:
     # The app's own answer, which main.py sets on the app's state
     # (app/web/render.py render_web_error): an HTMX request gets the error
     # toast with its target left as it was, a page the branded error page.
+    # A redirect (a 3xx the auth dependencies raise: sign in, change the
+    # password, go home) is no error: FastAPI's own handler sends it as is.
+    # A machine client off the API (a Prometheus scrape of /metrics) gets
+    # FastAPI's own answer, its headers (WWW-Authenticate) included: only a
+    # browser or an HTMX request is answered with a page or a toast.
     render = getattr(request.app.state, "render_web_error", None)
-    if render is None:
+    wants_page = request.headers.get("HX-Request") == "true" or (
+        "text/html" in request.headers.get("accept", "")
+    )
+    if render is None or status < 400 or not wants_page:
         return None
     detail = getattr(exc, "detail", None)
     if isinstance(detail, str) and detail:

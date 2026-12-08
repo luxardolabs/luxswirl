@@ -72,7 +72,8 @@ async def test_an_alert_deleted_before_delivery_is_suppressed(
         "app.notifications.providers.webhook.WebhookNotificationProvider.send",
         _send_ok,
     ):
-        assert await deliver_in(db) == 1
+        # Claimed and suppressed: nothing is sent.
+        assert await deliver_in(db) == 0
     await db.refresh(rows[0])
 
     assert (rows[0].status, rows[0].error_message) == (

@@ -218,8 +218,8 @@ class ResponseSchema(BaseSchema):
     data: Any = Field(None, description="Response data")
 
 
-class ErrorResponse(BaseSchema):
-    """Schema for error responses."""
+class AgentErrorResponse(BaseSchema):
+    """The error body the agent-protocol routes document (their 401/404 answers)."""
 
     error: str = Field(..., description="Error type or code")
     message: str = Field(..., description="Human-readable error message")

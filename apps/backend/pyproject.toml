@@ -123,7 +123,7 @@ include_external_packages = true
 name = "Layered architecture: routers → services → crud → models"
 type = "layers"
 layers = [
-    "app.api.v1.routers : app.web.routers : app.metrics",
+    "app.api.v1.routers : app.web.routers",
     "app.services.views",
     "app.services.core",
     "app.crud",

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import AuthenticatedAgentId
 from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
-from app.schemas.base_schema import ErrorResponse
+from app.schemas.base_schema import AgentErrorResponse
 from app.schemas.check_schema import CheckListResponse
 from app.schemas.envelope_schema import DataResponse
 from app.services.core.check_api_core_service import CheckApiCoreService
@@ -32,7 +32,7 @@ logger = get_logger("luxswirl.api.checks")
     summary="List checks for an agent",
     description="Get all checks configured for a specific agent",
     responses={
-        404: {"model": ErrorResponse, "description": "Agent not found"},
+        404: {"model": AgentErrorResponse, "description": "Agent not found"},
     },
     name="api.agent.checks.index",
 )

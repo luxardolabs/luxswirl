@@ -4,22 +4,21 @@ Prometheus metrics endpoint mounted at /metrics (standard scrape path).
 Uses in-memory metrics collector for instant response (<1ms, no DB queries).
 Auth is configurable via Settings (public by default; bearer token if enabled).
 
-Served at the root `/metrics` path, outside the versioned JSON API
-(/api/v1), so it lives outside app/api/: the API's contract and breaking-change
-check cover only /api/v1, and a Prometheus scrape is text, not the API's envelope.
+Served at the root `/metrics` path, outside the versioned JSON API (/api/v1):
+a Prometheus scrape is text, not the API's envelope, and the API's contract
+covers only /api/v1. A web router, so the logic is its view service's
+(`MetricsViewService`).
 """
 
-import hmac
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_rate_limit, limiter
 from app.db import get_db
-from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
-from app.services.core.settings_core_service import SettingsCoreService
+from app.services.views.metrics_view_service import MetricsViewService
 
 router = APIRouter(route_class=HandlerNamedRoute, tags=["Metrics"])
 
@@ -101,59 +100,11 @@ async def get_metrics(
     - luxswirl_notifications_total{status} - Notification log counts by status
     - luxswirl_server_uptime_seconds - Seconds since server process started
     """
-    # Check if metrics endpoint is enabled
-    metrics_enabled = await SettingsCoreService.get_setting(db, "metrics.enabled", True)
-    if not metrics_enabled:
-        # Return plain 404 as if endpoint doesn't exist
+    exposition = await MetricsViewService.build_exposition(db, authorization)
+    if exposition is None:
+        # Off: a plain 404, as if the endpoint did not exist.
         return Response(status_code=404)
-
-    # Get metrics settings from database
-    auth_required = await SettingsCoreService.get_setting(
-        db, "metrics.auth_required", False
-    )
-    configured_token = await SettingsCoreService.get_setting(
-        db, "metrics.bearer_token", ""
-    )
-
-    # Check if auth is required
-    if auth_required:
-        if not authorization:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Metrics authentication required. Configure in Settings > API Keys.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
-        # Parse authorization header
-        authenticated = False
-
-        # Try Bearer token
-        if authorization.startswith("Bearer "):
-            token = authorization[7:]  # Remove "Bearer " prefix
-
-            # The configured metrics token is the only credential — constant-time.
-            # Compared as bytes: a str compare_digest raises on a non-ASCII
-            # header value, which would answer 500 instead of 401.
-            if configured_token and hmac.compare_digest(
-                token.encode(), str(configured_token).encode()
-            ):
-                authenticated = True
-
-        # Reject if no valid auth method worked
-        if not authenticated:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid bearer token",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
-    # Refresh agent up/down status based on current time vs last_seen
-    # This ensures Prometheus always gets current agent state
-    await MetricsCollectorCoreService.refresh_agent_status(db)
-
-    metrics_bytes = MetricsCollectorCoreService.generate()
-
     return Response(
-        content=metrics_bytes,
+        content=exposition,
         media_type="text/plain; version=0.0.4; charset=utf-8",
     )

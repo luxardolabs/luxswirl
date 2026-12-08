@@ -111,7 +111,12 @@ async def test_delete_alert_is_committed(worker_db, hard: bool) -> None:
         await s.commit()
 
     async with worker_db() as other:
-        row = await other.scalar(select(Alert).where(Alert.id == alert.id))
+        # Deleted rows are hidden from every read but one that asks for them.
+        row = await other.scalar(
+            select(Alert)
+            .where(Alert.id == alert.id)
+            .execution_options(include_deleted=True)
+        )
     if hard:
         assert row is None
     else:

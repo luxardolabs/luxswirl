@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import AgentOwnedJobId
 from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
-from app.schemas.base_schema import ErrorResponse
+from app.schemas.base_schema import AgentErrorResponse
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.job_schema import (
     JobResponse,
@@ -30,7 +30,7 @@ router = APIRouter(route_class=AgentProtocolRoute, prefix="/jobs", tags=["Jobs"]
     summary="Report a job started",
     description="Agent reports it has begun running the job (it becomes running)",
     responses={
-        404: {"model": ErrorResponse, "description": "Job not found"},
+        404: {"model": AgentErrorResponse, "description": "Job not found"},
     },
     name="api.agent.jobs.start",
 )
@@ -59,7 +59,7 @@ async def start_job(
     summary="Submit job results",
     description="Agent submits job execution results",
     responses={
-        404: {"model": ErrorResponse, "description": "Job not found"},
+        404: {"model": AgentErrorResponse, "description": "Job not found"},
     },
     name="api.agent.job_results.create",
 )
