@@ -1,11 +1,14 @@
-# luxarch:paginated-response asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit paginated-response`.
+# luxarch:paginated-response asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit paginated-response`.
 """The ONE JSON page envelope. `luxarch --emit paginated-response`.
 
 Drop this in at `app/schemas/pagination_schema.py`. A JSON API route that returns one page of rows
-returns `PaginatedResponse[ItemOut]`, or a named subclass the iOS contract can diff by name:
+returns it inside the API's success envelope (`luxarch --emit api-envelope`, `fw.api_contract_envelope`),
+`DataResponse[PaginatedResponse[ItemOut]]`, or a named subclass the iOS contract can diff by name:
 
     class CustomerList(PaginatedResponse[CustomerOut]):
         pass
+
+    @router.get("/customers", response_model=DataResponse[CustomerList])
 
 The core service fills it with `.of(items, pagination)`, where `pagination` comes from
 `build_pagination(page=, per_page=, total=)` (`luxarch --emit pagination`). The page arithmetic then

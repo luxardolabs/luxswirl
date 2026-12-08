@@ -1,15 +1,73 @@
 {
   "guard": "luxaudit",
-  "guard_version": "0.21.0",
+  "guard_version": "0.22.1",
   "repo": "/repo",
   "packages": 214,
   "source": "apps/backend/poetry.lock, apps/agent/poetry.lock, apps/backend/package-lock.json",
   "summary": {
-    "PASS": 214,
-    "FAIL": 2,
+    "PASS": 211,
+    "FAIL": 131,
     "XFAIL": 0
   },
-  "vulnerable": [],
+  "vulnerable": [
+    {
+      "package": "cross-spawn",
+      "version": "7.0.6",
+      "vuln_id": "CVE-2026-137199",
+      "severity": "CRITICAL",
+      "ecosystem": "npm",
+      "fix": "7.1.0, 6.0.7",
+      "sources": [
+        "apps/backend/package-lock.json"
+      ],
+      "occurrences": [
+        {
+          "listed": [
+            "apps/backend/package-lock.json"
+          ],
+          "file": "apps/backend/package-lock.json"
+        }
+      ]
+    },
+    {
+      "package": "cross-spawn",
+      "version": "7.0.6",
+      "vuln_id": "CVE-2026-137197",
+      "severity": "HIGH",
+      "ecosystem": "npm",
+      "fix": "7.1.1, 6.0.8",
+      "sources": [
+        "apps/backend/package-lock.json"
+      ],
+      "occurrences": [
+        {
+          "listed": [
+            "apps/backend/package-lock.json"
+          ],
+          "file": "apps/backend/package-lock.json"
+        }
+      ]
+    },
+    {
+      "package": "cross-spawn",
+      "version": "7.0.6",
+      "vuln_id": "CVE-2026-137198",
+      "severity": "HIGH",
+      "ecosystem": "npm",
+      "fix": "7.1.0, 6.0.7",
+      "sources": [
+        "apps/backend/package-lock.json"
+      ],
+      "occurrences": [
+        {
+          "listed": [
+            "apps/backend/package-lock.json"
+          ],
+          "file": "apps/backend/package-lock.json"
+        }
+      ]
+    }
+  ],
   "deferred": [],
   "banned": [],
   "not_audited": [],
@@ -35,6 +93,636 @@
         "fix": "2.9.2"
       },
       {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libssl3t64",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "libssl3t64",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "libzstd1",
+        "installed": "1.5.7+dfsg-1",
+        "vuln_id": "CVE-2026-124851",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1.5.7+dfsg-1+deb13u1"
+      },
+      {
+        "package": "openssl",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
         "package": "dnspython",
         "installed": "2.9.0",
         "vuln_id": "CVE-2026-128089",
@@ -43,6 +731,636 @@
         "path": "opt/venv/lib/python3.14/site-packages/dnspython-2.9.0.dist-info/METADATA",
         "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
         "fix": "2.9.2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libgssapi-krb5-2",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libk5crypto3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5-3",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-107364",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112315",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112316",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112317",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112318",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112319",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112320",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112321",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112322",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-112323",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-118380",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-119079",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71199",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libkrb5support0",
+        "installed": "1.21.3-5+deb13u1",
+        "vuln_id": "CVE-2026-71200",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.21.3-5+deb13u2"
+      },
+      {
+        "package": "libssl3t64",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "libssl3t64",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "libzstd1",
+        "installed": "1.5.7+dfsg-1",
+        "vuln_id": "CVE-2026-124851",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1.5.7+dfsg-1+deb13u1"
+      },
+      {
+        "package": "openssl",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "installed": "3.5.7-1~deb13u3",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "3.5.10-1~deb13u1"
       }
     ],
     "deferred": []
@@ -52,6 +1370,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "19e085da22e5dd9cf336c736feec571a501ff927",
-  "generated_at": "2026-11-21T00:59:54Z"
+  "commit": "53e9bccc1d61540834b1307be63a754aee45dd9e",
+  "generated_at": "2026-12-08T04:57:44Z"
 }

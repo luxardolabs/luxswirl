@@ -1,4 +1,4 @@
-# luxarch:logout-revokes asserter v1 — DO NOT edit the marker line above.
+# luxarch:logout-revokes asserter v2 — DO NOT edit the marker line above.
 #
 # WHY THIS FILE EXISTS
 # A logout that only deletes the cookie leaves the token valid wherever it was copied (a shared
@@ -22,13 +22,17 @@
 #      path that needs the session. Nothing else changes: `fw.asserter_current` compares the rest
 #      with the released text.
 #   3) A logout reached by another method (`DELETE /session`) goes in LOGOUT_METHODS.
-#   4) Keep it in a file pytest collects (`test_*.py`), not a conftest, and add nothing to the EDIT
-#      THIS block but its five settings: `fw.logout_revokes_server_side` credits it only then.
+#   4) A logout path with parameters (a per-session revoke, `/sessions/{session_id}/revoke`) is
+#      listed as its route's path, and LOGOUT_PATH_PARAMS names a fixture that returns the values
+#      for the signed-in client's own session (`{"session_id": ...}`); the path is filled from it.
+#   5) Keep it in a file pytest collects (`test_*.py`), not a conftest, and add nothing to the EDIT
+#      THIS block but its six settings: `fw.logout_revokes_server_side` credits it only then.
 from __future__ import annotations
 
 import inspect
+import re
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import pytest
 
@@ -41,6 +45,9 @@ SESSION_COOKIES: tuple[str, ...] = ("luxswirl_session",)
 LOGOUT_PATHS: tuple[str, ...] = ("/logout",)
 # A logout path answered by another method than POST: {"/session": "DELETE"}.
 LOGOUT_METHODS: dict[str, str] = {}
+# A logout path with parameters, and the fixture that returns their values for the signed-in
+# client's own session: {"/sessions/{session_id}/revoke": "own_session_params"}.
+LOGOUT_PATH_PARAMS: dict[str, str] = {}
 # A GET path that answers 2xx signed in, and refuses (401, 403 or a redirect) signed out.
 PROTECTED_PATH = "/dashboard"
 
@@ -65,9 +72,26 @@ def signed_in_client(request: pytest.FixtureRequest) -> Any:
     return request.getfixturevalue(SIGNED_IN_FIXTURE)
 
 
+def _filled(request: pytest.FixtureRequest, logout_path: str) -> str:
+    """The logout path as the client requests it: a path with parameters filled from its fixture,
+    each value quoted as one segment, and the result still the listed route's path (no `.` or `..`
+    segment, nothing outside its template). Called after the protected GET, so a session the app
+    re-issues on use is named as it is now."""
+    fixture = LOGOUT_PATH_PARAMS.get(logout_path)
+    if fixture is None:
+        return logout_path
+    params = request.getfixturevalue(fixture)
+    url = logout_path.format(**{k: quote(str(v), safe="") for k, v in params.items()})
+    template = re.sub(r"\\\{[^/]*?\\\}", "[^/]+", re.escape(logout_path))
+    assert re.fullmatch(template, url) and not {".", ".."} & set(url.split("/")), (
+        f"{fixture} fills {logout_path} as {url}: the values must name one path segment each"
+    )
+    return url
+
+
 @pytest.mark.parametrize("logout_path", LOGOUT_PATHS)
 async def test_a_cookie_copied_before_logout_is_refused_after_it(
-    signed_in_client: Any, logout_path: str
+    signed_in_client: Any, logout_path: str, request: pytest.FixtureRequest
 ) -> None:
     client = signed_in_client
     before = await _send(client, "GET", PROTECTED_PATH)
@@ -81,7 +105,8 @@ async def test_a_cookie_copied_before_logout_is_refused_after_it(
         f"{SIGNED_IN_FIXTURE} holds none of {SESSION_COOKIES}: it is not signed in by cookie"
     )
     method = LOGOUT_METHODS.get(logout_path, "POST")
-    out = await _send(client, method, logout_path, headers=_same_origin(client))
+    logout_url = _filled(request, logout_path)
+    out = await _send(client, method, logout_url, headers=_same_origin(client))
     assert out.status_code < 500, f"{method} {logout_path} answered {out.status_code}"
     client.cookies.clear()
     for name, value in copied.items():

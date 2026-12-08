@@ -155,3 +155,6 @@ Makefile.local
 
 # Local reproductions from /adversarial-audit runs (the issues carry the proof)
 /.adversarial-audit/
+
+# Claude Code hook session state (luxarch --emit hooks)
+.claude/.adversarial-rounds.json
