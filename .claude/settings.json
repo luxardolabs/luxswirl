@@ -177,6 +177,15 @@
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/adversarial-round-gate.py\""
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion|Edit|Write|MultiEdit|mcp__luxpm__luxpm_create_issue|mcp__luxpm__luxpm_update_issue",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/playbook-read-first.py\""
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -202,6 +211,10 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/no-test-weakening.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/playbook-read-first.py\""
           }
         ]
       },
