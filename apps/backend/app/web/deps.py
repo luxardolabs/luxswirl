@@ -14,8 +14,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Header, Path
+from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.query_params import empty_to_none
 from app.core.security import (
     get_current_user_web,
     get_optional_user,
@@ -36,7 +38,13 @@ async def drawn_page_is_current(
     status_page_id: Annotated[UUID, Path(description="Status page UUID")],
     _editor: EditorUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    page_version: Annotated[datetime | None, Header(alias="X-Page-Version")] = None,
+    # An empty header (a client or proxy sending the name with no value) reads
+    # as absent, not a 422.
+    page_version: Annotated[
+        datetime | None,
+        BeforeValidator(empty_to_none),
+        Header(alias="X-Page-Version"),
+    ] = None,
 ) -> None:
     """A status-page edit naming an item by its position carries the page version
     it was drawn from; one the page has moved past is refused (409) before the

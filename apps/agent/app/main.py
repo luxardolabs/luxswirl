@@ -6,7 +6,6 @@ Luxardo Labs LuxSwirl - A distributed health monitoring system.
 
 import argparse
 import asyncio
-import contextlib
 import logging
 import os
 import re
@@ -236,9 +235,15 @@ def _install_signal_handlers(agent: LuxSwirlAgent, logger: Any) -> None:
         task.add_done_callback(shutdown_tasks.discard)
 
     for sig in (signal.SIGTERM, signal.SIGINT):
-        # add_signal_handler is unavailable on some platforms (e.g. Windows)
-        with contextlib.suppress(NotImplementedError):
+        try:
             loop.add_signal_handler(sig, request_shutdown, sig.name)
+        except NotImplementedError:
+            # Unavailable on some platforms (Windows): the agent then stops
+            # without draining its queue on that signal, which is worth saying.
+            logger.warning(
+                "Signal handler unavailable: no graceful drain on this signal",
+                extra={"signal": sig.name},
+            )
 
 
 if __name__ == "__main__":

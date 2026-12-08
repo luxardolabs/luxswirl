@@ -18,7 +18,7 @@
 ) }}
 
 <!-- Summary Stats (auto-updates based on settings) -->
-<div id="status-summary" hx-get="{{ dashboard_urls.summary }}" hx-trigger="every {{ refresh_interval }}s" hx-swap="outerHTML">
+<div id="status-summary" hx-get="{{ dashboard_urls.summary }}" hx-trigger='every {{ refresh_interval|tojson }}s' hx-swap="outerHTML">
     {% include 'partials/status_summary.html' %}
 </div>
 

@@ -397,7 +397,9 @@ class HeartbeatSender:
                 except Exception:
                     self.logger.exception("Error sending heartbeat")
 
-                # Wait out heartbeat_interval, or less if stop() is called
+                # Wait out heartbeat_interval, or less if stop() is called.
+                # swallowed-exceptions: the timeout IS the interval elapsing (the
+                # normal way round the loop); nothing is skipped.
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(
                         self._stop.wait(), timeout=self.heartbeat_interval

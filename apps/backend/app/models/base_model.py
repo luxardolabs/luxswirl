@@ -25,7 +25,9 @@ def str_enum[EnumT: PyEnum](enum_cls: type[EnumT], length: int) -> Enum:
     VARCHAR — so adding an enum member stays a one-line enum edit, never a
     database migration. ``values_callable`` is the non-obvious-but-required bit:
     without it SQLAlchemy persists the member *name* (``SECURITY``) instead of
-    its value (``security``).
+    its value (``security``). ``validate_strings`` refuses a string outside the
+    enum at bind time, where SQLAlchemy's default writes it as is and every later
+    read of the row raises ``LookupError``.
     """
     return Enum(
         enum_cls,
@@ -33,6 +35,7 @@ def str_enum[EnumT: PyEnum](enum_cls: type[EnumT], length: int) -> Enum:
         create_constraint=False,
         length=length,
         values_callable=lambda e: [m.value for m in e],
+        validate_strings=True,
     )
 
 

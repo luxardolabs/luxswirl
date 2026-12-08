@@ -55,9 +55,14 @@ def _parsed_trusted_networks() -> list[IPv4Network | IPv6Network]:
     for cidr in _trusted_networks_cache_key():
         try:
             nets.append(ip_network(cidr, strict=False))
-        except ValueError:
-            # Misconfigured CIDR — skip silently rather than crash startup.
-            # Operators see the typo in /settings if surfaced.
+        except ValueError as exc:
+            # A misconfigured CIDR is skipped rather than crashing startup, and
+            # said once (the parse is cached): an operator's typo is otherwise
+            # a proxy whose forwarded address is never honored, with no trace.
+            logger.warning(
+                "Trusted proxy network skipped: not a network",
+                extra={"network": cidr, "error": str(exc)},
+            )
             continue
     return nets
 
@@ -92,6 +97,9 @@ async def refresh_trusted_proxy_hosts() -> None:
     for host in settings.security.trusted_proxy_hosts:
         try:
             found |= await _resolve_host(host)
+        # swallowed-exceptions: a name that does not resolve is an expected
+        # absence (the default `nginx` outside compose), looked up every 30 s,
+        # so a warning would repeat forever; it adds nothing and the rest count.
         # A name the resolver cannot even encode (a label over 63 characters
         # raises UnicodeError from the idna codec, a NUL ValueError) is as
         # unresolvable as one it looks up and misses: it must not stop the rest.
@@ -142,8 +150,11 @@ def client_ip_from_request(request: Request) -> str:
     for hop in reversed(hops):
         try:
             ip = ip_address(hop)
+        # swallowed-exceptions: a hop that is not an address was written by the
+        # client, not a trusted proxy (a proxy appends the peer it saw), so it
+        # is no client address to return; logging it on every request would let
+        # any client write the log.
         except ValueError:
-            # Malformed hop — keep walking.
             continue
         if not _is_trusted_proxy(str(ip)):
             return str(ip)

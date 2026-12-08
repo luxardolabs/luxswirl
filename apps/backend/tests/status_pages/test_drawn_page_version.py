@@ -137,7 +137,9 @@ async def test_an_edit_on_the_current_page_applies(
 
 
 @pytest.mark.parametrize("action", ACTIONS)
-@pytest.mark.parametrize("version", ["stale", "missing"])
+# "empty": a client or proxy that sends the header with no value is answered
+# as one that sent none (the page's toast), never FastAPI's bare 422.
+@pytest.mark.parametrize("version", ["stale", "missing", "empty"])
 async def test_an_edit_on_an_older_page_is_refused_and_changes_nothing(
     client: AsyncClient, db: AsyncSession, action: str, version: str
 ) -> None:
@@ -147,9 +149,8 @@ async def test_an_edit_on_an_older_page_is_refused_and_changes_nothing(
     await StatusPageCoreService.rename_group(db, page_id, 2, "moved on")
     before = await _items(db, page_id)
 
-    resp: Response = await _edit(
-        client, page_id, action, drawn if version == "stale" else None
-    )
+    sent = {"stale": drawn, "missing": None, "empty": ""}[version]
+    resp: Response = await _edit(client, page_id, action, sent)
 
     assert resp.status_code == 409
     assert resp.headers.get("HX-Reswap") == "none"

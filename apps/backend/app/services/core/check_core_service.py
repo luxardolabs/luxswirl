@@ -1278,6 +1278,8 @@ class CheckCoreService:
         for alert_id in alert_ids:
             try:
                 await AlertCoreService.add_check(db, alert_id, check_id)
+            # swallowed-exceptions: add_check's one ValidationException is "already
+            # added", the state the caller asked for: nothing is dropped.
             except ValidationException:
                 logger.debug(
                     "Check already assigned to alert — nothing to do",

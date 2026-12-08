@@ -135,6 +135,8 @@ class JobProcessor:
         for _job_id, task in list(self.active_jobs.items()):
             if not task.done():
                 task.cancel()
+                # swallowed-exceptions: the job was cancelled here, at shutdown, on
+                # purpose; its CancelledError is that cancel arriving, not a failure.
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
 
@@ -187,6 +189,8 @@ class JobProcessor:
                         self.job_queue.get(),
                         timeout=1.0,
                     )
+                # swallowed-exceptions: an empty queue for one second is the
+                # normal idle poll (so stop() is seen); no job was taken.
                 except TimeoutError:
                     continue
 
