@@ -117,6 +117,9 @@ APP_IMPORT = "app.main:app"  # "package.module:attribute"
 EXPECT_5XX: frozenset[str] = frozenset(
     {
         # "/__error__",  # exercises the 500 handler on purpose
+        # Readiness answers 503 while the database does not answer: the container
+        # healthcheck's signal. tests/api/test_api_smoke.py drives it there on purpose.
+        "/health/ready",
     }
 )
 

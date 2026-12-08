@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.385.0",
+  "guard_version": "0.386.0",
   "repo": "/repo",
   "targets": [
     {
@@ -735,7 +735,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:242 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
+          "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:244 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
           "fix": "",
           "example": ""
         },
@@ -885,14 +885,14 @@
         },
         {
           "rule": "fw.no_template_logic",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.12.0",
-          "violations": 18,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Move the computation into the view service and pass the finished value to the template (the view assembles state; the template renders it). See --playbook template-logic.",
+          "fix": "",
           "example": ""
         },
         {
@@ -1893,14 +1893,14 @@
         },
         {
           "rule": "fw.admin_bootstrap_safe",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.280.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "luxarch --doc FLEET-ADMIN-BOOTSTRAP-STANDARD is the standard; `luxarch --emit admin-bootstrap` (+ `-crud`, `-view`, `-router`, `-cli`, `-form`) is the implementation: no default password anywhere (the env-example key present but EMPTY), INITIAL_ADMIN_EMAIL (or _USERNAME) / INITIAL_ADMIN_PASSWORD(_FILE) applied only while the users table is empty and with must_change_password set, otherwise /setup gated by a one-time token from the log, recovery via `python -m app.cli reset-password <user>`, and login sends a must_change_password user to the change form. A red here is aligned, not waived.",
+          "fix": "",
           "example": ""
         },
         {
@@ -1929,14 +1929,14 @@
         },
         {
           "rule": "fw.single_use_claim_atomic",
-          "status": "PASS",
+          "status": "FAIL",
           "since": "0.287.0",
-          "violations": 0,
+          "violations": 1,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "",
+          "fix": "Claim it in one statement that only matches an available row: `update(Model).where(Model.token_hash == h, Model.used_at.is_(None), Model.expires_at > now).values(used_at=now).returning(Model)`, and refuse when it returns no row. When a side effect (a payment call) must sit between the check and the write, serialize the claimers first: load the row with `.with_for_update()` (a crud method that always locks counts), or take `pg_advisory_xact_lock(<key>)` before the load, the lock to use where the app also writes that row from a separate session (a row lock deadlocks there). A password set (a verify against the stored hash, then a new hash written) reads the row locked, with `populate_existing=True`, and verifies the password against the locked read: a lock taken after the verify leaves it checking a stale hash. A sign-in reads it the same way and issues the session after that verify, in the same transaction. See --doc FLEET-AUTH-SESSION-STANDARD \u00a71.2.",
           "example": ""
         },
         {
@@ -2037,14 +2037,14 @@
         },
         {
           "rule": "fw.js_attributes_take_json",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.340.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Pass the value as a `data-*` attribute and read it in the component (`x-data` reading `$el.dataset.label`, or the .js file reading `el.dataset.label`): autoescaping makes it safe there. Where the component needs the value inline, write it as `|tojson` in a SINGLE-quoted attribute, outside any JS string: `x-data='{ label: {{ label|tojson }} }'`. Never `'{{ x }}'` inside an Alpine, htmx or `on*` attribute, and never `|tojson` in a double-quoted one (`x-data=\"f({{ x|tojson }})\"`). A macro parameter that is a JavaScript attribute's whole value is code: pass it a constant, and pass the data it needs as its own parameter the macro renders into `data-*`. See --playbook hypermedia.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2097,38 +2097,38 @@
         },
         {
           "rule": "fw.no_hand_rolled_macro_components",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.374.0",
-          "violations": 38,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Call the macro the classes belong to (`{{ cards.card(...) }}`, `{% call card() %}\u2026{% endcall %}`) instead of writing its root classes on a tag by hand: the macro is the one branded source of the component, and a hand-written copy never sees a change to it. A variant the macro lacks is a parameter to add to the macro, never a copy in the page. When several macros share the classes, or the classes name a family (a box whose colour each use sets), call the one that fits; when no macro is generic enough, build the generic one in the library, register it, and call it. A component showcase that shows the raw markup on purpose is the repo owner's `[templates].exempt` entry for that template, with its evidence line; no comment in a template clears this red. See --playbook component-macros.",
+          "fix": "",
           "example": ""
         },
         {
           "rule": "fw.enum_validates_strings",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.374.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Add validate_strings=True to the column's Enum(...) \u2014 Enum(E, native_enum=False, values_callable=lambda e: [m.value for m in e], validate_strings=True). SQLAlchemy then refuses a non-member string at bind time (StatementError wrapping LookupError) instead of storing it, and a comparison against a non-member raises the same way, so filters on the column must be enum-typed too. See --playbook enum-typing.",
+          "fix": "",
           "example": ""
         },
         {
           "rule": "fw.optional_header_empty_safe",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.374.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "A client or proxy can send a header or cookie with an empty value, and an optional non-str header or cookie param (int/UUID/date/enum/\u2026) 422s on it. Wrap the type: `Annotated[T | None, BeforeValidator(empty_to_none), Header()]` with the default on `=`, so '' maps to None before validation (`Cookie()` likewise); a `Header(None)`/`Cookie(None)` default drops the validator. `str` is exempt. See playbook enum-typing.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2217,134 +2217,134 @@
         },
         {
           "rule": "fw.compose_app_healthcheck_ready",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.376.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Point the app's healthcheck (compose `healthcheck.test` and the Dockerfile `HEALTHCHECK`) at a readiness route that answers from the emitted db-wait asset's `database_ready(async_session_maker)` (`luxarch --emit db-wait > app/db/db_wait.py`) and raises a 503 when it is not ok, through the emitted probe (`test: [\"CMD\", \"python\", \"-I\", \"-S\", \"/app/scripts/healthcheck.py\", \"http\", \"/health/ready\"]`, `luxarch --emit healthcheck`), and keep the liveness route and its commit-naming response for `make smoke`. Never disable the healthcheck on a service of the app image. See --playbook compose-hygiene, \"The app healthcheck probes readiness\".",
+          "fix": "",
           "example": ""
         },
         {
           "rule": "fw.narrow_except_skip_is_logged",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.376.0",
-          "violations": 4,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Record the item the loop drops: `logger.warning(\"skipped %s: %s\", item, exc)` in the handler, on every way out of it (a `debug` line is dropped at the usual threshold). When skipping it silently is genuinely right (a filter, an expected absence), say why at the site: `# swallowed-exceptions: <reason>` on the `try:` line, the handler's `except` line, or in the comment block directly above either.",
+          "fix": "",
           "example": ""
         },
         {
           "rule": "fw.lifespan_waits_for_database",
-          "status": "FAIL",
-          "since": "0.378.0",
-          "violations": 1,
-          "crashed": false,
-          "deferred": false,
-          "inert": false,
-          "inert_reason": "",
-          "fix": "Emit db-wait and call wait_for_database: `luxarch --emit db-wait > app/db/db_wait.py`, then make `await wait_for_database(async_session_maker)` the first statement of the lifespan (only logging may come before it), directly in its body, before migrations, seeds, jobs, caches and anything else the app starts. Edit only the asset's EDIT THIS settings (deadline, interval, per-try bound). Delete the repo's own wait. See --doc FLEET-BUILD-DEPLOY-STANDARD, \"The app waits for its database\".",
-          "example": "# \u2717 the repo's own wait (unbounded, or awaited through a cancelled try's shielded close)\nasync def lifespan(app: FastAPI) -> AsyncIterator[None]:\n    await wait_for_database()      # app/main.py's own loop around engine.connect()\n    await run_migrations()\n    yield\n\n# \u2713 the emitted asset, first\nfrom app.db.db_wait import wait_for_database\n\nasync def lifespan(app: FastAPI) -> AsyncIterator[None]:\n    await wait_for_database(async_session_maker)\n    await run_migrations()\n    yield\n"
-        },
-        {
-          "rule": "fw.soft_delete_mixin",
-          "status": "FAIL",
-          "since": "0.378.0",
-          "violations": 1,
-          "crashed": false,
-          "deferred": false,
-          "inert": false,
-          "inert_reason": "",
-          "fix": "Declare soft delete with the emitted mixin and nothing else: `luxarch --emit soft-delete > app/db/soft_delete.py`, then remove the model's own `deleted_at` column (and any mixin of the repo's own that declares it) and add `SoftDeleteMixin` from that module to the model's bases. The column, its type and its helpers (`soft_delete()`, `restore()`, `is_deleted`) are the asset's. A second marker (an `is_deleted` / `deleted` flag, another deleted timestamp) is dropped: a migration backfills `deleted_at` from it, then removes it.",
-          "example": ""
-        },
-        {
-          "rule": "fw.soft_delete_no_hand_filter",
-          "status": "INERT",
+          "status": "PASS",
           "since": "0.378.0",
           "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": true,
-          "inert_reason": "the soft-delete asset is not in this app, so a hand-written `deleted_at` filter is still the only filter its reads have; adopt the asset (`fw.soft_delete_mixin`, `fw.soft_delete_wired`) and this rule then reds each one",
+          "inert": false,
+          "inert_reason": "",
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "fw.soft_delete_mixin",
+          "status": "PASS",
+          "since": "0.378.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": false,
+          "inert_reason": "",
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "fw.soft_delete_no_hand_filter",
+          "status": "PASS",
+          "since": "0.378.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": false,
+          "inert_reason": "",
           "fix": "",
           "example": ""
         },
         {
           "rule": "fw.soft_delete_wired",
-          "status": "FAIL",
-          "since": "0.378.0",
-          "violations": 1,
-          "crashed": false,
-          "deferred": false,
-          "inert": false,
-          "inert_reason": "",
-          "fix": "Keep the emitted asset unedited (`luxarch --emit soft-delete --update <its path>` renews it) and install it on every session factory the app builds, in the module that builds it, right after it: `install_soft_delete(AsyncSessionLocal)`, imported from the asset's module.",
-          "example": ""
-        },
-        {
-          "rule": "fw.soft_delete_partial_unique",
-          "status": "INERT",
+          "status": "PASS",
           "since": "0.378.0",
           "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": true,
-          "inert_reason": "the soft-delete asset is not in this app, so no model inherits its mixin; `fw.soft_delete_mixin` names the remedy",
+          "inert": false,
+          "inert_reason": "",
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "fw.soft_delete_partial_unique",
+          "status": "PASS",
+          "since": "0.378.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": false,
+          "inert_reason": "",
           "fix": "",
           "example": ""
         },
         {
           "rule": "fw.api_contract_spec",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.379.0",
-          "violations": 5,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Commit the API's contract and gate it: paste `luxarch --emit api-contract` below the build core in the Makefile and add `api-contract` to CHECK_LEGS; run `make openapi` and commit `openapi.json` beside the app; run `make api-baseline V=v<N>` for each API version and commit `openapi/v<N>.json`, each version's routers mounted at `/api/v<N>`. The leg fails when the committed spec is not what the code generates (FastAPI's app.openapi()) and when the code breaks a version's baseline (oasdiff breaking, --fail-on ERR): ship a breaking change as the next version, app/api/v<N+1>/.",
+          "fix": "",
           "example": ""
         },
         {
           "rule": "fw.api_contract_envelope",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.379.0",
-          "violations": 97,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Answer every JSON route with the envelope: `luxarch --emit api-envelope > app/schemas/envelope_schema.py`, then `response_model=DataResponse[<Schema>]` (a page: `DataResponse[PaginatedResponse[<Item>]]`), the handler returning `DataResponse(data=...)`, never a response object (a status or header goes on the route or an injected `response: Response`). A subclass of the envelope adds nothing that changes its serialisation. Wrapping changes the body every consumer decodes, so for a version consumers already read, ship it as the next version (app/api/v<N+1>/) and retire the old one when they have moved.",
+          "fix": "",
           "example": ""
         },
         {
           "rule": "fw.api_contract_errors",
-          "status": "FAIL",
+          "status": "INERT",
           "since": "0.379.0",
-          "violations": 5,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": false,
-          "inert_reason": "",
-          "fix": "Shape every error with the emitted handler: `luxarch --emit exception-handler` (v7 or later, `--update <its path>` renews it), then in the module that builds the app, `app = FastAPI(..., responses=ERROR_RESPONSES)` (`ERROR_RESPONSES` from the api-envelope asset) and `install_error_handlers(app)` right after it. Remove every other exception handler (`add_exception_handler`, `@app.exception_handler`, `exception_handlers=`, a write to an app's `exception_handlers`) and every JSON answer a middleware builds: a domain error is raised as `HTTPException(status_code=..., detail=\"<message>\")` at the router, and the handler answers it, slowapi's 429 and a request's 422 with the one error model. An app that also serves web pages moves its own web answers (a branded 403/404 page, the sign-in redirect on a 401, an HTMX rate-limit toast) into the handler's one `EDIT THIS` region, `web_error(request, exc, status)` (v8 or later), which answers every HTTP error and 429 off the `/api` paths.",
+          "inert": true,
+          "inert_reason": "the app registers a handler for an exception class the emitted handler does not answer (its own, or another library's) at apps/backend/app/main.py:323, apps/backend/app/main.py:343, apps/backend/app/main.py:362, apps/backend/app/main.py:375: whether it answers an API path, and in which shape, cannot be read without reading the handler. On the API surface raise HTTPException and let the emitted handler answer it; keep an own handler for the web surface only",
+          "fix": "",
           "example": ""
         },
         {
           "rule": "fw.api_contract_paths",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.379.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Name the resource, never the caller: `/api/v1/orders`, not `/api/v1/ios/orders` or `/api/v1/<consumer>-sync`. A caller-shaped answer is a resource of its own (`/api/v1/order-summaries`) or a query parameter (`?fields=`), served to every consumer alike. Declare who calls the API once, as a fact: `[api] consumers = [\"<name>\", ...]` in .luxarch.toml (an empty list when no one does yet). A path and a router prefix are string literals, so the path a route serves can be read.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2505,11 +2505,11 @@
         }
       ],
       "summary": {
-        "PASS": 164,
-        "FAIL": 15,
+        "PASS": 179,
+        "FAIL": 1,
         "XFAIL": 0,
         "XPASS": 0,
-        "INERT": 29
+        "INERT": 28
       }
     },
     {
@@ -2640,7 +2640,7 @@
           "rule": "fw.narrow_except_skip_is_logged",
           "status": "FAIL",
           "since": "0.376.0",
-          "violations": 6,
+          "violations": 2,
           "crashed": false,
           "deferred": false,
           "inert": false,
@@ -2782,14 +2782,14 @@
       },
       {
         "rule": "repo.python_bytecode_compiled",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.376.0",
-        "violations": 2,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Add, as the last RUN before `USER` (after the app's code is copied): `RUN python -m compileall -q -j 0 \"$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')\" || true; python -m compileall -q -j 0 /app`. It compiles the installed packages as `pip install` does, reporting a file that does not compile without failing on it, then the app's own code, whose failure fails the build. Poetry and uv install without compiling, and a non-root runtime user cannot write `__pycache__`, so without it every process the container starts recompiles its imports. See --playbook python-bytecode.",
+        "fix": "",
         "example": ""
       },
       {
@@ -2806,14 +2806,14 @@
       },
       {
         "rule": "repo.os_packages_refreshed",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.376.0",
-        "violations": 2,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Declare `ARG OS_UPGRADE_DATE` in each shipped stage, directly above its first RUN that runs `apt-get update` / `apt-get upgrade` / `apk add` (after that stage's FROM), and build with the image block (v30), which passes `--build-arg OS_UPGRADE_DATE=<today's UTC date>` on every build. See --doc FLEET-BUILD-DEPLOY-STANDARD, \"The OS package layer stays current\".",
+        "fix": "",
         "example": ""
       },
       {
@@ -2854,14 +2854,14 @@
       },
       {
         "rule": "repo.logging_canonical",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.254.0",
-        "violations": 2,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "`luxarch --emit logging > <app>/core/logging_config.py` (unedited), call `configure_logging(service=..., version=...)` once in the target's entrypoint (`main.py` / `__main__.py`), and delete every other setup this names. Existing `logger.info(..., extra={...})` calls keep working, and colliding keys no longer crash. See --playbook logging.",
+        "fix": "",
         "example": ""
       },
       {
@@ -3190,26 +3190,26 @@
       },
       {
         "rule": "repo.allowlist_wellformed",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.165.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": false,
+        "inert_reason": "",
+        "fix": "",
+        "example": ""
+      },
+      {
+        "rule": "repo.exceptions_reviewed",
+        "status": "FAIL",
+        "since": "0.380.0",
         "violations": 5,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "An evidence carve-out is an ARRAY of tables \u2014 DOUBLE brackets:\n          [[allowlist.auth_public]]\n          path = \"/health\"\n          evidence = \"<why this is genuinely public>\"\n          added = \"YYYY-MM-DD\"\nSingle brackets (`[allowlist.auth_public]`) still PARSE and then suppress NOTHING \u2014 the carve-out is silently inert and the finding you thought you waived is either still red or about to come back. And every row needs `evidence`: a bare waiver is forbidden everywhere else in the fleet (the site-waiver idiom requires a reason, `[rules.deferred]` requires a line), so it is forbidden here too. Say what makes the case genuinely exceptional, not that it is.\nEvery exception row (an allowlist row, a `[rules.deferred]` entry, a declared fact such as `[observability].exempt_reason`) carries the day it was written, `added = \"YYYY-MM-DD\"`, and a deferral is a table: `\"<rule>\" = { reason = \"<why; the tracker issue>\", added = \"YYYY-MM-DD\" }`. `luxarch --stamp-exceptions` prints the patch with each row's real date from git; apply it (a stamp alone asks the owner nothing). See --playbook exceptions-review.",
-        "example": ""
-      },
-      {
-        "rule": "repo.exceptions_reviewed",
-        "status": "INERT",
-        "since": "0.380.0",
-        "violations": 0,
-        "crashed": false,
-        "deferred": false,
-        "inert": true,
-        "inert_reason": "5 exception row(s) in .luxarch.toml carry no readable `added` date, so their age is unknown (repo.allowlist_wellformed reds them). Stamp them: `luxarch --stamp-exceptions`",
-        "fix": "",
+        "fix": "Run `luxarch --review-exceptions` (one block: every overdue row with its evidence) and, for rows with no date, `luxarch --stamp-exceptions` (a patch with each row's real age from git). For each overdue one: re-check it against the code at HEAD; if the code is now the form, drop the row; if not, rewrite its evidence to what is true now, cite the commit you checked (its sha), and set `reviewed = <today>`. A deferral's reason names its tracker issue. A review or a dropped row is the owner's prompt; a stamp is not. See --playbook exceptions-review.",
         "example": ""
       },
       {
@@ -3394,26 +3394,26 @@
       },
       {
         "rule": "repo.compose_healthcheck_canonical",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.376.0",
-        "violations": 3,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Give every long-running service on an image this repo builds its runtime's one healthcheck, in the compose service or the Dockerfile HEALTHCHECK. Python: `test: [\"CMD\", \"python\", \"-I\", \"-S\", \"/app/scripts/healthcheck.py\", \"http\", \"/health/ready\"]` (a worker that serves no HTTP touches a heartbeat file each loop: `test: [\"CMD\", \"python\", \"-I\", \"-S\", \"/app/scripts/healthcheck.py\", \"alive\", \"/tmp/alive\", \"120\"]`), with `scripts/healthcheck.py` from `luxarch --emit healthcheck`. Node: `test: [\"CMD\", \"node\", \"/app/scripts/healthcheck.mjs\", \"/health/ready\"]`, with `scripts/healthcheck.mjs` from `luxarch --emit healthcheck-node`. nginx: `test: [\"CMD\", \"wget\", \"-q\", \"--spider\", \"http://127.0.0.1/health\"]` (busybox wget, on an nginx alpine image). The route and port are yours. See --playbook compose-hygiene, \"One healthcheck per runtime\".",
+        "fix": "",
         "example": ""
       },
       {
         "rule": "repo.compose_logs_bounded",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.374.0",
-        "violations": 8,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Give every service of the deployed stack one shared `logging:` block, its values written literally:\n  x-logging: &logging\n    driver: json-file\n    options:\n      max-size: \"10m\"\n      max-file: \"5\"\nand `logging: *logging` on each service (`driver: local` rotates on its own). An interpolated value is read from the env file on the node, which the repo does not commit, and a driver other than json-file or local refuses `max-size` and stops the container. See --playbook compose-hygiene.",
+        "fix": "",
         "example": ""
       },
       {
@@ -3490,14 +3490,14 @@
       },
       {
         "rule": "repo.test_block_wired",
-        "status": "PASS",
+        "status": "FAIL",
         "since": "0.271.0",
-        "violations": 0,
+        "violations": 1,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "",
+        "fix": "Paste `luxarch --emit test-block` below the build core (`luxarch --emit build-core`; and below the image block when the repo has one) and delete the hand-written `test` (keep `test-db-up`/`test-db-down` only if another target, such as db-verify, calls them); set TEST_SERVICES (the backing services) and TEST_ENV (their URLs) above it, and never commit PYTEST_ARGS. Each test service: a healthcheck that is only the probe (Postgres: `pg_isready -h 127.0.0.1 -U <user> -d <db>`); no `container_name`, fixed host port, `network_mode`, bind-mounted or named volume, or named or shared network. A TEST_ENV value holding a quote, `$`, backslash or backtick goes in an `--env-file` git tracks (`test-suite.env`). LUXLINT is luxlint 0.67.0 or later in every value it can take. A `$(if \u2026)` fallback branch of the luxlint pin is pinned as `luxlint:$(LUXLINT_VERSION)`, never `luxlint:local`: the fleet never runs `:local`, and an offline run uses the one declared offline profile. See --doc FLEET-MAKEFILE-STANDARD \u00a71.",
         "example": ""
       },
       {
@@ -3514,14 +3514,14 @@
       },
       {
         "rule": "repo.prod_deploy_wired",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.378.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Paste `luxarch --emit prod-deploy` below the image block and delete the hand-written prod-sync / prod-deploy (and prod-ps / prod-logs / prod-health) targets; set PROD_JUMP / PROD_NODE / PROD_DIR in the gitignored Makefile.local and PROD_URL above the asset. Where the asset cannot serve this repo, escalate to the luxarch maintainer and leave this red lit. See --doc FLEET-BUILD-DEPLOY-STANDARD, \"Prod deploy\".",
+        "fix": "",
         "example": ""
       },
       {
@@ -3574,14 +3574,14 @@
       },
       {
         "rule": "repo.migrations_run_at_deploy",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.378.0",
-        "violations": 2,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Delete the migration from the start: the start is the server alone, in exec form (`CMD [\"uvicorn\", \"app.main:app\", \u2026]`), no script, compose command or Kubernetes container runs `alembic upgrade`, and no app module calls `command.upgrade`. The deploy migrates, once, in a throwaway container of the new image, before anything restarts on it: the image block's `dev-deploy` runs `DEV_MIGRATE` and the prod-deploy block's `prod-deploy` runs `PROD_MIGRATE`, each `alembic upgrade head` (the default when `alembic.ini` is at the image's build context; elsewhere, set both: `DEV_MIGRATE := alembic -c app/alembic.ini upgrade head` and `PROD_MIGRATE := alembic -c app/alembic.ini upgrade head`, each once, globally, never per target or as an `override`). An image block that predates the migration step is re-emitted (`luxarch --emit image-block --update <file>`), with the dev-lane block below it (`luxarch --emit dev-lane`) where the image block is v31 or later. A hand-written `prod-deploy` is replaced by the prod-deploy block (`luxarch --emit prod-deploy`). On a kustomize dev lane the migration is a Job in an overlay `DEV_PRE_OVERLAYS` names, its container command `alembic upgrade head`. A change the running build cannot serve goes expand-contract across releases. See --playbook alembic.",
+        "fix": "",
         "example": ""
       },
       {
@@ -3672,7 +3672,7 @@
         "rule": "repo.entrypoint_execs",
         "status": "FAIL",
         "since": "0.380.0",
-        "violations": 3,
+        "violations": 2,
         "crashed": false,
         "deferred": false,
         "inert": false,
@@ -3706,20 +3706,20 @@
       }
     ],
     "summary": {
-      "PASS": 70,
-      "FAIL": 11,
+      "PASS": 77,
+      "FAIL": 5,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 5
+      "INERT": 4
     }
   },
   "summary": {
-    "PASS": 242,
-    "FAIL": 27,
+    "PASS": 264,
+    "FAIL": 7,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 37
+    "INERT": 35
   },
-  "commit": "53e9bccc1d61540834b1307be63a754aee45dd9e",
-  "generated_at": "2026-12-08T04:57:44Z"
+  "commit": "887cbcdf52a5b891563b66845bebe2b44de4f6ea",
+  "generated_at": "2026-12-08T16:49:04Z"
 }

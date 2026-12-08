@@ -23,8 +23,8 @@ from app.schemas.auth_schema import (
     SessionResponse,
 )
 from app.schemas.base_schema import (
-    BaseSchema,
     AgentErrorResponse,
+    BaseSchema,
     ResponseSchema,
     TimestampSchema,
 )

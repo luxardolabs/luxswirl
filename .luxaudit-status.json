@@ -2,72 +2,14 @@
   "guard": "luxaudit",
   "guard_version": "0.22.1",
   "repo": "/repo",
-  "packages": 214,
+  "packages": 216,
   "source": "apps/backend/poetry.lock, apps/agent/poetry.lock, apps/backend/package-lock.json",
   "summary": {
-    "PASS": 211,
-    "FAIL": 131,
+    "PASS": 216,
+    "FAIL": 128,
     "XFAIL": 0
   },
-  "vulnerable": [
-    {
-      "package": "cross-spawn",
-      "version": "7.0.6",
-      "vuln_id": "CVE-2026-137199",
-      "severity": "CRITICAL",
-      "ecosystem": "npm",
-      "fix": "7.1.0, 6.0.7",
-      "sources": [
-        "apps/backend/package-lock.json"
-      ],
-      "occurrences": [
-        {
-          "listed": [
-            "apps/backend/package-lock.json"
-          ],
-          "file": "apps/backend/package-lock.json"
-        }
-      ]
-    },
-    {
-      "package": "cross-spawn",
-      "version": "7.0.6",
-      "vuln_id": "CVE-2026-137197",
-      "severity": "HIGH",
-      "ecosystem": "npm",
-      "fix": "7.1.1, 6.0.8",
-      "sources": [
-        "apps/backend/package-lock.json"
-      ],
-      "occurrences": [
-        {
-          "listed": [
-            "apps/backend/package-lock.json"
-          ],
-          "file": "apps/backend/package-lock.json"
-        }
-      ]
-    },
-    {
-      "package": "cross-spawn",
-      "version": "7.0.6",
-      "vuln_id": "CVE-2026-137198",
-      "severity": "HIGH",
-      "ecosystem": "npm",
-      "fix": "7.1.0, 6.0.7",
-      "sources": [
-        "apps/backend/package-lock.json"
-      ],
-      "occurrences": [
-        {
-          "listed": [
-            "apps/backend/package-lock.json"
-          ],
-          "file": "apps/backend/package-lock.json"
-        }
-      ]
-    }
-  ],
+  "vulnerable": [],
   "deferred": [],
   "banned": [],
   "not_audited": [],
@@ -1370,6 +1312,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "53e9bccc1d61540834b1307be63a754aee45dd9e",
-  "generated_at": "2026-12-08T04:57:44Z"
+  "commit": "887cbcdf52a5b891563b66845bebe2b44de4f6ea",
+  "generated_at": "2026-12-08T16:49:04Z"
 }

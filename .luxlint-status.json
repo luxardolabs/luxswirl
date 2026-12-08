@@ -8,6 +8,7 @@
     "apps/shared",
     "apps/backend/alembic",
     "apps/backend/scripts",
+    "apps/agent/scripts",
     "apps/backend/conftest.py",
     "apps/backend/luxarch_test_db"
   ],
@@ -207,6 +208,6 @@
     "INERT": 2
   },
   "mypy": "separate: `luxlint --mypy` ([mypy].baseline ratchet)",
-  "commit": "53e9bccc1d61540834b1307be63a754aee45dd9e",
-  "generated_at": "2026-12-08T04:57:44Z"
+  "commit": "887cbcdf52a5b891563b66845bebe2b44de4f6ea",
+  "generated_at": "2026-12-08T16:49:04Z"
 }
