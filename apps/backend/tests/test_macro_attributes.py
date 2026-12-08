@@ -183,6 +183,22 @@ def test_a_tab_url_adds_no_attribute_to_its_tab(value: str) -> None:
 
 
 @pytest.mark.parametrize("value", HOSTILE)
+def test_a_copy_value_button_copies_and_never_submits(value: str) -> None:
+    """A key shown once to copy: its button copies the value element, carries a
+    hostile id only as text, and is type=button, so it never submits a form."""
+    html = templates.env.from_string(
+        '{% from "macros/form_fields.html" import copy_value %}'
+        "{{ copy_value(token, 'key-value', button_id=bid) }}"
+    ).render(token=value, bid=value)
+
+    (button,) = _find(html, "button")
+    assert button["type"] == "button"
+    assert button["data-copy-source"] == "key-value"
+    assert button["id"] == value
+    assert not [k for k in button if k.startswith("on")]
+
+
+@pytest.mark.parametrize("value", HOSTILE)
 def test_a_metrics_token_stays_in_its_data_attributes(value: str) -> None:
     html = _partial("partials/settings/metrics_token.html", generated=True, token=value)
 

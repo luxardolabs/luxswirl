@@ -105,8 +105,8 @@ async def test_container_healthcheck_passes_without_localhost_listed() -> None:
 
 async def test_the_readiness_probe_passes_with_its_own_host() -> None:
     """The container healthcheck (scripts/healthcheck.py http /health/ready 9000)
-    sends `Host: 127.0.0.1:9000`, which ALLOWED_HOSTS does not list: refused, the
-    container would read unhealthy whatever the database said."""
+    sends `Host: 127.0.0.1:9000`, which ALLOWED_HOSTS does not list: the loopback
+    probe of a health path is the one request the host check lets through."""
     assert "127.0.0.1" not in settings.allowed_hosts
     async with _client() as c:
         r = await c.get(
