@@ -669,15 +669,15 @@
         },
         {
           "rule": "fw.no_private_cross_module_imports",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.2.0",
-          "violations": 2,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "A leading `_` marks an implementation detail: a `_` name is private to its module, and a `_` module or package is private to its parent package and that package's children. Code outside (a test included) that imports it, patches it, or reaches it as an attribute or by a string depends on that detail, so the detail can no longer change without breaking that code. Decide what the private thing is (the playbook's one question): an implementation detail, so test the public behaviour that runs it and fake only what crosses the app's boundary (HTTP, clock, storage); a real capability, so extract it to a public service and test that; or shared data or config wearing an underscore, so make it public where it belongs. Never make it public just so a test can reach it, and never swap the import for a string-path patch, an attribute access or a getattr: that is the same coupling, hidden.",
-          "example": "red     from app.services.core._oidc import _pkce_pair\n        monkeypatch.setattr(\"app.services.core._oidc._discover\", fake_discover)\n\n        def test_pkce_pair():\n            verifier, challenge = _pkce_pair()\n            assert challenge == s256(verifier)\n\nclears  from app.services.core.auth import build_login_redirect   # the public seam\n\n        def test_login_redirect_carries_an_s256_challenge(httpx_mock):\n            httpx_mock.add_response(url=DISCOVERY_URL, json=DISCOVERY)  # fake the IdP, not _oidc\n            url = build_login_redirect(state=\"s\")\n            q = parse_qs(urlparse(url).query)\n            assert q[\"code_challenge_method\"] == [\"S256\"]\n\nThe PKCE coverage survives: it is asserted through the URL the user is sent to, which is\nthe behaviour that matters, and _oidc can now be rewritten without touching a test."
+          "fix": "",
+          "example": ""
         },
         {
           "rule": "fw.paginated_responses_subclass_base",
@@ -2505,8 +2505,8 @@
         }
       ],
       "summary": {
-        "PASS": 178,
-        "FAIL": 2,
+        "PASS": 179,
+        "FAIL": 1,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 28
@@ -3714,12 +3714,12 @@
     }
   },
   "summary": {
-    "PASS": 264,
-    "FAIL": 7,
+    "PASS": 265,
+    "FAIL": 6,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "af69977dfc5994cb78d1815d9de924b56b2689a4",
-  "generated_at": "2026-12-08T18:31:32Z"
+  "commit": "520ce5c3c08e05663a645983ca51768216cd3069",
+  "generated_at": "2026-12-08T19:02:04Z"
 }
