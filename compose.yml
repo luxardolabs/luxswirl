@@ -50,8 +50,15 @@ x-agent-hardening: &agent-hardening
   mem_limit: ${AGENT_MEM_LIMIT:-4g}
   pids_limit: ${AGENT_PIDS_LIMIT:-4096}
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   timescaledb:
+    logging: *logging
     image: timescale/timescaledb:latest-pg16
     container_name: luxswirl_timescaledb${STACK_SUFFIX:-}
     environment:
@@ -86,9 +93,13 @@ services:
       retries: 5
 
   luxswirl_server:
+    logging: *logging
     image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?set TAG in .env.${ENV}}
     container_name: luxswirl_server${STACK_SUFFIX:-}
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 9000"]
+    # The image's CMD starts the server alone (uvicorn as PID 1). Migrations are not
+    # run here: the deploy applies them once before the server restarts on a new
+    # image (`make dev-deploy` / `make prod-deploy`, or by hand:
+    # `docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head`).
     # Internal port only - exposed via nginx
     expose:
       - "9000"
@@ -114,6 +125,7 @@ services:
       start_period: 40s
 
   luxswirl_agent:
+    logging: *logging
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?set TAG in .env.${ENV}}
     container_name: luxswirl_agent${STACK_SUFFIX:-}
     # IMPORTANT: the credential encryption key is derived from the hostname, so
@@ -145,6 +157,7 @@ services:
         condition: service_healthy
 
   nginx:
+    logging: *logging
     image: nginx:1.31-alpine
     container_name: luxswirl_nginx${STACK_SUFFIX:-}
     volumes:
@@ -171,6 +184,7 @@ services:
   # a node where the full stack does not, and the name feeds the credential
   # encryption key.
   luxswirl_agent_standalone:
+    logging: *logging
     profiles: ["standalone-agent"]
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?set TAG in .env.${ENV}}
     container_name: luxswirl_agent
@@ -202,6 +216,7 @@ services:
   # sidecar for organisations using Chronosphere SaaS.
   # `docker compose --profile chronosphere up -d`
   chronocollector:
+    logging: *logging
     profiles: ["chronosphere"]
     image: gcr.io/chronosphereio/chronocollector:v0.112.0
     container_name: luxswirl_chronocollector${STACK_SUFFIX:-}
@@ -234,6 +249,7 @@ services:
   #   make test        -> a fresh project per run, the suite in the test image
   #   make db-verify   -> docker compose -p luxswirl-test --profile test run --rm tests …
   timescaledb-test:
+    logging: *logging
     profiles: ["test"]
     image: timescale/timescaledb:latest-pg16
     # No container_name and no published port: `make test` (the emitted test block) runs
@@ -269,6 +285,7 @@ services:
     oom_score_adj: 500
 
   tests:
+    logging: *logging
     profiles: ["test"]
     # Compose never builds: `make test-build` bakes `luxswirl-backend:test` fresh from
     # on-disk source on every `make test` (the backend Dockerfile's `test` stage: the

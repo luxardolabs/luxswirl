@@ -9,6 +9,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import uvicorn
+
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -527,12 +529,15 @@ async def api_root() -> ApiInfoResponse:
 
 
 if __name__ == "__main__":
-    import uvicorn
-
+    # The image's start (`python -m app.main`): one process, the server as PID 1.
+    # log_config=None: the app's configure_logging() is the one logging setup;
+    # uvicorn's own text config would replace it in the process it starts.
+    # The app object, not "app.main:app": run as __main__, a string would import
+    # this module a second time and build a second app and metrics registry.
     uvicorn.run(
-        "main:app",
+        app,
         host=settings.server.host,
         port=settings.server.port,
-        reload=settings.server.environment == "development",
         log_level=settings.logging.level.lower(),
+        log_config=None,
     )

@@ -56,6 +56,8 @@ FROM python:3.14-slim AS production
 
 WORKDIR /app
 
+# Rebuilt once a day (the build passes today's date), so the OS packages never serve stale from cache.
+ARG OS_UPGRADE_DATE
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         curl \
@@ -77,7 +79,6 @@ EXPOSE 9000
 # The code stays root-owned; the runtime user owns only the paths it writes.
 RUN mkdir -p /app/logs /app/reports /app/data && \
     chown luxswirl:luxswirl /app/logs /app/reports /app/data
-USER luxswirl
 
 # ---- Layers below invalidate on every build ----
 ARG BUILD_VERSION=dev
@@ -106,7 +107,12 @@ COPY --from=code /code/alembic /app/alembic
 COPY --from=code /code/alembic.ini /app/alembic.ini
 ENV PYTHONPATH=/app
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9000"]
+# Bytecode for the installed packages and the app, compiled once here: the runtime user
+# cannot write __pycache__, so without it every process recompiles its imports.
+RUN python -m compileall -q -j 0 "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" || true; python -m compileall -q -j 0 /app
+USER luxswirl
+
+CMD ["python", "-m", "app.main"]
 
 # ---- test: the production image plus the lock's dev group ----
 # The suite runs on the same app layers production ships (FLEET-BUILD-DEPLOY-STANDARD;
