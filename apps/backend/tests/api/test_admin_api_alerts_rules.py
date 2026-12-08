@@ -41,6 +41,7 @@ from app.services.core.admin_alert_core_service import AdminAlertCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_core_service import CheckCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import (
     make_agent,
     make_alert,
@@ -122,7 +123,7 @@ async def test_a_snooze_ends_within_a_day_however_often_repeated(
     for _ in range(5):
         last = await client.post(url, json={"minutes": 1440}, headers=viewer)
 
-    until = datetime.fromisoformat(last.json()["snoozed_until"])
+    until = datetime.fromisoformat(api_body(last)["snoozed_until"])
     assert until <= utc_now() + timedelta(days=1, minutes=1)
 
 
@@ -197,7 +198,7 @@ async def test_a_config_is_stored_in_the_form_evaluation_reads(
     )
 
     assert resp.status_code == 201, resp.text
-    assert resp.json()["trigger_config"] == stored
+    assert api_body(resp)["trigger_config"] == stored
 
 
 async def test_an_edited_config_is_held_to_the_alerts_trigger(
@@ -222,7 +223,7 @@ async def test_an_edited_config_is_held_to_the_alerts_trigger(
 
     assert (alone.status_code, type_without_config.status_code) == (422, 422)
     assert both.status_code == 200, both.text
-    assert both.json()["trigger_config"]["value"] == 900.0
+    assert api_body(both)["trigger_config"]["value"] == 900.0
 
 
 # ── Synthetic checks ─────────────────────────────────────────────────────────
@@ -281,7 +282,7 @@ async def test_only_an_admin_attaches_or_detaches_a_synthetic_check(
             headers=token,
         )
         assert kept.status_code == 200, kept.text
-        assert kept.json() == {"added": 1, "removed": 0}
+        assert api_body(kept) == {"added": 1, "removed": 0}
 
 
 # ── Providers deleted elsewhere ──────────────────────────────────────────────
@@ -306,14 +307,14 @@ async def test_a_deleted_provider_drops_out_and_the_list_round_trips(
         },
         headers=editor,
     )
-    alert_id = created.json()["id"]
+    alert_id = api_body(created)["id"]
     await db.execute(
         update(NotificationProvider)
         .where(NotificationProvider.id == gone_id)
         .values(deleted_at=utc_now())
     )
 
-    read = (await client.get(f"{ALERTS}/{alert_id}", headers=editor)).json()
+    read = api_body(await client.get(f"{ALERTS}/{alert_id}", headers=editor))
     again = await client.put(
         f"{ALERTS}/{alert_id}/providers",
         json={"notification_provider_ids": read["notification_provider_ids"]},
@@ -340,7 +341,7 @@ async def test_an_empty_filter_reads_as_all(
     )
 
     assert resp.status_code == 200, resp.text
-    assert str(off) in {a["id"] for a in resp.json()["items"]}
+    assert str(off) in {a["id"] for a in api_body(resp)["items"]}
 
 
 async def test_whether_an_alert_is_global_is_fixed(
@@ -377,7 +378,7 @@ async def test_null_clears_a_field_but_never_a_required_one(
         f"{ALERTS}/{alert_id}", json={"name": None}, headers=editor
     )
 
-    body = cleared.json()
+    body = api_body(cleared)
     assert (
         body["resend_interval_minutes"],
         body["max_resends"],

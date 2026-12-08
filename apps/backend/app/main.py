@@ -10,20 +10,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
-from fastapi.encoders import jsonable_encoder
-from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.routing import Route
 
 from app.api import api_router
 from app.api.audit_middleware import AdminApiAuditMiddleware
-from app.api.v1.routers.metrics_router import router as metrics_router
 from app.background import (
     start_database_maintenance_task,
     start_job_purge_task,
@@ -60,7 +54,7 @@ from app.core.logging_options import logging_options
 from app.core.openapi_operations import operation_id
 from app.core.rate_limit import limiter
 from app.core.same_origin import SameOriginMiddleware
-from app.core.security_headers import SecurityHeadersMiddleware, add_security_headers
+from app.core.security_headers import SecurityHeadersMiddleware, apply_security_headers
 from app.core.synthetic_security import SyntheticSecurityError
 from app.core.trusted_host import AllowedHostsMiddleware
 from app.db import worker_session
@@ -68,10 +62,12 @@ from app.db.database import AsyncSessionLocal, close_db, init_db
 from app.db.db_wait import database_ready, wait_for_database
 from app.db.scheduler_init import init_scheduler_defaults
 from app.mcp.server import create_mcp_app, mcp_session_manager
+from app.metrics.metrics_router import router as metrics_router
 from app.notifications.providers.email import EmailNotificationProvider
 from app.notifications.providers.homeassistant import HomeAssistantNotificationProvider
 from app.notifications.providers.webhook import WebhookNotificationProvider
 from app.notifications.registry import NotificationRegistry
+from app.schemas.envelope_schema import ERROR_RESPONSES
 from app.schemas.health_schema import (
     ApiInfoResponse,
     HealthResponse,
@@ -83,7 +79,8 @@ from app.services.core.scheduler_core_service import scheduler_service
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.log_redaction import scrub_text
 from app.shared.logger import get_logger
-from app.web.render import render_error_response
+from app.web.exception_handlers import install_error_handlers
+from app.web.render import render_error_response, render_web_error
 from app.web.routers.admin_bootstrap_router import router as admin_bootstrap_router
 from app.web.routers.agents_router import router as agents_router
 from app.web.routers.alerts_router import router as alerts_router
@@ -107,6 +104,7 @@ from app.web.routers.settings_router import router as settings_router
 from app.web.routers.status_pages_router import router as status_pages_router
 from app.web.routers.status_router import router as status_router
 from app.web.routers.users_router import router as web_users_router
+from app.web.templates import templates
 
 # The fleet logging setup, once per process, before anything is served. At import
 # time, so the uvicorn --reload worker (which re-imports this module) gets it too.
@@ -258,12 +256,13 @@ app = FastAPI(
     openapi_url=(
         "/openapi.json" if settings.server.environment != "production" else None
     ),
+    # Every 4XX/5XX answer of the JSON API is the one error model (ErrorResponse).
+    responses=ERROR_RESPONSES,
 )
 
 
 # Rate Limiting
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
 
 
 # CORS middleware
@@ -383,32 +382,6 @@ async def synthetic_security_error_handler(
     )
 
 
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(
-    request: Request, exc: RequestValidationError
-) -> Response:
-    """Handle request validation errors.
-
-    Each error is logged and returned without the value it refused: that value
-    can be a secret (a password the policy refused), and for a body that is not
-    valid JSON it is raw bytes, which do not serialize.
-    """
-    errors = jsonable_encoder(
-        [{k: v for k, v in e.items() if k != "input"} for e in exc.errors()]
-    )
-    get_logger("luxswirl.server").warning(
-        "Validation error",
-        extra={"validation_errors": errors},
-    )
-    return render_error_response(
-        request,
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        "Request validation failed",
-        error_code="VALIDATION_ERROR",
-        detail=errors,
-    )
-
-
 @app.exception_handler(SQLAlchemyError)
 async def database_exception_handler(
     request: Request, exc: SQLAlchemyError
@@ -425,30 +398,6 @@ async def database_exception_handler(
         "A database error occurred",
         error_code="DATABASE_ERROR",
         detail=detail,
-    )
-
-
-@app.exception_handler(Exception)
-async def general_exception_handler(request: Request, exc: Exception) -> Response:
-    """Handle all other exceptions.
-
-    Starlette answers these outside every user middleware, so the 500 takes the
-    security headers here.
-    """
-    get_logger("luxswirl.server").error("Unhandled exception", exc_info=True)
-    # Outside production the error itself, with what it quotes of a write masked.
-    detail = (
-        scrub_text(str(exc)) if settings.server.environment != "production" else None
-    )
-    return add_security_headers(
-        request.url.path,
-        render_error_response(
-            request,
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "An internal server error occurred",
-            error_code="INTERNAL_SERVER_ERROR",
-            detail=detail,
-        ),
     )
 
 
@@ -490,6 +439,15 @@ app.include_router(jobs_router)  # Web UI - jobs management
 app.include_router(maintenance_router)  # Web UI - maintenance job status polling
 app.include_router(scheduler_router)  # Web UI - scheduler admin
 app.include_router(api_activity_router)  # Web UI - MCP and admin API activity
+
+# The one error handler (app/web/exception_handlers.py, luxarch --emit
+# exception-handler): every unexpected 500, failed validation, HTTPException and
+# rate limit, on the app and every mounted sub-app (the MCP app among them),
+# answered by request type: the JSON API's one error model, else the app's own
+# web answer (an HTMX toast or the error page) and the error templates.
+app.state.templates = templates
+app.state.render_web_error = render_web_error
+install_error_handlers(app, headers=apply_security_headers)
 
 
 # Health check endpoint

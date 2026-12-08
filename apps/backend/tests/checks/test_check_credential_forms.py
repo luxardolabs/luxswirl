@@ -20,6 +20,7 @@ from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
 )
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -418,7 +419,7 @@ async def test_a_viewer_neither_reads_nor_finds_it(
     assert listed.status_code == 200, listed.text
     assert "the-check" in listed.text
     assert SECRET not in listed.text
-    assert found.json()["items"] == []
+    assert api_body(found)["items"] == []
 
 
 @pytest.mark.integration

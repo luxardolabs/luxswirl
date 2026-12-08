@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.main import app
 from app.services.core.agent_core_service import AgentCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,7 +58,7 @@ async def test_the_agent_lists_its_checks_with_its_key(
     )
 
     assert resp.status_code == 200, resp.text
-    assert {c["id"] for c in resp.json()["checks"]} == check_ids
+    assert {c["id"] for c in api_body(resp)["checks"]} == check_ids
 
 
 async def test_a_wrong_key_is_refused(

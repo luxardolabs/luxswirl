@@ -27,6 +27,7 @@ from app.models.agent_model import Agent
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient, Response
 from limits import parse
@@ -68,7 +69,7 @@ async def _register(client: AsyncClient, reg_key: str) -> tuple[UUID, str]:
         headers={"Authorization": f"Bearer {reg_key}"},
     )
     assert resp.status_code == 201, resp.text
-    body = resp.json()
+    body = api_body(resp)
     return UUID(body["agent_id"]), body["recovery_secret"]
 
 
@@ -115,7 +116,7 @@ async def test_the_right_secret_recovers_a_working_key(
         resp = await _recover(client, agent_id, bearer=reg_key, secret=secret)
 
     assert resp.status_code == 200, resp.text
-    new_key = resp.json()["api_key"]
+    new_key = api_body(resp)["api_key"]
     assert new_key and new_key != old_key
     assert secret not in resp.text
     report = await client.post(
@@ -240,7 +241,7 @@ async def test_an_unknown_agent_is_refused_exactly_like_a_wrong_secret(
     wrong = await _recover(client, agent_id, bearer=reg_key, secret=guess)
 
     assert unknown.status_code == wrong.status_code == 401
-    assert unknown.json() == wrong.json()
+    assert api_body(unknown) == api_body(wrong)
 
 
 async def test_the_right_secret_cannot_skip_approval(

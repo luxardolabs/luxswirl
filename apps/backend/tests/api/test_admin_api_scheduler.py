@@ -27,6 +27,7 @@ from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.scheduler_core_service import scheduler_service
+from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -165,9 +166,9 @@ async def test_an_admin_lists_and_reads_jobs_and_their_history(
         f"{JOBS}/{key}/history", params={"limit": 2}, headers=admin
     )
 
-    assert key in [j["job_key"] for j in listed.json()]
-    assert one.json()["display_name"] == "Test Job"
-    started = [e["started_at"] for e in history.json()]
+    assert key in [j["job_key"] for j in api_body(listed)]
+    assert api_body(one)["display_name"] == "Test Job"
+    started = [e["started_at"] for e in api_body(history)]
     assert len(started) == 2 and started == sorted(started, reverse=True)
 
 
@@ -234,9 +235,9 @@ async def test_enable_and_disable_set_the_state_and_repeat_harmlessly(
     off = await client.post(f"{JOBS}/{key}/disable", headers=admin)
     off_again = await client.post(f"{JOBS}/{key}/disable", headers=admin)
 
-    assert first.json()["enabled"] is True and again.json()["enabled"] is True
+    assert api_body(first)["enabled"] is True and api_body(again)["enabled"] is True
     assert enabled.next_run_at is not None and enabled.next_run_at > stale
-    assert off.json()["enabled"] is False and off_again.json()["enabled"] is False
+    assert api_body(off)["enabled"] is False and api_body(off_again)["enabled"] is False
     assert (await _job(worker_db, key)).enabled is False
 
 
@@ -249,7 +250,7 @@ async def test_a_run_now_runs_the_job_and_records_it(
     resp = await client.post(f"{JOBS}/{key}/run", headers=admin)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["status"] == "success"
+    assert api_body(resp)["status"] == "success"
     assert test_function == [{"days": 3}]
     assert (await _job(worker_db, key)).total_runs == 1
     async with worker_db() as s:
@@ -274,7 +275,9 @@ async def test_a_failed_run_is_answered_with_its_error(
     resp = await client.post(f"{JOBS}/{key}/run", headers=admin)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["status"] == "failed" and resp.json()["error"] == "disk full"
+    assert (
+        api_body(resp)["status"] == "failed" and api_body(resp)["error"] == "disk full"
+    )
     assert (await _job(worker_db, key)).failed_runs == 1
 
 
@@ -361,7 +364,7 @@ async def test_a_run_by_hand_frees_the_job_when_it_ends(
     failed = await client.post(f"{JOBS}/{key}/run", headers=admin)
     succeeded = await client.post(f"{JOBS}/{key}/run", headers=admin)
 
-    assert failed.json()["status"] == "failed"
-    assert succeeded.status_code == 200 and succeeded.json()["status"] == "success"
+    assert api_body(failed)["status"] == "failed"
+    assert succeeded.status_code == 200 and api_body(succeeded)["status"] == "success"
     job = await _job(worker_db, key)
     assert job.lease_token is None and job.lease_expires_at is None

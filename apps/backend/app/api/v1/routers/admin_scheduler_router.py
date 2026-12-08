@@ -13,6 +13,7 @@ from app.api.deps import ApiAdmin, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.scheduler_schema import (
     SchedulerExecutionResponse,
     SchedulerJobResponse,
@@ -31,31 +32,33 @@ LIMIT = settings.security.admin_api_rate_limit
 
 
 @router.get(
-    "", response_model=list[SchedulerJobResponse], name="api.admin.scheduler_jobs.index"
+    "",
+    response_model=DataResponse[list[SchedulerJobResponse]],
+    name="api.admin.scheduler_jobs.index",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_jobs(
     request: Request, principal: ApiAdmin
-) -> list[SchedulerJobResponse]:
+) -> DataResponse[list[SchedulerJobResponse]]:
     """Every scheduled job, with its schedule and run statistics."""
-    return await AdminSchedulerCoreService.list_jobs()
+    return DataResponse(data=await AdminSchedulerCoreService.list_jobs())
 
 
 @router.get(
     "/{job_key}",
-    response_model=SchedulerJobResponse,
+    response_model=DataResponse[SchedulerJobResponse],
     name="api.admin.scheduler_jobs.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_get_job(
     request: Request, job_key: str, principal: ApiAdmin
-) -> SchedulerJobResponse:
-    return await AdminSchedulerCoreService.get_job(job_key)
+) -> DataResponse[SchedulerJobResponse]:
+    return DataResponse(data=await AdminSchedulerCoreService.get_job(job_key))
 
 
 @router.get(
     "/{job_key}/history",
-    response_model=list[SchedulerExecutionResponse],
+    response_model=DataResponse[list[SchedulerExecutionResponse]],
     name="api.admin.scheduler_jobs.history",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -64,59 +67,63 @@ async def admin_get_job_history(
     job_key: str,
     principal: ApiAdmin,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> list[SchedulerExecutionResponse]:
+) -> DataResponse[list[SchedulerExecutionResponse]]:
     """The job's newest runs, newest first."""
-    return await AdminSchedulerCoreService.get_history(job_key, limit)
+    return DataResponse(
+        data=await AdminSchedulerCoreService.get_history(job_key, limit)
+    )
 
 
 @router.post(
     "/{job_key}/enable",
-    response_model=SchedulerJobResponse,
+    response_model=DataResponse[SchedulerJobResponse],
     name="api.admin.scheduler_jobs.enable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_enable_job(
     request: Request, job_key: str, principal: ApiAdmin
-) -> SchedulerJobResponse:
+) -> DataResponse[SchedulerJobResponse]:
     """Turn the job on; it is scheduled from now."""
-    return await AdminSchedulerCoreService.set_enabled(job_key, True)
+    return DataResponse(data=await AdminSchedulerCoreService.set_enabled(job_key, True))
 
 
 @router.post(
     "/{job_key}/disable",
-    response_model=SchedulerJobResponse,
+    response_model=DataResponse[SchedulerJobResponse],
     name="api.admin.scheduler_jobs.disable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_disable_job(
     request: Request, job_key: str, principal: ApiAdmin
-) -> SchedulerJobResponse:
+) -> DataResponse[SchedulerJobResponse]:
     """Turn the job off; it runs again only when turned on or run by hand."""
-    return await AdminSchedulerCoreService.set_enabled(job_key, False)
+    return DataResponse(
+        data=await AdminSchedulerCoreService.set_enabled(job_key, False)
+    )
 
 
 @router.post(
     "/{job_key}/run",
-    response_model=SchedulerRunResult,
+    response_model=DataResponse[SchedulerRunResult],
     name="api.admin.scheduler_jobs.run",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_run_job(
     request: Request, job_key: str, principal: ApiAdmin
-) -> SchedulerRunResult:
+) -> DataResponse[SchedulerRunResult]:
     """Run the job now and answer when it ends; a failed run is a `200` whose
     `status` is `failed`, with its `error`."""
-    return await AdminSchedulerCoreService.run_job(job_key)
+    return DataResponse(data=await AdminSchedulerCoreService.run_job(job_key))
 
 
 @router.post(
     "/{job_key}/reset",
-    response_model=SchedulerJobResponse,
+    response_model=DataResponse[SchedulerJobResponse],
     name="api.admin.scheduler_jobs.reset",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_reset_job(
     request: Request, job_key: str, principal: ApiAdmin
-) -> SchedulerJobResponse:
+) -> DataResponse[SchedulerJobResponse]:
     """Clear the job's retry count and failures, and turn it back on."""
-    return await AdminSchedulerCoreService.reset_job(job_key)
+    return DataResponse(data=await AdminSchedulerCoreService.reset_job(job_key))

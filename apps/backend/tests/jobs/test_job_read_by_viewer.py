@@ -24,6 +24,7 @@ from app.models.job_model import Job
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -145,8 +146,8 @@ async def test_the_admin_api_masks_a_job_for_a_viewer(
     page = await client.get(JOBS, headers=viewer)
 
     assert one.status_code == 200 and page.status_code == 200
-    assert one.json()["id"] == str(job_id)
-    assert [job["id"] for job in page.json()["items"]] == [str(job_id)]
+    assert api_body(one)["id"] == str(job_id)
+    assert [job["id"] for job in api_body(page)["items"]] == [str(job_id)]
     assert SECRET not in one.text
     assert SECRET not in page.text
 
@@ -156,9 +157,9 @@ async def test_a_viewer_keeps_the_shape_and_figures_of_a_scan(
 ) -> None:
     job_id = await _scan(db)
 
-    body = (
+    body = api_body(
         await client.get(f"{JOBS}/{job_id}", headers=await _token(db, "viewer"))
-    ).json()
+    )
 
     host = body["result"]["discovered_hosts"][0]
     assert host["ip"] == "192.168.7.11"

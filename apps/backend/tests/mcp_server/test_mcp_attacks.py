@@ -23,6 +23,7 @@ from app.models.check_model import Check
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
@@ -92,7 +93,7 @@ def _headers(token: str) -> dict[str, str]:
 
 
 def _result(response: httpx.Response) -> dict[str, Any]:
-    body = response.json()
+    body = api_body(response)
     assert "result" in body, body
     result: dict[str, Any] = body["result"]
     return result

@@ -19,6 +19,7 @@ from app.main import app
 from app.models.registration_key_model import RegistrationKey
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
@@ -56,7 +57,7 @@ async def _as(
 async def _create(client: AsyncClient, admin: dict[str, str], name: str) -> dict:
     resp = await client.post(KEYS, json={"name": name}, headers=admin)
     assert resp.status_code == 201, resp.text
-    return resp.json()
+    return api_body(resp)
 
 
 @pytest.mark.parametrize("role", ["viewer", "editor"])
@@ -86,7 +87,7 @@ async def test_only_an_admin_reaches_registration_keys(
     )
 
     assert resp.status_code == 403, resp.text
-    after = (await client.get(f"{KEYS}/{key['id']}", headers=admin)).json()
+    after = api_body(await client.get(f"{KEYS}/{key['id']}", headers=admin))
     assert after["status"] == "active"
 
 
@@ -107,7 +108,7 @@ async def test_a_key_is_shown_once_and_only_its_hash_stored(
     read = await client.get(f"{KEYS}/{created['id']}", headers=admin)
     listed = await client.get(KEYS, headers=admin)
     assert plaintext not in read.text and plaintext not in listed.text
-    assert "key" not in read.json() and "key_hash" not in read.json()
+    assert "key" not in api_body(read) and "key_hash" not in api_body(read)
     stored = await db.scalar(
         select(RegistrationKey.key_hash).where(RegistrationKey.id == created["id"])
     )
@@ -149,11 +150,11 @@ async def test_a_revoked_key_registers_nothing_and_stays_as_revoked(
     )
 
     assert revoked.status_code == 200, revoked.text
-    body = revoked.json()
+    body = api_body(revoked)
     assert (body["status"], body["revoked_reason"]) == ("revoked", "leaked")
     assert body["revoked_by"].startswith("sec-")
     assert again.status_code == 422, again.text
-    kept = (await client.get(f"{KEYS}/{created['id']}", headers=admin)).json()
+    kept = api_body(await client.get(f"{KEYS}/{created['id']}", headers=admin))
     assert (kept["revoked_reason"], kept["revoked_at"]) == (
         "leaked",
         body["revoked_at"],
@@ -174,8 +175,8 @@ async def test_the_list_leaves_revoked_keys_out_unless_asked(
         KEYS, params={"per_page": 200, "include_revoked": True}, headers=admin
     )
 
-    active_ids = {k["id"] for k in active.json()["items"]}
-    every_ids = {k["id"] for k in every.json()["items"]}
+    active_ids = {k["id"] for k in api_body(active)["items"]}
+    every_ids = {k["id"] for k in api_body(every)["items"]}
     assert live["id"] in active_ids and gone["id"] not in active_ids
     assert {live["id"], gone["id"]} <= every_ids
 
@@ -243,7 +244,7 @@ async def test_a_description_may_span_lines(
     )
 
     assert resp.status_code == 201, resp.text
-    assert resp.json()["description"] == "one\ntwo\tthree"
+    assert api_body(resp)["description"] == "one\ntwo\tthree"
 
 
 async def test_a_revoke_reason_with_a_nul_is_refused(
@@ -257,5 +258,5 @@ async def test_a_revoke_reason_with_a_nul_is_refused(
     )
 
     assert resp.status_code == 422, resp.text
-    kept = (await client.get(f"{KEYS}/{created['id']}", headers=admin)).json()
+    kept = api_body(await client.get(f"{KEYS}/{created['id']}", headers=admin))
     assert kept["status"] == "active"

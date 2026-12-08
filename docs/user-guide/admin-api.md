@@ -65,15 +65,25 @@ curl -H "Authorization: Bearer lsw_..." https://luxswirl.example.com/api/v1/admi
 
 ```json
 {
-  "user_id": "3f6c…",
-  "username": "alice",
-  "role": "editor",
-  "token_id": "9b21…",
-  "token_name": "ci",
-  "token_expires_at": "2027-01-24T10:00:00Z",
-  "token_scopes": ["*:read"]
+  "data": {
+    "user_id": "3f6c…",
+    "username": "alice",
+    "role": "editor",
+    "token_id": "9b21…",
+    "token_name": "ci",
+    "token_expires_at": "2027-01-24T10:00:00Z",
+    "token_scopes": ["*:read"]
+  }
 }
 ```
+
+Every success body is that envelope: the answer is under `data`, whatever the route returns (an object, a page, a job). A `204` has no body. Every error, at every status, is one shape:
+
+```json
+{"error": "VALIDATION_ERROR", "message": "Request validation failed", "errors": [{"loc": "body.interval_seconds", "type": "greater_than_equal"}], "request_id": null}
+```
+
+`error` is a stable code (`VALIDATION_ERROR`, `NOT_FOUND`, `UNAUTHORIZED`, `TOO_MANY_REQUESTS`, `INTERNAL_ERROR`, …), `message` is for a person, and `errors` names each refused field by its path and kind, never the value sent. An error the service raises for a reason of its own (a check that is busy, a name already taken) may add a `detail` beside them. The API's OpenAPI document publishes both shapes; the repository commits it as `apps/backend/openapi.json`.
 
 | Method | Path                         | Role | Returns                                                     |
 | ------ | ---------------------------- | ---- | ----------------------------------------------------------- |
@@ -105,10 +115,10 @@ Every check the API returns carries its health, as the status dashboard shows it
 - `latest_latency_ms` is that result's latency, null when it is `unknown`.
 - `success_rate_24h` is the percentage of the last 24 hours' results that succeeded, null with none.
 
-The list answers with the page envelope every admin-API list uses:
+The list answers with the page every admin-API list uses, under `data`:
 
 ```json
-{"items": [...], "total": 120, "page": 1, "per_page": 50, "total_pages": 3, "has_next": true}
+{"data": {"items": [...], "total": 120, "page": 1, "per_page": 50, "total_pages": 3, "has_next": true}}
 ```
 
 Walk the pages with `page` until `has_next` is false.

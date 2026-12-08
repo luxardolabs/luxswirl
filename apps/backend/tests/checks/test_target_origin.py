@@ -25,6 +25,7 @@ from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -292,9 +293,9 @@ async def test_the_admin_api_shows_a_viewer_the_origin_and_an_editor_the_path(
     editor = await stack["api"].get(url, headers=stack["token"]["editor"])
 
     assert viewer.status_code == editor.status_code == 200
-    assert viewer.json()["target"] == "https://api.example.com"
+    assert api_body(viewer)["target"] == "https://api.example.com"
     assert SECRET.casefold() not in viewer.text.casefold()
-    assert "/v1/health" in editor.json()["target"]
+    assert "/v1/health" in api_body(editor)["target"]
 
 
 @pytest.mark.parametrize("page", ["/dashboard", "/check/{id}"])
@@ -318,7 +319,7 @@ async def test_a_viewers_search_finds_nothing_by_what_is_hidden(stack: dict) -> 
             headers=stack["token"]["viewer"],
         )
         assert listed.status_code == 200
-        assert listed.json()["items"] == [], part
+        assert api_body(listed)["items"] == [], part
         page = await stack["web"]["viewer"].get("/dashboard", params={"search": part})
         assert "the-check" not in page.text, part
 
@@ -327,7 +328,7 @@ async def test_a_viewers_search_finds_nothing_by_what_is_hidden(stack: dict) -> 
         params={"search": "api.example"},
         headers=stack["token"]["viewer"],
     )
-    assert [c["display_name"] for c in by_host.json()["items"]] == ["the-check"]
+    assert [c["display_name"] for c in api_body(by_host)["items"]] == ["the-check"]
 
 
 async def test_an_editors_admin_api_search_still_finds_the_path(stack: dict) -> None:
@@ -336,7 +337,7 @@ async def test_an_editors_admin_api_search_still_finds_the_path(stack: dict) -> 
         params={"search": "health"},
         headers=stack["token"]["editor"],
     )
-    assert [c["display_name"] for c in listed.json()["items"]] == ["the-check"]
+    assert [c["display_name"] for c in api_body(listed)["items"]] == ["the-check"]
 
 
 async def test_the_metrics_label_is_the_origin(stack: dict) -> None:

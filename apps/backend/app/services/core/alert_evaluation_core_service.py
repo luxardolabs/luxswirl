@@ -729,10 +729,7 @@ class AlertEvaluationCoreService:
             live provider).
         """
         mappings = await AlertCRUD.list_active_notif_mappings_for_alert(db, alert_id)
-        provider_ids = [
-            mapping.notification_provider.id
-            for mapping in mappings
-        ]
+        provider_ids = [mapping.notification_provider.id for mapping in mappings]
         if not provider_ids:
             return 0
         rows = await NotificationCoreService.queue_notifications(
@@ -783,10 +780,7 @@ class AlertEvaluationCoreService:
             alert, check_result, view=view
         )
         mappings = await AlertCRUD.list_active_notif_mappings_for_alert(db, alert.id)
-        providers = [
-            mapping.notification_provider.id
-            for mapping in mappings
-        ]
+        providers = [mapping.notification_provider.id for mapping in mappings]
         # With no provider to record it against, the outage's own row's: the
         # end is recorded whether or not anyone could have been told.
         now = utc_now()

@@ -33,6 +33,7 @@ from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
@@ -350,7 +351,7 @@ async def test_mcp_update_check_pointing_at_parent_beside_import(
             )
 
         r, waited = await _run_job_beside(call)
-    body = r.json()
+    body = api_body(r)
     outcome = (r.status_code, waited, str(body)[:300])
     assert body["result"]["isError"] is False, outcome
     assert waited < 2, outcome
@@ -428,7 +429,7 @@ async def test_guard_busy_end_to_end_mcp(worker_db, monkeypatch):
             )
 
         r, waited = await _run_job_beside(call)
-    body = r.json()
+    body = api_body(r)
     stored = await _stored(worker_db, other)
     outcome = (r.status_code, waited, str(body)[:300])
     assert body["result"]["isError"] is True, outcome

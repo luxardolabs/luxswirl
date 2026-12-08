@@ -30,6 +30,7 @@ from app.models.enum_model import CheckHealthStatus
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.views.status_view_service import StatusViewService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_alert, make_check
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -81,7 +82,7 @@ async def _post(
         headers={"Authorization": f"Bearer {key}"},
     )
     assert resp.status_code == 202, resp.text
-    body: dict[str, Any] = resp.json()
+    body: dict[str, Any] = api_body(resp)
     return body
 
 

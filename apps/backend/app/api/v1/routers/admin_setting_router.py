@@ -21,6 +21,7 @@ from app.schemas.admin_setting_schema import (
     AdminSettingValue,
     MetricsToken,
 )
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.admin_setting_core_service import AdminSettingCoreService
 
 router = APIRouter(
@@ -33,21 +34,23 @@ router = APIRouter(
 LIMIT = settings.security.admin_api_rate_limit
 
 
-@router.get("", response_model=list[AdminSetting], name="api.admin.settings.index")
+@router.get(
+    "", response_model=DataResponse[list[AdminSetting]], name="api.admin.settings.index"
+)
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_settings(
     request: Request,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     category: SettingCategoryFilter = None,
-) -> list[AdminSetting]:
+) -> DataResponse[list[AdminSetting]]:
     """Every setting by key, or one `category`'s."""
-    return await AdminSettingCoreService.list_settings(db, category)
+    return DataResponse(data=await AdminSettingCoreService.list_settings(db, category))
 
 
 @router.post(
     "/metrics-token",
-    response_model=MetricsToken,
+    response_model=DataResponse[MetricsToken],
     status_code=status.HTTP_201_CREATED,
     name="api.admin.metrics_token.create",
 )
@@ -56,24 +59,30 @@ async def admin_generate_metrics_token(
     request: Request,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> MetricsToken:
+) -> DataResponse[MetricsToken]:
     """A new bearer token for `/metrics`, in this answer and nowhere again; the
     old one stops working now."""
-    return await AdminSettingCoreService.generate_metrics_token(db)
+    return DataResponse(data=await AdminSettingCoreService.generate_metrics_token(db))
 
 
-@router.get("/{key}", response_model=AdminSetting, name="api.admin.settings.show")
+@router.get(
+    "/{key}", response_model=DataResponse[AdminSetting], name="api.admin.settings.show"
+)
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_get_setting(
     request: Request,
     key: str,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminSetting:
-    return await AdminSettingCoreService.get_setting(db, key)
+) -> DataResponse[AdminSetting]:
+    return DataResponse(data=await AdminSettingCoreService.get_setting(db, key))
 
 
-@router.put("/{key}", response_model=AdminSetting, name="api.admin.settings.update")
+@router.put(
+    "/{key}",
+    response_model=DataResponse[AdminSetting],
+    name="api.admin.settings.update",
+)
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_set_setting(
     request: Request,
@@ -81,13 +90,15 @@ async def admin_set_setting(
     data: AdminSettingValue,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminSetting:
+) -> DataResponse[AdminSetting]:
     """Set the value; it must be of the setting's type and meet its rules."""
-    return await AdminSettingCoreService.set_setting(db, key, data)
+    return DataResponse(data=await AdminSettingCoreService.set_setting(db, key, data))
 
 
 @router.post(
-    "/{key}/reset", response_model=AdminSetting, name="api.admin.settings.reset"
+    "/{key}/reset",
+    response_model=DataResponse[AdminSetting],
+    name="api.admin.settings.reset",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_reset_setting(
@@ -95,6 +106,6 @@ async def admin_reset_setting(
     key: str,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminSetting:
+) -> DataResponse[AdminSetting]:
     """Set the value back to its default."""
-    return await AdminSettingCoreService.reset_setting(db, key)
+    return DataResponse(data=await AdminSettingCoreService.reset_setting(db, key))

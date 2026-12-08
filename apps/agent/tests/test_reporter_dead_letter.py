@@ -222,7 +222,7 @@ async def test_replay_dead_letters_the_refused_batch_and_drains_the_rest(
         if any(c["check_id"] == "bad" for c in checks):
             return _app_response(422, "VALIDATION_ERROR", "bad value")
         received.extend(c["check_id"] for c in checks)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     reporter = await _reporter(tmp_path, handler)
     for name in ("good-1", "bad", "good-2", "good-3"):
@@ -291,7 +291,7 @@ async def test_the_heartbeat_carries_dead_letter_count() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         sender.stop()
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     http_client._server_client = httpx.AsyncClient(
         transport=httpx.MockTransport(handler)
@@ -403,7 +403,7 @@ def _size_limited(limit: int, received: list[str]) -> Handler:
         if len(request.content) > limit:
             return httpx.Response(413, text=_HTML_413)
         received.extend(c["check_id"] for c in json.loads(request.content)["checks"])
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     return handler
 
@@ -471,7 +471,7 @@ async def test_a_transient_failure_mid_split_stores_only_what_was_not_sent(
         if any(c["check_id"] == "c6" for c in checks):
             return httpx.Response(503, text="down")
         received.extend(c["check_id"] for c in checks)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     reporter = await _reporter(tmp_path, handler)
     batch = [_sized(f"c{i}") for i in range(8)]
@@ -522,7 +522,7 @@ async def test_a_single_result_the_route_refuses_never_blocks_the_rows_behind_it
         if any(c["check_id"] == "huge" for c in checks):
             return httpx.Response(413, text=_HTML_413)
         received.extend(c["check_id"] for c in checks)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     reporter = await _reporter(tmp_path, handler)
     for name in ("huge", "next-1", "next-2"):
@@ -554,7 +554,7 @@ def _refuses(name: str, received: list[str]) -> Handler:
         if any(c["check_id"] == name for c in checks):
             return httpx.Response(413, text=_HTML_413)
         received.extend(c["check_id"] for c in checks)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     return handler
 
@@ -602,7 +602,7 @@ def _count_limit_then_503(limit: int, bad: str, received: list[str]) -> Handler:
         if any(c["check_id"] == bad for c in checks):
             return httpx.Response(503, text="down")
         received.extend(c["check_id"] for c in checks)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     return handler
 
@@ -639,7 +639,7 @@ async def test_a_replay_split_rewrites_its_row_so_nothing_else_is_pruned(
         if "r3" in ids:
             return httpx.Response(503, text="down")
         received.extend(ids)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     reporter = await _reporter(
         tmp_path, handler, report_max_stored_batches=2, report_batch_size=8
@@ -674,7 +674,7 @@ def _refuses_any(names: set[str], received: list[str]) -> Handler:
         if any(c["check_id"] in names for c in checks):
             return httpx.Response(413, text=_HTML_413)
         received.extend(c["check_id"] for c in checks)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     return handler
 
@@ -706,7 +706,7 @@ async def test_results_a_transient_failure_stopped_are_tried_before_refused_ones
         if "t" in ids and down["t"]:
             return httpx.Response(503, text="down")
         received.extend(ids)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     reporter = await _reporter(tmp_path, handler)
     batch = ["h1", "c0", "h2", "c1", "t", "c2", "c3", "c4"]
@@ -728,7 +728,7 @@ async def test_a_part_dead_lettered_in_a_replay_split_keeps_its_created_at(
             return httpx.Response(413, text=_HTML_413)
         if any(c["check_id"] == "bad" for c in checks):
             return _app_response(422, "VALIDATION_ERROR")
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     reporter = await _reporter(tmp_path, handler)
     stored_at = time.time() - 3600

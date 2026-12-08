@@ -46,7 +46,7 @@ def _processor(handler) -> tuple[JobProcessor, list[str]]:
 
 async def test_the_start_notice_goes_before_the_job_runs() -> None:
     _Recorded.calls = []
-    processor, seen = _processor(lambda r: httpx.Response(200, json={}))
+    processor, seen = _processor(lambda r: httpx.Response(200, json={"data": {}}))
 
     await processor._execute_job({"job_id": _JOB_ID, "job_type": "recorded"})
 
@@ -66,7 +66,7 @@ async def test_a_failed_start_notice_still_runs_the_job(answer: str) -> None:
             if answer == "unreachable":
                 raise httpx.ConnectError("down", request=request)
             return httpx.Response(500)
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     processor, seen = _processor(handler)
 
@@ -79,7 +79,7 @@ async def test_a_failed_start_notice_still_runs_the_job(answer: str) -> None:
 
 async def test_an_unknown_job_type_sends_no_start_notice() -> None:
     _Recorded.calls = []
-    processor, seen = _processor(lambda r: httpx.Response(200, json={}))
+    processor, seen = _processor(lambda r: httpx.Response(200, json={"data": {}}))
 
     await processor._execute_job({"job_id": _JOB_ID, "job_type": "nope"})
 

@@ -58,8 +58,12 @@ python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().
 Bring up the server first (database + server). The agent is started later, once you have a registration key.
 
 ```bash
-docker compose up -d timescaledb luxswirl_server
+docker compose up -d timescaledb
+docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose up -d luxswirl_server
 ```
+
+The `run` applies the database migrations once, in a one-off container of the server image; run it again after every upgrade, before `up`. The server's own start never migrates.
 
 > The agent service requires a `LUXSWIRL_AUTH_KEY` and will refuse to start without one — you generate that key from the server UI in Step 4. A plain `docker compose up -d` would fail on the agent until then.
 
@@ -82,7 +86,7 @@ make build      # builds luxswirl-backend + luxswirl-agent locally (bare names, 
 
 - Starts TimescaleDB (PostgreSQL/TimescaleDB) — internal only
 - Starts LuxSwirl Server (API + web UI), exposed via nginx on port 9000
-- The server auto-runs `alembic upgrade head` on boot, then launches `uvicorn app.main:app`
+- The one-off `run` applies the migrations (`alembic upgrade head`); the server then starts alone
 - Creates a persistent volume for database storage
 
 **Verify services are running**:

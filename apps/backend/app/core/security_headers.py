@@ -105,6 +105,12 @@ def add_security_headers(path: str, response: Response) -> Response:
     return response
 
 
+def apply_security_headers(request: Request, response: Response) -> None:
+    """`add_security_headers` as the exception handler's writer: the answers it
+    builds (a 500 among them) are sent outside this module's middleware."""
+    add_security_headers(request.url.path, response)
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Add the security headers (`add_security_headers`) to every response."""
 

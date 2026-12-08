@@ -1,0 +1,4 @@
+{#- The HTMX swap the exception handler (app/web/exception_handlers.py) renders for
+    a 500 unexpected error, marked HX-Error-Swap. #}
+{% from 'macros/cards.html' import error_card %}
+{{ error_card("An unexpected error occurred. It has been logged.") }}

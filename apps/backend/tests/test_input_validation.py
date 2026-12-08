@@ -38,6 +38,7 @@ from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from app.web.template_filters import format_datetime
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel, ValidationError, model_validator
@@ -255,7 +256,7 @@ async def test_registration_with_a_newline_in_the_hostname_is_refused(
     )
 
     assert resp.status_code == 422, resp.text
-    assert resp.json()["error"] == "VALIDATION_ERROR"
+    assert api_body(resp)["error"] == "VALIDATION_ERROR"
     assert len((await db.execute(select(Agent.id))).all()) == before
 
 
@@ -303,7 +304,7 @@ async def test_a_refused_heartbeat_names_each_error_once(
     )
 
     assert resp.status_code == 422, resp.text
-    locs = [tuple(e["loc"]) for e in resp.json()["detail"]]
+    locs = [tuple(e["loc"]) for e in api_body(resp)["detail"]]
     assert len(locs) == len(set(locs)) == 1, locs
 
 
@@ -524,7 +525,7 @@ async def test_registration_with_an_empty_ip_address_stores_it_unset(
     )
 
     assert resp.status_code == 201, resp.text
-    stored = await db.get(Agent, UUID(resp.json()["agent_id"]))
+    stored = await db.get(Agent, UUID(api_body(resp)["agent_id"]))
     assert stored is not None and stored.ip_address is None
 
 

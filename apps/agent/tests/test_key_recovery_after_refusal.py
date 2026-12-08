@@ -67,15 +67,23 @@ class Server:
         if request.url.path == HEARTBEAT:
             if self.current_key and auth == f"Bearer {self.current_key}":
                 return httpx.Response(
-                    200, json={"approval_status": "active", "agent_key_accepted": True}
+                    200,
+                    json={
+                        "data": {
+                            "approval_status": "active",
+                            "agent_key_accepted": True,
+                        }
+                    },
                 )
             if secret == SECRET:
                 return httpx.Response(
                     200,
                     json={
-                        "approval_status": "active",
-                        "agent_key_accepted": False,
-                        "message": "Agent approved - retrieve your agent-specific key",
+                        "data": {
+                            "approval_status": "active",
+                            "agent_key_accepted": False,
+                            "message": "Agent approved - retrieve your agent-specific key",
+                        }
                     },
                 )
             # The real server marks every refusal it sends an agent.
@@ -101,12 +109,14 @@ class Server:
                     headers={REFUSAL_HEADER: RECOVERY_SECRET_REFUSED},
                 )
             self.current_key = NEW_KEY
-            return httpx.Response(200, json={"api_key": NEW_KEY, "message": "ok"})
+            return httpx.Response(
+                200, json={"data": {"api_key": NEW_KEY, "message": "ok"}}
+            )
         if request.url.path == "/api/v1/agent/checks":
             # The real server refuses a key it does not take with 401, never
             # 404 (which the agent reads as "this agent is gone").
             if self.current_key and auth == f"Bearer {self.current_key}":
-                return httpx.Response(200, json={"checks": []})
+                return httpx.Response(200, json={"data": {"checks": []}})
             return httpx.Response(
                 401,
                 json={"detail": "Invalid agent key"},

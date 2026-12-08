@@ -18,6 +18,7 @@ from app.core.datetime_utils import utc_now
 from app.db.db_wait import Readiness
 from app.main import app
 from app.services.core.agent_core_service import AgentCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check
 from httpx import ASGITransport, AsyncClient
 
@@ -91,7 +92,7 @@ class TestHealthRoutes:
     async def test_health_returns_ok(self, client):
         resp = await client.get("/health")
         assert resp.status_code == 200
-        body = resp.json()
+        body = api_body(resp)
         assert "status" in body
 
     async def test_health_names_the_build_commit(self, client, monkeypatch):
@@ -99,7 +100,7 @@ class TestHealthRoutes:
         commit in /health; without it every dev deploy's smoke fails."""
         monkeypatch.setattr(settings, "build_commit", "abc1234")
         resp = await client.get("/health")
-        assert resp.json()["commit"] == "abc1234"
+        assert api_body(resp)["commit"] == "abc1234"
 
     async def test_ready_answers_when_the_database_does(self, client, monkeypatch):
         """The container healthcheck probes /health/ready: 200 naming the build
@@ -107,7 +108,7 @@ class TestHealthRoutes:
         monkeypatch.setattr(settings, "build_commit", "abc1234")
         resp = await client.get(app.url_path_for("health.ready"))
         assert resp.status_code == 200
-        assert resp.json() == {"status": "ready", "commit": "abc1234"}
+        assert api_body(resp) == {"status": "ready", "commit": "abc1234"}
 
     async def test_ready_is_503_while_the_database_does_not_answer(
         self, client, monkeypatch

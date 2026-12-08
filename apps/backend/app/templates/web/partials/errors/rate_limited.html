@@ -1,0 +1,4 @@
+{#- The HTMX swap the exception handler (app/web/exception_handlers.py) renders for
+    a 429 rate-limited request, marked HX-Error-Swap. #}
+{% from 'macros/cards.html' import error_card %}
+{{ error_card("Too many requests: please wait a moment, then try again") }}

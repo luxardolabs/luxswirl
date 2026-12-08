@@ -26,6 +26,7 @@ from app.models.job_model import Job
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport
 from limits import RateLimitItemPerMinute
@@ -92,7 +93,7 @@ def _headers(token: str) -> dict[str, str]:
 
 
 def _result(response: httpx.Response) -> dict[str, Any]:
-    body = response.json()
+    body = api_body(response)
     assert "result" in body, body
     result: dict[str, Any] = body["result"]
     return result
@@ -148,7 +149,7 @@ async def test_an_unknown_or_revoked_token_is_refused_alike(db: AsyncSession) ->
             "/mcp/", headers=_headers(token), json=_rpc("tools/list")
         )
     assert unknown.status_code == revoked.status_code == 401
-    assert unknown.json() == revoked.json()
+    assert api_body(unknown) == api_body(revoked)
     assert "invalid_token" in revoked.headers["www-authenticate"]
 
 

@@ -15,6 +15,7 @@ from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
 from app.schemas.base_schema import ErrorResponse
 from app.schemas.check_schema import CheckListResponse
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.shared.logger import get_logger
 
@@ -27,7 +28,7 @@ logger = get_logger("luxswirl.api.checks")
 
 @router.get(
     "/checks",
-    response_model=CheckListResponse,
+    response_model=DataResponse[CheckListResponse],
     summary="List checks for an agent",
     description="Get all checks configured for a specific agent",
     responses={
@@ -38,7 +39,7 @@ logger = get_logger("luxswirl.api.checks")
 async def list_checks(
     agent: AuthenticatedAgentId,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> CheckListResponse:
+) -> DataResponse[CheckListResponse]:
     """
     List all checks for an agent.
 
@@ -50,6 +51,8 @@ async def list_checks(
     The agent authenticates with its own key and must be approved
     (`AuthenticatedAgentId`).
     """
-    return await CheckApiCoreService.check_list_for_agent(
-        db, agent.agent_id, verified_key_hash=agent.key_hash
+    return DataResponse(
+        data=await CheckApiCoreService.check_list_for_agent(
+            db, agent.agent_id, verified_key_hash=agent.key_hash
+        )
     )

@@ -24,6 +24,7 @@ from app.models.maintenance_job_model import MaintenanceJob
 from app.models.user_model import User
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
@@ -108,9 +109,9 @@ async def test_the_list_is_a_page_that_leaves_archived_agents_out(
     )
 
     assert first.status_code == 200, first.text
-    body = first.json()
+    body = api_body(first)
     assert (body["total"], body["has_next"], len(body["items"])) == (3, True, 2)
-    assert {a["id"] for a in archived.json()["items"]} == {str(gone.id)}
+    assert {a["id"] for a in api_body(archived)["items"]} == {str(gone.id)}
     assert str(live[0].id) not in archived.text
 
 
@@ -124,9 +125,9 @@ async def test_an_agent_reads_without_its_key_hash(
     resp = await client.get(f"{AGENTS}/{agent.id}", headers=viewer)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["has_api_key"] is True
+    assert api_body(resp)["has_api_key"] is True
     assert key_hash not in resp.text
-    assert "api_key_hash" not in resp.json()
+    assert "api_key_hash" not in api_body(resp)
 
 
 async def test_an_unknown_agent_is_404(db: AsyncSession, client: AsyncClient) -> None:
@@ -188,7 +189,7 @@ async def test_an_editor_renames_and_reconfigures_an_agent(
     )
 
     assert resp.status_code == 200, resp.text
-    body = resp.json()
+    body = api_body(resp)
     assert (body["agent_name"], body["tags"], body["heartbeat_interval"]) == (
         "edge-01",
         ["edge"],
@@ -243,7 +244,7 @@ async def test_the_documented_update_example_is_accepted(
 ) -> None:
     editor = await _as(db, "editor")
     agent = await _agent(db)
-    doc = (await client.get("/api/v1/admin/openapi.json", headers=editor)).json()
+    doc = api_body(await client.get("/api/v1/admin/openapi.json", headers=editor))
     example = doc["components"]["schemas"]["AdminAgentUpdate"]["example"]
 
     resp = await client.patch(f"{AGENTS}/{agent.id}", json=example, headers=editor)
@@ -302,7 +303,7 @@ async def test_an_agent_walks_its_lifecycle(
     for action, body, expected in steps:
         resp = await client.post(f"{url}/{action}", json=body, headers=editor)
         assert resp.status_code == 200, (action, resp.text)
-        assert resp.json()["approval_status"] == expected, action
+        assert api_body(resp)["approval_status"] == expected, action
 
 
 async def test_a_reason_is_kept_with_the_status(
@@ -315,7 +316,7 @@ async def test_a_reason_is_kept_with_the_status(
         f"{AGENTS}/{agent.id}/reject", json={"reason": "unknown host"}, headers=editor
     )
 
-    assert resp.json()["status_reason"] == "unknown host"
+    assert api_body(resp)["status_reason"] == "unknown host"
 
 
 @pytest.mark.parametrize(
@@ -347,7 +348,7 @@ async def test_approval_hands_out_no_key(db: AsyncSession, client: AsyncClient) 
     resp = await client.post(f"{AGENTS}/{agent.id}/approve", headers=editor)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["has_api_key"] is True
+    assert api_body(resp)["has_api_key"] is True
     assert "luxswirl_ak_" not in resp.text
 
 
@@ -378,10 +379,10 @@ async def test_a_key_is_shown_once_and_only_its_hash_kept(
     rotated = await client.post(f"{AGENTS}/{agent_id}/key/regenerate", headers=editor)
 
     assert first.status_code == 201, first.text
-    key = first.json()["api_key"]
+    key = api_body(first)["api_key"]
     assert key.startswith("luxswirl_ak_")
     assert again.status_code == 400, again.text
-    new_key = rotated.json()["api_key"]
+    new_key = api_body(rotated)["api_key"]
     assert new_key != key
     db.expire_all()
     stored = await db.scalar(select(Agent.api_key_hash).where(Agent.id == agent_id))
@@ -399,7 +400,7 @@ async def test_a_revoked_key_is_cleared(db: AsyncSession, client: AsyncClient) -
 
     assert resp.status_code == 204
     after = await client.get(f"{AGENTS}/{agent.id}", headers=editor)
-    assert after.json()["has_api_key"] is False
+    assert api_body(after)["has_api_key"] is False
 
 
 # ── Delete runs as a job ─────────────────────────────────────────────────────
@@ -425,8 +426,8 @@ async def test_a_delete_queues_a_job_that_deletes_the_agent(
     queued = await client.delete(f"{AGENTS}/{agent_id}", headers=editor)
 
     assert queued.status_code == 202, queued.text
-    assert queued.json()["kind"] == "agent_delete"
-    job = await db.get(MaintenanceJob, UUID(queued.json()["id"]))
+    assert api_body(queued)["kind"] == "agent_delete"
+    job = await db.get(MaintenanceJob, UUID(api_body(queued)["id"]))
     await agent_delete.handle(db, job)
     assert await _agents_named(db, agent_id) == 0
 
@@ -455,7 +456,7 @@ async def test_a_delete_whose_owner_was_demoted_changes_nothing(
     queued = await client.delete(f"{AGENTS}/{agent_id}", headers=editor)
     await db.execute(update(User).where(User.id == owner_id).values(role="viewer"))
 
-    job = await db.get(MaintenanceJob, UUID(queued.json()["id"]))
+    job = await db.get(MaintenanceJob, UUID(api_body(queued)["id"]))
     with pytest.raises(Exception, match="no longer an active editor or admin"):
         await agent_delete.handle(db, job)
 

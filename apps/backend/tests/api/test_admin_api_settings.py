@@ -23,6 +23,7 @@ from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.timescale_core_service import TimescaleCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -138,12 +139,12 @@ async def test_settings_are_read_with_their_values_unwrapped(
     one = await client.get(f"{SETTINGS}/check.default_interval", headers=admin)
 
     assert listed.status_code == 200
-    keys = [s["key"] for s in listed.json()]
+    keys = [s["key"] for s in api_body(listed)]
     assert keys == sorted(keys) and "check.default_interval" in keys
-    assert {s["category"] for s in database.json()} == {"database"}
-    assert len(unfiltered.json()) == len(listed.json())
-    assert one.json()["value"] == 60 and one.json()["type"] == "int"
-    assert one.json()["validation"] == {"min": 10, "max": 86400}
+    assert {s["category"] for s in api_body(database)} == {"database"}
+    assert len(api_body(unfiltered)) == len(api_body(listed))
+    assert api_body(one)["value"] == 60 and api_body(one)["type"] == "int"
+    assert api_body(one)["validation"] == {"min": 10, "max": 86400}
 
 
 async def test_an_unknown_key_is_404(db: AsyncSession, client: AsyncClient) -> None:
@@ -169,7 +170,7 @@ async def test_a_value_of_the_setting_s_type_is_set(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["value"] == 120
+    assert api_body(resp)["value"] == 120
     assert await SettingsCoreService.get_setting(db, "check.default_interval") == 120
 
 
@@ -212,7 +213,7 @@ async def test_a_reset_restores_the_default(
     resp = await client.post(f"{SETTINGS}/check.default_interval/reset", headers=admin)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["value"] == 60
+    assert api_body(resp)["value"] == 60
 
 
 # ── What a setting governs ──────────────────────────────────────────────────
@@ -331,7 +332,7 @@ async def test_a_row_holding_a_bare_value_is_read(
     one = await client.get(f"{SETTINGS}/check.default_interval", headers=admin)
 
     assert listed.status_code == 200, listed.text
-    assert one.json()["value"] == 60 and one.json()["type"] == "int"
+    assert api_body(one)["value"] == 60 and api_body(one)["type"] == "int"
 
 
 async def test_a_row_with_no_type_tag_is_set_as_the_type_it_holds(
@@ -351,7 +352,7 @@ async def test_a_row_with_no_type_tag_is_set_as_the_type_it_holds(
         f"{SETTINGS}/check.default_http_method", json={"value": "POST"}, headers=admin
     )
 
-    assert read.json()["type"] == "string"
+    assert api_body(read)["type"] == "string"
     assert resp.status_code == 200, resp.text
     assert (
         await SettingsCoreService.get_setting(db, "check.default_http_method") == "POST"
@@ -369,13 +370,13 @@ async def test_the_metrics_token_is_generated_shown_once_and_read_masked(
     created = await client.post(f"{SETTINGS}/metrics-token", headers=admin)
 
     assert created.status_code == 201, created.text
-    token = created.json()["token"]
+    token = api_body(created)["token"]
     assert token.startswith("luxswirl_metrics_")
     assert await SettingsCoreService.get_setting(db, "metrics.bearer_token") == token
     read = await client.get(f"{SETTINGS}/metrics.bearer_token", headers=admin)
     listed = await client.get(SETTINGS, headers=admin)
     assert token not in read.text and token not in listed.text
-    assert read.json()["value"] == "********" and read.json()["generated"] is True
+    assert api_body(read)["value"] == "********" and api_body(read)["generated"] is True
     logged = " ".join(f"{r.getMessage()} {r.__dict__}" for r in app_logs)
     assert token not in logged
 
@@ -400,4 +401,4 @@ async def test_an_unset_metrics_token_reads_empty(
 
     read = await client.get(f"{SETTINGS}/metrics.bearer_token", headers=admin)
 
-    assert read.json()["value"] == ""
+    assert api_body(read)["value"] == ""

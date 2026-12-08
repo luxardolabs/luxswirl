@@ -30,6 +30,7 @@ from app.shared.agent_protocol import (
     REFUSAL_HEADER,
     REGISTRATION_KEY_REFUSED,
 )
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient
 from limits import parse
@@ -86,8 +87,8 @@ async def test_the_agent_key_is_accepted(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["approval_status"] == "active"
-    assert resp.json()["message"] is None
+    assert api_body(resp)["approval_status"] == "active"
+    assert api_body(resp)["message"] is None
 
 
 async def test_the_registration_key_is_accepted_but_told_to_recover(
@@ -102,8 +103,8 @@ async def test_the_registration_key_is_accepted_but_told_to_recover(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["jobs"] == []
-    assert "recover-key" in resp.json()["message"]
+    assert api_body(resp)["jobs"] == []
+    assert "recover-key" in api_body(resp)["message"]
 
 
 async def test_a_wrong_key_is_refused(
@@ -219,7 +220,7 @@ async def test_registration_key_cannot_rewrite_an_approved_agents_row(
     )
     assert after == before, f"registration-key heartbeat rewrote the row: {after}"
     assert resp.status_code == 200, resp.text
-    assert resp.json()["jobs"] == []
+    assert api_body(resp)["jobs"] == []
 
 
 async def test_registration_key_still_drives_an_agent_without_a_key(
@@ -238,7 +239,7 @@ async def test_registration_key_still_drives_an_agent_without_a_key(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["approval_status"] == "pending"
+    assert api_body(resp)["approval_status"] == "pending"
     await db.refresh(agent)
     assert agent.hostname == "after"
 
@@ -278,9 +279,9 @@ async def _registered_and_approved(
         headers={"Authorization": f"Bearer {registration_token}"},
     )
     assert resp.status_code == 201, resp.text
-    agent_id = UUID(resp.json()["agent_id"])
+    agent_id = UUID(api_body(resp)["agent_id"])
     _, key = await AgentCoreService.approve_agent(db, agent_id, actor_is_admin=True)
-    return agent_id, resp.json()["recovery_secret"], key
+    return agent_id, api_body(resp)["recovery_secret"], key
 
 
 async def test_the_response_says_the_agent_key_was_accepted(
@@ -297,7 +298,7 @@ async def test_the_response_says_the_agent_key_was_accepted(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["agent_key_accepted"] is True
+    assert api_body(resp)["agent_key_accepted"] is True
 
 
 async def test_a_regenerated_key_with_the_secret_is_told_its_key_was_not_accepted(
@@ -321,9 +322,9 @@ async def test_a_regenerated_key_with_the_secret_is_told_its_key_was_not_accepte
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["approval_status"] == "active"
-    assert resp.json()["agent_key_accepted"] is False
-    assert resp.json()["jobs"] == []
+    assert api_body(resp)["approval_status"] == "active"
+    assert api_body(resp)["agent_key_accepted"] is False
+    assert api_body(resp)["jobs"] == []
 
 
 async def test_a_revoke_voids_the_recovery_secret(
@@ -375,7 +376,7 @@ async def test_g5_after_a_revoke_a_captured_secret_recovers_no_key(
     )
 
     assert stolen.status_code == 401, stolen.text
-    assert "api_key" not in stolen.json()
+    assert "api_key" not in api_body(stolen)
     assert stolen.headers[REFUSAL_HEADER] == RECOVERY_SECRET_REFUSED
     agent = await db.get(Agent, agent_id)
     assert agent is not None
@@ -400,7 +401,7 @@ async def test_after_a_regenerate_the_secret_still_recovers_a_key(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["api_key"].startswith("luxswirl_ak_")
+    assert api_body(resp)["api_key"].startswith("luxswirl_ak_")
 
 
 # A refusal that is not of the secret carries no secret mark: a wrong key
@@ -445,8 +446,8 @@ async def _registered_pending(client: AsyncClient, token: str) -> str:
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 201, resp.text
-    assert resp.json()["recovery_secret"]
-    return str(resp.json()["agent_id"])
+    assert api_body(resp)["recovery_secret"]
+    return str(api_body(resp)["agent_id"])
 
 
 async def test_the_registration_key_alone_cannot_drive_an_agent_with_a_secret(

@@ -45,17 +45,19 @@ class Server:
             return httpx.Response(
                 201,
                 json={
-                    "agent_id": str(agent_id),
-                    "status": "pending",
-                    "message": "registered",
-                    "recovery_secret": SECRET,
+                    "data": {
+                        "agent_id": str(agent_id),
+                        "status": "pending",
+                        "message": "registered",
+                        "recovery_secret": SECRET,
+                    }
                 },
             )
         if request.url.path.endswith("/recover-key"):
             if request.headers.get("X-Agent-Recovery-Secret") != SECRET:
                 return httpx.Response(401, json={"detail": "no"})
             return httpx.Response(
-                200, json={"api_key": "luxswirl_ak_new", "message": "ok"}
+                200, json={"data": {"api_key": "luxswirl_ak_new", "message": "ok"}}
             )
         return httpx.Response(404)
 

@@ -15,7 +15,6 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 from sqlalchemy.sql import func
 
 
-
 def str_enum[EnumT: PyEnum](enum_cls: type[EnumT], length: int) -> Enum:
     """A VARCHAR column that stores a StrEnum's ``.value`` (not the member name)
     and reads it back as the enum.

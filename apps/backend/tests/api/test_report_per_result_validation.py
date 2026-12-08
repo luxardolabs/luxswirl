@@ -21,6 +21,7 @@ from app.core.rate_limit import limiter
 from app.main import app
 from app.models.check_result_model import CheckResult
 from app.services.core.agent_core_service import AgentCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -112,8 +113,8 @@ async def test_one_odd_result_does_not_refuse_the_whole_report(
         f"whole report refused {resp.status_code} for one result: the agent "
         "dead-letters every result in the batch"
     )
-    assert resp.json()["results_processed"] == 1
-    assert resp.json()["results_failed"] == 1
+    assert api_body(resp)["results_processed"] == 1
+    assert api_body(resp)["results_failed"] == 1
     assert await _stored(db, good_check.id) == 2
     assert await _stored(db, odd_check.id) == 0
 
@@ -140,7 +141,7 @@ async def test_a_garbage_envelope_is_still_refused(
     )
 
     assert resp.status_code == 422, resp.text
-    assert resp.json()["error"] == "VALIDATION_ERROR"
+    assert api_body(resp)["error"] == "VALIDATION_ERROR"
 
 
 async def test_more_results_than_the_cap_are_refused(

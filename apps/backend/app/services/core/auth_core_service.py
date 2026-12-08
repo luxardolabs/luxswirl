@@ -2,20 +2,15 @@
 Auth Service - handles authentication, session management, and security.
 """
 
-import asyncio
 import hashlib
 import secrets
-import unicodedata
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-import bcrypt
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.bcrypt_secret import MAX_SECRET_BYTES, bcrypt_matches
-from app.core.common_passwords import is_common_password
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     LoginBusyException,
@@ -29,8 +24,9 @@ from app.crud.user_crud import UserCRUD
 from app.models.session_model import Session
 from app.models.user_model import User
 from app.schemas.auth_schema import CurrentUserResponse, SessionResponse
-from app.schemas.setting_schema import PASSWORD_SPECIAL_CHARACTERS
+from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from app.services.core.password_core_service import PasswordCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
@@ -53,24 +49,6 @@ def _lock_wait_ran_out(exc: DBAPIError) -> bool:
     )
 
 
-# Unicode categories that draw nothing: format (U+200B, U+FEFF, U+2060),
-# control, and the space and separator categories.
-_INVISIBLE_CATEGORIES = frozenset({"Cf", "Cc", "Zs", "Zl", "Zp"})
-# Letters and symbols that render as blank space: the Hangul fillers and the
-# empty braille pattern.
-_BLANK_LOOKING = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"})
-
-
-def _has_visible_character(password: str) -> bool:
-    """Whether `password` holds at least one character that draws something."""
-    return any(
-        not c.isspace()
-        and c not in _BLANK_LOOKING
-        and unicodedata.category(c) not in _INVISIBLE_CATEGORIES
-        for c in password
-    )
-
-
 class AuthCoreService:
     """Service for authentication and session management."""
 
@@ -79,131 +57,24 @@ class AuthCoreService:
     MAX_FAILED_ATTEMPTS = 5
     ACCOUNT_LOCK_DURATION_MINUTES = 30
     SESSION_LIFETIME_DAYS = 7
-    PASSWORD_BCRYPT_ROUNDS = 12
+    PASSWORD_BCRYPT_ROUNDS = PasswordCoreService.PASSWORD_BCRYPT_ROUNDS
     # How long a sign-in waits behind other sign-ins for the same username (each
     # holds its lock through its bcrypt check) before it is refused as busy
     # (429). Below the web pool's 5 s statement_timeout, whose expiry is a 500.
     LOGIN_LOCK_WAIT_MS = 3000
 
-    @staticmethod
-    async def validate_password_complexity(
-        db: AsyncSession, password: str
-    ) -> tuple[bool, str]:
-        """
-        Validate a password against the stored password policy
-        (`SettingsCoreService.get_password_policy`).
-
-        Args:
-            db: Database session
-            password: Plain text password to validate
-
-        Returns:
-            Tuple of (is_valid, error_message)
-            - is_valid: True if password meets all requirements
-            - error_message: Empty string if valid, error description if invalid
-
-        Example:
-            >>> valid, error = await AuthCoreService.validate_password_complexity(db, "Pass123!")
-            >>> if not valid:
-            >>>     raise ValueError(error)
-        """
-        # Before any rule: bcrypt stops at a NUL (so "Ab1\0Ab1\0Ab1" would be
-        # hashed as "Ab1" and pass every rule below), and UTF-8 cannot encode a
-        # lone surrogate. Every path that sets a password comes through here.
-        if not storable_text(password):
-            return False, "Password contains a character that cannot be stored"
-
-        # Whatever the stored policy allows, a password that shows nothing
-        # (whitespace, zero-width or filler characters alone) is no password.
-        if not _has_visible_character(password):
-            return False, "Password cannot be blank or whitespace only"
-
-        policy = await SettingsCoreService.get_password_policy(db)
-
-        min_length = policy.min_password_length
-        if len(password) < min_length:
-            return False, f"Password must be at least {min_length} characters long"
-
-        password_bytes = password.encode()
-
-        # bcrypt hashes at most 72 bytes; a longer password is refused rather
-        # than cut short (a character outside ASCII takes more than one byte).
-        if len(password_bytes) > MAX_SECRET_BYTES:
-            return (
-                False,
-                f"Password must be at most {MAX_SECRET_BYTES} bytes "
-                "(fewer characters if it uses accented or non-Latin letters)",
-            )
-
-        if policy.require_uppercase and not any(c.isupper() for c in password):
-            return False, "Password must contain at least one uppercase letter"
-
-        if policy.require_lowercase and not any(c.islower() for c in password):
-            return False, "Password must contain at least one lowercase letter"
-
-        if policy.require_number and not any(c.isdigit() for c in password):
-            return False, "Password must contain at least one digit"
-
-        if policy.require_special_char and not any(
-            c in PASSWORD_SPECIAL_CHARACTERS for c in password
-        ):
-            return (
-                False,
-                "Password must contain at least one special character "
-                f"({PASSWORD_SPECIAL_CHARACTERS})",
-            )
-
-        if policy.check_common_passwords and is_common_password(password):
-            return False, "Password is too common. Please choose a stronger password"
-
-        return True, ""
-
-    @staticmethod
-    def hash_password(password: str) -> str:
-        """
-        Hash password using bcrypt.
-
-        Args:
-            password: Plain text password
-
-        Returns:
-            Bcrypt hash as string
-        """
-        salt = bcrypt.gensalt(rounds=AuthCoreService.PASSWORD_BCRYPT_ROUNDS)
-        password_bytes = password.encode("utf-8")
-        hashed = bcrypt.hashpw(password_bytes, salt)
-        return hashed.decode("utf-8")
-
-    @staticmethod
-    def verify_password(password: str, password_hash: str) -> bool:
-        """
-        Verify password against bcrypt hash.
-
-        Args:
-            password: Plain text password
-            password_hash: Bcrypt hash to verify against
-
-        Returns:
-            True if password matches hash
-        """
-        return bcrypt_matches(password, password_hash)
-
-    @staticmethod
-    async def hash_password_threaded(password: str) -> str:
-        """`hash_password` on a worker thread.
-
-        A bcrypt hash takes a fifth of a second, and the server is one process:
-        on the event loop every other request (agent reports, heartbeats, the UI)
-        would wait it out. bcrypt releases the GIL, so the thread runs alongside.
-        """
-        return await asyncio.to_thread(AuthCoreService.hash_password, password)
-
-    @staticmethod
-    async def verify_password_threaded(password: str, password_hash: str) -> bool:
-        """`verify_password` on a worker thread (see `hash_password_threaded`)."""
-        return await asyncio.to_thread(
-            AuthCoreService.verify_password, password, password_hash
-        )
+    # Password hashing and the password policy live in PasswordCoreService
+    # (which the admin bootstrap imports, so this service can call its sign-in);
+    # the names stay here for every caller.
+    validate_password_complexity = staticmethod(
+        PasswordCoreService.validate_password_complexity
+    )
+    hash_password = staticmethod(PasswordCoreService.hash_password)
+    verify_password = staticmethod(PasswordCoreService.verify_password)
+    hash_password_threaded = staticmethod(PasswordCoreService.hash_password_threaded)
+    verify_password_threaded = staticmethod(
+        PasswordCoreService.verify_password_threaded
+    )
 
     @staticmethod
     def generate_session_token() -> str:
@@ -228,10 +99,11 @@ class AuthCoreService:
         """
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    # Fake bcrypt hash for constant-time response (prevents username enumeration via timing)
-    # This is a valid bcrypt hash of "dummy_password_that_will_never_match_12345678"
-    # Generated with 12 rounds to match PASSWORD_BCRYPT_ROUNDS
-    _FAKE_PASSWORD_HASH = "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYqNGxMhxyu"
+    # The decoy a refused sign-in is checked against, so a refusal costs what a
+    # wrong password costs (no username enumeration by timing). Made at import,
+    # by the current hasher and cost, from a secret nothing keeps: no hash is
+    # committed, and no password matches it.
+    _FAKE_PASSWORD_HASH = PasswordCoreService.hash_password(secrets.token_urlsafe(32))
 
     async def _user_for_login(
         self,
@@ -404,8 +276,13 @@ class AuthCoreService:
             )
             return None
 
-        # Verify password
-        if not await self.verify_password_threaded(password, user.password_hash):
+        # The password is checked by the fleet's one sign-in
+        # (AdminBootstrapCoreService.sign_in, FLEET-ADMIN-BOOTSTRAP-STANDARD):
+        # it judges the row this transaction holds locked, refuses one whose
+        # hash a reset or change replaced, and throttles repeated failures. The
+        # session is issued only on the user it returns.
+        signed_in = await AdminBootstrapCoreService().sign_in(db, username, password)
+        if signed_in is None or signed_in.id != user.id:
             max_attempts = await self._count_failure(
                 db,
                 user,
@@ -427,6 +304,7 @@ class AuthCoreService:
             return None
 
         # Authentication successful - reset failed attempts
+        user = signed_in
         user.failed_login_attempts = 0
         user.locked_until = None
         user.last_login_at = utc_now()

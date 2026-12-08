@@ -27,7 +27,8 @@ docker compose --env-file .env.dev up -d     # or: make dev-up
 ### Production (Your Deployment)
 
 ```bash
-docker compose --env-file .env.prod up -d    # or: make prod-up
+docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head    # migrations, once per release
+docker compose --env-file .env.prod up -d
 
 # Features:
 # - CORS: https://dev.example.com:9000 (your public-facing URL)

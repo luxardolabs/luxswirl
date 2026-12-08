@@ -26,6 +26,7 @@ from app.schemas.admin_job_schema import (
     JobTypeInfo,
 )
 from app.schemas.admin_page_schema import MAX_PAGE
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.job_schema import JobResponse
 from app.services.core.admin_job_core_service import AdminJobCoreService
 
@@ -39,7 +40,7 @@ router = APIRouter(
 LIMIT = settings.security.admin_api_rate_limit
 
 
-@router.get("", response_model=JobPage, name="api.admin.jobs.index")
+@router.get("", response_model=DataResponse[JobPage], name="api.admin.jobs.index")
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_agent_jobs(
     request: Request,
@@ -50,33 +51,37 @@ async def admin_list_agent_jobs(
     status: JobStatusFilter = None,
     job_type: JobTypeFilter = None,
     agent_id: AgentIdFilter = None,
-) -> JobPage:
+) -> DataResponse[JobPage]:
     """One page of jobs, highest priority first, then newest."""
-    return await AdminJobCoreService.list_jobs(
-        db,
-        principal.user.role,
-        page=page,
-        per_page=per_page,
-        status=status,
-        job_type=job_type,
-        agent_id=agent_id,
+    return DataResponse(
+        data=await AdminJobCoreService.list_jobs(
+            db,
+            principal.user.role,
+            page=page,
+            per_page=per_page,
+            status=status,
+            job_type=job_type,
+            agent_id=agent_id,
+        )
     )
 
 
 @router.get(
-    "/types", response_model=list[JobTypeInfo], name="api.admin.job_types.index"
+    "/types",
+    response_model=DataResponse[list[JobTypeInfo]],
+    name="api.admin.job_types.index",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_job_types(
     request: Request, principal: ApiUser
-) -> list[JobTypeInfo]:
+) -> DataResponse[list[JobTypeInfo]]:
     """Every job type, with the JSON Schema of the params it takes."""
-    return AdminJobCoreService.job_types()
+    return DataResponse(data=AdminJobCoreService.job_types())
 
 
 @router.post(
     "",
-    response_model=JobResponse,
+    response_model=DataResponse[JobResponse],
     status_code=status.HTTP_201_CREATED,
     name="api.admin.jobs.create",
 )
@@ -86,25 +91,33 @@ async def admin_create_agent_job(
     data: AdminJobCreate,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> JobResponse:
+) -> DataResponse[JobResponse]:
     """Queue a job; its agent picks it up on its next heartbeat."""
-    return await AdminJobCoreService.create_job(db, principal.user.username, data)
+    return DataResponse(
+        data=await AdminJobCoreService.create_job(db, principal.user.username, data)
+    )
 
 
-@router.get("/{job_id}", response_model=JobResponse, name="api.admin.jobs.show")
+@router.get(
+    "/{job_id}", response_model=DataResponse[JobResponse], name="api.admin.jobs.show"
+)
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_get_agent_job(
     request: Request,
     job_id: UUID,
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> JobResponse:
+) -> DataResponse[JobResponse]:
     """One job, with its result once it has finished."""
-    return await AdminJobCoreService.get_job(db, principal.user.role, job_id)
+    return DataResponse(
+        data=await AdminJobCoreService.get_job(db, principal.user.role, job_id)
+    )
 
 
 @router.post(
-    "/{job_id}/cancel", response_model=JobResponse, name="api.admin.jobs.cancel"
+    "/{job_id}/cancel",
+    response_model=DataResponse[JobResponse],
+    name="api.admin.jobs.cancel",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_cancel_agent_job(
@@ -112,9 +125,9 @@ async def admin_cancel_agent_job(
     job_id: UUID,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> JobResponse:
+) -> DataResponse[JobResponse]:
     """Cancel a job that has not finished; a finished one is a 409."""
-    return await AdminJobCoreService.cancel_job(db, job_id)
+    return DataResponse(data=await AdminJobCoreService.cancel_job(db, job_id))
 
 
 @router.delete(
@@ -135,7 +148,7 @@ async def admin_delete_agent_job(
 
 @router.post(
     "/{job_id}/checks",
-    response_model=JobChecksCreated,
+    response_model=DataResponse[JobChecksCreated],
     status_code=status.HTTP_201_CREATED,
     name="api.admin.job_checks.create",
     dependencies=[Depends(require_scopes("checks:write"))],
@@ -147,6 +160,6 @@ async def admin_create_checks_from_job(
     data: AdminJobChecks,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> JobChecksCreated:
+) -> DataResponse[JobChecksCreated]:
     """Create one kind of check from a scan's hosts; one that exists is skipped."""
-    return await AdminJobCoreService.create_checks(db, job_id, data)
+    return DataResponse(data=await AdminJobCoreService.create_checks(db, job_id, data))

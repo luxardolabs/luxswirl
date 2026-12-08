@@ -4,9 +4,9 @@ Prometheus metrics endpoint mounted at /metrics (standard scrape path).
 Uses in-memory metrics collector for instant response (<1ms, no DB queries).
 Auth is configurable via Settings (public by default; bearer token if enabled).
 
-Lives under api/v1/routers/ (canonical router home) but is mounted at the root
-`/metrics` path by main.py's include_router (no prefix), so the scrape URL is
-unchanged.
+Served at the root `/metrics` path, outside the versioned JSON API
+(/api/v1), so it lives outside app/api/: the API's contract and breaking-change
+check cover only /api/v1, and a Prometheus scrape is text, not the API's envelope.
 """
 
 import hmac

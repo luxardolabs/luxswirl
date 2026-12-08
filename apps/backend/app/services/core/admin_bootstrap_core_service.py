@@ -121,10 +121,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # isort: split
 # --- EDIT THIS: the crud module and your password hashing (fleet homes shown).
 from app.crud import admin_bootstrap_crud
-from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.password_core_service import PasswordCoreService
 
-get_password_hash = AuthCoreService.hash_password
-verify_password = AuthCoreService.verify_password
+get_password_hash = PasswordCoreService.hash_password
+verify_password = PasswordCoreService.verify_password
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,9 @@ MIN_PASSWORD_LENGTH = 12
 # refuses, "" for one it accepts. Point it at the rules every later change of the account must meet,
 # so the first admin (the most privileged account) cannot be created with a password they refuse.
 async def password_policy_problem(db: AsyncSession, password: str) -> str:
-    _valid, problem = await AuthCoreService.validate_password_complexity(db, password)
+    _valid, problem = await PasswordCoreService.validate_password_complexity(
+        db, password
+    )
     return problem
 
 
@@ -203,7 +205,11 @@ async def current_password_verified(db: AsyncSession, login: str, stored: str) -
 SIGN_IN_FREE_ATTEMPTS = 5
 SIGN_IN_WINDOW_SECONDS = 900.0
 SIGN_IN_DELAY_SECONDS = 1.0
-SIGN_IN_MAX_DELAY_SECONDS = 30.0
+# LuxSwirl: at most 2 s. Its login waits here inside the sign-in's transaction,
+# holding the user's row lock (AuthCoreService.authenticate_user), which other
+# sign-ins queue on for LOGIN_LOCK_WAIT_MS (3 s) and the database ends after
+# 30 s idle; the account lockout (max_failed_attempts) is the main defence.
+SIGN_IN_MAX_DELAY_SECONDS = 2.0
 SIGN_IN_MAX_KEYS = 10_000
 
 

@@ -18,6 +18,7 @@ from app.schemas.check_artifact_schema import (
     CheckArtifactCreate,
     CheckArtifactResponse,
 )
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.artifact_core_service import ArtifactCoreService
 from app.shared.logger import get_logger
 
@@ -28,7 +29,7 @@ router = APIRouter(route_class=AgentProtocolRoute, tags=["Artifacts"])
 
 @router.post(
     "/artifacts",
-    response_model=CheckArtifactResponse,
+    response_model=DataResponse[CheckArtifactResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Create artifact",
     description="An agent uploads an artifact (screenshot, trace, etc.) for one of its checks",
@@ -46,7 +47,7 @@ async def create_artifact(
     artifact: CheckArtifactCreate,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     agent: UploadingAgentId,
-) -> CheckArtifactResponse:
+) -> DataResponse[CheckArtifactResponse]:
     """
     Create a new check artifact.
 
@@ -54,6 +55,8 @@ async def create_artifact(
     traces, and other binary artifacts. Only the agent's own key is accepted
     (`UploadingAgentId`), and only for a check assigned to that agent.
     """
-    return await ArtifactCoreService.create_artifact(
-        db, agent.agent_id, artifact, verified_key_hash=agent.key_hash
+    return DataResponse(
+        data=await ArtifactCoreService.create_artifact(
+            db, agent.agent_id, artifact, verified_key_hash=agent.key_hash
+        )
     )

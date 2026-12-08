@@ -19,6 +19,7 @@ from app.core.rate_limit import limiter
 from app.main import app
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.auth_core_service import AuthCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -659,7 +660,7 @@ async def test_agent_reported_huge_timing_500s_the_viewer_panel(
         headers={"Authorization": f"Bearer {key}"},
     )
     assert resp.status_code == 202, resp.text
-    assert resp.json()["results_processed"] == 1, resp.text
+    assert api_body(resp)["results_processed"] == 1, resp.text
     _, session = await AuthCoreService().create_session(db, viewer.id)
     client.cookies.set(settings.security.session_cookie_name, session)
 

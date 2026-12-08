@@ -77,8 +77,8 @@ services:
     container_name: luxswirl_server
     restart: unless-stopped
 
-    # Apply DB migrations on boot, then start uvicorn.
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 9000"]
+    # The image starts the server alone. Migrations run once per release, before
+    # it starts: `docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`.
 
     depends_on:
       timescaledb:
@@ -132,7 +132,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-> In the upstream repo, the same stack is also driven by the Makefile: `make prod-up` runs `docker compose --env-file .env.prod up -d`.
+> Migrations run before the server starts, once per release: `docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`. In the upstream repo, `make prod-deploy` sends compose.yml and the env file to the prod node, migrates, recreates the stack and checks the live version.
 
 ### 3. Access Web UI
 
@@ -223,7 +223,7 @@ LOG__MODULE_LEVELS: '{"luxswirl.services.check": "WARNING", "sqlalchemy": "WARNI
 
 ### Complete compose.yml for Production
 
-(Compose v2 — no `version:` key. The upstream repo ships one `compose.yml`; the environment is `.env.prod`. Run it with `make prod-up`.)
+(Compose v2 — no `version:` key. The upstream repo ships one `compose.yml`; the environment is `.env.prod`. Migrate, then start it: `docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`, then `docker compose --env-file .env.prod up -d`.)
 
 ```yaml
 services:
@@ -270,8 +270,8 @@ services:
     container_name: luxswirl_server
     restart: unless-stopped
 
-    # Apply DB migrations on boot, then start uvicorn.
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 9000"]
+    # The image starts the server alone. Migrations run once per release, before
+    # it starts: `docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`.
 
     depends_on:
       timescaledb:
@@ -466,7 +466,7 @@ For a proxy with another name, list it in `SECURITY__TRUSTED_PROXY_HOSTS`; for o
 
 ### Initial Setup
 
-On first boot the server applies Alembic migrations (`alembic upgrade head`) and sets up TimescaleDB automatically — hypertables, continuous aggregates, compression, and retention. There's no manual database setup.
+Before the server first starts, the one-off migration (`alembic upgrade head`, above) builds the schema; the server's start then sets up TimescaleDB itself: hypertables, continuous aggregates, compression, and retention.
 
 The admin account is created through the token-gated `/setup` page on first launch (or from `INITIAL_ADMIN_USERNAME`/`INITIAL_ADMIN_PASSWORD` on an empty install, for unattended installs) — there is **no** default admin user.
 
@@ -752,7 +752,7 @@ curl http://localhost:9000/health | jq '.version'
 **Manual migration (if needed):**
 
 ```bash
-docker exec luxswirl_server alembic upgrade head
+docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
 ```
 
 ### Rollback

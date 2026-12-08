@@ -23,6 +23,8 @@ The value names what was refused, where the agent acts on it:
   that is not its own, the same-origin guard's 403 to a cross-site request).
 """
 
+from typing import Any
+
 REFUSAL_HEADER = "X-LuxSwirl-Refused"
 RECOVERY_SECRET_REFUSED = "recovery-secret"
 AGENT_KEY_REFUSED = "agent-key"
@@ -31,3 +33,17 @@ REFUSED = "refused"
 
 # The statuses that are refusals, and so always carry the header.
 REFUSAL_STATUSES = frozenset({401, 403})
+
+
+def response_data(body: object) -> dict[str, Any]:
+    """The payload of a successful answer: every success body of the API is the
+    envelope `{"data": <payload>}`; an error body is `{"error": ..., ...}`.
+
+    Raises:
+        ValueError: If `body` is not the envelope around an object.
+    """
+    if isinstance(body, dict):
+        data = body.get("data")
+        if isinstance(data, dict):
+            return data
+    raise ValueError('not the API\'s success envelope ({"data": {...}})')

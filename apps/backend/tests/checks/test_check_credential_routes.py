@@ -30,6 +30,7 @@ from app.services.core.mcp_audit_core_service import (
     MCPAuditCoreService,
     masked_arguments,
 )
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -93,9 +94,9 @@ async def test_a_bulk_name_holds_no_more_than_the_masked_target(
         "/api/v1/admin/checks", params={"search": SECRET}, headers=headers
     )
 
-    assert listed.json()["total"] == 1
+    assert api_body(listed)["total"] == 1
     assert SECRET not in listed.text
-    assert found.json()["items"] == []
+    assert api_body(found)["items"] == []
 
 
 def test_a_bulk_name_holds_the_host_and_port_and_no_path() -> None:

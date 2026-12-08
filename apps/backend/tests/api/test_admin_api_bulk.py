@@ -21,6 +21,7 @@ from app.models.check_model import Check
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -161,14 +162,14 @@ async def test_an_editor_disables_and_enables_checks_now(
     )
 
     assert off.status_code == 200, off.text
-    assert off.json() == {"success_count": 2, "failure_count": 0, "errors": []}
+    assert api_body(off) == {"success_count": 2, "failure_count": 0, "errors": []}
     assert await _enabled(db, a, b, untouched) == [False, False, True]
 
     on = await client.post(
         f"{CHECKS}/bulk/enable", json={"check_ids": [str(a.id)]}, headers=editor
     )
 
-    assert on.json()["success_count"] == 1
+    assert api_body(on)["success_count"] == 1
     assert await _enabled(db, a, b) == [True, False]
 
 
@@ -260,7 +261,7 @@ async def test_an_admin_disables_a_synthetic_check(
         headers=admin,
     )
 
-    assert resp.json()["success_count"] == 1
+    assert api_body(resp)["success_count"] == 1
     assert await _enabled(db, synthetic) == [False]
 
 
@@ -287,14 +288,14 @@ async def test_bulk_delete_queues_a_job_whose_outcome_is_read_back(
     )
 
     assert queued.status_code == 202, queued.text
-    job = queued.json()
+    job = api_body(queued)
     assert (job["kind"], job["status"]) == ("bulk_check_delete", "queued")
 
     await _run(db, bulk_check_delete, job["id"])
     polled = await client.get(f"{JOBS}/{job['id']}", headers=viewer)
 
     assert polled.status_code == 200
-    progress = polled.json()["progress"]
+    progress = api_body(polled)["progress"]
     assert (progress["success_count"], progress["failure_count"]) == (2, 0)
     assert progress["message"] == "Deleted 2 of 2 check(s)"
     remaining = set(
@@ -322,13 +323,13 @@ async def test_bulk_modify_queues_a_job_that_changes_the_checks(
     )
 
     assert queued.status_code == 202, queued.text
-    await _run(db, bulk_check_modify, queued.json()["id"])
+    await _run(db, bulk_check_modify, api_body(queued)["id"])
     db.expire_all()
     changed = (await db.scalars(select(Check).where(Check.id.in_(ids)))).all()
     assert {(c.interval_seconds, c.retry_attempts) for c in changed} == {(300, 2)}
-    progress = (
-        await client.get(f"{JOBS}/{queued.json()['id']}", headers=editor)
-    ).json()["progress"]
+    progress = api_body(
+        await client.get(f"{JOBS}/{api_body(queued)['id']}", headers=editor)
+    )["progress"]
     assert progress["message"] == "Modified 2 of 2 check(s)"
 
 
@@ -406,8 +407,8 @@ async def test_dependents_are_replaced_and_listed(
     )
     listed = await client.get(f"{CHECKS}/{parent.id}/dependents", headers=viewer)
 
-    assert attached.json() == {"added": 2, "removed": 0}
-    assert {c["id"] for c in listed.json()} == {str(plain.id), str(pg.id)}
+    assert api_body(attached) == {"added": 2, "removed": 0}
+    assert {c["id"] for c in api_body(listed)} == {str(plain.id), str(pg.id)}
     assert "s3cret-pw" not in listed.text
 
     detached = await client.put(
@@ -416,9 +417,9 @@ async def test_dependents_are_replaced_and_listed(
         headers=editor,
     )
 
-    assert detached.json() == {"added": 0, "removed": 1}
+    assert api_body(detached) == {"added": 0, "removed": 1}
     after = await client.get(f"{CHECKS}/{parent.id}/dependents", headers=viewer)
-    assert [c["id"] for c in after.json()] == [str(plain.id)]
+    assert [c["id"] for c in api_body(after)] == [str(plain.id)]
 
 
 async def test_dependents_of_an_unknown_check_are_404(
@@ -483,7 +484,7 @@ async def test_the_admin_openapi_names_the_new_schemas_plainly(
 ) -> None:
     viewer = await _as(db, "viewer")
 
-    doc = (await client.get("/api/v1/admin/openapi.json", headers=viewer)).json()
+    doc = api_body(await client.get("/api/v1/admin/openapi.json", headers=viewer))
 
     names = set(doc["components"]["schemas"])
     assert not [n for n in names if "__" in n], sorted(names)

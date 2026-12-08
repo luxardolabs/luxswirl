@@ -21,6 +21,7 @@ from app.main import app
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.views.import_export_view_service import ImportExportViewService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,7 +77,7 @@ async def test_the_agent_still_fetches_its_checks(
     )
 
     assert resp.status_code == 200, resp.text[:300]
-    methods = {c["http_method"] for c in resp.json()["checks"]}
+    methods = {c["http_method"] for c in api_body(resp)["checks"]}
     assert method.upper() in methods
 
 

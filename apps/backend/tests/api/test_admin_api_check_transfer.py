@@ -19,6 +19,7 @@ from app.models.enum_model import MaintenanceJobKind
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_alert, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -98,7 +99,7 @@ async def test_an_admin_exports_the_agent_s_checks(
     resp = await client.get(_export(agent_id), headers=await _as(db, "admin"))
 
     assert resp.status_code == 200, resp.text
-    doc = resp.json()
+    doc = api_body(resp)
     assert doc["agent_id"] == str(agent_id)
     assert doc["agent_hostname"] == "lab-01"
     assert doc["total_checks"] == 1
@@ -161,7 +162,7 @@ async def test_an_import_is_queued_and_each_request_is_its_own_job(
 
     assert first.status_code == 202, first.text
     assert again.status_code == 202, again.text
-    assert first.json()["id"] != again.json()["id"]
+    assert api_body(first)["id"] != api_body(again)["id"]
     jobs = {
         j.id: j
         for j in await db.scalars(
@@ -170,11 +171,11 @@ async def test_an_import_is_queued_and_each_request_is_its_own_job(
             )
         )
     }
-    stored = jobs[UUID(again.json()["id"])]
+    stored = jobs[UUID(api_body(again)["id"])]
     assert stored.params["agent_id"] == str(agent_id)
     assert stored.params["mode"] == "merge"
     assert [c["name"] for c in stored.params["checks"]] == ["api"]
-    assert jobs[UUID(first.json()["id"])].params["mode"] == "replace"
+    assert jobs[UUID(api_body(first)["id"])].params["mode"] == "replace"
 
 
 @pytest.mark.parametrize(
@@ -225,8 +226,8 @@ async def test_an_editor_queues_a_bulk_create_and_each_is_its_own_job(
 
     assert first.status_code == 202, first.text
     assert again.status_code == 202, again.text
-    assert first.json()["id"] != again.json()["id"]
-    job = await db.get(MaintenanceJob, UUID(first.json()["id"]))
+    assert api_body(first)["id"] != api_body(again)["id"]
+    job = await db.get(MaintenanceJob, UUID(api_body(first)["id"]))
     assert job is not None
     assert [r["url"] for r in job.params["requests"]] == [
         "https://one.test",

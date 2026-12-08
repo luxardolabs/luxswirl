@@ -23,6 +23,7 @@ from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.views.status_view_service import StatusViewService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -118,8 +119,8 @@ async def test_the_admin_api_answers_a_right_guess_as_a_wrong_one(
     )
 
     assert right.status_code == host.status_code == 200, right.text
-    assert right.json()["items"] == []
-    assert len(host.json()["items"]) == 1
+    assert api_body(right)["items"] == []
+    assert len(api_body(host)["items"]) == 1
 
 
 async def test_the_dashboard_answers_a_right_guess_as_a_wrong_one(

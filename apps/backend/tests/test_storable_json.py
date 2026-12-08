@@ -47,6 +47,7 @@ from app.services.core.status_page_core_service import StatusPageCoreService
 from app.services.views.web_users_view_service import WebUsersViewService
 from fastapi import params
 from fastapi.routing import APIRoute
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from pydantic import (
@@ -333,7 +334,7 @@ async def test_a_result_with_unstorable_metrics_is_refused_on_its_own(
     )
 
     assert resp.status_code == 202, resp.text
-    assert resp.json()["results_failed"] == 1
+    assert api_body(resp)["results_failed"] == 1
     stored = (
         (
             await db.execute(

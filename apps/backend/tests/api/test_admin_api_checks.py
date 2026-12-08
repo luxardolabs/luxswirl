@@ -19,6 +19,7 @@ from app.main import app
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_alert, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,7 +78,7 @@ async def test_the_list_is_one_page_in_the_envelope(
     )
 
     assert first.status_code == 200
-    body = first.json()
+    body = api_body(first)
     assert (body["total"], body["page"], body["per_page"]) == (3, 1, 2)
     assert (body["total_pages"], body["has_next"]) == (2, True)
     assert len(body["items"]) == 2
@@ -86,8 +87,8 @@ async def test_the_list_is_one_page_in_the_envelope(
         params={"agent_id": str(agent.id), "per_page": 2, "page": 2},
         headers=viewer,
     )
-    assert second.json()["has_next"] is False
-    names = {c["display_name"] for c in body["items"] + second.json()["items"]}
+    assert api_body(second)["has_next"] is False
+    names = {c["display_name"] for c in body["items"] + api_body(second)["items"]}
     assert names == {"page-0", "page-1", "page-2"}
 
 
@@ -112,8 +113,8 @@ async def test_the_list_filters_by_type_and_search(
         CHECKS, params={"agent_id": str(agent.id), "search": "db-"}, headers=viewer
     )
 
-    assert [c["display_name"] for c in by_type.json()["items"]] == ["web-front"]
-    assert [c["display_name"] for c in by_search.json()["items"]] == ["db-ping"]
+    assert [c["display_name"] for c in api_body(by_type)["items"]] == ["web-front"]
+    assert [c["display_name"] for c in api_body(by_search)["items"]] == ["db-ping"]
 
 
 @pytest.mark.parametrize(
@@ -151,16 +152,16 @@ async def test_a_viewer_never_sees_a_database_password_or_a_script(
         script_code="secret_script()",
     )
 
-    seen = (await client.get(f"{CHECKS}/{pg.id}", headers=viewer)).json()
+    seen = api_body(await client.get(f"{CHECKS}/{pg.id}", headers=viewer))
     listed = (
         await client.get(CHECKS, params={"agent_id": str(agent.id)}, headers=viewer)
     ).text
-    hidden = (await client.get(f"{CHECKS}/{script.id}", headers=viewer)).json()
+    hidden = api_body(await client.get(f"{CHECKS}/{script.id}", headers=viewer))
 
     assert seen["connection_string"] == "postgresql://db.internal:5432"
     assert "s3cret-pw" not in listed and "secret_script" not in listed
     assert hidden["script_code"] is None
-    full = (await client.get(f"{CHECKS}/{pg.id}", headers=editor)).json()
+    full = api_body(await client.get(f"{CHECKS}/{pg.id}", headers=editor))
     assert full["connection_string"] == DSN
 
 
@@ -184,11 +185,11 @@ async def test_a_viewer_reads_a_query_and_a_description_masked(
         description=description,
     )
 
-    seen = (await client.get(f"{CHECKS}/{pg.id}", headers=viewer)).json()
+    seen = api_body(await client.get(f"{CHECKS}/{pg.id}", headers=viewer))
     listed = (
         await client.get(CHECKS, params={"agent_id": str(agent.id)}, headers=viewer)
     ).text
-    full = (await client.get(f"{CHECKS}/{pg.id}", headers=editor)).json()
+    full = api_body(await client.get(f"{CHECKS}/{pg.id}", headers=editor))
 
     assert seen["query"].startswith("SELECT * FROM dblink(")
     assert "s3cret-pw" not in seen["query"]
@@ -239,24 +240,24 @@ async def test_an_editor_creates_changes_clones_toggles_and_deletes_a_check(
         headers=editor,
     )
     assert created.status_code == 201, created.text
-    check_id = created.json()["id"]
-    assert created.json()["agent_id"] == str(agent.id)
+    check_id = api_body(created)["id"]
+    assert api_body(created)["agent_id"] == str(agent.id)
 
     changed = await client.patch(
         f"{CHECKS}/{check_id}", json={"display_name": "renamed"}, headers=editor
     )
-    assert changed.status_code == 200 and changed.json()["display_name"] == "renamed"
+    assert changed.status_code == 200 and api_body(changed)["display_name"] == "renamed"
 
     off = await client.post(f"{CHECKS}/{check_id}/disable", headers=editor)
     on = await client.post(f"{CHECKS}/{check_id}/enable", headers=editor)
-    assert (off.json()["enabled"], on.json()["enabled"]) == (False, True)
+    assert (api_body(off)["enabled"], api_body(on)["enabled"]) == (False, True)
 
     clone = await client.post(
         f"{CHECKS}/{check_id}/clone", json={"display_name": "copy"}, headers=editor
     )
     assert clone.status_code == 201, clone.text
-    assert clone.json()["id"] != check_id
-    assert (clone.json()["display_name"], clone.json()["agent_id"]) == (
+    assert api_body(clone)["id"] != check_id
+    assert (api_body(clone)["display_name"], api_body(clone)["agent_id"]) == (
         "copy",
         str(agent.id),
     )
@@ -341,7 +342,7 @@ async def test_an_editor_clones_a_check_that_has_a_global_alert(
         headers=editor,
     )
     assert created.status_code == 201, created.text
-    source_id = created.json()["id"]
+    source_id = api_body(created)["id"]
     await AlertCoreService.add_check(db, own_alert.id, UUID(source_id))
 
     clone = await client.post(
@@ -350,7 +351,7 @@ async def test_an_editor_clones_a_check_that_has_a_global_alert(
 
     assert clone.status_code == 201, clone.text
     alert_ids = await AlertCoreService.get_alert_ids_for_check(
-        db, UUID(clone.json()["id"])
+        db, UUID(api_body(clone)["id"])
     )
     assert sorted(alert_ids) == sorted([global_alert.id, own_alert.id])
 
@@ -431,7 +432,7 @@ async def test_a_search_for_a_stored_name_finds_it(
     ]
 
     assert exact.status_code == 200, exact.text
-    assert [c["display_name"] for c in exact.json()["items"]] == [name]
+    assert [c["display_name"] for c in api_body(exact)["items"]] == [name]
     for resp in others:
         assert resp.status_code == 200, resp.text
 
@@ -448,4 +449,4 @@ async def test_a_plain_tag_filter_still_lists(
     )
 
     assert resp.status_code == 200, resp.text
-    assert [c["display_name"] for c in resp.json()["items"]] == ["tagged"]
+    assert [c["display_name"] for c in api_body(resp)["items"]] == ["tagged"]

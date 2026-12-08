@@ -55,7 +55,7 @@ async def posted() -> AsyncIterator[list[dict[str, Any]]]:
 
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"data": {}})
 
     http_client._server_client = httpx.AsyncClient(
         transport=httpx.MockTransport(handler)

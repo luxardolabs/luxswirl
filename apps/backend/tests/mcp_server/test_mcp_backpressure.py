@@ -32,6 +32,7 @@ from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core import mcp_audit_core_service as audit
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.mcp_audit_core_service import MCPAuditCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
@@ -187,7 +188,7 @@ async def test_a_body_under_the_limit_still_reaches_its_tool(worker_db: Any) -> 
         )
 
     assert r.status_code == 200
-    assert r.json()["result"]["isError"] is False, r.json()
+    assert api_body(r)["result"]["isError"] is False, api_body(r)
 
 
 async def test_one_token_has_at_most_its_limit_in_flight(

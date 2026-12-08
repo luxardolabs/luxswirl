@@ -107,7 +107,7 @@ class AgentKeyRecoveryResponse(BaseSchema):
         "json_schema_extra": {
             "example": {
                 "agent_id": "550e8400-e29b-41d4-a716-446655440000",
-                "api_key": "luxswirl_ak_abcdef1234567890abcdef1234567890",
+                "api_key": "<the new agent key, shown once>",
                 "message": "Agent key recovered successfully. Save this key securely.",
             }
         }

@@ -22,6 +22,7 @@ from app.main import app
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from fastapi.routing import APIRoute
+from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
@@ -156,7 +157,7 @@ async def test_me_shows_the_token_s_scopes(
     resp = await client.get(f"{ADMIN}/me", headers=token)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["token_scopes"] == ["checks:*", "*:read"]
+    assert api_body(resp)["token_scopes"] == ["checks:*", "*:read"]
 
 
 @pytest.mark.parametrize(

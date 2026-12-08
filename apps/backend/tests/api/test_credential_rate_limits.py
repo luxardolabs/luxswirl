@@ -32,6 +32,7 @@ from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from app.shared.agent_protocol import AGENT_KEY_REFUSED, REFUSAL_HEADER
 from fastapi import HTTPException
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient
 from limits import parse
@@ -401,7 +402,7 @@ async def test_with_auth_off_an_agent_format_token_is_not_refused(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["agent_key_accepted"] is False, resp.text
+    assert api_body(resp)["agent_key_accepted"] is False, resp.text
 
 
 async def test_a_stale_key_is_logged_once_per_heartbeat(
@@ -444,7 +445,7 @@ async def _registered(client: AsyncClient, registration_key: str) -> tuple[UUID,
         headers={"Authorization": f"Bearer {registration_key}"},
     )
     assert resp.status_code == 201, resp.text
-    body = resp.json()
+    body = api_body(resp)
     return UUID(body["agent_id"]), body["recovery_secret"]
 
 

@@ -22,6 +22,7 @@ from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.admin_notification_schema import NotificationLogPage
 from app.schemas.admin_page_schema import MAX_PAGE
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.admin_notification_core_service import (
     AdminNotificationCoreService,
 )
@@ -37,7 +38,9 @@ LIMIT = settings.security.admin_api_rate_limit
 
 
 @router.get(
-    "", response_model=NotificationLogPage, name="api.admin.notification_logs.index"
+    "",
+    response_model=DataResponse[NotificationLogPage],
+    name="api.admin.notification_logs.index",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_notification_logs(
@@ -50,16 +53,18 @@ async def admin_list_notification_logs(
     alert_id: AlertIdFilter = None,
     notification_provider_id: ProviderIdFilter = None,
     search: SearchFilter = None,
-) -> NotificationLogPage:
+) -> DataResponse[NotificationLogPage]:
     """One page of notification attempts, newest first, filtered by `status`,
     `alert_id`, `notification_provider_id` or a `search` of alert, provider and check names."""
-    return await AdminNotificationCoreService.list_logs(
-        db,
-        principal.user.role,
-        page=page,
-        per_page=per_page,
-        status=status,
-        alert_id=alert_id,
-        notification_provider_id=notification_provider_id,
-        search=search,
+    return DataResponse(
+        data=await AdminNotificationCoreService.list_logs(
+            db,
+            principal.user.role,
+            page=page,
+            per_page=per_page,
+            status=status,
+            alert_id=alert_id,
+            notification_provider_id=notification_provider_id,
+            search=search,
+        )
     )

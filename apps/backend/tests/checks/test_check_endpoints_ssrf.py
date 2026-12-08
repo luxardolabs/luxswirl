@@ -25,6 +25,7 @@ from app.schemas.check_schema import CheckCreate, CheckUpdate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -219,7 +220,7 @@ async def test_the_checks_list_carries_the_private_network_setting(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["block_private_networks"] is blocked
+    assert api_body(resp)["block_private_networks"] is blocked
 
 
 @pytest.mark.parametrize("blocked", [True, False])
@@ -240,7 +241,7 @@ async def test_the_heartbeat_response_carries_the_private_network_setting(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["block_private_networks"] is blocked
+    assert api_body(resp)["block_private_networks"] is blocked
 
 
 @pytest.mark.parametrize(

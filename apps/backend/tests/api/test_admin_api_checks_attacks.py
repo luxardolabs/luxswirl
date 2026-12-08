@@ -19,6 +19,7 @@ from app.models.agent_model import Agent
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -211,14 +212,14 @@ async def test_editor_planted_script_skips_validation_when_type_flips(
     assert created.status_code == 201, created.text
     # A check that is not synthetic keeps no script, so an admin who later
     # makes it synthetic never inherits a script nobody validated.
-    assert created.json()["script_code"] is None
+    assert api_body(created)["script_code"] is None
     flipped = await client.patch(
-        f"{CHECKS}/{created.json()['id']}",
+        f"{CHECKS}/{api_body(created)['id']}",
         json={"check_type": "synthetic"},
         headers=admin,
     )
     assert flipped.status_code == 200
-    assert flipped.json()["script_code"] is None
+    assert api_body(flipped)["script_code"] is None
 
 
 async def test_control_admin_script_with_import_os_is_refused(
@@ -268,7 +269,7 @@ async def test_clone_keeps_the_source_dependency(
     child = await _check(db, agent, display_name="child", depends_on_check_id=parent.id)
     r = await client.post(f"{CHECKS}/{child.id}/clone", headers=editor)
     assert r.status_code == 201, r.text
-    assert r.json()["depends_on_check_id"] == str(parent.id)
+    assert api_body(r)["depends_on_check_id"] == str(parent.id)
 
 
 async def test_clone_override_of_dependency_is_honoured(
@@ -284,7 +285,7 @@ async def test_clone_override_of_dependency_is_honoured(
         headers=editor,
     )
     assert r.status_code == 201, r.text
-    assert r.json()["depends_on_check_id"] == str(parent.id)
+    assert api_body(r)["depends_on_check_id"] == str(parent.id)
 
 
 # ---- G: mass assignment silently ignored -----------------------------------
@@ -300,7 +301,7 @@ async def test_patch_agent_id_is_refused_not_ignored(
     r = await client.patch(
         f"{CHECKS}/{check.id}", json={"agent_id": str(a2.id)}, headers=editor
     )
-    assert r.status_code == 422, (r.status_code, r.json().get("agent_id"))
+    assert r.status_code == 422, (r.status_code, api_body(r).get("agent_id"))
 
 
 # ---- H: write onto an agent the web UI never offers ------------------------
@@ -338,7 +339,7 @@ async def test_control_delete_parent_nulls_child_dependency(
     r = await client.delete(f"{CHECKS}/{parent.id}", headers=editor)
     assert r.status_code == 204
     got = await client.get(f"{CHECKS}/{child.id}", headers=editor)
-    assert got.status_code == 200 and got.json()["depends_on_check_id"] is None
+    assert got.status_code == 200 and api_body(got)["depends_on_check_id"] is None
 
 
 async def test_control_page_beyond_last_and_empty(
@@ -346,16 +347,16 @@ async def test_control_page_beyond_last_and_empty(
 ) -> None:
     viewer = await _as(db, "viewer")
     agent = await _agent(db)
-    empty = (
+    empty = api_body(
         await client.get(CHECKS, params={"agent_id": str(agent.id)}, headers=viewer)
-    ).json()
+    )
     assert (empty["total"], empty["items"], empty["has_next"]) == (0, [], False)
     await _check(db, agent)
-    far = (
+    far = api_body(
         await client.get(
             CHECKS, params={"agent_id": str(agent.id), "page": 9}, headers=viewer
         )
-    ).json()
+    )
     assert far["items"] == [] and far["has_next"] is False
 
 

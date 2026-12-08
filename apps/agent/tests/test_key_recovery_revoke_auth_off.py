@@ -52,7 +52,9 @@ class RevokedServer:
         secret = request.headers.get("X-Agent-Recovery-Secret")
         if path == base.HEARTBEAT:
             if secret == NEW_SECRET:
-                return httpx.Response(200, json={"approval_status": "pending"})
+                return httpx.Response(
+                    200, json={"data": {"approval_status": "pending"}}
+                )
             if self.auth_enabled:
                 if secret is None:
                     return httpx.Response(
@@ -68,9 +70,11 @@ class RevokedServer:
             return httpx.Response(
                 200,
                 json={
-                    "approval_status": "active",
-                    "agent_key_accepted": False,
-                    "config_version": "v1",
+                    "data": {
+                        "approval_status": "active",
+                        "agent_key_accepted": False,
+                        "config_version": "v1",
+                    }
                 },
             )
         if path.endswith("/recover-key"):
@@ -84,9 +88,11 @@ class RevokedServer:
             return httpx.Response(
                 201,
                 json={
-                    "agent_id": str(NEW_ID),
-                    "recovery_secret": NEW_SECRET,
-                    "status": "pending",
+                    "data": {
+                        "agent_id": str(NEW_ID),
+                        "recovery_secret": NEW_SECRET,
+                        "status": "pending",
+                    }
                 },
             )
         if path == base.CHECKS:

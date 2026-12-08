@@ -142,7 +142,7 @@ def _mock_server(body: dict[str, Any], on_request: Any = None) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if on_request is not None:
             on_request()
-        return httpx.Response(200, json=body)
+        return httpx.Response(200, json={"data": body})
 
     http_client._server_client = httpx.AsyncClient(
         transport=httpx.MockTransport(handler)

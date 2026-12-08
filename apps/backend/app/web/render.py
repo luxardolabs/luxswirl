@@ -118,11 +118,24 @@ def render_error_response(
         "application/json" in request.headers.get("accept", "")
     )
     if wants_json:
-        content: dict[str, Any] = {"error": error_code, "message": message}
+        # The API's one error model (ErrorResponse, app/schemas/envelope_schema.py),
+        # with the domain error's detail beside it when it has one.
+        request_id = getattr(request.state, "request_id", None)
+        content: dict[str, Any] = {
+            "error": error_code,
+            "message": message,
+            "errors": [],
+            "request_id": request_id if isinstance(request_id, str) else None,
+        }
         if detail is not None:
             content["detail"] = detail
         return JSONResponse(status_code=status_code, content=content)
+    return render_web_error(request, status_code, message)
 
+
+def render_web_error(request: Request, status_code: int, message: str) -> Response:
+    """The web answer to an error: an HTMX request gets an empty body and the
+    error toast, with its target left as it was; a page the full error page."""
     if request.headers.get("HX-Request") == "true":
         return HTMLResponse(
             content="",

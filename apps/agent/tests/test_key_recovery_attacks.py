@@ -136,15 +136,17 @@ class Server:
             if own:
                 if self.sends_key_accepted:
                     body["agent_key_accepted"] = True
-                return httpx.Response(200, json=body)
+                return httpx.Response(200, json={"data": body})
             if secret == self.new_secret and auth == f"Bearer {REG_KEY}":
-                return httpx.Response(200, json={"approval_status": "pending"})
+                return httpx.Response(
+                    200, json={"data": {"approval_status": "pending"}}
+                )
             if secret == SECRET and not self.secret_voided:
                 if not self.revoked:
                     body["message"] = "recover"
                 if self.sends_key_accepted:
                     body["agent_key_accepted"] = False
-                return httpx.Response(200, json=body)
+                return httpx.Response(200, json={"data": body})
             if secret is None:
                 self.counted_refusals += 1
             if self.pending_budget is not None:
@@ -165,7 +167,7 @@ class Server:
             )
         if request.url.path == CHECKS:
             if own:
-                return httpx.Response(200, json={"checks": []})
+                return httpx.Response(200, json={"data": {"checks": []}})
             return httpx.Response(401, json={"detail": "no"}, headers=MARK_OTHER)
         if request.url.path == f"/api/v1/agent/{self.agent_id}/recover-key":
             if self.recover_status == 401 or auth != f"Bearer {REG_KEY}":
@@ -179,7 +181,7 @@ class Server:
                     headers=MARK,
                 )
             self.current_key = f"luxswirl_ak_{next(self._counter)}"
-            return httpx.Response(200, json={"api_key": self.current_key})
+            return httpx.Response(200, json={"data": {"api_key": self.current_key}})
         if request.url.path == REGISTER:
             if self.register_status != 201 or auth != f"Bearer {REG_KEY}":
                 status = self.register_status if self.register_status != 201 else 401
@@ -188,9 +190,11 @@ class Server:
             return httpx.Response(
                 201,
                 json={
-                    "agent_id": str(self.new_agent_id),
-                    "recovery_secret": self.new_secret,
-                    "status": "pending",
+                    "data": {
+                        "agent_id": str(self.new_agent_id),
+                        "recovery_secret": self.new_secret,
+                        "status": "pending",
+                    }
                 },
             )
         return httpx.Response(404)

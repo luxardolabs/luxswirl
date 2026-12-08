@@ -1,0 +1,26 @@
+{#- The error page the exception handler (app/web/exception_handlers.py) renders for
+    a 500 unexpected error. Standalone: it renders with only what the handler passes
+    (request_id), so it needs no signed-in user or layout context. #}
+{% from 'macros/cards.html' import card %}
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Something went wrong — LuxSwirl</title>
+    <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
+</head>
+<body class="bg-dark-bg-primary text-dark-text-primary min-h-screen">
+    <div class="max-w-xl mx-auto px-4 py-24">
+        {% call card(extra_classes='text-center') %}
+            <span class="w-16 h-16 mx-auto text-red-400 mb-6 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
+            <h1 class="text-2xl font-bold text-dark-text-primary mb-3">Something went wrong</h1>
+            <p class="text-dark-text-secondary mb-6">An unexpected error occurred. It has been logged.</p>
+            {% if request_id %}
+            <p class="text-xs text-dark-text-muted font-mono">Reference: {{ request_id }}</p>
+            {% endif %}
+            <p class="mt-6"><a href="/" class="text-brand-400 hover:text-brand-300">Back to LuxSwirl</a></p>
+        {% endcall %}
+    </div>
+</body>
+</html>

@@ -302,10 +302,10 @@ SECURITY__FIELD_ENCRYPTION_KEY=<the value>
 ```bash
 # Error: "relation 'agents' does not exist"
 
-# The server runs `alembic upgrade head` automatically on boot. If migrations
-# didn't run (e.g. the DB wasn't healthy yet), restart the server, or run them
-# manually inside the container:
-docker compose exec luxswirl_server alembic upgrade head
+# Migrations run at deploy, never on the server's own start. Apply them in a
+# one-off container of the server image, then start the server again:
+docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose --env-file .env.prod up -d luxswirl_server
 ```
 
 ______________________________________________________________________

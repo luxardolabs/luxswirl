@@ -26,6 +26,7 @@ from app.schemas.admin_notification_schema import (
     ProviderTypeInfo,
 )
 from app.schemas.admin_page_schema import MAX_PAGE
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.admin_notification_core_service import (
     AdminNotificationCoreService,
 )
@@ -41,7 +42,9 @@ LIMIT = settings.security.admin_api_rate_limit
 
 
 @router.get(
-    "", response_model=ProviderPage, name="api.admin.notification_providers.index"
+    "",
+    response_model=DataResponse[ProviderPage],
+    name="api.admin.notification_providers.index",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_providers(
@@ -51,33 +54,35 @@ async def admin_list_providers(
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
     provider_type: ProviderTypeFilter = None,
-) -> ProviderPage:
+) -> DataResponse[ProviderPage]:
     """One page of providers; a viewer's token reads them without `config`."""
-    return await AdminNotificationCoreService.list_providers(
-        db,
-        principal.user.role,
-        page=page,
-        per_page=per_page,
-        provider_type=provider_type.value if provider_type else None,
+    return DataResponse(
+        data=await AdminNotificationCoreService.list_providers(
+            db,
+            principal.user.role,
+            page=page,
+            per_page=per_page,
+            provider_type=provider_type.value if provider_type else None,
+        )
     )
 
 
 @router.get(
     "/types",
-    response_model=list[ProviderTypeInfo],
+    response_model=DataResponse[list[ProviderTypeInfo]],
     name="api.admin.notification_provider_types.index",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_provider_types(
     request: Request, principal: ApiUser
-) -> list[ProviderTypeInfo]:
+) -> DataResponse[list[ProviderTypeInfo]]:
     """Every provider type, and the config fields it takes."""
-    return AdminNotificationCoreService.provider_types()
+    return DataResponse(data=AdminNotificationCoreService.provider_types())
 
 
 @router.get(
     "/{provider_id}",
-    response_model=AdminProvider,
+    response_model=DataResponse[AdminProvider],
     name="api.admin.notification_providers.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -86,15 +91,17 @@ async def admin_get_provider(
     provider_id: UUID,
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminProvider:
-    return await AdminNotificationCoreService.get_provider(
-        db, principal.user.role, provider_id
+) -> DataResponse[AdminProvider]:
+    return DataResponse(
+        data=await AdminNotificationCoreService.get_provider(
+            db, principal.user.role, provider_id
+        )
     )
 
 
 @router.post(
     "",
-    response_model=AdminProvider,
+    response_model=DataResponse[AdminProvider],
     status_code=status.HTTP_201_CREATED,
     name="api.admin.notification_providers.create",
 )
@@ -104,15 +111,17 @@ async def admin_create_provider(
     data: AdminProviderCreate,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminProvider:
-    return await AdminNotificationCoreService.create_provider(
-        db, principal.user.role, data
+) -> DataResponse[AdminProvider]:
+    return DataResponse(
+        data=await AdminNotificationCoreService.create_provider(
+            db, principal.user.role, data
+        )
     )
 
 
 @router.patch(
     "/{provider_id}",
-    response_model=AdminProvider,
+    response_model=DataResponse[AdminProvider],
     name="api.admin.notification_providers.update",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -122,10 +131,12 @@ async def admin_update_provider(
     data: AdminProviderUpdate,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminProvider:
+) -> DataResponse[AdminProvider]:
     """Change the fields sent; a `config` sent replaces the stored one whole."""
-    return await AdminNotificationCoreService.update_provider(
-        db, principal.user.role, provider_id, data
+    return DataResponse(
+        data=await AdminNotificationCoreService.update_provider(
+            db, principal.user.role, provider_id, data
+        )
     )
 
 
@@ -147,7 +158,7 @@ async def admin_delete_provider(
 
 @router.post(
     "/{provider_id}/enable",
-    response_model=AdminProvider,
+    response_model=DataResponse[AdminProvider],
     name="api.admin.notification_providers.enable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -156,15 +167,17 @@ async def admin_enable_provider(
     provider_id: UUID,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminProvider:
-    return await AdminNotificationCoreService.set_enabled(
-        db, principal.user.role, provider_id, enabled=True
+) -> DataResponse[AdminProvider]:
+    return DataResponse(
+        data=await AdminNotificationCoreService.set_enabled(
+            db, principal.user.role, provider_id, enabled=True
+        )
     )
 
 
 @router.post(
     "/{provider_id}/disable",
-    response_model=AdminProvider,
+    response_model=DataResponse[AdminProvider],
     name="api.admin.notification_providers.disable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -173,15 +186,17 @@ async def admin_disable_provider(
     provider_id: UUID,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminProvider:
-    return await AdminNotificationCoreService.set_enabled(
-        db, principal.user.role, provider_id, enabled=False
+) -> DataResponse[AdminProvider]:
+    return DataResponse(
+        data=await AdminNotificationCoreService.set_enabled(
+            db, principal.user.role, provider_id, enabled=False
+        )
     )
 
 
 @router.post(
     "/{provider_id}/test",
-    response_model=ProviderTestResult,
+    response_model=DataResponse[ProviderTestResult],
     name="api.admin.notification_providers.test",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -190,6 +205,8 @@ async def admin_test_provider(
     provider_id: UUID,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> ProviderTestResult:
+) -> DataResponse[ProviderTestResult]:
     """Send the provider a test notification now."""
-    return await AdminNotificationCoreService.test_provider(db, provider_id)
+    return DataResponse(
+        data=await AdminNotificationCoreService.test_provider(db, provider_id)
+    )

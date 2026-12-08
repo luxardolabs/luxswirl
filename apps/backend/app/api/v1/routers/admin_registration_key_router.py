@@ -22,6 +22,7 @@ from app.schemas.admin_registration_key_schema import (
     RegistrationKeyCreated,
     RegistrationKeyPage,
 )
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.registration_key_schema import RegistrationKeyResponse
 from app.services.core.admin_registration_key_core_service import (
     AdminRegistrationKeyCoreService,
@@ -38,7 +39,9 @@ LIMIT = settings.security.admin_api_rate_limit
 
 
 @router.get(
-    "", response_model=RegistrationKeyPage, name="api.admin.registration_keys.index"
+    "",
+    response_model=DataResponse[RegistrationKeyPage],
+    name="api.admin.registration_keys.index",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_registration_keys(
@@ -48,16 +51,18 @@ async def admin_list_registration_keys(
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
     include_revoked: bool = False,
-) -> RegistrationKeyPage:
+) -> DataResponse[RegistrationKeyPage]:
     """One page of keys, newest first; revoked ones only with `include_revoked`."""
-    return await AdminRegistrationKeyCoreService.list_keys(
-        db, page=page, per_page=per_page, include_revoked=include_revoked
+    return DataResponse(
+        data=await AdminRegistrationKeyCoreService.list_keys(
+            db, page=page, per_page=per_page, include_revoked=include_revoked
+        )
     )
 
 
 @router.get(
     "/{key_id}",
-    response_model=RegistrationKeyResponse,
+    response_model=DataResponse[RegistrationKeyResponse],
     name="api.admin.registration_keys.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -66,13 +71,13 @@ async def admin_get_registration_key(
     key_id: UUID,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> RegistrationKeyResponse:
-    return await AdminRegistrationKeyCoreService.get_key(db, key_id)
+) -> DataResponse[RegistrationKeyResponse]:
+    return DataResponse(data=await AdminRegistrationKeyCoreService.get_key(db, key_id))
 
 
 @router.post(
     "",
-    response_model=RegistrationKeyCreated,
+    response_model=DataResponse[RegistrationKeyCreated],
     status_code=status.HTTP_201_CREATED,
     name="api.admin.registration_keys.create",
 )
@@ -82,16 +87,18 @@ async def admin_create_registration_key(
     data: AdminRegistrationKeyCreate,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> RegistrationKeyCreated:
+) -> DataResponse[RegistrationKeyCreated]:
     """A new key; its plaintext `key` is in this answer and nowhere again."""
-    return await AdminRegistrationKeyCoreService.create_key(
-        db, principal.user.username, data
+    return DataResponse(
+        data=await AdminRegistrationKeyCoreService.create_key(
+            db, principal.user.username, data
+        )
     )
 
 
 @router.post(
     "/{key_id}/revoke",
-    response_model=RegistrationKeyResponse,
+    response_model=DataResponse[RegistrationKeyResponse],
     name="api.admin.registration_keys.revoke",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -101,8 +108,10 @@ async def admin_revoke_registration_key(
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     data: AdminRegistrationKeyRevoke | None = None,
-) -> RegistrationKeyResponse:
+) -> DataResponse[RegistrationKeyResponse]:
     """Revoke the key: no agent registers or recovers its key with it again."""
-    return await AdminRegistrationKeyCoreService.revoke_key(
-        db, principal.user.username, key_id, data or AdminRegistrationKeyRevoke()
+    return DataResponse(
+        data=await AdminRegistrationKeyCoreService.revoke_key(
+            db, principal.user.username, key_id, data or AdminRegistrationKeyRevoke()
+        )
     )

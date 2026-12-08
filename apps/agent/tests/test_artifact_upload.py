@@ -28,7 +28,7 @@ async def seen() -> AsyncIterator[list[httpx.Request]]:
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(201, json={})
+        return httpx.Response(201, json={"data": {}})
 
     http_client._server_client = httpx.AsyncClient(
         transport=httpx.MockTransport(handler)

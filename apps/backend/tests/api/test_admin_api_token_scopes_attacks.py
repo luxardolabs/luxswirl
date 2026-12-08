@@ -23,6 +23,7 @@ from app.models.job_model import Job
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_alert, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
@@ -143,7 +144,7 @@ async def test_checks_scoped_token_attaches_checks_to_alerts(
     )
     queued_alerts: list[str] = []
     if resp.status_code == 202:
-        job = await db.get(MaintenanceJob, UUID(resp.json()["id"]))
+        job = await db.get(MaintenanceJob, UUID(api_body(resp)["id"]))
         assert job is not None
         queued_alerts = job.params.get("alert_ids", [])
     # A token without alerts:write must not attach checks to an alert.
@@ -178,7 +179,7 @@ async def test_agents_scoped_token_reads_check_config_via_agent_key(
     leaked: list[str] = []
     listed_status = None
     if key.status_code == 201:
-        api_key = key.json()["api_key"]
+        api_key = api_body(key)["api_key"]
         listed = await client.get(
             "/api/v1/agent/checks",
             params={"agent_id": str(agent_id)},
@@ -186,7 +187,7 @@ async def test_agents_scoped_token_reads_check_config_via_agent_key(
         )
         listed_status = listed.status_code
         if listed.status_code == 200:
-            leaked = [str(c.get("target", "")) for c in listed.json()["checks"]]
+            leaked = [str(c.get("target", "")) for c in api_body(listed)["checks"]]
     # A token without checks:read must not obtain check targets/credentials.
     assert not any("S3cretPw" in t for t in leaked), (
         key.status_code,

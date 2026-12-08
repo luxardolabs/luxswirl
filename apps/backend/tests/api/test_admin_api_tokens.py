@@ -27,6 +27,7 @@ from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.user_core_service import UserCoreService
 from fastapi import HTTPException
+from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,7 +77,7 @@ async def test_a_token_acts_as_its_user_with_their_role(
     response = await client.get(ME, headers=_bearer(plaintext))
 
     assert response.status_code == 200
-    body = response.json()
+    body = api_body(response)
     assert body["user_id"] == str(user.id)
     assert body["username"] == user.username
     assert body["role"] == "viewer"
@@ -217,7 +218,7 @@ async def test_the_admin_openapi_document_is_for_token_holders_and_the_admin_api
     response = await client.get(OPENAPI, headers=_bearer(plaintext))
 
     assert response.status_code == 200
-    doc = response.json()
+    doc = api_body(response)
     assert ME in doc["paths"]
     assert all(path.startswith("/api/v1/admin/") for path in doc["paths"])
     assert doc["components"]["securitySchemes"]["apiToken"]["scheme"] == "bearer"
@@ -303,7 +304,7 @@ async def test_the_admin_openapi_document_holds_only_the_admin_apis_schemas(
     user = await _user(db, role="viewer")
     _, plaintext = await _token(db, user)
 
-    doc = (await client.get(OPENAPI, headers=_bearer(plaintext))).json()
+    doc = api_body(await client.get(OPENAPI, headers=_bearer(plaintext)))
 
     schemas = set(doc.get("components", {}).get("schemas", {}))
     assert "ApiWhoAmIResponse" in schemas

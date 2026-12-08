@@ -17,6 +17,7 @@ import pytest_asyncio
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.main import app
+from fixtures.envelope import api_body
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -113,5 +114,5 @@ async def test_the_refusal_is_the_apps_error_response(client: AsyncClient) -> No
     )
 
     assert resp.status_code == 415
-    assert resp.json()["error"] == "UNSUPPORTED_MEDIA_TYPE"
+    assert api_body(resp)["error"] == "UNSUPPORTED_MEDIA_TYPE"
     assert "Content-Security-Policy" in resp.headers

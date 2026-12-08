@@ -17,6 +17,7 @@ from app.schemas.check_result_schema import (
     AgentReportResponse,
     AgentReportSubmission,
 )
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.check_result_core_service import CheckResultCoreService
 
 router = APIRouter(route_class=AgentProtocolRoute, tags=["Check Results"])
@@ -24,7 +25,7 @@ router = APIRouter(route_class=AgentProtocolRoute, tags=["Check Results"])
 
 @router.post(
     "/reports",
-    response_model=AgentReportResponse,
+    response_model=DataResponse[AgentReportResponse],
     status_code=status.HTTP_202_ACCEPTED,
     summary="Submit agent report",
     description="Submit check results from an agent",
@@ -34,7 +35,7 @@ async def submit_report(
     report: AgentReportSubmission,
     agent: ReportingAgentId,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AgentReportResponse:
+) -> DataResponse[AgentReportResponse]:
     """
     Submit a report from an agent containing multiple check results.
 
@@ -51,10 +52,12 @@ async def submit_report(
         db, report, verified_key_hash=agent.key_hash
     )
 
-    return AgentReportResponse(
-        status=result["status"],
-        agent_id=result["agent_id"],
-        received_at=result["received_at"],
-        results_processed=result["results_processed"],
-        results_failed=result.get("results_failed", 0),
+    return DataResponse(
+        data=AgentReportResponse(
+            status=result["status"],
+            agent_id=result["agent_id"],
+            received_at=result["received_at"],
+            results_processed=result["results_processed"],
+            results_failed=result.get("results_failed", 0),
+        )
     )

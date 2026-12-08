@@ -14,6 +14,7 @@ from app.api.deps import AgentOwnedJobId
 from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
 from app.schemas.base_schema import ErrorResponse
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.job_schema import (
     JobResponse,
     JobResultSubmit,
@@ -25,7 +26,7 @@ router = APIRouter(route_class=AgentProtocolRoute, prefix="/jobs", tags=["Jobs"]
 
 @router.post(
     "/{job_id}/start",
-    response_model=JobResponse,
+    response_model=DataResponse[JobResponse],
     summary="Report a job started",
     description="Agent reports it has begun running the job (it becomes running)",
     responses={
@@ -36,7 +37,7 @@ router = APIRouter(route_class=AgentProtocolRoute, prefix="/jobs", tags=["Jobs"]
 async def start_job(
     owned: AgentOwnedJobId,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> JobResponse:
+) -> DataResponse[JobResponse]:
     """Mark the job running, for the agent the job is assigned to."""
     job = await JobApiCoreService.mark_job_started(
         db,
@@ -49,12 +50,12 @@ async def start_job(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Job not found: {owned.job_id}",
         )
-    return job
+    return DataResponse(data=job)
 
 
 @router.post(
     "/{job_id}/results",
-    response_model=JobResponse,
+    response_model=DataResponse[JobResponse],
     summary="Submit job results",
     description="Agent submits job execution results",
     responses={
@@ -66,7 +67,7 @@ async def submit_job_results(
     owned: AgentOwnedJobId,
     result_data: JobResultSubmit,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> JobResponse:
+) -> DataResponse[JobResponse]:
     """Submit job results from the agent the job is assigned to."""
     job = await JobApiCoreService.submit_job_result(
         db,
@@ -80,4 +81,4 @@ async def submit_job_results(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Job not found: {owned.job_id}",
         )
-    return job
+    return DataResponse(data=job)

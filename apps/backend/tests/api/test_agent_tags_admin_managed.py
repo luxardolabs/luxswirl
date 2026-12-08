@@ -23,6 +23,7 @@ from app.schemas.agent_schema import AgentUpdate
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -163,7 +164,7 @@ async def test_a_pending_agents_registered_tags_are_kept_as_its_initial_tags(
         headers={"Authorization": f"Bearer {registration_token}"},
     )
     assert resp.status_code == 201, resp.text
-    agent_id = UUID(resp.json()["agent_id"])
+    agent_id = UUID(api_body(resp)["agent_id"])
     agent = await db.get(Agent, agent_id)
     assert agent is not None
     assert agent.tags == ["role:web", "region:eu"]
@@ -173,7 +174,7 @@ async def test_a_pending_agents_registered_tags_are_kept_as_its_initial_tags(
         agent_id,
         registration_token,
         ["role:web", "region:us"],
-        recovery_secret=resp.json()["recovery_secret"],
+        recovery_secret=api_body(resp)["recovery_secret"],
     )
     await db.refresh(agent)
     assert agent.tags == ["role:web", "region:us"]

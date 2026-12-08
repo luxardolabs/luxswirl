@@ -4,9 +4,9 @@ This guide describes how to wipe the LuxSwirl database and bring it back from a 
 
 ## How the schema actually gets built
 
-You never run `CREATE EXTENSION`, `Base.metadata.create_all`, or a seed script by hand. The server container does it for you every time it starts:
+You never run `CREATE EXTENSION`, `Base.metadata.create_all`, or a seed script by hand. A deploy migrates once, and the server sets up the rest every time it starts:
 
-1. The container `command` (see `compose.yml`) runs `alembic upgrade head`, which applies the migrations in `apps/backend/alembic/versions/` (baseline `000_initial_schema.py` and onward) to create every table, index, and constraint.
+1. The deploy runs `alembic upgrade head` once, in a one-off container of the new server image, before the server starts on it (`make dev-deploy` does it for the dev stack). It applies the migrations in `apps/backend/alembic/versions/` (baseline `000_initial_schema.py` and onward) to create every table, index, and constraint. The server's own start never migrates.
 1. The app's `init_db()` (`apps/backend/app/db/database.py`) then runs at startup. It enables the TimescaleDB extension, converts the time-series tables into hypertables, and configures compression, retention, and the continuous aggregates — all idempotently.
 1. `init_db()` also seeds the default `settings` rows if that table is empty.
 
@@ -31,7 +31,7 @@ make db-backup
 ### 2. Stop the stack
 
 ```bash
-make dev-down     # or: make prod-down
+make dev-down
 ```
 
 ### 3. Drop the database volume (DESTRUCTIVE)
@@ -45,10 +45,10 @@ This removes the containers, orphans, **and** the `luxswirl_db_data` volume.
 ### 4. Start the stack again
 
 ```bash
-make dev-up       # or: make prod-up
+make dev-deploy
 ```
 
-On boot the server container automatically runs `alembic upgrade head` and then `init_db()`, recreating the full schema, the TimescaleDB hypertables, the compression/retention policies, the continuous aggregates, and the default settings. The agent comes up once the server is healthy.
+The deploy migrates the empty database (`alembic upgrade head`), then the server's `init_db()` runs at startup, recreating the full schema, the TimescaleDB hypertables, the compression/retention policies, the continuous aggregates, and the default settings. The agent comes up once the server is healthy.
 
 ### 5. Complete first-run setup
 
@@ -74,7 +74,7 @@ SELECT hypertable_name FROM timescaledb_information.hypertables;
 You can also follow startup logs to confirm the migrate + init sequence:
 
 ```bash
-make dev-logs     # or: make prod-logs
+make dev-logs
 ```
 
 ## What does NOT apply anymore

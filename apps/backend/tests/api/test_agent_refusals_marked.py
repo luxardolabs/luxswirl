@@ -36,6 +36,7 @@ from app.shared.agent_protocol import (
 )
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from fixtures.envelope import api_body
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -97,9 +98,9 @@ async def _registered_and_approved(
         headers={"Authorization": f"Bearer {registration_key}"},
     )
     assert resp.status_code == 201, resp.text
-    agent_id = UUID(resp.json()["agent_id"])
+    agent_id = UUID(api_body(resp)["agent_id"])
     _, key = await AgentCoreService.approve_agent(db, agent_id, actor_is_admin=True)
-    return agent_id, resp.json()["recovery_secret"], key, registration_key
+    return agent_id, api_body(resp)["recovery_secret"], key, registration_key
 
 
 def _beat(agent_id: UUID) -> dict[str, object]:
@@ -301,7 +302,7 @@ async def test_a_keyless_agents_refused_registration_key_is_named(
         json={"hostname": "keyless.test"},
         headers={"Authorization": f"Bearer {registration_key}"},
     )
-    agent_id = UUID(resp.json()["agent_id"])
+    agent_id = UUID(api_body(resp)["agent_id"])
     # Registered by a build from before secrets: no secret on record.
     agent = await AgentCoreService.get_agent_by_id(db, agent_id)
     agent.recovery_secret_hash = None

@@ -25,6 +25,7 @@ from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_audit_core_service import ApiAuditCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
@@ -139,7 +140,7 @@ async def test_a_failed_audit_write_never_fails_the_call(
     )
 
     assert response.status_code == 200
-    assert response.json()["token_id"] == str(token_id)
+    assert api_body(response)["token_id"] == str(token_id)
     assert await _rows(db, token_id) == []
 
 

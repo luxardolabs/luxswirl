@@ -30,6 +30,7 @@ from app.services.core.admin_check_core_service import AdminCheckCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.views.status_view_service import StatusViewService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
@@ -121,7 +122,7 @@ async def test_the_list_carries_each_check_s_health(
     )
 
     assert response.status_code == 200, response.text
-    rows = _by_name(response.json()["items"])
+    rows = _by_name(api_body(response)["items"])
     assert rows["up"]["latest_status"] == "up"
     assert rows["up"]["latest_latency_ms"] == 20.0
     assert rows["up"]["success_rate_24h"] == 75.0
@@ -147,7 +148,7 @@ async def test_one_check_carries_its_health(
     )
 
     assert response.status_code == 200, response.text
-    body = response.json()
+    body = api_body(response)
     assert body["latest_status"] == "down"
     assert body["latest_latency_ms"] == 900.0
     assert body["success_rate_24h"] == 50.0
@@ -170,7 +171,7 @@ async def test_the_list_filters_on_health(
     )
 
     assert response.status_code == 200, response.text
-    body = response.json()
+    body = api_body(response)
     assert set(_by_name(body["items"])) == expected
     assert body["total"] == len(expected)
 
@@ -232,7 +233,7 @@ async def test_mcp_list_checks_filters_on_health_and_carries_it(
             },
         )
 
-    result = response.json()["result"]
+    result = api_body(response)["result"]
     assert result["isError"] is False, result
     rows = _by_name(json.loads(result["content"][0]["text"])["items"])
     assert set(rows) == {"down"}
@@ -294,7 +295,7 @@ async def test_an_interval_too_large_for_int4_arithmetic_still_reads(
     response = await client.get(f"{CHECKS}/{check.id}", headers=headers)
 
     assert response.status_code == 200, response.text
-    assert response.json()["latest_status"] == "up"
+    assert api_body(response)["latest_status"] == "up"
 
 
 async def test_an_interval_of_zero_reads_as_the_default_as_the_dashboard_reads_it(
@@ -320,7 +321,7 @@ async def test_an_interval_of_zero_reads_as_the_default_as_the_dashboard_reads_i
     response = await client.get(f"{CHECKS}/{check.id}", headers=headers)
     rows, _ = await StatusViewService.get_all_checks_status(db, check_ids=[check.id])
 
-    assert response.json()["latest_status"] == "up"
+    assert api_body(response)["latest_status"] == "up"
     assert rows[0].health == CheckHealthStatus.UP
 
 
@@ -341,8 +342,8 @@ async def test_a_write_returns_the_check_with_its_health(
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["latest_status"] == "down"
-    assert response.json()["success_rate_24h"] == 50.0
+    assert api_body(response)["latest_status"] == "down"
+    assert api_body(response)["success_rate_24h"] == 50.0
 
 
 async def test_a_viewer_reads_health_and_still_no_credential(
@@ -367,6 +368,6 @@ async def test_a_viewer_reads_health_and_still_no_credential(
         CHECKS, params={"agent_id": str(agent.id), "status": "up"}, headers=headers
     )
 
-    (row,) = response.json()["items"]
+    (row,) = api_body(response)["items"]
     assert row["latest_status"] == "up"
     assert "s3cret-pw" not in response.text

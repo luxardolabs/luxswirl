@@ -23,6 +23,7 @@ from app.schemas.admin_user_schema import (
     AdminUserUpdate,
     UserPage,
 )
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.user_schema import UserResponse
 from app.services.core.admin_user_core_service import AdminUserCoreService
 
@@ -36,7 +37,7 @@ router = APIRouter(
 LIMIT = settings.security.admin_api_rate_limit
 
 
-@router.get("", response_model=UserPage, name="api.admin.users.index")
+@router.get("", response_model=DataResponse[UserPage], name="api.admin.users.index")
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_users(
     request: Request,
@@ -47,32 +48,36 @@ async def admin_list_users(
     role: UserRoleFilter = None,
     is_active: ActiveFilter = None,
     search: SearchFilter = None,
-) -> UserPage:
+) -> DataResponse[UserPage]:
     """One page of users; by `role`, `is_active`, or `search` over names."""
-    return await AdminUserCoreService.list_users(
-        db,
-        page=page,
-        per_page=per_page,
-        role=role,
-        is_active=is_active,
-        search=search,
+    return DataResponse(
+        data=await AdminUserCoreService.list_users(
+            db,
+            page=page,
+            per_page=per_page,
+            role=role,
+            is_active=is_active,
+            search=search,
+        )
     )
 
 
-@router.get("/{user_id}", response_model=UserResponse, name="api.admin.users.show")
+@router.get(
+    "/{user_id}", response_model=DataResponse[UserResponse], name="api.admin.users.show"
+)
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_get_user(
     request: Request,
     user_id: UUID,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> UserResponse:
-    return await AdminUserCoreService.get_user(db, user_id)
+) -> DataResponse[UserResponse]:
+    return DataResponse(data=await AdminUserCoreService.get_user(db, user_id))
 
 
 @router.post(
     "",
-    response_model=UserResponse,
+    response_model=DataResponse[UserResponse],
     status_code=status.HTTP_201_CREATED,
     name="api.admin.users.create",
 )
@@ -82,15 +87,21 @@ async def admin_create_user(
     data: AdminUserCreate,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> UserResponse:
+) -> DataResponse[UserResponse]:
     """A new user; the password must meet the policy, and a taken username is
     a 409."""
-    return await AdminUserCoreService.create_user(
-        db, principal.user.id, principal.user.username, data
+    return DataResponse(
+        data=await AdminUserCoreService.create_user(
+            db, principal.user.id, principal.user.username, data
+        )
     )
 
 
-@router.patch("/{user_id}", response_model=UserResponse, name="api.admin.users.update")
+@router.patch(
+    "/{user_id}",
+    response_model=DataResponse[UserResponse],
+    name="api.admin.users.update",
+)
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_update_user(
     request: Request,
@@ -98,10 +109,14 @@ async def admin_update_user(
     data: AdminUserUpdate,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> UserResponse:
+) -> DataResponse[UserResponse]:
     """Change the fields sent; a role change ends the user's sessions, and a
     change that leaves no active admin is a 409."""
-    return await AdminUserCoreService.update_user(db, principal.user.id, user_id, data)
+    return DataResponse(
+        data=await AdminUserCoreService.update_user(
+            db, principal.user.id, user_id, data
+        )
+    )
 
 
 @router.delete(
@@ -124,7 +139,7 @@ async def admin_delete_user(
 
 @router.post(
     "/{user_id}/reset-password",
-    response_model=UserResponse,
+    response_model=DataResponse[UserResponse],
     name="api.admin.users.reset_password",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -137,15 +152,19 @@ async def admin_reset_user_password(
     data: AdminPasswordReset,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> UserResponse:
+) -> DataResponse[UserResponse]:
     """Set the user's password; their sessions and API tokens end."""
-    return await AdminUserCoreService.reset_password(
-        db, principal.user.id, user_id, data
+    return DataResponse(
+        data=await AdminUserCoreService.reset_password(
+            db, principal.user.id, user_id, data
+        )
     )
 
 
 @router.post(
-    "/{user_id}/unlock", response_model=UserResponse, name="api.admin.users.unlock"
+    "/{user_id}/unlock",
+    response_model=DataResponse[UserResponse],
+    name="api.admin.users.unlock",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_unlock_user(
@@ -153,6 +172,8 @@ async def admin_unlock_user(
     user_id: UUID,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> UserResponse:
+) -> DataResponse[UserResponse]:
     """Clear the user's failed sign-ins and lock."""
-    return await AdminUserCoreService.unlock_user(db, principal.user.id, user_id)
+    return DataResponse(
+        data=await AdminUserCoreService.unlock_user(db, principal.user.id, user_id)
+    )

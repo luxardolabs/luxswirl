@@ -24,6 +24,7 @@ from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.status_page_schema import StatusPageCreate, StatusPageUpdate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.status_page_core_service import StatusPageCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
@@ -79,7 +80,7 @@ async def _create(
     body = {"name": "Production", "slug": _slug(), **fields}
     resp = await client.post(PAGES, json=body, headers=editor)
     assert resp.status_code == 201, resp.text
-    return resp.json()
+    return api_body(resp)
 
 
 async def _pages(db: AsyncSession, page_id: str) -> int:
@@ -122,7 +123,7 @@ async def test_a_viewer_changes_no_status_page(
     )
 
     assert resp.status_code == 403, resp.text
-    after = (await client.get(f"{PAGES}/{page['id']}", headers=viewer)).json()
+    after = api_body(await client.get(f"{PAGES}/{page['id']}", headers=viewer))
     assert after["name"] == "kept"
     assert (
         int(await db.scalar(select(func.count()).select_from(MaintenanceJob)) or 0) == 0
@@ -150,10 +151,10 @@ async def test_a_viewer_lists_and_reads_pages(
     read = await client.get(f"{PAGES}/{private['id']}", headers=viewer)
 
     assert listed.status_code == 200
-    assert {public["id"], private["id"]} <= {p["id"] for p in listed.json()["items"]}
-    assert [p["id"] for p in only_public.json()["items"]] == [public["id"]]
-    assert unfiltered.json()["total"] == listed.json()["total"]
-    assert read.json()["is_public"] is False
+    assert {public["id"], private["id"]} <= {p["id"] for p in api_body(listed)["items"]}
+    assert [p["id"] for p in api_body(only_public)["items"]] == [public["id"]]
+    assert api_body(unfiltered)["total"] == api_body(listed)["total"]
+    assert api_body(read)["is_public"] is False
 
 
 async def test_an_unknown_page_is_404(db: AsyncSession, client: AsyncClient) -> None:
@@ -295,7 +296,7 @@ async def test_a_change_sets_what_it_sends_and_keeps_the_rest(
     )
 
     assert resp.status_code == 200, resp.text
-    changed = resp.json()
+    changed = api_body(resp)
     assert changed["description"] is None
     assert changed["status_bar_minutes"] == 60 and changed["is_public"] is True
     assert changed["name"] == "Production" and changed["items"] == page["items"]
@@ -336,7 +337,7 @@ async def test_items_are_replaced_whole(db: AsyncSession, client: AsyncClient) -
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["items"] == [
+    assert api_body(resp)["items"] == [
         {"type": "check", "check_id": str(second), "order": 0}
     ]
 
@@ -394,7 +395,7 @@ async def test_a_page_past_the_item_cap_is_written_back_as_read(
     read = await client.get(f"{PAGES}/{page_id}", headers=editor)
     items = [
         {k: v for k, v in item.items() if k != "order"}
-        for item in reversed(read.json()["items"])
+        for item in reversed(api_body(read)["items"])
     ]
 
     written = await client.put(
@@ -407,7 +408,7 @@ async def test_a_page_past_the_item_cap_is_written_back_as_read(
     )
 
     assert written.status_code == 200, written.text[:300]
-    assert [i["name"] for i in written.json()["items"]] == [i["name"] for i in items]
+    assert [i["name"] for i in api_body(written)["items"]] == [i["name"] for i in items]
     assert grown.status_code == 422, grown.text[:300]
     assert "at most 501 items" in grown.text
 
@@ -439,7 +440,8 @@ async def test_a_page_past_the_check_cap_is_written_back_as_read(
     )
     read = await client.get(f"{PAGES}/{page_id}", headers=editor)
     items = [
-        {k: v for k, v in item.items() if k != "order"} for item in read.json()["items"]
+        {k: v for k, v in item.items() if k != "order"}
+        for item in api_body(read)["items"]
     ]
 
     written = await client.put(
@@ -533,8 +535,8 @@ async def test_an_editor_deletes_a_page_by_job(
     queued = await client.delete(f"{PAGES}/{page['id']}", headers=editor)
 
     assert queued.status_code == 202, queued.text
-    assert queued.json()["kind"] == "status_page_delete"
-    job = await db.get(MaintenanceJob, UUID(queued.json()["id"]))
+    assert api_body(queued)["kind"] == "status_page_delete"
+    job = await db.get(MaintenanceJob, UUID(api_body(queued)["id"]))
     assert job is not None
     await status_page_delete.handle(db, job)
     assert await _pages(db, page["id"]) == 0
@@ -548,7 +550,7 @@ async def test_a_delete_whose_owner_was_demoted_changes_nothing(
     queued = await client.delete(f"{PAGES}/{page['id']}", headers=editor)
     await db.execute(update(User).where(User.id == owner_id).values(role="viewer"))
 
-    job = await db.get(MaintenanceJob, UUID(queued.json()["id"]))
+    job = await db.get(MaintenanceJob, UUID(api_body(queued)["id"]))
     assert job is not None
     with pytest.raises(Exception, match="no longer an active editor or admin"):
         await status_page_delete.handle(db, job)

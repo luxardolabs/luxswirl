@@ -174,7 +174,9 @@ class SchedulerViewService:
             execution_rows.append(
                 {
                     "execution": ex,
-                    "status_variant": STATUS_BADGE_VARIANTS.get(ex.status or "", "neutral"),
+                    "status_variant": STATUS_BADGE_VARIANTS.get(
+                        ex.status or "", "neutral"
+                    ),
                     "duration_display": _format_duration(ex.duration_seconds),
                 }
             )
@@ -183,7 +185,9 @@ class SchedulerViewService:
             "job": job,
             "schedule_display": _format_schedule(job),
             "category_color": CATEGORY_COLORS.get(job.category, "gray"),
-            "status_variant": STATUS_BADGE_VARIANTS.get(job.last_status or "", "neutral"),
+            "status_variant": STATUS_BADGE_VARIANTS.get(
+                job.last_status or "", "neutral"
+            ),
             "is_running": _is_running(job),
             "execution_rows": execution_rows,
             "now": now,

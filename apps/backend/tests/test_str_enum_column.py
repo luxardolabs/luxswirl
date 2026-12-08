@@ -23,7 +23,7 @@ async def test_a_string_outside_the_enum_is_refused_at_write(db: AsyncSession) -
     agent = make_agent()
     # A plain str where the model types the enum: what an untyped form field or
     # a str DTO field hands the ORM. setattr, because the annotation forbids it.
-    setattr(agent, "status", "not-a-status")
+    agent.status = "not-a-status"
     db.add(agent)
 
     with pytest.raises(StatementError) as refused:
@@ -36,7 +36,7 @@ async def test_a_member_value_as_a_plain_string_is_written(db: AsyncSession) -> 
     """The member's value as a str is still a member: validation refuses only
     strings outside the enum."""
     agent = make_agent()
-    setattr(agent, "status", "online")
+    agent.status = "online"
     db.add(agent)
     await db.flush()
 

@@ -25,6 +25,7 @@ from app.schemas.agent_schema import (
     AgentHeartbeatResponse,
     AgentRegisterResponse,
 )
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.registration_key_schema import AgentKeyRecoveryResponse
 from app.services.core.agent_core_service import AgentCoreService
 from app.shared.logger import get_logger
@@ -38,7 +39,7 @@ agent_ops_router = APIRouter(route_class=AgentProtocolRoute, tags=["Agent Operat
 # route-smoke: requested by the route-table sweep (tests/route_smoke)
 @agent_ops_router.post(
     "/register",
-    response_model=AgentRegisterResponse,
+    response_model=DataResponse[AgentRegisterResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Register new agent",
     description="Register a new agent for approval using registration key. Returns agent UUID to store locally.",
@@ -47,7 +48,7 @@ agent_ops_router = APIRouter(route_class=AgentProtocolRoute, tags=["Agent Operat
 async def register_agent(
     data: KeyedRegistration,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AgentRegisterResponse:
+) -> DataResponse[AgentRegisterResponse]:
     agent, recovery_secret = await AgentCoreService.register_agent(
         db=db,
         hostname=data.hostname or "",
@@ -55,36 +56,40 @@ async def register_agent(
         version=data.version,
         tags=data.tags,
     )
-    return AgentRegisterResponse(
-        agent_id=agent.id,
-        status=AgentApprovalStatus.PENDING,
-        message="Agent registered successfully. Awaiting administrator approval.",
-        recovery_secret=recovery_secret,
+    return DataResponse(
+        data=AgentRegisterResponse(
+            agent_id=agent.id,
+            status=AgentApprovalStatus.PENDING,
+            message="Agent registered successfully. Awaiting administrator approval.",
+            recovery_secret=recovery_secret,
+        )
     )
 
 
 @agent_ops_router.post(
     "/heartbeat",
-    response_model=AgentHeartbeatResponse,
+    response_model=DataResponse[AgentHeartbeatResponse],
     summary="Agent heartbeat",
     name="api.agent.heartbeat.create",
 )
 async def agent_heartbeat(
     sender: AuthenticatedHeartbeat,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AgentHeartbeatResponse:
+) -> DataResponse[AgentHeartbeatResponse]:
     """Process agent heartbeat (the body is an `AgentHeartbeat`).
 
     The agent's own key applies it. The registration key applies it only for an
     agent with no key yet; for one that has a key it only returns the status.
     """
-    return await AgentCoreService.process_heartbeat(
-        db,
-        sender.agent_id,
-        sender.heartbeat,
-        using_agent_key=sender.using_agent_key,
-        verified_key_hash=sender.verified_key_hash,
-        verified_secret_hash=sender.verified_secret_hash,
+    return DataResponse(
+        data=await AgentCoreService.process_heartbeat(
+            db,
+            sender.agent_id,
+            sender.heartbeat,
+            using_agent_key=sender.using_agent_key,
+            verified_key_hash=sender.verified_key_hash,
+            verified_secret_hash=sender.verified_secret_hash,
+        )
     )
 
 
@@ -96,7 +101,7 @@ async def agent_heartbeat(
         "(header X-Agent-Recovery-Secret, issued once at registration) to get a "
         "new agent-specific key"
     ),
-    response_model=AgentKeyRecoveryResponse,
+    response_model=DataResponse[AgentKeyRecoveryResponse],
     name="api.agent.keys.recover",
 )
 async def recover_agent_key(
@@ -106,13 +111,15 @@ async def recover_agent_key(
     recovery_secret: Annotated[
         str | None, Header(alias="X-Agent-Recovery-Secret")
     ] = None,
-) -> AgentKeyRecoveryResponse:
+) -> DataResponse[AgentKeyRecoveryResponse]:
     new_key = await AgentCoreService.recover_agent_key(
         db, agent_id, recovery_secret, attempt
     )
 
-    return AgentKeyRecoveryResponse(
-        agent_id=agent_id,
-        api_key=new_key,
-        message="Agent key recovered successfully. Save this key securely - it cannot be retrieved again.",
+    return DataResponse(
+        data=AgentKeyRecoveryResponse(
+            agent_id=agent_id,
+            api_key=new_key,
+            message="Agent key recovered successfully. Save this key securely - it cannot be retrieved again.",
+        )
     )

@@ -18,6 +18,7 @@ from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.admin_check_schema import AdminCheckImport
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.import_export_schema import CheckExportDocument
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
@@ -33,7 +34,9 @@ LIMIT = settings.security.admin_api_rate_limit
 
 
 @router.get(
-    "/export", response_model=CheckExportDocument, name="api.admin.agent_checks.export"
+    "/export",
+    response_model=DataResponse[CheckExportDocument],
+    name="api.admin.agent_checks.export",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_export_agent_checks(
@@ -41,14 +44,16 @@ async def admin_export_agent_checks(
     agent_id: UUID,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> CheckExportDocument:
+) -> DataResponse[CheckExportDocument]:
     """The agent's checks in the form `import` takes back."""
-    return await CheckTransferCoreService.export_document(db, agent_id)
+    return DataResponse(
+        data=await CheckTransferCoreService.export_document(db, agent_id)
+    )
 
 
 @router.post(
     "/import",
-    response_model=MaintenanceJobResponse,
+    response_model=DataResponse[MaintenanceJobResponse],
     status_code=status.HTTP_202_ACCEPTED,
     name="api.admin.agent_checks.import",
 )
@@ -59,10 +64,12 @@ async def admin_import_agent_checks(
     data: AdminCheckImport,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> MaintenanceJobResponse:
+) -> DataResponse[MaintenanceJobResponse]:
     """Import checks onto the agent in the background. Poll
     `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
-    return await CheckTransferCoreService.enqueue_import_checks(
-        db, principal.user.id, agent_id, data.mode, data.checks
+    return DataResponse(
+        data=await CheckTransferCoreService.enqueue_import_checks(
+            db, principal.user.id, agent_id, data.mode, data.checks
+        )
     )

@@ -22,6 +22,7 @@ from app.main import app
 from app.notifications.providers.base import NotificationContext
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_alert, make_notification_provider, make_user
 from fixtures.outbox import queue_and_deliver
 from httpx import ASGITransport, AsyncClient
@@ -73,7 +74,7 @@ async def test_create_disabled_is_stored_disabled(
         headers=editor,
     )
     assert resp.status_code == 201, resp.text
-    assert resp.json()["is_enabled"] is False, resp.json()
+    assert api_body(resp)["is_enabled"] is False, api_body(resp)
 
 
 async def test_control_create_default_enabled(
@@ -91,8 +92,8 @@ async def test_control_create_default_enabled(
         headers=editor,
     )
     assert resp.status_code == 201, resp.text
-    assert resp.json()["is_enabled"] is True
-    assert resp.json()["is_default_enabled"] is True
+    assert api_body(resp)["is_enabled"] is True
+    assert api_body(resp)["is_default_enabled"] is True
 
 
 # ── 2. rate limit can never be cleared ──────────────────────────────────────
@@ -107,7 +108,7 @@ async def test_rate_limit_can_be_removed(db: AsyncSession, client: AsyncClient) 
         f"{PROVIDERS}/{provider.id}", json={"rate_limit_count": None}, headers=editor
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["rate_limit_count"] is None
+    assert api_body(resp)["rate_limit_count"] is None
 
 
 # ── 3. Home Assistant provider to cloud metadata ────────────────────────────
@@ -151,7 +152,7 @@ async def test_ha_test_route_posts_to_metadata(
     await db.flush()
     resp = await client.post(f"{PROVIDERS}/{provider.id}/test", headers=editor)
     assert resp.status_code == 200, resp.text
-    assert opened == [], f"a socket opened on {opened}; response {resp.json()}"
+    assert opened == [], f"a socket opened on {opened}; response {api_body(resp)}"
     assert "blocked cloud metadata" in resp.text
 
 

@@ -2,6 +2,7 @@
 
 A field a request does not take is refused, never dropped; a viewer polling an
 import job reads no secret; an export keeps a 0 as 0; the web import form never
+from fixtures.envelope import api_body
 answers a bad file with a 500, and queues nothing for it.
 """
 
@@ -150,7 +151,7 @@ async def test_viewer_reading_an_import_job_sees_no_params(
     )
     assert resp.status_code == 202, resp.text
     job = await client.get(
-        f"/api/v1/admin/maintenance-jobs/{resp.json()['id']}", headers=viewer
+        f"/api/v1/admin/maintenance-jobs/{api_body(resp)['id']}", headers=viewer
     )
     assert job.status_code == 200
     assert SECRET not in job.text
@@ -176,7 +177,7 @@ async def test_export_keeps_retry_attempts_zero_over_the_api(
         f"/api/v1/admin/agents/{agent_id}/checks/export", headers=admin
     )
     assert resp.status_code == 200
-    assert resp.json()["checks"][0]["retry_attempts"] == 0, resp.json()
+    assert api_body(resp)["checks"][0]["retry_attempts"] == 0, api_body(resp)
 
 
 # ── Web import form ─────────────────────────────────────────────────────────

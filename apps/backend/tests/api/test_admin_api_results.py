@@ -22,6 +22,7 @@ from app.models.check_artifact_model import CheckArtifact
 from app.models.enum_model import ArtifactContentType, CheckArtifactType
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -101,9 +102,9 @@ async def test_results_are_paged_newest_first_over_the_last_day(
     )
 
     assert first.status_code == 200, first.text
-    body = first.json()
+    body = api_body(first)
     assert (body["total"], body["has_next"]) == (3, True)
-    stamps = [r["timestamp"] for r in body["items"] + second.json()["items"]]
+    stamps = [r["timestamp"] for r in body["items"] + api_body(second)["items"]]
     assert stamps == sorted(stamps, reverse=True)
     assert len(stamps) == 3
 
@@ -124,7 +125,7 @@ async def test_since_and_until_bound_the_window(
         headers=viewer,
     )
 
-    assert [r["id"] for r in resp.json()["items"]] == [str(old.id)]
+    assert [r["id"] for r in api_body(resp)["items"]] == [str(old.id)]
 
 
 async def test_an_empty_since_or_until_reads_as_absent(
@@ -141,7 +142,7 @@ async def test_an_empty_since_or_until_reads_as_absent(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["total"] == 1
+    assert api_body(resp)["total"] == 1
 
 
 @pytest.mark.parametrize(
@@ -210,7 +211,7 @@ async def test_one_result_whole_with_its_artifacts(
     resp = await client.get(f"{CHECKS}/{check.id}/results/{result.id}", headers=editor)
 
     assert resp.status_code == 200, resp.text
-    body = resp.json()
+    body = api_body(resp)
     assert (body["error"], body["response_data"]) == (DSN_ERROR, BODY)
     assert body["metrics"] == {"dns": {"ttl": 300}}
     assert [a["filename"] for a in body["artifacts"]] == ["shot.png"]
@@ -235,8 +236,8 @@ async def test_a_viewer_reads_no_credential_and_no_response_body(
         assert resp.status_code == 200, resp.text
         assert "s3cret-pw" not in resp.text
         assert "tok-abc123" not in resp.text
-    assert one.json()["response_data"] is None
-    assert one.json()["error"] == (
+    assert api_body(one)["response_data"] is None
+    assert api_body(one)["error"] == (
         "connect to postgresql://***@db.internal:5432/app failed"
     )
 
@@ -272,7 +273,7 @@ async def test_the_summary_counts_the_window_and_names_the_latest(
         f"{CHECKS}/{check.id}/summary", params={"hours": 2}, headers=viewer
     )
 
-    body = resp.json()
+    body = api_body(resp)
     assert (body["total"], body["successful"]) == (4, 2)
     assert body["uptime_percent"] == 50.0
     assert (body["min_latency_ms"], body["max_latency_ms"]) == (10.0, 30.0)
@@ -286,7 +287,7 @@ async def test_the_summary_of_a_check_with_no_results(
     viewer = await _as(db, "viewer")
     check = await _check(db)
 
-    body = (await client.get(f"{CHECKS}/{check.id}/summary", headers=viewer)).json()
+    body = api_body(await client.get(f"{CHECKS}/{check.id}/summary", headers=viewer))
 
     assert (body["total"], body["uptime_percent"], body["latest"]) == (0, None, None)
 
@@ -304,7 +305,7 @@ async def test_the_history_is_bucketed_over_the_hours_asked(
         f"{CHECKS}/{check.id}/history", params={"hours": 4}, headers=viewer
     )
 
-    body = resp.json()
+    body = api_body(resp)
     assert (body["hours"], body["check_id"]) == (4, str(check.id))
     assert 1 <= len(body["points"]) <= 2
     assert any(p["success"] is False for p in body["points"])
@@ -347,10 +348,10 @@ async def test_a_viewer_reads_no_response_headers_but_the_certificate(
     full = await client.get(f"{CHECKS}/{check.id}/results", headers=editor)
 
     assert "LIVE-SESSION-abc123" not in seen.text
-    assert seen.json()["items"][0]["metrics"] == {
+    assert api_body(seen)["items"][0]["metrics"] == {
         "response": {"ssl_certificate": HTTP_METRICS["response"]["ssl_certificate"]}
     }
-    assert full.json()["items"][0]["metrics"] == HTTP_METRICS
+    assert api_body(full)["items"][0]["metrics"] == HTTP_METRICS
 
 
 async def test_a_viewer_reads_no_text_of_a_synthetic_section(
@@ -369,7 +370,7 @@ async def test_a_viewer_reads_no_text_of_a_synthetic_section(
 
     for resp in (page, one, summary):
         assert "s3cret-pw" not in resp.text
-    assert page.json()["items"][0]["metrics"]["synthetic"] == {
+    assert api_body(page)["items"][0]["metrics"]["synthetic"] == {
         "status": "failure",
         "browser_timing": {},
         "track_durations": {},
@@ -399,7 +400,7 @@ async def test_a_month_of_history_reaches_the_newest_hour(
         f"{CHECKS}/{check.id}/history", params={"hours": 720}, headers=viewer
     )
 
-    points = resp.json()["points"]
+    points = api_body(resp)["points"]
     assert len(points) <= 500
     newest = max(p["bucket_time"] for p in points)
     oldest = min(p["bucket_time"] for p in points)
@@ -420,7 +421,10 @@ async def test_a_result_id_two_checks_share_reads_through_each(
     rb = await client.get(f"{CHECKS}/{b.id}/results/{shared}", headers=viewer)
 
     assert (ra.status_code, rb.status_code) == (200, 200)
-    assert (ra.json()["check_id"], rb.json()["check_id"]) == (str(a.id), str(b.id))
+    assert (api_body(ra)["check_id"], api_body(rb)["check_id"]) == (
+        str(a.id),
+        str(b.id),
+    )
 
 
 @pytest.mark.parametrize("path", ["/{id}/results", ""])
@@ -459,12 +463,12 @@ async def test_a_viewer_reads_a_doh_nameserver_cut_to_its_origin(
 
     for resp in (page, one, summary):
         assert DOH_TOKEN not in resp.text
-    assert page.json()["items"][0]["metrics"]["dns"] == {
+    assert api_body(page)["items"][0]["metrics"]["dns"] == {
         "nameserver": "https://doh.example.net",
         "port": 443,
         "records": ["192.0.2.1"],
     }
-    assert full.json()["items"][0]["metrics"]["dns"]["nameserver"] == DOH
+    assert api_body(full)["items"][0]["metrics"]["dns"]["nameserver"] == DOH
 
 
 # dnspython's refusal of a nameserver it cannot use, as an agent stores it.
@@ -515,9 +519,9 @@ async def test_a_viewer_never_reads_a_doh_nameserver_in_a_results_error(
     for resp in reads:
         assert resp.status_code == 200, resp.text
         assert DOH_TOKEN not in resp.text, resp.text
-    shown = reads[0].json()["items"][0]["error"]
+    shown = api_body(reads[0])["items"][0]["error"]
     assert shown.startswith("Invalid nameserver: nameserver http://doh.example.net")
-    assert full.json()["items"][0]["error"] == DOH_ERROR
+    assert api_body(full)["items"][0]["error"] == DOH_ERROR
 
 
 @pytest.mark.parametrize(
@@ -627,9 +631,9 @@ async def test_a_viewer_reads_a_synthetic_result_as_its_exception_type_alone(
         assert resp.status_code == 200, resp.text
         assert LINK_ID not in resp.text, resp.text
         assert "reset" not in resp.text, resp.text
-    shown = reads[0].json()["items"][0]
+    shown = api_body(reads[0])["items"][0]
     assert shown["error"] == SHOWN_AS[leak]
-    assert [p["error"] for p in reads[3].json()["points"] if p["error"]] == [
+    assert [p["error"] for p in api_body(reads[3])["points"] if p["error"]] == [
         SHOWN_AS[leak]
     ]
     assert shown["metrics"] == {
@@ -644,8 +648,8 @@ async def test_a_viewer_reads_a_synthetic_result_as_its_exception_type_alone(
             },
         }
     }
-    assert full.json()["items"][0]["error"] == error
-    assert full.json()["items"][0]["metrics"] == metrics
+    assert api_body(full)["items"][0]["error"] == error
+    assert api_body(full)["items"][0]["metrics"] == metrics
 
 
 # Text that is no URL, in a check that runs no script: a viewer reads it as written.
@@ -668,9 +672,9 @@ async def test_a_viewer_reads_a_non_synthetic_error_that_names_no_url_as_written
     one = await client.get(f"{CHECKS}/{check.id}/results/{result.id}", headers=viewer)
     history = await client.get(f"{CHECKS}/{check.id}/history", headers=viewer)
 
-    assert page.json()["items"][0]["error"] == error
-    assert one.json()["error"] == error
-    assert [p["error"] for p in history.json()["points"] if p["error"]] == [error]
+    assert api_body(page)["items"][0]["error"] == error
+    assert api_body(one)["error"] == error
+    assert [p["error"] for p in api_body(history)["points"] if p["error"]] == [error]
 
 
 # ── A synthetic run is read as one whatever its check's type is now ───────────
@@ -722,7 +726,7 @@ async def test_a_check_retyped_from_synthetic_shows_a_viewer_no_old_script_text(
         headers=admin,
     )
     assert patched.status_code == 200, patched.text
-    assert patched.json()["check_type"] == "http"
+    assert api_body(patched)["check_type"] == "http"
 
     for text in await _reads(client, check, viewer):
         assert LINK_ID not in text, text
@@ -775,6 +779,6 @@ async def test_a_viewer_reads_the_checks_own_target_in_an_error_as_its_origin(
     for text in await _reads(client, check, viewer):
         assert LINK_ID not in text, text
     page = await client.get(f"{CHECKS}/{check.id}/results", headers=viewer)
-    assert page.json()["items"][0]["error"] == (
+    assert api_body(page)["items"][0]["error"] == (
         "HTTP 503 from https://hooks.example.com"
     )

@@ -28,6 +28,7 @@ from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from mcp_server.test_mcp_wire import _call, _headers, _result, wire_client
@@ -91,7 +92,7 @@ async def test_a_status_page_description_holding_a_surrogate_is_a_clean_422(
 
     assert resp.status_code == 422, resp.text
     _assert_clean(resp.content)
-    payload = resp.json()
+    payload = api_body(resp)
     assert payload["error"] == "VALIDATION_ERROR"
     assert [e["loc"] for e in payload["detail"]] == [["body", "description"]]
     assert all("input" not in e for e in payload["detail"])
@@ -110,14 +111,14 @@ async def test_a_status_page_change_holding_a_surrogate_is_a_clean_422(
     assert created.status_code == 201, created.text
 
     resp = await client.patch(
-        f"{PAGES}/{created.json()['id']}",
+        f"{PAGES}/{api_body(created)['id']}",
         content=json.dumps({"description": SURROGATE}).encode(),
         headers=headers,
     )
 
     assert resp.status_code == 422, resp.text
     _assert_clean(resp.content)
-    assert resp.json()["error"] == "VALIDATION_ERROR"
+    assert api_body(resp)["error"] == "VALIDATION_ERROR"
 
 
 # ── The error renderer, each branch ─────────────────────────────────────────

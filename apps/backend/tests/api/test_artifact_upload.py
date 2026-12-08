@@ -28,6 +28,7 @@ from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,8 +100,8 @@ async def test_the_agent_key_uploads_for_its_own_check(
     )
 
     assert resp.status_code == 201, resp.text
-    assert resp.json()["size_bytes"] == len(PNG)
-    assert "data" not in resp.json()
+    assert api_body(resp)["size_bytes"] == len(PNG)
+    assert "data" not in api_body(resp)
     assert len(await _stored_for(db, check.id)) == 1
 
 

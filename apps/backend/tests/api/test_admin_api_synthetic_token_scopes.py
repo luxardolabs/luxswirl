@@ -23,6 +23,7 @@ from app.models.check_model import Check
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_alert, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -285,7 +286,7 @@ async def test_an_admin_token_granting_checks_admin_writes_synthetic_checks(
 
     created = await client.post(CHECKS, json=_synthetic_body(agent_id), headers=token)
     assert created.status_code == 201, created.text
-    check_id = created.json()["id"]
+    check_id = api_body(created)["id"]
 
     changed = await client.patch(
         f"{CHECKS}/{check_id}",
@@ -298,7 +299,7 @@ async def test_an_admin_token_granting_checks_admin_writes_synthetic_checks(
         f"{CHECKS}/bulk/disable", json={"check_ids": [check_id]}, headers=token
     )
     assert disabled.status_code == 200, disabled.text
-    assert disabled.json()["success_count"] == 1
+    assert api_body(disabled)["success_count"] == 1
 
 
 async def test_a_read_write_admin_token_still_writes_other_checks(

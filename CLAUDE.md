@@ -266,7 +266,7 @@ The agent includes several reliability features in `agent/core.py`:
 
 ### Dev stack
 
-`make dev-deploy` is the deploy: it publishes this commit (both images built, scanned and pushed to the private `REGISTRY` as `:sha-<commit>`), pins `.env.dev` to it, brings the stack up and waits for every HEALTHCHECK, then runs `make smoke` against what it deployed. A smoke FAIL fails the deploy. It refuses a dirty tree: commit first. The steps underneath stay separate, and `dev-up` does NOT build.
+`make dev-deploy` is the deploy: it publishes this commit (both images built, scanned and pushed to the private `REGISTRY` as `:sha-<commit>`), runs the migrations once in a throwaway container of the new server image (`DEV_MIGRATE`), pins `.env.dev` to it, brings the stack up and waits for every HEALTHCHECK, then runs `make smoke` against what it deployed. No start migrates: the server's image starts `python -m app.main` alone, its lifespan first waits for the database (`app/db/db_wait.py`), and its container healthcheck probes `/health/ready` (a database ping) through the emitted `scripts/healthcheck.py`; prod deploys a released version with the emitted `make prod-deploy` (hosts in `Makefile.local`, `PROD_MIGRATE`). A smoke FAIL fails the deploy. It refuses a dirty tree: commit first. The steps underneath stay separate, and `dev-up` does NOT build.
 
 ```bash
 make dev-deploy    # publish-sha + dev-pin + smoke: the way to put a commit on the dev stack
@@ -298,6 +298,8 @@ Publishing is the luxarch **image block** (v21, `IMAGES = backend agent`): one `
 make lint          # ruff check + format-check + mypy for BOTH components (fresh Dockerfile.lint images)
 make test          # backend suite: fresh test image + its own TimescaleDB per run, coverage ratchet
 make arch          # architecture conformance (luxarch guard + import-linter contracts)
+make api-contract  # the committed apps/backend/openapi.json is what the code generates; v1 breaks nothing in openapi/v1.json
+make openapi       # regenerate apps/backend/openapi.json after an API change (commit it)
 make gitleaks      # secret scan (pre-push hook runs it on the pushed commits)
 make compileall    # fast syntax check (byte-compile) in docker
 make check         # lint + test (boutique-style pre-commit suite)
@@ -324,7 +326,7 @@ See `docs/architecture/backend.md` for the full layering rules and naming conven
 
 ## API Endpoints
 
-The JSON API has two surfaces, each with its own prefix and credential: the agent protocol (`/api/v1/agent`) and the admin API (`/api/v1/admin`). Operators manage agents, checks, alerts, notification providers, registration keys, users and jobs through the web UI.
+The JSON API has two surfaces, each with its own prefix and credential: the agent protocol (`/api/v1/agent`) and the admin API (`/api/v1/admin`). Every success body is the envelope `{"data": <payload>}` (`DataResponse`, `app/schemas/envelope_schema.py`; the agent reads it with `app.shared.agent_protocol.response_data`, tests with `fixtures.envelope.api_body`) and every error `{"error", "message", "errors", "request_id"}` (the emitted `app/web/exception_handlers.py`, installed in `main.py`; a domain error may add `detail`). The spec is committed (`apps/backend/openapi.json`, baseline `openapi/v1.json`) and `make api-contract`, a gate leg, holds it: a breaking change ships as `/api/v2`. Operators manage agents, checks, alerts, notification providers, registration keys, users and jobs through the web UI.
 
 ### Agent protocol (`/api/v1/agent`)
 
@@ -366,6 +368,7 @@ The AI-agent surface, ported from LuxWX's `app/mcp/` (itself LuxPM's): Streamabl
 
 - `GET /metrics` - Prometheus exposition (optional bearer token from Settings > API Keys)
 - `GET /health` - Server health check (status, version, commit)
+- `GET /health/ready` - Readiness: 200 while the database answers a ping, 503 otherwise (the container healthcheck)
 - `GET /api` - API information
 - `GET /docs`, `GET /redoc` - OpenAPI documentation (outside production)
 
@@ -552,6 +555,7 @@ See `docs/architecture/database.md` and `docs/architecture/overview.md` for deta
 - TimescaleDB hypertable partitioned by timestamp (1-day chunks)
 - Continuous aggregates `check_results_5min`, `check_results_hourly` and `check_results_daily` (`init_timescale`, materialized only). Uptime windows (status pages' 24 h / 7 d / 30 d / 90 d, the dashboard's and admin API's 24 h rates) are counted by `CheckResultCRUD.get_uptime_counts_bulk`: whole hours from `check_results_hourly` up to two hours ago, the edges from raw results, so a 90-day window does not scan raw results
 - Automatic 90-day retention policy (configurable)
+- Soft delete (alerts, notification providers) is the emitted asset `app/db/soft_delete.py`: the session hides deleted rows from every ORM read, relationship loads included; a read that must see them says `execution_options(include_deleted=True)` (the notification log, a delivery claim)
 - Optimized indexes for common query patterns
 - Relationships with lazy loading strategies
 

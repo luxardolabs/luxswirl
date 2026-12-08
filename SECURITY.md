@@ -195,11 +195,11 @@ ______________________________________________________________________
 
 ## Database Migrations
 
-Schema is managed by Alembic. The server container runs `alembic upgrade head` before starting uvicorn, so migrations apply automatically on every deploy.
+Schema is managed by Alembic. A deploy applies the migrations once, in a one-off container of the new server image, before the server starts on it (`docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`; the repository's `make dev-deploy` and `make prod-deploy` do it themselves). The server's own start never migrates, so two replicas starting together never race a migration.
 
-**For new deployments:** `docker compose up -d` creates an empty database, the server container's CMD chain runs the baseline migration to populate the schema, TimescaleDB-specific setup (hypertables, compression, retention) follows, and the app starts. No manual operator steps.
+**For new deployments:** the one-off `run` populates the empty database from the baseline migration; the server's start then sets up the TimescaleDB-specific parts (hypertables, compression, retention).
 
-**Failed migrations** exit the container loudly. The app process never starts on a half-migrated database. Operators see the failure in `docker logs luxswirl_server` and can roll back the image to a previous release.
+**Failed migrations** exit the one-off container with its error. The deploy stops there: the server is not started on the new image, and a running server keeps running the build it ran.
 
 **Backups before upgrades:** any LuxSwirl release that ships a new migration should be tested against a copy of your database before applying to production.
 

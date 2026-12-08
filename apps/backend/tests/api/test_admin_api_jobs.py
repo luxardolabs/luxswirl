@@ -19,6 +19,7 @@ from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -139,7 +140,7 @@ async def test_types_describe_each_job_and_its_params(
     resp = await client.get(f"{JOBS}/types", headers=await _as(db, "viewer"))
 
     assert resp.status_code == 200, resp.text
-    by_type = {t["job_type"]: t for t in resp.json()}
+    by_type = {t["job_type"]: t for t in api_body(resp)}
     assert set(by_type) == {"network_scan", "network_discover"}
     assert all(t["requires_agent"] for t in by_type.values())
     assert by_type["network_scan"]["params_schema"]["required"] == ["subnet"]
@@ -168,7 +169,7 @@ async def test_an_editor_creates_a_scan_held_to_its_params(
     )
 
     assert resp.status_code == 201, resp.text
-    body = resp.json()
+    body = api_body(resp)
     assert body["status"] == "pending"
     assert body["created_by"] == username
     assert body["agent_hostname"] == "lab-01"
@@ -287,14 +288,14 @@ async def test_the_list_filters_and_pages(
         headers=viewer,
     )
     assert resp.status_code == 200, resp.text
-    assert [j["id"] for j in resp.json()["items"]] == [str(done)]
+    assert [j["id"] for j in api_body(resp)["items"]] == [str(done)]
 
     resp = await client.get(
         JOBS,
         params={"agent_id": str(agent_id), "per_page": 1},
         headers=viewer,
     )
-    page = resp.json()
+    page = api_body(resp)
     assert page["total"] == 2 and page["total_pages"] == 2 and page["has_next"]
     assert len(page["items"]) == 1
 
@@ -303,7 +304,7 @@ async def test_the_list_filters_and_pages(
         params={"agent_id": str(agent_id), "job_type": "network_discover"},
         headers=viewer,
     )
-    assert [j["job_type"] for j in resp.json()["items"]] == ["network_discover"]
+    assert [j["job_type"] for j in api_body(resp)["items"]] == ["network_discover"]
 
 
 async def test_an_unknown_job_is_not_found(
@@ -323,7 +324,7 @@ async def test_an_unknown_job_is_not_found(
             kwargs["json"] = body
         resp = await client.request(method, f"{JOBS}/{missing}{path}", **kwargs)
         assert resp.status_code == 404, (method, path, resp.text)
-        assert resp.json()["error"] == "NOT_FOUND"
+        assert api_body(resp)["error"] == "NOT_FOUND"
 
 
 # ── Cancel and delete ───────────────────────────────────────────────────────
@@ -338,11 +339,11 @@ async def test_cancel_stops_an_unfinished_job_and_refuses_a_finished_one(
 
     resp = await client.post(f"{JOBS}/{running}/cancel", headers=editor)
     assert resp.status_code == 200, resp.text
-    assert resp.json()["status"] == "cancelled"
+    assert api_body(resp)["status"] == "cancelled"
 
     resp = await client.post(f"{JOBS}/{done}/cancel", headers=editor)
     assert resp.status_code == 409, resp.text
-    assert resp.json()["error"] == "JOB_FINISHED"
+    assert api_body(resp)["error"] == "JOB_FINISHED"
     db.expire_all()
     assert (await db.get(Job, done)).status == JobStatus.COMPLETED
 
@@ -377,14 +378,14 @@ async def test_a_scan_s_hosts_become_checks_once(
     resp = await client.post(f"{JOBS}/{job_id}/checks", json=body, headers=editor)
 
     assert resp.status_code == 201, resp.text
-    assert resp.json() == {"created": 2, "skipped": 0}
+    assert api_body(resp) == {"created": 2, "skipped": 0}
     checks = {c.target: c for c in await _checks(db, target)}
     assert set(checks) == {"http://192.168.7.10:80", "https://nas:443"}
     assert all(c.retry_attempts == 0 for c in checks.values())
     assert all(c.tags == ["scan"] for c in checks.values())
 
     again = await client.post(f"{JOBS}/{job_id}/checks", json=body, headers=editor)
-    assert again.json() == {"created": 0, "skipped": 2}
+    assert api_body(again) == {"created": 0, "skipped": 2}
     assert len(await _checks(db, target)) == 2
 
 
@@ -492,7 +493,7 @@ async def test_a_result_s_duration_that_is_not_a_number_is_not_read(
 
     assert listed.status_code == 200, listed.text
     assert one.status_code == 200, one.text
-    assert one.json()["duration_seconds"] is None
+    assert api_body(one)["duration_seconds"] is None
 
 
 @pytest.mark.parametrize(
@@ -527,7 +528,7 @@ async def test_one_scan_never_makes_two_checks_of_one_name(
     )
 
     assert resp.status_code == 201, resp.text
-    assert resp.json() == {"created": 1, "skipped": 1}
+    assert api_body(resp) == {"created": 1, "skipped": 1}
     names = [c.display_name for c in await _checks(db, target)]
     assert len(names) == len(set(names)) == 1
 
@@ -587,4 +588,4 @@ async def test_a_malformed_scan_result_makes_only_the_checks_it_can(
     assert viewed.status_code == 200, viewed.text
     made = {c.target for c in await _checks(db, target)}
     assert made <= {"192.168.7.11"}
-    assert resp.json()["created"] == len(made)
+    assert api_body(resp)["created"] == len(made)

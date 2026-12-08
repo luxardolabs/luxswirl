@@ -18,6 +18,7 @@ from app.core.trusted_host import (
     parse_allowed_hosts,
 )
 from app.main import app
+from fixtures.envelope import api_body
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from starlette.types import Receive, Scope, Send
@@ -37,7 +38,7 @@ async def test_allowed_host_is_served() -> None:
     async with _client() as c:
         r = await c.get("/health")
     assert r.status_code == 200
-    assert r.json()["status"] == "healthy"
+    assert api_body(r)["status"] == "healthy"
 
 
 @pytest.mark.parametrize(

@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
+from app.schemas.envelope_schema import DataResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 
@@ -31,7 +32,7 @@ LIMIT = settings.security.admin_api_rate_limit
 
 @router.get(
     "/{job_id}",
-    response_model=MaintenanceJobResponse,
+    response_model=DataResponse[MaintenanceJobResponse],
     name="api.admin.maintenance_jobs.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -40,6 +41,6 @@ async def admin_get_maintenance_job(
     job_id: UUID,
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> MaintenanceJobResponse:
+) -> DataResponse[MaintenanceJobResponse]:
     """The job's status, and once it has run, its counts and first errors."""
-    return await MaintenanceJobCoreService.get_by_id(db, job_id)
+    return DataResponse(data=await MaintenanceJobCoreService.get_by_id(db, job_id))

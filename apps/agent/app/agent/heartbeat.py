@@ -31,6 +31,7 @@ from app.agent.http_client import (
     server_client,
 )
 from app.checks._ssrf_policy import apply_server_policy
+from app.shared.agent_protocol import response_data as protocol_response_data
 from app.shared.logger import get_logger
 
 if TYPE_CHECKING:
@@ -303,7 +304,7 @@ class HeartbeatSender:
 
                         # Parse heartbeat response
                         try:
-                            response_data = response.json()
+                            response_data = protocol_response_data(response.json())
 
                             # Not while its own key is refused: an agent that
                             # cannot authenticate reads unhealthy, though the

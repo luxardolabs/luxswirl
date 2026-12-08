@@ -23,6 +23,7 @@ from app.main import app
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from fastapi import Response
+from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient, Headers
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +65,7 @@ async def test_a_new_registration_key_is_not_stored_by_any_cache(
     )
 
     assert response.status_code == 201, response.text
-    assert response.json()["key"]
+    assert api_body(response)["key"]
     _not_stored(response.headers)
 
 

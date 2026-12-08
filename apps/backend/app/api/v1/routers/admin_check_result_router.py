@@ -24,6 +24,7 @@ from app.schemas.admin_check_result_schema import (
     CheckSummary,
 )
 from app.schemas.admin_page_schema import MAX_PAGE
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.admin_check_result_core_service import (
     AdminCheckResultCoreService,
 )
@@ -43,7 +44,7 @@ Hours = Annotated[int, Query(ge=1, le=720)]
 
 @router.get(
     "/{check_id}/results",
-    response_model=CheckResultPage,
+    response_model=DataResponse[CheckResultPage],
     name="api.admin.check_results.index",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -56,23 +57,25 @@ async def admin_list_check_results(
     until: UntilFilter = None,
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> CheckResultPage:
+) -> DataResponse[CheckResultPage]:
     """One page of the check's results, newest first: the last 24 hours unless
     `since`/`until` say otherwise (at most 31 days)."""
-    return await AdminCheckResultCoreService.list_results(
-        db,
-        principal.user.role,
-        check_id,
-        since=since,
-        until=until,
-        page=page,
-        per_page=per_page,
+    return DataResponse(
+        data=await AdminCheckResultCoreService.list_results(
+            db,
+            principal.user.role,
+            check_id,
+            since=since,
+            until=until,
+            page=page,
+            per_page=per_page,
+        )
     )
 
 
 @router.get(
     "/{check_id}/results/{result_id}",
-    response_model=AdminCheckResultDetail,
+    response_model=DataResponse[AdminCheckResultDetail],
     name="api.admin.check_results.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -82,16 +85,18 @@ async def admin_get_check_result(
     result_id: UUID,
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminCheckResultDetail:
+) -> DataResponse[AdminCheckResultDetail]:
     """One result of the check, with its response body and artifacts' metadata."""
-    return await AdminCheckResultCoreService.get_result(
-        db, principal.user.role, check_id, result_id
+    return DataResponse(
+        data=await AdminCheckResultCoreService.get_result(
+            db, principal.user.role, check_id, result_id
+        )
     )
 
 
 @router.get(
     "/{check_id}/history",
-    response_model=CheckHistory,
+    response_model=DataResponse[CheckHistory],
     name="api.admin.check_history.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -101,16 +106,18 @@ async def admin_get_check_history(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     hours: Hours = 24,
-) -> CheckHistory:
+) -> DataResponse[CheckHistory]:
     """The check's results over the last `hours`, in time buckets."""
-    return await AdminCheckResultCoreService.history(
-        db, principal.user.role, check_id, hours
+    return DataResponse(
+        data=await AdminCheckResultCoreService.history(
+            db, principal.user.role, check_id, hours
+        )
     )
 
 
 @router.get(
     "/{check_id}/summary",
-    response_model=CheckSummary,
+    response_model=DataResponse[CheckSummary],
     name="api.admin.check_summary.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -120,8 +127,10 @@ async def admin_get_check_summary(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     hours: Hours = 24,
-) -> CheckSummary:
+) -> DataResponse[CheckSummary]:
     """Counts, uptime and latency over the last `hours`, and the latest result."""
-    return await AdminCheckResultCoreService.summary(
-        db, principal.user.role, check_id, hours
+    return DataResponse(
+        data=await AdminCheckResultCoreService.summary(
+            db, principal.user.role, check_id, hours
+        )
     )

@@ -76,7 +76,9 @@ _QUICK_TITLES = {
 }
 
 
-def quick_checks(host: dict[str, Any], existing_checks: set[str]) -> list[dict[str, Any]]:
+def quick_checks(
+    host: dict[str, Any], existing_checks: set[str]
+) -> list[dict[str, Any]]:
     """The quick-create buttons one discovered host shows, in the panel's order:
     one per recognised open port (in the order the scan found them), then ping.
 

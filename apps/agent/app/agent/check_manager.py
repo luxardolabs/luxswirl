@@ -28,6 +28,7 @@ from app.agent.credentials import AgentCredentials
 from app.agent.http_client import server_client
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck
+from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.check_manager")
@@ -264,7 +265,7 @@ class CheckManager:
                 timeout=10.0,
             )
             response.raise_for_status()
-            data = response.json()
+            data = response_data(response.json())
 
             checks: list[dict[str, Any]] = data.get("checks", [])
             # Before any check runs: the first heartbeat may come later.

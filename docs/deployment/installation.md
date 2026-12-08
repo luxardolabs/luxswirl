@@ -302,8 +302,8 @@ services:
     image: ghcr.io/luxardolabs/luxswirl-backend:2026.09.0
     container_name: luxswirl_server
     restart: unless-stopped
-    # Runs DB migrations on boot, then starts uvicorn.
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 9000"]
+    # The image starts the server alone. Migrations run once per release, before
+    # it starts: `docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`.
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -368,8 +368,10 @@ Bring up the server first, then add the agent once you have a registration key (
 
 ```bash
 # Start DB + server (+ nginx). Use the prod overlay for production CORS.
-sudo docker compose --env-file .env.prod up -d timescaledb luxswirl_server nginx
-# Or via the Makefile (runs the same overlay): sudo make prod-up
+sudo docker compose --env-file .env.prod up -d timescaledb
+# Apply the database migrations once (again after every upgrade, before `up`)
+sudo docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+sudo docker compose --env-file .env.prod up -d luxswirl_server nginx
 
 # Verify services are running
 sudo docker compose --env-file .env.prod ps
@@ -530,9 +532,9 @@ LOG__LEVEL=INFO
 ### Step 6: Initialize Database Schema
 
 ```bash
-# Apply database migrations. Note: when run via Docker the server applies these
-# automatically on boot (alembic upgrade head); for manual installs run it once
-# yourself. Shared code is imported as app.shared: copy apps/shared over each
+# Apply database migrations: once now, and again after every upgrade, before
+# the server starts (the Docker deploy runs the same command in a one-off
+# container). Shared code is imported as app.shared: copy apps/shared over each
 # component's placeholder package first (the images do the same), and again
 # after every upgrade.
 cp -r /opt/luxswirl/apps/shared/. /opt/luxswirl/apps/backend/app/shared/

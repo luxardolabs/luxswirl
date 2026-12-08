@@ -30,6 +30,7 @@ from app.schemas.admin_alert_schema import (
 )
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.alert_schema import AlertCheckSnooze
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.admin_alert_core_service import AdminAlertCoreService
 
 router = APIRouter(
@@ -42,7 +43,7 @@ router = APIRouter(
 LIMIT = settings.security.admin_api_rate_limit
 
 
-@router.get("", response_model=AlertPage, name="api.admin.alerts.index")
+@router.get("", response_model=DataResponse[AlertPage], name="api.admin.alerts.index")
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_list_alerts(
     request: Request,
@@ -52,15 +53,19 @@ async def admin_list_alerts(
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
     is_enabled: EnabledFilter = None,
     is_global: GlobalFilter = None,
-) -> AlertPage:
+) -> DataResponse[AlertPage]:
     """One page of alerts, filtered by `is_enabled` and `is_global`."""
-    return await AdminAlertCoreService.list_alerts(
-        db, page=page, per_page=per_page, is_enabled=is_enabled, is_global=is_global
+    return DataResponse(
+        data=await AdminAlertCoreService.list_alerts(
+            db, page=page, per_page=per_page, is_enabled=is_enabled, is_global=is_global
+        )
     )
 
 
 @router.get(
-    "/{alert_id}", response_model=AdminAlertDetail, name="api.admin.alerts.show"
+    "/{alert_id}",
+    response_model=DataResponse[AdminAlertDetail],
+    name="api.admin.alerts.show",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_get_alert(
@@ -68,14 +73,14 @@ async def admin_get_alert(
     alert_id: UUID,
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminAlertDetail:
+) -> DataResponse[AdminAlertDetail]:
     """The alert, with the providers it notifies and the checks it watches."""
-    return await AdminAlertCoreService.get_alert(db, alert_id)
+    return DataResponse(data=await AdminAlertCoreService.get_alert(db, alert_id))
 
 
 @router.post(
     "",
-    response_model=AdminAlertDetail,
+    response_model=DataResponse[AdminAlertDetail],
     status_code=status.HTTP_201_CREATED,
     name="api.admin.alerts.create",
 )
@@ -85,14 +90,18 @@ async def admin_create_alert(
     data: AdminAlertCreate,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminAlertDetail:
-    return await AdminAlertCoreService.create_alert(
-        db, data, actor_is_admin=principal.actor_is_admin
+) -> DataResponse[AdminAlertDetail]:
+    return DataResponse(
+        data=await AdminAlertCoreService.create_alert(
+            db, data, actor_is_admin=principal.actor_is_admin
+        )
     )
 
 
 @router.patch(
-    "/{alert_id}", response_model=AdminAlertDetail, name="api.admin.alerts.update"
+    "/{alert_id}",
+    response_model=DataResponse[AdminAlertDetail],
+    name="api.admin.alerts.update",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_update_alert(
@@ -101,9 +110,11 @@ async def admin_update_alert(
     data: AdminAlertUpdate,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminAlertDetail:
+) -> DataResponse[AdminAlertDetail]:
     """Change the fields sent; a field left out is unchanged."""
-    return await AdminAlertCoreService.update_alert(db, alert_id, data)
+    return DataResponse(
+        data=await AdminAlertCoreService.update_alert(db, alert_id, data)
+    )
 
 
 @router.delete(
@@ -124,7 +135,7 @@ async def admin_delete_alert(
 
 @router.post(
     "/{alert_id}/enable",
-    response_model=AdminAlertDetail,
+    response_model=DataResponse[AdminAlertDetail],
     name="api.admin.alerts.enable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -133,13 +144,15 @@ async def admin_enable_alert(
     alert_id: UUID,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminAlertDetail:
-    return await AdminAlertCoreService.set_enabled(db, alert_id, enabled=True)
+) -> DataResponse[AdminAlertDetail]:
+    return DataResponse(
+        data=await AdminAlertCoreService.set_enabled(db, alert_id, enabled=True)
+    )
 
 
 @router.post(
     "/{alert_id}/disable",
-    response_model=AdminAlertDetail,
+    response_model=DataResponse[AdminAlertDetail],
     name="api.admin.alerts.disable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -148,13 +161,15 @@ async def admin_disable_alert(
     alert_id: UUID,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AdminAlertDetail:
-    return await AdminAlertCoreService.set_enabled(db, alert_id, enabled=False)
+) -> DataResponse[AdminAlertDetail]:
+    return DataResponse(
+        data=await AdminAlertCoreService.set_enabled(db, alert_id, enabled=False)
+    )
 
 
 @router.put(
     "/{alert_id}/providers",
-    response_model=AlertMappingChange,
+    response_model=DataResponse[AlertMappingChange],
     name="api.admin.alert_providers.update",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -164,14 +179,16 @@ async def admin_set_alert_providers(
     data: AdminAlertProviders,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AlertMappingChange:
+) -> DataResponse[AlertMappingChange]:
     """Make exactly these providers the ones the alert notifies."""
-    return await AdminAlertCoreService.set_providers(db, alert_id, data)
+    return DataResponse(
+        data=await AdminAlertCoreService.set_providers(db, alert_id, data)
+    )
 
 
 @router.put(
     "/{alert_id}/checks",
-    response_model=AlertMappingChange,
+    response_model=DataResponse[AlertMappingChange],
     name="api.admin.alert_checks.update",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -181,16 +198,18 @@ async def admin_set_alert_checks(
     data: AdminAlertChecks,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> AlertMappingChange:
+) -> DataResponse[AlertMappingChange]:
     """Make exactly these checks the ones a non-global alert watches."""
-    return await AdminAlertCoreService.set_checks(
-        db, alert_id, data, actor_is_admin=principal.actor_is_admin
+    return DataResponse(
+        data=await AdminAlertCoreService.set_checks(
+            db, alert_id, data, actor_is_admin=principal.actor_is_admin
+        )
     )
 
 
 @router.post(
     "/{alert_id}/checks/{check_id}/snooze",
-    response_model=AlertCheckSnooze,
+    response_model=DataResponse[AlertCheckSnooze],
     name="api.admin.alert_snoozes.create",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -201,16 +220,18 @@ async def admin_snooze_alert_check(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     data: AdminAlertSnooze | None = None,
-) -> AlertCheckSnooze:
+) -> DataResponse[AlertCheckSnooze]:
     """Hold back this alert's notifications for this check (15 minutes unless
     `minutes` says otherwise; a running snooze is extended, to at most a day
     from now)."""
-    return await AdminAlertCoreService.snooze(
-        db,
-        principal.user.username,
-        alert_id,
-        check_id,
-        (data or AdminAlertSnooze()).minutes,
+    return DataResponse(
+        data=await AdminAlertCoreService.snooze(
+            db,
+            principal.user.username,
+            alert_id,
+            check_id,
+            (data or AdminAlertSnooze()).minutes,
+        )
     )
 
 

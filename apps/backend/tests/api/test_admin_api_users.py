@@ -27,6 +27,7 @@ from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.user_core_service import UserCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from limits import parse
@@ -155,11 +156,11 @@ async def test_users_are_listed_and_read_without_their_password(
     one = await client.get(f"{USERS}/{target}", headers=admin)
 
     assert listed.status_code == 200, listed.text
-    assert {u["role"] for u in listed.json()["items"]} == {"editor"}
-    assert unfiltered.json()["total"] >= listed.json()["total"]
-    assert one.json()["full_name"] == "Ed Itor"
-    assert "password_hash" not in one.json()
-    assert all("password_hash" not in u for u in listed.json()["items"])
+    assert {u["role"] for u in api_body(listed)["items"]} == {"editor"}
+    assert api_body(unfiltered)["total"] >= api_body(listed)["total"]
+    assert api_body(one)["full_name"] == "Ed Itor"
+    assert "password_hash" not in api_body(one)
+    assert all("password_hash" not in u for u in api_body(listed)["items"])
 
 
 @pytest.mark.parametrize(
@@ -224,7 +225,7 @@ async def test_a_new_user_is_made_by_the_token_s_admin(
     )
 
     assert resp.status_code == 201, resp.text
-    made = resp.json()
+    made = api_body(resp)
     assert made["role"] == "editor" and made["must_change_password"] is True
     assert made["created_by"] == admin_name
     assert GOOD_PASSWORD not in resp.text and "password_hash" not in made
@@ -275,8 +276,8 @@ async def test_a_change_sets_what_it_sends(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["role"] == "editor" and resp.json()["full_name"] is None
-    assert resp.json()["is_active"] is True
+    assert api_body(resp)["role"] == "editor" and api_body(resp)["full_name"] is None
+    assert api_body(resp)["is_active"] is True
 
 
 @pytest.mark.parametrize("field", ["role", "is_active", "must_change_password"])
@@ -366,7 +367,7 @@ async def test_a_reset_ends_the_user_s_sessions_and_tokens(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["must_change_password"] is must_change
+    assert api_body(resp)["must_change_password"] is must_change
     assert await auth.verify_session(db, session_token) is None
     me = await client.get("/api/v1/admin/me", headers=target_token)
     assert me.status_code == 401
@@ -399,8 +400,8 @@ async def test_unlock_clears_the_lock(db: AsyncSession, client: AsyncClient) -> 
     resp = await client.post(f"{USERS}/{target}/unlock", headers=admin)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["locked_until"] is None
-    assert resp.json()["failed_login_attempts"] == 0
+    assert api_body(resp)["locked_until"] is None
+    assert api_body(resp)["failed_login_attempts"] == 0
 
 
 # ── Refused passwords stay secret ───────────────────────────────────────────

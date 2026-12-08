@@ -19,6 +19,7 @@ from app.main import app
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.services.core.job_core_service import JobCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,8 +76,8 @@ async def test_the_jobs_agent_starting_it_makes_it_running(
     resp = await _start(client, job)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["status"] == "running"
-    assert resp.json()["started_at"] is not None
+    assert api_body(resp)["status"] == "running"
+    assert api_body(resp)["started_at"] is not None
     await db.refresh(job)
     assert (job.status, job.started_at is not None) == (JobStatus.RUNNING, True)
 

@@ -23,6 +23,7 @@ from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import (
     make_agent,
     make_alert,
@@ -128,7 +129,7 @@ async def test_a_viewer_cannot_change_an_alert(
     )
 
     assert resp.status_code == 403, resp.text
-    after = (await client.get(f"{ALERTS}/{alert_id}", headers=viewer)).json()
+    after = api_body(await client.get(f"{ALERTS}/{alert_id}", headers=viewer))
     assert (after["name"], after["is_enabled"]) == ("unchanged", True)
 
 
@@ -158,7 +159,7 @@ async def test_an_editor_creates_an_alert_read_back_with_its_mappings(
     )
 
     assert created.status_code == 201, created.text
-    body = created.json()
+    body = api_body(created)
     assert body["notification_provider_ids"] == [str(provider)]
     assert sorted(body["check_ids"]) == sorted(str(c) for c in checks)
     assert (body["notification_provider_count"], body["check_count"]) == (1, 2)
@@ -219,12 +220,12 @@ async def test_an_alert_is_edited_disabled_and_enabled(
     on = await client.post(f"{ALERTS}/{alert_id}/enable", headers=editor)
 
     assert edited.status_code == 200, edited.text
-    assert (edited.json()["name"], edited.json()["resend_interval_minutes"]) == (
+    assert (api_body(edited)["name"], api_body(edited)["resend_interval_minutes"]) == (
         "renamed",
         30,
     )
-    assert off.json()["is_enabled"] is False
-    assert on.json()["is_enabled"] is True
+    assert api_body(off)["is_enabled"] is False
+    assert api_body(on)["is_enabled"] is True
 
 
 async def test_an_edit_refuses_a_field_it_does_not_take(
@@ -267,7 +268,7 @@ async def test_the_list_filters_by_enabled(
         ALERTS, params={"is_enabled": False, "per_page": 200}, headers=viewer
     )
 
-    ids = {a["id"] for a in disabled.json()["items"]}
+    ids = {a["id"] for a in api_body(disabled)["items"]}
     assert str(off) in ids and str(on) not in ids
 
 
@@ -288,7 +289,7 @@ async def test_providers_are_replaced_whole(
         },
         headers=editor,
     )
-    alert_id = created.json()["id"]
+    alert_id = api_body(created)["id"]
 
     change = await client.put(
         f"{ALERTS}/{alert_id}/providers",
@@ -296,8 +297,8 @@ async def test_providers_are_replaced_whole(
         headers=editor,
     )
 
-    assert change.json() == {"added": 1, "removed": 1}
-    after = (await client.get(f"{ALERTS}/{alert_id}", headers=editor)).json()
+    assert api_body(change) == {"added": 1, "removed": 1}
+    after = api_body(await client.get(f"{ALERTS}/{alert_id}", headers=editor))
     assert sorted(after["notification_provider_ids"]) == sorted([str(keep), str(add)])
 
 
@@ -320,7 +321,7 @@ async def test_a_kept_check_keeps_its_snooze(
         headers=editor,
     )
 
-    assert change.json() == {"added": 1, "removed": 1}
+    assert api_body(change) == {"added": 1, "removed": 1}
     db.expire_all()
     snoozed = await db.scalar(
         select(AlertCheckMapping.snoozed_until).where(
@@ -358,7 +359,7 @@ async def test_a_replacement_with_an_unknown_provider_changes_nothing(
         },
         headers=editor,
     )
-    alert_id = created.json()["id"]
+    alert_id = api_body(created)["id"]
 
     resp = await client.put(
         f"{ALERTS}/{alert_id}/providers",
@@ -367,7 +368,7 @@ async def test_a_replacement_with_an_unknown_provider_changes_nothing(
     )
 
     assert resp.status_code == 422, resp.text
-    after = (await client.get(f"{ALERTS}/{alert_id}", headers=editor)).json()
+    after = api_body(await client.get(f"{ALERTS}/{alert_id}", headers=editor))
     assert after["notification_provider_ids"] == [str(provider)]
 
 
@@ -389,8 +390,8 @@ async def test_any_token_snoozes_and_unsnoozes(
     cleared = await client.delete(url, headers=viewer)
 
     assert first.status_code == 200, first.text
-    t1 = first.json()["snoozed_until"]
-    t2 = extended.json()["snoozed_until"]
+    t1 = api_body(first)["snoozed_until"]
+    t2 = api_body(extended)["snoozed_until"]
     assert t2 > t1
     assert cleared.status_code == 204
 

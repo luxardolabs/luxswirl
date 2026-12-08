@@ -20,6 +20,7 @@ from app.agent.http_client import (
     refuses_registration_key,
     server_client,
 )
+from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.registration")
@@ -171,7 +172,7 @@ class AgentRegistration:
             )
             response.raise_for_status()
 
-            data = response.json()
+            data = response_data(response.json())
             agent_id = UUID(data["agent_id"])
             recovery_secret = data.get("recovery_secret")
             status = data.get("status")
@@ -340,7 +341,7 @@ class AgentRegistration:
             response = await client.post(recovery_url, headers=headers, timeout=10.0)
             response.raise_for_status()
 
-            data = response.json()
+            data = response_data(response.json())
             api_key = data.get("api_key")
             message = data.get("message", "")
 

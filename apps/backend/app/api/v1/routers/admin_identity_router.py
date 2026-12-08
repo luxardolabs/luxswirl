@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.schemas.api_token_schema import ApiWhoAmIResponse
+from app.schemas.envelope_schema import DataResponse
 from app.services.core.api_token_core_service import ApiTokenCoreService
 
 router = APIRouter(route_class=HandlerNamedRoute, tags=["Admin API"])
@@ -20,7 +21,7 @@ router = APIRouter(route_class=HandlerNamedRoute, tags=["Admin API"])
 
 @router.get(
     "/me",
-    response_model=ApiWhoAmIResponse,
+    response_model=DataResponse[ApiWhoAmIResponse],
     summary="Who this token acts as",
     description="The calling API token's user, its role, and the token itself",
     name="api.admin.me.show",
@@ -28,8 +29,10 @@ router = APIRouter(route_class=HandlerNamedRoute, tags=["Admin API"])
 @limiter.limit(
     settings.security.admin_api_rate_limit, key_func=api_token_rate_limit_key
 )
-async def admin_me(request: Request, principal: ApiUser) -> ApiWhoAmIResponse:
-    return ApiTokenCoreService.who_am_i(principal)
+async def admin_me(
+    request: Request, principal: ApiUser
+) -> DataResponse[ApiWhoAmIResponse]:
+    return DataResponse(data=ApiTokenCoreService.who_am_i(principal))
 
 
 @router.get("/openapi.json", include_in_schema=False, name="api.admin.openapi.show")

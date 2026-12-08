@@ -21,6 +21,7 @@ from app.main import app
 from app.notifications.providers import webhook as hook_mod
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import (
     make_agent,
     make_alert,
@@ -96,9 +97,9 @@ async def test_a_viewer_reads_providers_without_their_config(
 
     assert listed.status_code == 200, listed.text
     assert SMTP_PW not in listed.text and SMTP_PW not in one.text
-    assert one.json()["config"] is None
-    assert one.json()["friendly_name"] == provider.friendly_name
-    assert full.json()["config"]["password"] == SMTP_PW
+    assert api_body(one)["config"] is None
+    assert api_body(one)["friendly_name"] == provider.friendly_name
+    assert api_body(full)["config"]["password"] == SMTP_PW
 
 
 async def test_the_provider_types_name_their_config_fields(
@@ -108,7 +109,7 @@ async def test_the_provider_types_name_their_config_fields(
 
     resp = await client.get(f"{PROVIDERS}/types", headers=viewer)
 
-    types_by_name = {t["type"]: t for t in resp.json()}
+    types_by_name = {t["type"]: t for t in api_body(resp)}
     assert {"email", "webhook", "homeassistant"} <= types_by_name.keys()
     assert "password" in types_by_name["email"]["config_schema"]
 
@@ -172,7 +173,7 @@ async def test_an_editor_creates_edits_disables_and_deletes_a_provider(
         headers=editor,
     )
     assert created.status_code == 201, created.text
-    pid = created.json()["id"]
+    pid = api_body(created)["id"]
     edited = await client.patch(
         f"{PROVIDERS}/{pid}", json={"friendly_name": "ops hook 2"}, headers=editor
     )
@@ -180,9 +181,9 @@ async def test_an_editor_creates_edits_disables_and_deletes_a_provider(
     gone = await client.delete(f"{PROVIDERS}/{pid}", headers=editor)
     after = await client.get(f"{PROVIDERS}/{pid}", headers=editor)
 
-    assert edited.json()["friendly_name"] == "ops hook 2"
-    assert edited.json()["config"] == {"post_url": HOOK}
-    assert off.json()["is_enabled"] is False
+    assert api_body(edited)["friendly_name"] == "ops hook 2"
+    assert api_body(edited)["config"] == {"post_url": HOOK}
+    assert api_body(off)["is_enabled"] is False
     assert (gone.status_code, after.status_code) == (204, 404)
 
 
@@ -251,7 +252,7 @@ async def test_a_provider_test_reports_its_outcome_without_the_url(
     resp = await client.post(f"{PROVIDERS}/{provider.id}/test", headers=editor)
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["success"] is success
+    assert api_body(resp)["success"] is success
     assert "hook-id-s3cret" not in resp.text
 
 
@@ -295,7 +296,7 @@ async def test_the_log_is_read_by_any_token_with_secrets_masked(
     )
 
     assert resp.status_code == 200, resp.text
-    body = resp.json()
+    body = api_body(resp)
     assert body["total"] == 1
     row = body["items"][0]
     assert row["error_message"].endswith("for url 'https://hooks.example.test/...'")
@@ -361,11 +362,11 @@ async def test_the_log_shows_queued_notifications_by_their_state_masked(
     )
 
     assert every.status_code == 200, every.text
-    assert sorted(r["status"] for r in every.json()["items"]) == [
+    assert sorted(r["status"] for r in api_body(every)["items"]) == [
         "pending",
         "retrying",
         "sending",
     ]
-    (row,) = retrying.json()["items"]
+    (row,) = api_body(retrying)["items"]
     assert row["error_message"].endswith("for url 'https://hooks.example.test/...'")
     assert "hook-id-s3cret" not in every.text

@@ -2,6 +2,7 @@
 Models package - SQLAlchemy ORM models.
 """
 
+from app.db.soft_delete import SoftDeleteMixin
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
@@ -10,7 +11,6 @@ from app.models.alert_model import Alert
 from app.models.alert_notification_mapping_model import AlertNotificationMapping
 from app.models.api_call_model import ApiCall
 from app.models.api_token_model import ApiToken
-from app.db.soft_delete import SoftDeleteMixin
 from app.models.base_model import Base, BaseModel, TimestampMixin
 from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
