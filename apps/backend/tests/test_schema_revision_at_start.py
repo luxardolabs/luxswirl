@@ -1,13 +1,18 @@
-"""The server starts only on a database migrated to the code's head.
+"""The server starts only on a database its migrations have reached.
 
 Migrations run at deploy, never on the server's start, so a deploy that skipped
-them would run new code on the old schema: the lifespan refuses that instead.
+them would run new code on the old schema: the lifespan refuses that instead. A
+database ahead of the code (a rollback to an older image) still starts.
 """
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 import pytest
 from app.crud.schema_revision_crud import SchemaRevisionCRUD
+from app.services.core import schema_revision_core_service as revision_service
 from app.services.core.schema_revision_core_service import (
     MIGRATE_COMMAND,
     SchemaNotCurrentError,
@@ -41,3 +46,30 @@ async def test_a_database_behind_the_head_refuses_the_start(
         await SchemaRevisionCoreService.require_current(db)
 
     assert MIGRATE_COMMAND in str(refused.value)
+
+
+def _older_release_alembic(tmp_path: Path) -> Path:
+    """An older release's migrations: this build's, less its newest revision."""
+    scripts = revision_service.ALEMBIC_INI.parent / "alembic"
+    newest = sorted((scripts / "versions").glob("[0-9]*.py"))[-1].name
+    shutil.copy(revision_service.ALEMBIC_INI, tmp_path / "alembic.ini")
+    shutil.copytree(
+        scripts,
+        tmp_path / "alembic",
+        ignore=shutil.ignore_patterns("__pycache__", newest),
+    )
+    return tmp_path / "alembic.ini"
+
+
+async def test_a_rollback_starts_on_the_newer_database(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The documented rollback (`make prod-deploy VERSION=<older> PROD_MIGRATE=`):
+    an older image on a database a newer release migrated starts."""
+    stored = await SchemaRevisionCRUD.current_revisions(db)
+    monkeypatch.setattr(
+        revision_service, "ALEMBIC_INI", _older_release_alembic(tmp_path)
+    )
+    assert SchemaRevisionCoreService.code_heads() != stored  # really the older code
+
+    await SchemaRevisionCoreService.require_current(db)

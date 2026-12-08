@@ -16,6 +16,8 @@
     <!-- HTMX - Self-hosted. Its indicator rules are in app.css, since the CSP refuses the style block it would add -->
     <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
     <script src="/static/js/vendor/htmx.min.js?v={{ static_version }}"></script>
+    <!-- An HTMX request that failed swaps the error partial into its target (luxarch --emit htmx-error-swap). -->
+    <script defer src="/static/js/htmx-error-swap.js?v={{ static_version }}"></script>
 
     <!-- Alpine.js - Self-hosted (powers panel transitions) -->
     <script defer src="/static/js/vendor/alpine.min.js?v={{ static_version }}"></script>

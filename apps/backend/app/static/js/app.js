@@ -158,8 +158,13 @@ export function init() {
         setTimeout(() => window.location.reload(), 600);
     });
 
-    // Allow 4xx HTML responses through (so form validation HTML still swaps)
+    // Allow 4xx HTML responses through (so form validation HTML still swaps).
+    // An error the exception handler answered (HX-Error-Swap) is left to
+    // htmx-error-swap.js, which puts its partial inside the failing target.
     document.body.addEventListener('htmx:beforeSwap', (event) => {
+        if (event.detail.xhr.getResponseHeader('HX-Error-Swap') === 'true') {
+            return;
+        }
         if (event.detail.xhr.status >= 400 && event.detail.xhr.status < 600) {
             const contentType = event.detail.xhr.getResponseHeader('content-type');
             if (contentType && contentType.includes('text/html')) {
