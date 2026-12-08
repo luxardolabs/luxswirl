@@ -447,7 +447,12 @@ class NotificationLogCRUD:
         Returns:
             List of Row(id, name) objects
         """
-        query = select(Alert.id, Alert.name).order_by(Alert.name)
+        # Deleted alerts too: the log still lists the rows they sent.
+        query = (
+            select(Alert.id, Alert.name)
+            .order_by(Alert.name)
+            .execution_options(include_deleted=True)
+        )
         # unbounded-reads: operator-defined alert rules, listed whole in a filter dropdown
         result = await db.execute(query)
         return [tuple(row) for row in result.all()]

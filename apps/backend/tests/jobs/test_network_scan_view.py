@@ -90,8 +90,8 @@ def test_chunks_split_on_whether_they_found_anything():
 
 
 def test_quick_checks_are_one_per_recognised_port_then_ping():
-    """The buttons the panel used to build inline: in the scan's port order, an
-    unrecognised port skipped, ping last, each posting the values it posted."""
+    """A host's quick-create buttons: in the scan's port order, an unrecognised
+    port skipped, ping last, each with the check values it posts."""
     host = _host("10.0.0.5", hostname="nas.lan", ports=[443, 9999, 22, 5432])
 
     buttons = build_scan_view({"discovered_hosts": [host]}, {"ssh_nas_lan_22"})[

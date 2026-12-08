@@ -20,6 +20,7 @@ from app.core.exceptions import NotFoundException
 from app.crud.alert_crud import AlertCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.enum_model import NotificationStatus
+from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.notification_core_service import NotificationCoreService
@@ -49,8 +50,11 @@ async def _send_ok(self, context: NotificationContext) -> bool:
     return True
 
 
+# "cold": the claim reads the deleted alert from the database, not from a
+# session that already holds it.
+@pytest.mark.parametrize("cold", [False, True])
 async def test_an_alert_deleted_before_delivery_is_suppressed(
-    db: AsyncSession,
+    db: AsyncSession, cold: bool
 ) -> None:
     alert = make_alert()
     provider = make_notification_provider()
@@ -67,6 +71,9 @@ async def test_an_alert_deleted_before_delivery_is_suppressed(
     )
     alert.soft_delete()
     await db.flush()
+    row_id = rows[0].id
+    if cold:
+        db.expunge_all()
 
     with patch(
         "app.notifications.providers.webhook.WebhookNotificationProvider.send",
@@ -74,9 +81,10 @@ async def test_an_alert_deleted_before_delivery_is_suppressed(
     ):
         # Claimed and suppressed: nothing is sent.
         assert await deliver_in(db) == 0
-    await db.refresh(rows[0])
+    row = await db.get(NotificationLog, row_id, populate_existing=True)
 
-    assert (rows[0].status, rows[0].error_message) == (
+    assert row is not None
+    assert (row.status, row.error_message) == (
         NotificationStatus.SUPPRESSED,
         "Alert is disabled",
     )
@@ -107,6 +115,8 @@ async def test_the_log_lists_rows_of_a_deleted_alert_and_provider(
     assert [r.alert_name for r in rows] == [alert.name]
     providers = await NotificationLogCRUD.get_all_providers_for_dropdown(db)
     assert provider.id in [p[0] for p in providers]
+    alerts = await NotificationLogCRUD.get_all_alerts_for_dropdown(db)
+    assert alert.id in [a[0] for a in alerts]
 
 
 async def test_live_providers_leave_out_a_deleted_one(db: AsyncSession) -> None:

@@ -42,8 +42,8 @@ def test_a_schedule_reads_as_the_table_shows_it(fields: dict, shown: str) -> Non
 
 
 def test_a_run_status_shows_as_its_badge_variant() -> None:
-    """The colours the table used to pick in its template, as badge variants;
-    any other status (a timeout among them) is neutral."""
+    """Each run status's badge variant; any other status (a timeout among
+    them) is neutral."""
     assert STATUS_BADGE_VARIANTS == {
         "success": "success",
         "failed": "danger",

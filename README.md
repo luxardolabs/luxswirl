@@ -117,10 +117,14 @@ ______________________________________________________________________
 git clone https://github.com/luxardolabs/luxswirl.git
 cd luxswirl
 
-# Start the database + server. The agent needs a registration key first,
-# so it's started separately in the next step.
-docker compose up -d timescaledb luxswirl_server
+# Start the database, apply the migrations once, then start the server. The
+# agent needs a registration key first, so it's started in the next step.
+docker compose up -d timescaledb
+docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose up -d luxswirl_server
 ```
+
+Run the same `run … upgrade head` after every upgrade, before `up`: the server refuses to start on a database its migrations have not reached.
 
 Open `http://localhost:9000`. There are **no default credentials** — on first launch you're redirected to **`/setup`** to create your admin account: paste the one-time setup token from the server log (`docker compose logs luxswirl_server | grep setup`), then choose a username and password. Then sign in.
 

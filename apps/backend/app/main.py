@@ -75,6 +75,7 @@ from app.schemas.health_schema import (
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.scheduler_core_service import scheduler_service
+from app.services.core.schema_revision_core_service import SchemaRevisionCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.log_redaction import scrub_text
 from app.shared.logger import get_logger
@@ -124,6 +125,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The database answers before anything else starts (bounded; past the
     # deadline the start fails and the container's restart policy retries).
     await wait_for_database(AsyncSessionLocal)
+    # Migrations run at deploy, never here: a database not at this build's head
+    # stops the start, naming the command that migrates it.
+    async with AsyncSessionLocal() as session:
+        await SchemaRevisionCoreService.require_current(session)
     logger = get_logger("luxswirl.server")
 
     # Startup

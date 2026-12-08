@@ -144,7 +144,7 @@ ______________________________________________________________________
 
 - ✅ Fastest deployment (15-30 minutes)
 - ✅ Isolated containers (no dependency conflicts)
-- ✅ Easy upgrades (`docker compose pull && docker compose up -d`)
+- ✅ Easy upgrades (`docker compose pull`, the one-off migration, then `docker compose up -d`)
 - ✅ Portable across servers
 
 **Disadvantages**:
@@ -1123,7 +1123,10 @@ sudo docker compose exec timescaledb pg_dump -U luxswirl luxswirl | gzip > backu
 # Pull latest images
 sudo docker compose pull
 
-# Start services with new images
+# Apply the release's migrations once, then start the new images. The server
+# refuses to start on a database its migrations have not reached.
+sudo docker compose up -d timescaledb
+sudo docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
 sudo docker compose up -d
 
 # Verify upgrade

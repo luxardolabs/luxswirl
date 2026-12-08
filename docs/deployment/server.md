@@ -743,13 +743,9 @@ curl http://localhost:9000/health | jq '.version'
 
 ### Database Migration
 
-**Automatic migrations:**
+Migrations run once per release, before the server starts on the new image. The server never migrates itself: it refuses to start on a database its migrations have not reached, naming the command.
 
-- Server runs Alembic migrations on startup
-- No manual intervention required
-- Check logs for migration status
-
-**Manual migration (if needed):**
+**Migrate:**
 
 ```bash
 docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head

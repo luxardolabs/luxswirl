@@ -202,13 +202,14 @@ async def current_password_verified(db: AsyncSession, login: str, stored: str) -
 # SIGN_IN_MAX_KEYS the oldest go), and an attempt whose client goes away while it waits gives its
 # slot back (`sign_in_released`); point `sign_in_reserve`, `sign_in_released` and `sign_in_cleared`
 # at a store every worker shares (the database, a cache) to throttle across workers.
-SIGN_IN_FREE_ATTEMPTS = 5
+# LuxSwirl: no attempt is ever delayed. Its guesses are limited by the account
+# lockout (AuthCoreService, security.max_failed_attempts), which refuses an
+# unknown, a locked and a wrong login alike. The throttle here is keyed on a
+# real account and reached only for one, so any delay it added would be heard
+# on real usernames alone and tell a guesser which exist.
+SIGN_IN_FREE_ATTEMPTS = 1_000_000_000
 SIGN_IN_WINDOW_SECONDS = 900.0
 SIGN_IN_DELAY_SECONDS = 1.0
-# LuxSwirl: at most 2 s. Its login waits here inside the sign-in's transaction,
-# holding the user's row lock (AuthCoreService.authenticate_user), which other
-# sign-ins queue on for LOGIN_LOCK_WAIT_MS (3 s) and the database ends after
-# 30 s idle; the account lockout (max_failed_attempts) is the main defence.
 SIGN_IN_MAX_DELAY_SECONDS = 2.0
 SIGN_IN_MAX_KEYS = 10_000
 
