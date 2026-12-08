@@ -105,6 +105,8 @@ COPY --from=code /code/app /app/app
 COPY --from=css /build/app/static/css/app.css /app/app/static/css/app.css
 COPY --from=code /code/alembic /app/alembic
 COPY --from=code /code/alembic.ini /app/alembic.ini
+# The container healthcheck (luxarch --emit healthcheck): stdlib only, run with -I -S.
+COPY apps/backend/scripts/healthcheck.py /app/scripts/healthcheck.py
 ENV PYTHONPATH=/app
 
 # Bytecode for the installed packages and the app, compiled once here: the runtime user

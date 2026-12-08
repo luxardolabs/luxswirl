@@ -11,7 +11,7 @@ from pathlib import Path
 
 import uvicorn
 
-from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -64,14 +64,19 @@ from app.core.security_headers import SecurityHeadersMiddleware, add_security_he
 from app.core.synthetic_security import SyntheticSecurityError
 from app.core.trusted_host import AllowedHostsMiddleware
 from app.db import worker_session
-from app.db.database import close_db, init_db
+from app.db.database import AsyncSessionLocal, close_db, init_db
+from app.db.db_wait import database_ready, wait_for_database
 from app.db.scheduler_init import init_scheduler_defaults
 from app.mcp.server import create_mcp_app, mcp_session_manager
 from app.notifications.providers.email import EmailNotificationProvider
 from app.notifications.providers.homeassistant import HomeAssistantNotificationProvider
 from app.notifications.providers.webhook import WebhookNotificationProvider
 from app.notifications.registry import NotificationRegistry
-from app.schemas.health_schema import ApiInfoResponse, HealthResponse
+from app.schemas.health_schema import (
+    ApiInfoResponse,
+    HealthResponse,
+    ReadinessResponse,
+)
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.scheduler_core_service import scheduler_service
@@ -118,6 +123,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     Handles startup and shutdown events.
     """
+    # The database answers before anything else starts (bounded; past the
+    # deadline the start fails and the container's restart policy retries).
+    await wait_for_database(AsyncSessionLocal)
     logger = get_logger("luxswirl.server")
 
     # Startup
@@ -504,6 +512,26 @@ async def health_check() -> HealthResponse:
         commit=settings.build_commit,
         environment=settings.server.environment,
     )
+
+
+# Readiness: what the container's healthcheck probes. A 503 while the database
+# does not answer, so the container reads unhealthy instead of serving 500s.
+@app.get(
+    "/health/ready",
+    tags=["Health"],
+    response_model=ReadinessResponse,
+    name="health.ready",
+    summary="Readiness Check",
+)
+async def health_ready() -> ReadinessResponse:
+    """Readiness: the database answered a ping within its bound."""
+    ready = await database_ready(AsyncSessionLocal)
+    if not ready.ok:
+        logger.warning("readiness: %s", ready.reason)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=ready.detail
+        )
+    return ReadinessResponse(status="ready", commit=settings.build_commit)
 
 
 # Root API endpoint (only for /api prefix)

@@ -96,7 +96,7 @@ services:
     logging: *logging
     image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?set TAG in .env.${ENV}}
     container_name: luxswirl_server${STACK_SUFFIX:-}
-    # The image's CMD starts the server alone (uvicorn as PID 1). Migrations are not
+    # The image's CMD starts the server alone (`python -m app.main`, PID 1). Migrations are not
     # run here: the deploy applies them once before the server restarts on a new
     # image (`make dev-deploy` / `make prod-deploy`, or by hand:
     # `docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head`).
@@ -118,7 +118,9 @@ services:
       timescaledb:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:9000/health', timeout=5).raise_for_status()"]
+      # Readiness, not liveness: /health/ready pings the database, so the
+      # container reads unhealthy while the database does not answer.
+      test: ["CMD", "python", "-I", "-S", "/app/scripts/healthcheck.py", "http", "/health/ready", "9000"]
       interval: 30s
       timeout: 10s
       retries: 3

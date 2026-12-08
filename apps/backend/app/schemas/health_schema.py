@@ -9,6 +9,13 @@ from app.schemas.base_schema import BaseSchema
 Environment = Literal["development", "staging", "production"]
 
 
+class ReadinessResponse(BaseSchema):
+    """`GET /health/ready`: the database answered, so the server can serve."""
+
+    status: Literal["ready"] = Field(..., description="Always `ready` when served")
+    commit: str = Field(..., description="The commit the running build was made from")
+
+
 class HealthResponse(BaseSchema):
     """`GET /health`: liveness, plus which build and deployment answered."""
 

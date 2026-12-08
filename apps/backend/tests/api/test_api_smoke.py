@@ -11,9 +11,11 @@ from __future__ import annotations
 import base64
 from uuid import uuid4
 
+import app.main as main_module
 import pytest
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.db.db_wait import Readiness
 from app.main import app
 from app.services.core.agent_core_service import AgentCoreService
 from fixtures.factories import make_agent, make_check
@@ -98,6 +100,34 @@ class TestHealthRoutes:
         monkeypatch.setattr(settings, "build_commit", "abc1234")
         resp = await client.get("/health")
         assert resp.json()["commit"] == "abc1234"
+
+    async def test_ready_answers_when_the_database_does(self, client, monkeypatch):
+        """The container healthcheck probes /health/ready: 200 naming the build
+        while the database answers a ping through the app's own sessions."""
+        monkeypatch.setattr(settings, "build_commit", "abc1234")
+        resp = await client.get(app.url_path_for("health.ready"))
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ready", "commit": "abc1234"}
+
+    async def test_ready_is_503_while_the_database_does_not_answer(
+        self, client, monkeypatch
+    ):
+        """A database that does not answer reads unhealthy (503), never a 2xx
+        over a server whose every page would 500; the reason stays in the log."""
+
+        async def no_answer(_sessions: object) -> Readiness:
+            return Readiness(
+                False,
+                "no_answer",
+                "Database did not answer",
+                "the database did not answer after 1.5s",
+                1.5,
+            )
+
+        monkeypatch.setattr(main_module, "database_ready", no_answer)
+        resp = await client.get(app.url_path_for("health.ready"))
+        assert resp.status_code == 503
+        assert "did not answer after" not in resp.text
 
     async def test_root_returns_api_info(self, client):
         resp = await client.get("/")

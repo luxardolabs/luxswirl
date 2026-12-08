@@ -132,9 +132,9 @@ async def init_db() -> None:
     """
     Initialize TimescaleDB hypertables, compression, retention, continuous aggregates.
 
-    Table schema is owned by Alembic (`alembic upgrade head` runs from the
-    container CMD before this function executes). This function only handles
-    TimescaleDB-specific runtime state, which is idempotent.
+    Table schema is owned by Alembic (`alembic upgrade head` runs once at
+    deploy, before the server starts on the new image). This function only
+    handles TimescaleDB-specific runtime state, which is idempotent.
     """
     await init_timescale(get_engine())
 

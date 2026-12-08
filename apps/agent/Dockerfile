@@ -96,6 +96,8 @@ LABEL org.opencontainers.image.source="https://github.com/luxardolabs/luxswirl" 
 # app package -> /app/app. The shared SSOT (apps/shared) is baked over the app's
 # 0-byte placeholder package app/shared, so it is imported as `app.shared.*`.
 COPY --from=code /code/app /app/app
+# The container healthcheck (luxarch --emit healthcheck): stdlib only, run with -I -S.
+COPY apps/agent/scripts/healthcheck.py /app/scripts/healthcheck.py
 ENV PYTHONPATH=/app
 
 # Bytecode for the installed packages and the app, compiled once here: the runtime user
@@ -103,10 +105,11 @@ ENV PYTHONPATH=/app
 RUN python -m compileall -q -j 0 "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" || true; python -m compileall -q -j 0 /app
 USER luxswirl
 
-# Liveness = the agent's own work, not a live process: app/health/check.py asserts the
-# heartbeat liveness stamp is fresh, so a wedged agent reads unhealthy (see that module).
+# Liveness = the agent's own work, not a live process: the heartbeat sender touches
+# /app/data/agent_health after every heartbeat the server accepts, and the probe
+# fails once it is older than 180 s (three heartbeats), so a wedged agent reads unhealthy.
 HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
-    CMD ["python", "-m", "app.health.check"]
+    CMD ["python", "-I", "-S", "/app/scripts/healthcheck.py", "alive", "/app/data/agent_health", "180"]
 
 CMD ["python", "-m", "app.main"]
 
