@@ -32,7 +32,7 @@ CATEGORY_COLORS = {
 }
 
 
-def _format_duration(seconds: float | None) -> str:
+def format_duration(seconds: float | None) -> str:
     """Format duration in human-readable form."""
     if seconds is None:
         return "-"
@@ -47,7 +47,7 @@ def _format_duration(seconds: float | None) -> str:
     return f"{hours:.1f}h"
 
 
-def _format_schedule(job: SchedulerJobResponse) -> str:
+def format_schedule(job: SchedulerJobResponse) -> str:
     """Format job schedule for display."""
     if job.trigger_type == "cron":
         return f"cron: {job.cron_expression or '?'}"
@@ -89,11 +89,11 @@ def _job_row(request: Request, job: SchedulerJobResponse) -> dict[str, Any]:
     """One row of the scheduler table: the page, and every action's re-render."""
     return {
         "job": job,
-        "schedule_display": _format_schedule(job),
+        "schedule_display": format_schedule(job),
         "category_color": CATEGORY_COLORS.get(job.category, "gray"),
         "status_variant": STATUS_BADGE_VARIANTS.get(job.last_status or "", "neutral"),
         "is_running": _is_running(job),
-        "avg_duration": _format_duration(job.average_duration),
+        "avg_duration": format_duration(job.average_duration),
         "now": datetime.now(UTC),
         "urls": build_scheduler_job_urls(request, job.job_key),
     }
@@ -177,13 +177,13 @@ class SchedulerViewService:
                     "status_variant": STATUS_BADGE_VARIANTS.get(
                         ex.status or "", "neutral"
                     ),
-                    "duration_display": _format_duration(ex.duration_seconds),
+                    "duration_display": format_duration(ex.duration_seconds),
                 }
             )
 
         return {
             "job": job,
-            "schedule_display": _format_schedule(job),
+            "schedule_display": format_schedule(job),
             "category_color": CATEGORY_COLORS.get(job.category, "gray"),
             "status_variant": STATUS_BADGE_VARIANTS.get(
                 job.last_status or "", "neutral"

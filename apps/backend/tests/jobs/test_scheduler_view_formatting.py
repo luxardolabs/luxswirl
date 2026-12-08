@@ -6,8 +6,8 @@ import pytest
 from app.schemas.scheduler_schema import SchedulerJobResponse
 from app.services.views.scheduler_view_service import (
     STATUS_BADGE_VARIANTS,
-    _format_duration,
-    _format_schedule,
+    format_duration,
+    format_schedule,
 )
 
 pytestmark = pytest.mark.unit
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 def test_a_duration_reads_in_its_largest_unit(
     seconds: float | None, shown: str
 ) -> None:
-    assert _format_duration(seconds) == shown
+    assert format_duration(seconds) == shown
 
 
 @pytest.mark.parametrize(
@@ -38,7 +38,7 @@ def test_a_schedule_reads_as_the_table_shows_it(fields: dict, shown: str) -> Non
     job = SchedulerJobResponse.model_construct(
         **{"cron_expression": None, "interval_seconds": None, **fields}
     )
-    assert _format_schedule(job) == shown
+    assert format_schedule(job) == shown
 
 
 def test_a_run_status_shows_as_its_badge_variant() -> None:
