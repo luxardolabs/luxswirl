@@ -166,9 +166,8 @@
                             </div>
                         {% else %}
                             <!-- Default rendering for other job types -->
-                            {% for field_name, field_schema in selected_job.properties.items() %}
-                                {# undefined-guards: always a dict from the view service; the individual prefill keys are optional #}
-                                {{ render_field_from_schema(field_name, field_schema, field_name in selected_job.required, prefill_params.get(field_name)) }}
+                            {% for field_name, field_schema, field_required, field_value in selected_job_fields %}
+                                {{ render_field_from_schema(field_name, field_schema, field_required, field_value) }}
                             {% endfor %}
                         {% endif %}
                     {% endif %}

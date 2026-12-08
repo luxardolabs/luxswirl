@@ -1,3 +1,4 @@
+{% from 'macros/cards.html' import card %}
 {% from 'macros/buttons.html' import icon_btn, icon_view, icon_edit, icon_run, icon_delete, icon_history, icon_toggle_on, icon_toggle_off, icon_reset, icon_cancel, btn_prev, btn_next, btn_save, btn_create, btn_delete_text, btn_cancel_text, btn_approve, btn_reject, btn_pause, btn_resume, btn_disable, btn_enable, btn_copy, btn_download, btn_upload, btn_clone, btn_external, btn_password, btn_regenerate, btn_revoke, btn_back, btn_refresh, btn_filter, btn_signin, btn_view_text, btn_edit_text, text_btn, tag_pill_button, collapse_toggle, toggle_switch, link_btn, delete_icon_button, cancel_icon_button, confirm_action_btn, segmented_option, filter_pill %}
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -7,7 +8,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Icon Action Buttons</h2>
     <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/buttons.html</code> — Tiny w-7 h-7 square buttons for table row actions.</p>
 
-    <div class="card p-6 space-y-6">
+    {% call card(extra_classes='space-y-6') %}
         {# Action → Color mapping reference #}
         <div class="p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
             <h3 class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider mb-2">Action to Color Mapping</h3>
@@ -106,7 +107,7 @@
                 </div>
             </div>
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -116,7 +117,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Text Buttons with Icons</h2>
     <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/buttons.html</code> — Pre-configured <code class="text-brand-400">text_btn</code> wrappers for common action patterns.</p>
 
-    <div class="card p-6 space-y-6">
+    {% call card(extra_classes='space-y-6') %}
         {# Primary actions #}
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Primary Actions</h3>
@@ -199,7 +200,7 @@
                 {{ btn_delete_text(disabled=true) }}
             </div>
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -209,7 +210,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Pagination</h2>
     <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/buttons.html</code> — <code class="text-brand-400">btn_prev</code> and <code class="text-brand-400">btn_next</code> for consistent pagination.</p>
 
-    <div class="card p-6 space-y-6">
+    {% call card(extra_classes='space-y-6') %}
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Active State (linked)</h3>
             <div class="flex items-center gap-3">
@@ -240,7 +241,7 @@
                 </div>
             </div>
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -250,7 +251,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Composite Patterns</h2>
     <p class="text-sm text-dark-text-muted mb-4">Repeated UI primitives beyond simple buttons. From <code class="text-brand-400">macros/buttons.html</code>.</p>
 
-    <div class="card p-6 space-y-8">
+    {% call card(extra_classes='space-y-8') %}
         {# Tag pill button #}
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3"><code class="text-brand-400">tag_pill_button</code></h3>
@@ -321,7 +322,7 @@
             </div>
             <p class="text-xs text-dark-text-muted mt-3">Args: <code>label</code>, <code>color</code> (follows action mapping above), <code>hx_get</code>, <code>hx_post</code>, <code>hx_target</code>, <code>hx_swap</code>, <code>extra_classes</code>, <code>attrs</code> (a dict literal, any value), <code>extra_attrs</code> (a constant string).</p>
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -331,7 +332,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Style &amp; Size Matrix</h2>
     <p class="text-sm text-dark-text-muted mb-4">The <code class="text-brand-400">text_btn</code> base macro every pre-configured button above is built on. It composes the <code class="text-brand-400">input.css</code> component classes — <code class="text-brand-400">btn-primary</code> / <code class="text-brand-400">btn-secondary</code> / <code class="text-brand-400">btn-danger</code>, sized by <code class="text-brand-400">btn-sm</code> / <code class="text-brand-400">btn-xs</code> — so call the macro rather than the classes.</p>
 
-    <div class="card p-6 space-y-6">
+    {% call card(extra_classes='space-y-6') %}
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Standard Size</h3>
             <div class="flex items-center gap-3">
@@ -360,7 +361,7 @@
                 {{ text_btn('', 'Danger', style='danger', size='xs', type='button') }}
             </div>
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -370,7 +371,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Confirm, Segmented and Filter Controls</h2>
     <p class="text-sm text-dark-text-muted mb-4">Arm-then-fire confirms (first click arms, the second fires within the timeout), the inline ALL/ANY switch, and client-side list filter pills.</p>
 
-    <div class="card p-6 space-y-6">
+    {% call card(extra_classes='space-y-6') %}
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Arm-then-fire Confirms</h3>
             <div class="flex flex-wrap items-center gap-4">
@@ -405,5 +406,5 @@
                 {{ filter_pill('Down', 3, color='red') }}
             </div>
         </div>
-    </div>
+    {% endcall %}
 </section>

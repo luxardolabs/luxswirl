@@ -1,4 +1,5 @@
 {% extends "layouts/base.html" %}
+{% from 'macros/badges.html' import badge %}
 {% from 'macros/agents.html' import agent_row %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/buttons.html' import btn_approve, btn_reject, confirm_action_btn %}
@@ -53,9 +54,7 @@
                         <h3 class="text-base font-semibold text-dark-text-primary font-mono">
                             {{ agent.agent_name }}
                         </h3>
-                        <span class="px-2 py-0.5 text-xs font-medium rounded-full bg-yellow-600/20 text-yellow-300 border border-yellow-600/50">
-                            Pending
-                        </span>
+                        {{ badge("Pending", "warning") }}
                     </div>
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                         <div>

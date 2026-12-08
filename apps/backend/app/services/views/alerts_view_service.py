@@ -64,11 +64,17 @@ class AlertsViewService:
             else request.url_for("alerts.create").path
         )
 
+        # An SSL-expiry alert's checked thresholds: its own when it has any,
+        # else the 30-day default the create form starts from.
+        config = (alert.trigger_config if alert else None) or {}
+        ssl_days_thresholds = config.get("days_thresholds") or [30]
+
         return {
             "alert": alert,
             "providers": providers,
             "checks": checks,
             "form_action": form_action,
+            "ssl_days_thresholds": ssl_days_thresholds,
         }
 
     @staticmethod

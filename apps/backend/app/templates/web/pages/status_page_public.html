@@ -1,4 +1,5 @@
 {% extends "layouts/public_status.html" %}
+{% from 'macros/cards.html' import card %}
 
 {% block content %}
 <!-- Header / Branding -->
@@ -16,7 +17,7 @@
 </div>
 
 <!-- Overall Status Hero -->
-<div class="card p-6 mb-8 {% if overall_status == 'operational' %}bg-gradient-to-br from-green-900/20 to-emerald-900/10 border-green-600/30{% elif overall_status == 'degraded' %}bg-gradient-to-br from-yellow-900/20 to-amber-900/10 border-yellow-600/30{% elif overall_status == 'unknown' %}bg-gradient-to-br from-slate-800/30 to-slate-900/10 border-slate-600/30{% else %}bg-gradient-to-br from-red-900/20 to-rose-900/10 border-red-600/30{% endif %}">
+{% set card_classes %}mb-8 {% if overall_status == 'operational' %}bg-gradient-to-br from-green-900/20 to-emerald-900/10 border-green-600/30{% elif overall_status == 'degraded' %}bg-gradient-to-br from-yellow-900/20 to-amber-900/10 border-yellow-600/30{% elif overall_status == 'unknown' %}bg-gradient-to-br from-slate-800/30 to-slate-900/10 border-slate-600/30{% else %}bg-gradient-to-br from-red-900/20 to-rose-900/10 border-red-600/30{% endif %}{% endset %}{% call card(extra_classes=card_classes) %}
     <div class="flex items-center justify-between">
         <div class="flex items-center gap-4">
             <!-- Status Indicator -->
@@ -83,7 +84,7 @@
             </div>
         </div>
     </div>
-</div>
+{% endcall %}
 
 <!-- Status Content (auto-refreshes via HTMX) -->
 <div id="status-content"

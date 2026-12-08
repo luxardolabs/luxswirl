@@ -22,6 +22,7 @@ from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
 from app.schemas.status_page_schema import (
     ALLOWED_TIME_RANGES,
+    DashboardItemShown,
     DashboardItemUrls,
     StatusPageCreate,
     StatusPageInDB,
@@ -129,17 +130,41 @@ def _dashboard_item_urls(
     )
 
 
+def _item_shown(
+    item: dict[str, Any], index: int, context: dict[str, Any]
+) -> DashboardItemShown:
+    """What the item at `index` shows, resolved from the dashboard context's
+    maps (keyed by group index and by check id)."""
+    details: dict[Any, Any] = context.get("check_details_map", {})
+    if "filter" in item:
+        matches = context.get("filter_group_matches", {})
+        return DashboardItemShown(matching_checks=list(matches.get(index, [])))
+    if item.get("checks"):
+        ordered = context.get("container_group_sorted_checks", {})
+        ids = ordered.get(index, item["checks"])
+        return DashboardItemShown(
+            group_checks=[(check_id, details.get(check_id)) for check_id in ids]
+        )
+    if item.get("type") == "check":
+        return DashboardItemShown(check=details.get(item.get("check_id")))
+    return DashboardItemShown()
+
+
 def _dashboard_items(
-    request: Request, status_page: StatusPageInDB
-) -> list[tuple[dict[str, Any], DashboardItemUrls]]:
-    """Each dashboard item paired with its finished hrefs.
+    request: Request, status_page: StatusPageInDB, context: dict[str, Any]
+) -> list[tuple[dict[str, Any], DashboardItemUrls, DashboardItemShown]]:
+    """Each dashboard item with its finished hrefs and what it shows.
 
     The item routes address an item by its position, so the pairing is built
     here, in `status_page.items` order, rather than looked up by loop index in
     the template (or spelled into the manage page's script).
     """
     return [
-        (item, _dashboard_item_urls(request, status_page.id, index))
+        (
+            item,
+            _dashboard_item_urls(request, status_page.id, index),
+            _item_shown(item, index, context),
+        )
         for index, item in enumerate(status_page.items or [])
     ]
 
@@ -267,7 +292,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             "filtered_checks": filtered_checks,
             "dashboard_check_ids": set(dashboard_check_ids),
             **context,
@@ -332,7 +357,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
             "all_tags": all_tags,
         }
@@ -459,7 +484,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
         }, None
 
@@ -484,7 +509,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
         }
 
@@ -509,7 +534,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
         }
 
@@ -546,7 +571,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
         }, None
 
@@ -576,7 +601,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
         }
 
@@ -607,7 +632,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
         }
 
@@ -640,7 +665,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            "dashboard_items": _dashboard_items(request, status_page),
+            "dashboard_items": _dashboard_items(request, status_page, context),
             **context,
             "all_tags": all_tags,
         }

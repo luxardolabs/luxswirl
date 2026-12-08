@@ -4692,6 +4692,11 @@ TEST_ENV_FILE := .env.test
 # takes the TEST_* settings above; the agent needs no backing service, only its code
 # with the shared SSOT overlaid on app/shared, and keeps its own coverage floor.
 TEST_SUITES          := backend agent
+# The backend suite runs in one process: its worker_db tests commit into the one
+# test database the run shares, so two pytest-xdist workers would see each other's
+# rows. The agent suite holds no shared state and runs on workers.
+TEST_WORKERS         := 1
+agent_TEST_WORKERS   := auto
 agent_TEST_WORKDIR   := apps/agent
 agent_TEST_SERVICES  :=
 agent_TEST_ENV       := -e PYTHONPATH=/repo/apps/agent \

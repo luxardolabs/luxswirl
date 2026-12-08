@@ -52,8 +52,8 @@ class AlertCRUD:
         with_mappings: bool = False,
     ) -> Alert | None:
         query = select(Alert).where(Alert.id == alert_id)
-        if not include_deleted:
-            query = query.where(Alert.deleted_at.is_(None))
+        if include_deleted:
+            query = query.execution_options(include_deleted=True)
         if with_mappings:
             query = query.options(
                 selectinload(Alert.notification_mappings),
@@ -79,10 +79,7 @@ class AlertCRUD:
     async def count_enabled(db: AsyncSession) -> int:
         """Count alert rules where is_enabled is True (excluding soft-deleted)."""
         result = await db.execute(
-            select(func.count(Alert.id)).where(
-                Alert.is_enabled.is_(True),
-                Alert.deleted_at.is_(None),
-            )
+            select(func.count(Alert.id)).where(Alert.is_enabled.is_(True))
         )
         return result.scalar() or 0
 
@@ -98,8 +95,8 @@ class AlertCRUD:
     ) -> tuple[Sequence[Alert], int]:
         """Paginated list of alerts with notification_mappings loaded."""
         query = select(Alert)
-        if not include_deleted:
-            query = query.where(Alert.deleted_at.is_(None))
+        if include_deleted:
+            query = query.execution_options(include_deleted=True)
         if is_enabled is not None:
             query = query.where(Alert.is_enabled == is_enabled)
         if is_global is not None:
@@ -144,8 +141,12 @@ class AlertCRUD:
     async def get_check_mapping(
         db: AsyncSession, alert_id: UUID, check_id: UUID
     ) -> AlertCheckMapping | None:
+        """The alert-check pair, or None. The join to Alert finds no pair of a
+        deleted alert (the session hides deleted alerts): such a pair is gone."""
         result = await db.execute(
-            select(AlertCheckMapping).where(
+            select(AlertCheckMapping)
+            .join(Alert, Alert.id == AlertCheckMapping.alert_id)
+            .where(
                 and_(
                     AlertCheckMapping.alert_id == alert_id,
                     AlertCheckMapping.check_id == check_id,
@@ -227,7 +228,6 @@ class AlertCRUD:
                 and_(
                     Alert.is_global.is_(True),
                     Alert.is_enabled.is_(True),
-                    Alert.deleted_at.is_(None),
                 )
             )
         )
@@ -246,7 +246,6 @@ class AlertCRUD:
                     AlertCheckMapping.check_id == check_id,
                     AlertCheckMapping.is_enabled.is_(True),
                     Alert.is_enabled.is_(True),
-                    Alert.deleted_at.is_(None),
                 )
             )
             .options(selectinload(Alert.notification_mappings))
@@ -330,7 +329,6 @@ class AlertCRUD:
                 AlertCheckMapping.check_id.in_(list(check_ids)),
                 AlertCheckMapping.is_enabled.is_(True),
                 Alert.is_enabled.is_(True),
-                Alert.deleted_at.is_(None),
                 Alert.trigger_type.not_in(
                     [AlertTriggerType.NO_DATA, AlertTriggerType.AGENT_OFFLINE]
                 ),
@@ -357,9 +355,16 @@ class AlertCRUD:
     async def list_active_notif_mappings_for_alert(
         db: AsyncSession, alert_id: UUID
     ) -> Sequence[AlertNotificationMapping]:
-        """Enabled notification mappings for an alert, with provider loaded."""
+        """Enabled notification mappings for an alert whose provider is live
+        (not soft-deleted), with the provider loaded. The join is what drops a
+        deleted provider's mapping: the session hides deleted providers."""
         result = await db.execute(
             select(AlertNotificationMapping)
+            .join(
+                NotificationProvider,
+                NotificationProvider.id
+                == AlertNotificationMapping.notification_provider_id,
+            )
             .where(
                 and_(
                     AlertNotificationMapping.alert_id == alert_id,
@@ -430,7 +435,6 @@ class AlertCRUD:
                 and_(
                     Alert.trigger_type.in_(trigger_types),
                     Alert.is_enabled.is_(True),
-                    Alert.deleted_at.is_(None),
                 )
             )
             .options(selectinload(Alert.check_mappings))
@@ -542,7 +546,6 @@ class AlertCRUD:
             )
             .where(
                 AlertNotificationMapping.alert_id == alert_id,
-                NotificationProvider.deleted_at.is_(None),
             )
             .order_by(AlertNotificationMapping.notification_provider_id)
         )

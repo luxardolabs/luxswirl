@@ -305,6 +305,37 @@ def _shown_target(value: str | None, user: object) -> str | None:
     return shown_target(value, None)
 
 
+# The badge variant each status shows as; anything else is neutral.
+_NOTIFICATION_STATUS_VARIANTS = {
+    "pending": "info",
+    "sending": "info",
+    "sent": "success",
+    "failed": "danger",
+    "retrying": "warning",
+    "rate_limited": "warning",
+    "deduplicated": "info",
+    "suppressed": "neutral",
+}
+_APPROVAL_STATUS_VARIANTS = {
+    "pending": "warning",
+    "active": "success",
+    "paused": "info",
+    "disabled": "neutral",
+    "archived": "neutral",
+    "rejected": "danger",
+}
+
+
+def notification_status_variant(status: object) -> str:
+    """The badge variant a notification log row's status shows as."""
+    return _NOTIFICATION_STATUS_VARIANTS.get(str(status), "neutral")
+
+
+def approval_status_variant(status: object) -> str:
+    """The badge variant an agent's approval status shows as."""
+    return _APPROVAL_STATUS_VARIANTS.get(str(status), "neutral")
+
+
 def register_filters(jinja_env: Environment) -> None:
     """
     Register all custom filters with a Jinja2 environment.
@@ -317,6 +348,8 @@ def register_filters(jinja_env: Environment) -> None:
     jinja_env.filters["format_datetime"] = format_datetime
     jinja_env.filters["humanize_number"] = humanize_number
     jinja_env.filters["timeago"] = timeago
+    jinja_env.filters["notification_status_variant"] = notification_status_variant
+    jinja_env.filters["approval_status_variant"] = approval_status_variant
     # A check target shown on a page, as the signed-in user's role may read it:
     # `{{ check.target|shown_target(current_user) }}`.
     jinja_env.filters["shown_target"] = _shown_target

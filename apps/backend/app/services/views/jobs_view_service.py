@@ -533,6 +533,22 @@ class JobsViewService:
         final_defaults = await JobsViewService.get_merged_form_defaults(
             db, job_type, job_types, prefill_data
         )
+        selected = job_types.get(job_type) if job_type else None
+        # Each field of the selected type, in schema order, with whether it is
+        # required and its prefilled value: the form renders them as they are.
+        selected_fields = (
+            [
+                (
+                    name,
+                    schema,
+                    name in (selected.get("required") or []),
+                    final_defaults.get(name),
+                )
+                for name, schema in (selected.get("properties") or {}).items()
+            ]
+            if selected
+            else []
+        )
         return {
             "request": request,
             "current_user": current_user,
@@ -540,7 +556,8 @@ class JobsViewService:
             "job_types": job_types,
             # The form branches on the selected type's metadata; resolving the
             # lookup here keeps the dynamic dict access out of the template.
-            "selected_job_type": job_types.get(job_type) if job_type else None,
+            "selected_job_type": selected,
+            "selected_job_fields": selected_fields,
             "prefill_job_type": job_type,
             "prefill_agent_id": agent_filter,
             "prefill_priority": priority,

@@ -24,8 +24,8 @@
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-brand-400">macros/cards.html</td>
-                    <td class="text-xs text-dark-text-secondary">stat_card, error_card</td>
-                    <td class="text-xs text-dark-text-muted">Dashboard statistics cards; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it)</td>
+                    <td class="text-xs text-dark-text-secondary">card, stat_card, error_card</td>
+                    <td class="text-xs text-dark-text-muted">card is the content box every page section sits in (a call block); dashboard statistics cards; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it)</td>
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-brand-400">macros/page.html</td>
@@ -64,7 +64,7 @@
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-brand-400">macros/form_fields.html</td>
-                    <td class="text-xs text-dark-text-secondary">input, checkbox, select, textarea, render_field_from_schema</td>
+                    <td class="text-xs text-dark-text-secondary">input, checkbox, select, textarea, render_field_from_schema, copy_value</td>
                     <td class="text-xs text-dark-text-muted">Form field primitives — input()/checkbox()/select() own the &lt;input&gt;/&lt;select&gt; element (default <code>.input</code> class); the page keeps the &lt;form&gt; wrapper and &lt;label&gt;. select() takes its &lt;option&gt; loop as a call-block body; textarea() takes its content as value=; checkbox() also renders radios via type='radio'. render_field_from_schema for dynamic schema-driven fields.</td>
                 </tr>
                 <tr>

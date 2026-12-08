@@ -217,47 +217,23 @@
                 {% set quick_create_url = scan_action_urls.quick_create %}
                 {% set quick_include = "[name='interval'],[name='timeout'],[name='retry_attempts'],[name='agent_id'],[name='tags'],[name='expected_status'],[name='verify_ssl']" %}
 
-                {% if host.open_ports and host.open_ports|length > 0 %}
-                    {# Web ports (80, 443, 8080, 8443, 8000, 3000, 5000) #}
-                    {% for port in host.open_ports %}
-                        {% if port in [80, 443, 8080, 8443, 8000, 3000, 5000] %}
-                        {% set check_name = ("http_" ~ (host.hostname or host.ip) ~ "_" ~ port).replace(".", "_") %}
-                        {% set exists = check_name in existing_checks %}
-                        {% set http_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span><span class="sr-only">HTTP:{{ port }}</span>{% endset %}
-                        {{ quick_check_btn(http_svg, 'brand', exists, 'Create HTTP check for port ' ~ port|string,
-                                    quick_create_url, quick_include,
-                                    {'check_type': 'http', 'target': 'http://' ~ (host.hostname or host.ip) ~ ':' ~ port, 'display_name': check_name, 'port': port|string}) }}
-                        {% endif %}
-
-                        {# SSH ports (22, 2222) #}
-                        {% if port in [22, 2222] %}
-                        {% set check_name = ("ssh_" ~ (host.hostname or host.ip) ~ "_" ~ port).replace(".", "_") %}
-                        {% set exists = check_name in existing_checks %}
-                        {% set ssh_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span><span class="sr-only">SSH:{{ port }}</span>{% endset %}
-                        {{ quick_check_btn(ssh_svg, 'purple', exists, 'Create TCP check for SSH port ' ~ port|string,
-                                    quick_create_url, quick_include,
-                                    {'check_type': 'tcp', 'target': (host.hostname or host.ip) ~ ':' ~ port, 'display_name': check_name, 'port': port|string}) }}
-                        {% endif %}
-
-                        {# Database ports (3306, 5432, 27017, 6379, 1433, 1521) #}
-                        {% if port in [3306, 5432, 5433, 27017, 6379, 1433, 1521] %}
-                        {% set check_name = ("db_" ~ (host.hostname or host.ip) ~ "_" ~ port).replace(".", "_") %}
-                        {% set exists = check_name in existing_checks %}
-                        {% set db_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span><span class="sr-only">DB:{{ port }}</span>{% endset %}
-                        {{ quick_check_btn(db_svg, 'yellow', exists, 'Create TCP check for database port ' ~ port|string,
-                                    quick_create_url, quick_include,
-                                    {'check_type': 'tcp', 'target': (host.hostname or host.ip) ~ ':' ~ port, 'display_name': check_name, 'port': port|string}) }}
-                        {% endif %}
-                    {% endfor %}
-                {% endif %}
-
-                {# Always show ping option #}
-                {% set check_name = ("ping_" ~ (host.hostname or host.ip)).replace(".", "_") %}
-                {% set exists = check_name in existing_checks %}
-                {% set ping_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span><span class="sr-only">Ping</span>{% endset %}
-                {{ quick_check_btn(ping_svg, 'green', exists, 'Create ping check',
-                                    quick_create_url, quick_include,
-                                    {'check_type': 'ping', 'target': (host.hostname or host.ip), 'display_name': check_name}) }}
+                {% for quick in host.quick_checks %}
+                    {% if quick.kind == 'web' %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span><span class="sr-only">HTTP:{{ quick.port }}</span>{% endset %}
+                        {% set quick_color = 'brand' %}
+                    {% elif quick.kind == 'ssh' %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span><span class="sr-only">SSH:{{ quick.port }}</span>{% endset %}
+                        {% set quick_color = 'purple' %}
+                    {% elif quick.kind == 'database' %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span><span class="sr-only">DB:{{ quick.port }}</span>{% endset %}
+                        {% set quick_color = 'yellow' %}
+                    {% else %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span><span class="sr-only">Ping</span>{% endset %}
+                        {% set quick_color = 'green' %}
+                    {% endif %}
+                    {{ quick_check_btn(quick_svg, quick_color, quick.exists, quick.title,
+                                        quick_create_url, quick_include, quick.vals) }}
+                {% endfor %}
             </div>
         </div>
         {% endfor %}

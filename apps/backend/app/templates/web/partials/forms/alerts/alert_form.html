@@ -97,7 +97,7 @@
                     <div>
                         <label class="label">Alert When Certificate Expires In <span class="text-red-400">*</span></label>
                         <p class="text-xs text-dark-text-muted mb-2">Select thresholds (use "Resend Interval" below to control frequency)</p>
-                        {% set selected_thresholds = alert.trigger_config.days_thresholds if alert and alert.trigger_config.days_thresholds else [30] %}
+                        {% set selected_thresholds = ssl_days_thresholds %}
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
                                 {{ checkbox(name="trigger_days_threshold_7", value="7", checked=(7 in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}

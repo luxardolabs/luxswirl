@@ -84,8 +84,7 @@
                 {% set ex = row.execution %}
                 <div class="p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
                     <div class="flex items-center justify-between mb-1">
-                        {% set color_to_variant = {'green': 'success', 'red': 'danger', 'yellow': 'warning', 'blue': 'info'} %}
-                        {{ badge(ex.status, color_to_variant.get(row.status_color, 'neutral')) }}
+                        {{ badge(ex.status, row.status_variant) }}
                         <span class="text-xs text-dark-text-muted">{{ row.duration_display }}</span>
                     </div>
 

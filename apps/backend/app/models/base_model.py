@@ -14,7 +14,6 @@ from sqlalchemy import DateTime, Enum, Integer, MetaData, Uuid, inspect
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 from sqlalchemy.sql import func
 
-from app.core.datetime_utils import utc_now
 
 
 def str_enum[EnumT: PyEnum](enum_cls: type[EnumT], length: int) -> Enum:
@@ -109,30 +108,6 @@ class TimestampMixin:
         nullable=False,
         comment="Timestamp when record was last updated",
     )
-
-
-class SoftDeleteMixin:
-    """Mixin for soft delete functionality."""
-
-    deleted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        default=None,
-        comment="Timestamp when record was soft-deleted (NULL if active)",
-    )
-
-    @property
-    def is_deleted(self) -> bool:
-        """Check if record is soft-deleted."""
-        return self.deleted_at is not None
-
-    def soft_delete(self) -> None:
-        """Mark record as deleted."""
-        self.deleted_at = utc_now()
-
-    def restore(self) -> None:
-        """Restore soft-deleted record."""
-        self.deleted_at = None
 
 
 class TableNameMixin:

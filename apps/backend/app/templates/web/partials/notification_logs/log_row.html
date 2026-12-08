@@ -1,5 +1,6 @@
 {% from 'macros/status.html' import check_type_icon %}
 {% from 'macros/badges.html' import badge %}
+{% from 'macros/status.html' import status_badge %}
 {% from 'macros/buttons.html' import icon_btn, confirm_action_btn %}
 
 <tr id="notification-log-row-{{ log.id }}">
@@ -36,13 +37,9 @@
     <!-- Check Result (Up/Down) -->
     <td>
         {% if log.check_success %}
-        <span class="px-2 py-1 text-xs font-medium rounded-md bg-green-600/20 text-green-400 border border-green-600/30">
-            Up
-        </span>
+        {{ status_badge('success') }}
         {% else %}
-        <span class="px-2 py-1 text-xs font-medium rounded-md bg-red-600/20 text-red-400 border border-red-600/30">
-            Down
-        </span>
+        {{ status_badge('error') }}
         {% endif %}
     </td>
 
@@ -57,8 +54,7 @@
 
     <!-- Notification Status -->
     <td>
-        {% set notif_status_map = {'pending': 'info', 'sending': 'info', 'sent': 'success', 'failed': 'danger', 'retrying': 'warning', 'rate_limited': 'warning', 'deduplicated': 'info', 'suppressed': 'neutral'} %}
-        {{ badge(log.status|replace('_', ' ')|title, notif_status_map.get(log.status, 'neutral')) }}
+        {{ badge(log.status|replace('_', ' ')|title, log.status|notification_status_variant) }}
     </td>
 
     <!-- Error -->

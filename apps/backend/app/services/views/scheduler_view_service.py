@@ -16,13 +16,12 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.scheduler_view")
 
-# Status badge color mapping
-STATUS_COLORS = {
-    "success": "green",
-    "failed": "red",
-    "warning": "yellow",
-    "running": "blue",
-    "timeout": "orange",
+# The badge variant a run's status shows as (anything else: neutral).
+STATUS_BADGE_VARIANTS = {
+    "success": "success",
+    "failed": "danger",
+    "warning": "warning",
+    "running": "info",
 }
 
 # Category badge color mapping
@@ -92,7 +91,7 @@ def _job_row(request: Request, job: SchedulerJobResponse) -> dict[str, Any]:
         "job": job,
         "schedule_display": _format_schedule(job),
         "category_color": CATEGORY_COLORS.get(job.category, "gray"),
-        "status_color": STATUS_COLORS.get(job.last_status or "", "gray"),
+        "status_variant": STATUS_BADGE_VARIANTS.get(job.last_status or "", "neutral"),
         "is_running": _is_running(job),
         "avg_duration": _format_duration(job.average_duration),
         "now": datetime.now(UTC),
@@ -175,7 +174,7 @@ class SchedulerViewService:
             execution_rows.append(
                 {
                     "execution": ex,
-                    "status_color": STATUS_COLORS.get(ex.status or "", "gray"),
+                    "status_variant": STATUS_BADGE_VARIANTS.get(ex.status or "", "neutral"),
                     "duration_display": _format_duration(ex.duration_seconds),
                 }
             )
@@ -184,7 +183,7 @@ class SchedulerViewService:
             "job": job,
             "schedule_display": _format_schedule(job),
             "category_color": CATEGORY_COLORS.get(job.category, "gray"),
-            "status_color": STATUS_COLORS.get(job.last_status or "", "gray"),
+            "status_variant": STATUS_BADGE_VARIANTS.get(job.last_status or "", "neutral"),
             "is_running": _is_running(job),
             "execution_rows": execution_rows,
             "now": now,

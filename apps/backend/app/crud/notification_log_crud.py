@@ -177,8 +177,10 @@ class NotificationLogCRUD:
             .order_by(eligible.c.position)
             .limit(limit + idle_limit)
             .with_for_update(skip_locked=True, of=NotificationLog)
-            # The rows as locked now, over any copy the session holds.
-            .execution_options(populate_existing=True)
+            # The rows as locked now, over any copy the session holds; and their
+            # alert and provider loaded even when deleted since the decision,
+            # so the claim can suppress the row for it (_refusal).
+            .execution_options(populate_existing=True, include_deleted=True)
         )
         return list(result.scalars().all())
 
@@ -343,6 +345,9 @@ class NotificationLogCRUD:
                     AlertCheckMapping.check_id == Check.id,
                 ),
             )
+            # The log is a history: a row whose alert or provider was deleted
+            # since it was sent still lists, under the name it had.
+            .execution_options(include_deleted=True)
         )
 
     @staticmethod
@@ -364,6 +369,8 @@ class NotificationLogCRUD:
                     AlertCheckMapping.check_id == Check.id,
                 ),
             )
+            # Counts the rows _log_rows_query lists, deleted references included.
+            .execution_options(include_deleted=True)
         )
 
     @staticmethod
@@ -453,10 +460,15 @@ class NotificationLogCRUD:
         Returns:
             List of Row(id, friendly_name) objects
         """
-        query = select(
-            NotificationProvider.id,
-            NotificationProvider.friendly_name,
-        ).order_by(NotificationProvider.friendly_name)
+        # Deleted providers too: the log still lists the rows they sent.
+        query = (
+            select(
+                NotificationProvider.id,
+                NotificationProvider.friendly_name,
+            )
+            .order_by(NotificationProvider.friendly_name)
+            .execution_options(include_deleted=True)
+        )
         # unbounded-reads: operator-defined providers, listed whole in a filter dropdown
         result = await db.execute(query)
         return [tuple(row) for row in result.all()]

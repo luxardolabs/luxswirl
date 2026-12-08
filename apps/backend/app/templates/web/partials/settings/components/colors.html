@@ -1,3 +1,4 @@
+{% from 'macros/cards.html' import card %}
 {# ═══════════════════════════════════════════════════════════════════════
    BRAND COLORS
    ═══════════════════════════════════════════════════════════════════════ #}
@@ -5,7 +6,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Brand Colors</h2>
     <p class="text-sm text-dark-text-muted mb-4">LuxSwirl brand palette based on sky blue (#0ea5e9). Defined in <code class="text-brand-400">tailwind.config.js</code> as <code class="text-brand-400">brand-50</code> through <code class="text-brand-400">brand-950</code>.</p>
 
-    <div class="card p-6">
+    {% call card() %}
         <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Key Shades (commonly used in templates)</h3>
         <div class="flex gap-3">
             <div class="flex-1 text-center">
@@ -25,7 +26,7 @@
             </div>
         </div>
         <p class="text-xs text-dark-text-muted mt-3">Full scale (50-950) defined in tailwind.config.js. Most UI uses 400 (text), 500 (primary), 600 (borders/backgrounds at /20 opacity).</p>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -35,7 +36,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Semantic Colors</h2>
     <p class="text-sm text-dark-text-muted mb-4">5-color system: brand, success, warning, danger, neutral. Extended palette for specialized use.</p>
 
-    <div class="card p-6 space-y-4">
+    {% call card(extra_classes='space-y-4') %}
         <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Core Semantic (use these first)</h3>
         <div class="grid grid-cols-5 gap-4">
             <div>
@@ -90,7 +91,7 @@
             </div>
             <div></div>
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -102,7 +103,7 @@
 
     <div class="space-y-4">
         {# Background hierarchy with usage examples #}
-        <div class="card p-6">
+        {% call card() %}
             <h3 class="text-sm font-medium text-dark-text-secondary mb-4">Background Hierarchy</h3>
             <div class="space-y-4">
                 {# bg-primary #}
@@ -145,10 +146,10 @@
                     </div>
                 </div>
             </div>
-        </div>
+        {% endcall %}
 
         {# Text and borders #}
-        <div class="card p-6">
+        {% call card() %}
             <div class="grid grid-cols-2 gap-6">
                 <div>
                     <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Text Hierarchy</h3>
@@ -209,6 +210,6 @@
                     </div>
                 </div>
             </div>
-        </div>
+        {% endcall %}
     </div>
 </section>

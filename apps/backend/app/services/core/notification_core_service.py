@@ -339,7 +339,7 @@ class NotificationCoreService:
         if hard_delete:
             await NotificationProviderCRUD.hard_delete_provider(db, provider)
         else:
-            provider.deleted_at = utc_now()
+            provider.soft_delete()
 
         logger.info(
             "Deleted notification provider",

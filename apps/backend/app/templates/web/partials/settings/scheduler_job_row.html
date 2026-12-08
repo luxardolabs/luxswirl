@@ -7,7 +7,7 @@
 {% set urls = row.urls %}
 {% set schedule_display = row.schedule_display %}
 {% set category_color = row.category_color %}
-{% set status_color = row.status_color %}
+{% set status_variant = row.status_variant %}
 {% set is_running = row.is_running %}
 {% set avg_duration = row.avg_duration %}
 {% set now = row.now %}
@@ -60,8 +60,7 @@
     <!-- Status -->
     <td class="px-4 py-3">
         {% if job.last_status %}
-        {% set status_variant_map = {'green': 'success', 'red': 'danger', 'yellow': 'warning', 'blue': 'info'} %}
-        {{ badge(job.last_status, status_variant_map.get(status_color, 'neutral')) }}
+        {{ badge(job.last_status, status_variant) }}
         {% else %}
         <span class="text-sm text-dark-text-muted">-</span>
         {% endif %}

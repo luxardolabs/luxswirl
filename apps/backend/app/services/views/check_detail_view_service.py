@@ -661,7 +661,8 @@ class CheckDetailViewService:
             "history": history,
             "latest": latest,
             "recent_results": recent_results,  # Last 30min raw data for Recent Events
-            "minute_bars": minute_bars,
+            # Built newest first; the panel draws them oldest first, left to right.
+            "minute_bars": minute_bars[::-1],
             "hours": hours,
             "chart_data": chart_data,
             "parent_check": dependency_info["parent_check"],

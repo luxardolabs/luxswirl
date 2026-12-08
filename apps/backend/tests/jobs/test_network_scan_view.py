@@ -87,3 +87,33 @@ def test_chunks_split_on_whether_they_found_anything():
     assert len(view["scan_chunks_with_findings"]) == 1
     assert len(view["scan_chunks_without_findings"]) == 1
     assert view["scan_chunks_with_findings"][0]["found_pct"] == 20.0
+
+
+def test_quick_checks_are_one_per_recognised_port_then_ping():
+    """The buttons the panel used to build inline: in the scan's port order, an
+    unrecognised port skipped, ping last, each posting the values it posted."""
+    host = _host("10.0.0.5", hostname="nas.lan", ports=[443, 9999, 22, 5432])
+
+    buttons = build_scan_view({"discovered_hosts": [host]}, {"ssh_nas_lan_22"})[
+        "scan_hosts"
+    ][0]["quick_checks"]
+
+    assert [(b["kind"], b["port"], b["exists"]) for b in buttons] == [
+        ("web", 443, False),
+        ("ssh", 22, True),
+        ("database", 5432, False),
+        ("ping", None, False),
+    ]
+    assert buttons[0]["vals"] == {
+        "check_type": "http",
+        "target": "http://nas.lan:443",
+        "display_name": "http_nas_lan_443",
+        "port": "443",
+    }
+    assert buttons[1]["vals"]["target"] == "nas.lan:22"
+    assert buttons[2]["title"] == "Create TCP check for database port 5432"
+    assert buttons[3]["vals"] == {
+        "check_type": "ping",
+        "target": "nas.lan",
+        "display_name": "ping_nas_lan",
+    }

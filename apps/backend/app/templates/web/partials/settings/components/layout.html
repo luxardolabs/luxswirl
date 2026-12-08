@@ -1,7 +1,8 @@
+{% from 'macros/cards.html' import card %}
 {% from 'macros/cards.html' import stat_card, error_card %}
 {% from 'macros/badges.html' import check_type_badge, role_badge %}
 {% from 'macros/buttons.html' import icon_view, icon_edit, icon_delete, dashed_add_btn, text_btn, btn_save %}
-{% from 'macros/form_fields.html' import checkbox, input, select, textarea, render_field_from_schema %}
+{% from 'macros/form_fields.html' import checkbox, input, select, textarea, render_field_from_schema, copy_value %}
 {% from 'macros/status.html' import status_badge as check_status_badge %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/tables.html' import data_table, pagination_controls %}
@@ -66,7 +67,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Form Elements</h2>
     <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/form_fields.html</code> — <code class="text-brand-400">input()</code>, <code class="text-brand-400">select()</code>, <code class="text-brand-400">checkbox()</code>. The macro owns the element and bakes in the branded <code class="text-brand-400">.input</code> class (from <code class="text-brand-400">input.css</code>); the page keeps the <code>&lt;form&gt;</code> and <code>&lt;label&gt;</code>. select() takes its <code>&lt;option&gt;</code> loop as a call-block body.</p>
 
-    <div class="card p-6">
+    {% call card() %}
         <div class="grid grid-cols-2 gap-6">
             <div>
                 <label class="label" for="demo-text-input">Text Input — input(name, value, placeholder)</label>
@@ -91,9 +92,11 @@
                 </label>
                 <label class="label mt-4">Textarea (CSS class: textarea)</label>
                 {{ textarea(rows="2", placeholder="Multi-line content...", class="textarea w-full", value="SELECT COUNT(*) FROM checks") }}
+                <label class="label mt-4">Copy value — copy_value(value, value_id): a key or token shown once</label>
+                {{ copy_value("lsw_showcase_example_token", "showcase-copy-value") }}
             </div>
         </div>
-    </div>
+    {% endcall %}
 
     <div class="mt-6">
         <h3 class="text-sm font-medium text-dark-text-secondary mb-3">dashed_add_btn(icon_svg, label, color) — from macros/buttons.html</h3>
@@ -153,7 +156,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Page Header</h2>
     <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/page.html</code> — <code class="text-brand-400">page_header(title, description, actions)</code></p>
 
-    <div class="card p-6">
+    {% call card() %}
         <div class="bg-dark-bg-primary rounded-lg p-4 border border-dark-border">
             {%- set example_action %}{{ text_btn('', 'Add New', style='primary', size='sm', type='button') }}{% endset -%}
             {{ page_header(
@@ -162,7 +165,7 @@
                 actions=example_action
             ) }}
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {%- set ICO_BELL %}<span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>{% endset -%}
@@ -223,13 +226,13 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Settings Layout</h2>
     <p class="text-sm text-dark-text-muted mb-4">The settings tab bar (<code class="text-brand-400">settings_nav</code>, also at the top of this page), section headers and the settings index cards.</p>
 
-    <div class="card p-6 space-y-6">
+    {% call card(extra_classes='space-y-6') %}
         {{ settings_nav('components', current_user, nav) }}
         {{ section_header('Notifications', 'Where alerts are delivered', icon_svg=ICO_BELL) }}
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             {{ settings_category_card('Notifications', 'Email, webhook and Home Assistant providers', ICO_BELL, '#') }}
         </div>
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -239,9 +242,9 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Schema-driven Fields</h2>
     <p class="text-sm text-dark-text-muted mb-4"><code class="text-brand-400">render_field_from_schema</code> renders a job parameter from its JSON schema (type, bounds, default, description).</p>
 
-    <div class="card p-6 max-w-md">
+    {% call card(extra_classes='max-w-md') %}
         {{ render_field_from_schema('port', sample_job_param, true, none) }}
-    </div>
+    {% endcall %}
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -251,7 +254,7 @@
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Data Displays</h2>
     <p class="text-sm text-dark-text-muted mb-4">The dashboard's check row with its 15-minute bar, the latency chart (shown in its empty state), and the agent sparkline. <code class="text-brand-400">agent_row</code> is the /agents row; it takes the full agent list item, so it renders there rather than here.</p>
 
-    <div class="card p-6 space-y-6">
+    {% call card(extra_classes='space-y-6') %}
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">status_row_compressed</h3>
             <div>{{ status_row_compressed(sample_status_row, current_user) }}</div>
@@ -264,5 +267,5 @@
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">sparkline</h3>
             {{ sparkline(sample_sparkline, type='cpu', color='brand') }}
         </div>
-    </div>
+    {% endcall %}
 </section>

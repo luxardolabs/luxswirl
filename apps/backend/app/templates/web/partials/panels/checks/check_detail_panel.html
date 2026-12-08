@@ -1,3 +1,4 @@
+{% from 'macros/cards.html' import card %}
 {% from 'macros/status.html' import status_badge, check_type_icon %}
 {% from 'macros/form_fields.html' import select %}
 {% from 'macros/buttons.html' import icon_btn, icon_edit, delete_icon_button, collapse_toggle, toggle_switch %}
@@ -126,7 +127,7 @@
             <!-- Status bar visualization - 30 bars for last 30 minutes -->
             <div class="relative">
                 <div class="flex gap-1.5 h-16 rounded-xl p-2 bg-gradient-to-b from-dark-bg-primary to-dark-bg-tertiary shadow-inner">
-                    {% for bar in minute_bars|reverse %}
+                    {% for bar in minute_bars %}
                     <div
                         class="flex-1 rounded-md transform transition-all duration-200 hover:scale-105 hover:shadow-lg cursor-pointer
                         {% if bar['success'] is none %}
@@ -209,10 +210,10 @@
         </div>
 
         <!-- Chart -->
-        <div class="card p-6">
+        {% call card() %}
             {% from 'macros/charts.html' import latency_chart %}
             {{ latency_chart(chart_data) }}
-        </div>
+        {% endcall %}
 
         <!-- SSL Certificate Info (for HTTPS checks) -->
         {# undefined-guards: additional_data is always a dict; the per-check-type metric keys inside it are genuinely optional #}
@@ -245,13 +246,9 @@
                     <tr>
                         <td>
                             {% if result.success %}
-                            <span class="px-2 py-1 text-xs font-medium rounded-md bg-green-600/20 text-green-400 border border-green-600/30">
-                                ✓ Up
-                            </span>
+                            {{ status_badge('success') }}
                             {% else %}
-                            <span class="px-2 py-1 text-xs font-medium rounded-md bg-red-600/20 text-red-400 border border-red-600/30">
-                                ✗ Down
-                            </span>
+                            {{ status_badge('error') }}
                             {% endif %}
                         </td>
                         <td class="font-mono text-sm">{{ result.latency_ms|int if result.latency_ms else '-' }} ms</td>

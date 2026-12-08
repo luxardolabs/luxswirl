@@ -1,4 +1,5 @@
-{% from 'macros/buttons.html' import btn_copy, btn_save %}
+{% from 'macros/form_fields.html' import copy_value %}
+{% from 'macros/buttons.html' import btn_save %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {%- set h_pre -%}
@@ -28,12 +29,7 @@
         <!-- Registration Key Display -->
         <div class="card p-5">
             <label class="label mb-3">Registration Key</label>
-            <div class="relative">
-                <div class="input font-mono text-sm bg-dark-bg-tertiary border-2 border-brand-500 pr-24">
-                    <span id="registration-key-value" class="select-all">{{ plaintext_key }}</span>
-                </div>
-                {{ btn_copy(extra_classes='absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1 text-sm', extra_attrs='id="copy-key-button" data-copy-source="registration-key-value"') }}
-            </div>
+            {{ copy_value(plaintext_key, 'registration-key-value', button_attrs='id="copy-key-button"') }}
             <p class="mt-2 text-xs text-dark-text-muted">
                 Click to select, or use the Copy button
             </p>

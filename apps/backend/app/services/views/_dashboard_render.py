@@ -834,7 +834,9 @@ class DashboardRender:
                     uptime_30d=summary.uptime[720],
                     uptime_90d=summary.uptime[2160],
                     last_failure_at=summary.last_failure_at,
-                    minute_bars=bars,
+                    # Built newest first; the card draws them oldest first
+                    # (left to right in time), in the order handed to it.
+                    minute_bars=bars[::-1],
                     # The card renders this path; it is not the template's to compute.
                     sparkline_path=sparkline_path(bars),
                 )

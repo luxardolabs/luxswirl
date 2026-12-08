@@ -1,4 +1,13 @@
 {% from 'macros/buttons.html' import icon_btn %}
+{# The content card: the branded box every page section sits in. A call block,
+   so the page writes only what goes inside:
+     {% call card(extra_classes='space-y-6') %}...{% endcall %} #}
+{% macro card(extra_classes='') %}
+<div class="card p-6{% if extra_classes %} {{ extra_classes }}{% endif %}">
+    {{ caller() }}
+</div>
+{% endmacro %}
+
 {% macro stat_card(label, value, change=None, icon=None, color='brand') %}
 <div class="stat-card">
     <div class="flex items-center justify-between">

@@ -10,7 +10,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from app.web.template_filters import humanize_number, humanize_seconds, timeago
+from app.web.template_filters import (
+    approval_status_variant,
+    humanize_number,
+    humanize_seconds,
+    notification_status_variant,
+    timeago,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -93,3 +99,35 @@ def test_timeago_reads_a_naive_datetime_as_utc() -> None:
     naive = _ago(hours=2).replace(tzinfo=None)
 
     assert timeago(naive) == "2h ago"
+
+
+@pytest.mark.parametrize(
+    ("status", "variant"),
+    [
+        ("sent", "success"),
+        ("failed", "danger"),
+        ("rate_limited", "warning"),
+        ("suppressed", "neutral"),
+        ("anything else", "neutral"),
+    ],
+)
+def test_a_notification_status_shows_as_its_badge_variant(
+    status: str, variant: str
+) -> None:
+    assert notification_status_variant(status) == variant
+
+
+@pytest.mark.parametrize(
+    ("status", "variant"),
+    [
+        ("pending", "warning"),
+        ("active", "success"),
+        ("rejected", "danger"),
+        ("archived", "neutral"),
+        (None, "neutral"),
+    ],
+)
+def test_an_approval_status_shows_as_its_badge_variant(
+    status: str | None, variant: str
+) -> None:
+    assert approval_status_variant(status) == variant

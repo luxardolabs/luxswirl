@@ -179,10 +179,10 @@ class NotificationDeliveryCoreService:
         snoozed since it was decided is suppressed.
         """
         alert = row.alert
-        if alert.deleted_at is not None or not alert.is_enabled:
+        if alert.is_deleted or not alert.is_enabled:
             return NotificationStatus.SUPPRESSED, "Alert is disabled"
         provider = row.notification_provider
-        if provider.deleted_at is not None:
+        if provider.is_deleted:
             return NotificationStatus.SUPPRESSED, "Notification provider is deleted"
         if not provider.is_enabled:
             # Intentionally disabled — distinct from a delivery failure.

@@ -8,6 +8,7 @@ of target, check_config, and connection_string_encrypted fields.
 import asyncio
 import os
 
+from app.db.soft_delete import install_soft_delete
 from app.models.check_model import Check
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
 from sqlalchemy import select
@@ -21,6 +22,7 @@ DATABASE_URL = os.getenv(
 # hide_parameters: an error writing a check carries no target or config value.
 engine = create_async_engine(DATABASE_URL, echo=False, hide_parameters=True)
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+install_soft_delete(async_session)
 
 
 async def migrate_checks() -> None:

@@ -179,7 +179,6 @@ class SilenceAlertCoreService:
                         sent_at=utc_now(),
                     )
                     for mapping in mappings
-                    if mapping.notification_provider.deleted_at is None
                 ],
             )
             counts.suppressed += 1
@@ -213,7 +212,7 @@ class SilenceAlertCoreService:
     @staticmethod
     async def _has_live_provider(db: AsyncSession, alert: Alert) -> bool:
         mappings = await AlertCRUD.list_active_notif_mappings_for_alert(db, alert.id)
-        return any(m.notification_provider.deleted_at is None for m in mappings)
+        return bool(mappings)
 
     # ── no_data ──────────────────────────────────────────────────────────────
 

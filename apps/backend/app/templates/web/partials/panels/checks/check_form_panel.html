@@ -1,3 +1,4 @@
+{% from 'macros/cards.html' import card %}
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/form_fields.html' import checkbox, input, select, textarea %}
 {% from 'macros/buttons.html' import text_btn, btn_create, btn_save, btn_clone, btn_cancel_text, btn_refresh, tag_pill_button, collapse_toggle %}
@@ -322,13 +323,13 @@
                 {% endfor %}
             </div>
             {% else %}
-            <div class="card p-6 text-center">
+            {% call card(extra_classes='text-center') %}
                 <span class="w-12 h-12 mx-auto mb-3 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
                 <p class="text-sm text-dark-text-muted mb-2">No alerts configured yet</p>
                 <a href="{{ alerts_page_url }}" class="text-brand-500 hover:text-brand-400 text-sm">
                     Create your first alert
                 </a>
-            </div>
+            {% endcall %}
             {% endif %}
         </div>
 
@@ -337,7 +338,7 @@
             <label class="label" for="depends_on_check_id">Depends On</label>
             {% call select(name="depends_on_check_id", id="depends_on_check_id", class="input") %}
                 <option value="">None (no dependency)</option>
-                {% for agent_name, parent_checks in (eligible_parent_checks or {}).items() %}
+                {% for agent_name, parent_checks in eligible_parent_checks.items() %}
                 <optgroup label="Agent: {{ agent_name }}">
                     {% for p in parent_checks %}
                     <option value="{{ p.id }}" {% if check and check.depends_on_check_id == p.id %}selected{% endif %}>{{ p.display_name }}</option>

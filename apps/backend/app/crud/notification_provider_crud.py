@@ -49,8 +49,8 @@ class NotificationProviderCRUD:
         query = select(NotificationProvider).where(
             NotificationProvider.id == provider_id
         )
-        if not include_deleted:
-            query = query.where(NotificationProvider.deleted_at.is_(None))
+        if include_deleted:
+            query = query.execution_options(include_deleted=True)
         result = await db.execute(query)
         return result.scalar_one_or_none()
 
@@ -63,8 +63,7 @@ class NotificationProviderCRUD:
             return {}
         result = await db.execute(
             select(NotificationProvider).where(
-                NotificationProvider.id.in_(provider_ids),
-                NotificationProvider.deleted_at.is_(None),
+                NotificationProvider.id.in_(provider_ids)
             )
         )
         return {p.id: p for p in result.scalars().all()}
@@ -80,8 +79,8 @@ class NotificationProviderCRUD:
     ) -> tuple[Sequence[NotificationProvider], int]:
         """Paginated list of providers with optional filters. Returns (rows, total)."""
         query = select(NotificationProvider)
-        if not include_deleted:
-            query = query.where(NotificationProvider.deleted_at.is_(None))
+        if include_deleted:
+            query = query.execution_options(include_deleted=True)
         if provider_type:
             query = query.where(NotificationProvider.provider_type == provider_type)
 

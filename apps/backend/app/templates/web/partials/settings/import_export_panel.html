@@ -1,3 +1,4 @@
+{% from 'macros/cards.html' import card %}
 {% from 'macros/buttons.html' import btn_download, btn_upload %}
 {% from 'macros/form_fields.html' import checkbox, input %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
@@ -7,7 +8,7 @@
     {% call panel_content() %}
     <div class="space-y-8">
         <!-- Export Section -->
-        <div class="card p-6">
+        {% call card() %}
             <div class="flex items-start gap-4">
                 <div class="p-3 bg-blue-500/10 rounded-lg">
                     <span class="w-6 h-6 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-down-tray.svg" %}</span>
@@ -20,10 +21,10 @@
                     {{ btn_download(label='Download JSON', href=export_url, extra_classes='inline-flex items-center', attrs={'download': agent_id ~ '-checks.json'}) }}
                 </div>
             </div>
-        </div>
+        {% endcall %}
 
         <!-- Import Section -->
-        <div class="card p-6">
+        {% call card() %}
             <div class="flex items-start gap-4 mb-6">
                 <div class="p-3 bg-green-500/10 rounded-lg">
                     <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-up-tray.svg" %}</span>
@@ -91,7 +92,7 @@
 
             <!-- Import Result -->
             <div id="import-result" class="mt-6"></div>
-        </div>
+        {% endcall %}
     </div>
     {% endcall %}
 {% endcall %}

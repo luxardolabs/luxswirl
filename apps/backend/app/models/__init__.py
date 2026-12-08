@@ -10,7 +10,8 @@ from app.models.alert_model import Alert
 from app.models.alert_notification_mapping_model import AlertNotificationMapping
 from app.models.api_call_model import ApiCall
 from app.models.api_token_model import ApiToken
-from app.models.base_model import Base, BaseModel, SoftDeleteMixin, TimestampMixin
+from app.db.soft_delete import SoftDeleteMixin
+from app.models.base_model import Base, BaseModel, TimestampMixin
 from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult

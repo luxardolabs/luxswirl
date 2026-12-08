@@ -2,7 +2,7 @@
 Pydantic schemas for StatusPage domain.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, get_args
 from uuid import UUID
 
@@ -173,6 +173,22 @@ class DashboardItemUrls:
     rename_group: str
     update_group_filters: str
     sort: str
+
+
+@dataclass(frozen=True)
+class DashboardItemShown:
+    """What one dashboard item shows, resolved for it by the view: the template
+    renders these and looks nothing up by index or id.
+
+    - `matching_checks`: a filter group's matching checks;
+    - `group_checks`: a container group's checks in display order, each id with
+      its check (None when the check is gone);
+    - `check`: a check item's check (None when it is gone).
+    """
+
+    matching_checks: list[Any] = field(default_factory=list)
+    group_checks: list[tuple[Any, Any]] = field(default_factory=list)
+    check: Any = None
 
 
 class StatusPageRow(StatusPageInDB):

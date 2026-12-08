@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import settings
+from app.db.soft_delete import install_soft_delete
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.database")
@@ -56,6 +57,9 @@ AsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(
     autocommit=False,
     autoflush=False,
 )
+# Every ORM read through these sessions hides soft-deleted rows (relationship
+# loads included); a read that must see them says include_deleted=True.
+install_soft_delete(AsyncSessionLocal)
 
 
 def get_engine() -> AsyncEngine:

@@ -78,7 +78,7 @@
     {% if check.minute_bars %}
     <div class="mb-1">
         <div class="flex gap-px h-7 rounded-lg overflow-hidden shadow-inner bg-dark-bg-primary/50 p-1 min-w-full">
-            {% for bar in check.minute_bars|reverse %}
+            {% for bar in check.minute_bars %}
             <div
                 class="flex-1 rounded-sm transition-all duration-200 transform hover:scale-y-125 hover:scale-x-110 hover:z-10 cursor-pointer
                 {% if bar.success == None %}

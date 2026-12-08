@@ -391,7 +391,7 @@ class AlertCoreService:
         if hard_delete:
             await AlertCRUD.hard_delete_alert(db, alert)
         else:
-            alert.deleted_at = utc_now()
+            alert.soft_delete()
 
         logger.info(
             "Deleted alert",

@@ -732,7 +732,6 @@ class AlertEvaluationCoreService:
         provider_ids = [
             mapping.notification_provider.id
             for mapping in mappings
-            if mapping.notification_provider.deleted_at is None
         ]
         if not provider_ids:
             return 0
@@ -787,7 +786,6 @@ class AlertEvaluationCoreService:
         providers = [
             mapping.notification_provider.id
             for mapping in mappings
-            if mapping.notification_provider.deleted_at is None
         ]
         # With no provider to record it against, the outage's own row's: the
         # end is recorded whether or not anyone could have been told.
@@ -869,7 +867,6 @@ class AlertEvaluationCoreService:
                         sent_at=now,
                     )
                     for mapping in mappings
-                    if mapping.notification_provider.deleted_at is None
                 ],
             )
 

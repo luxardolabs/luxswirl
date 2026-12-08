@@ -8,7 +8,12 @@ anything, and the response-rate percentages.
 
 from typing import Any
 
-from app.core.scan_check_names import expected_check_names
+from app.core.scan_check_names import (
+    CATEGORY_PREFIX,
+    PORT_CATEGORIES,
+    check_name,
+    expected_check_names,
+)
 
 # Every key the job panels read off a result. The agent sends some of them only
 # sometimes (`chunks_scanned` only when it chunked, `real_gateway` only behind a
@@ -63,6 +68,56 @@ def _pct(part: int | None, whole: int | None) -> float | None:
     return round((part or 0) / whole * 100, 1)
 
 
+# The button title for each category's quick-create check.
+_QUICK_TITLES = {
+    "web": "Create HTTP check for port {port}",
+    "ssh": "Create TCP check for SSH port {port}",
+    "database": "Create TCP check for database port {port}",
+}
+
+
+def quick_checks(host: dict[str, Any], existing_checks: set[str]) -> list[dict[str, Any]]:
+    """The quick-create buttons one discovered host shows, in the panel's order:
+    one per recognised open port (in the order the scan found them), then ping.
+
+    Each carries its category (`kind`), port, the check's name and whether the
+    agent already has it, the button's title, and the values it posts.
+    """
+    target = str(host.get("hostname") or host["ip"])
+    buttons: list[dict[str, Any]] = []
+    for port in host.get("open_ports") or []:
+        for kind, ports in PORT_CATEGORIES.items():
+            if port not in ports:
+                continue
+            name = check_name(CATEGORY_PREFIX[kind], target, port)
+            address = f"{target}:{port}"
+            buttons.append(
+                {
+                    "kind": kind,
+                    "port": port,
+                    "exists": name in existing_checks,
+                    "title": _QUICK_TITLES[kind].format(port=port),
+                    "vals": {
+                        "check_type": "http" if kind == "web" else "tcp",
+                        "target": f"http://{address}" if kind == "web" else address,
+                        "display_name": name,
+                        "port": str(port),
+                    },
+                }
+            )
+    ping = check_name("ping", target)
+    buttons.append(
+        {
+            "kind": "ping",
+            "port": None,
+            "exists": ping in existing_checks,
+            "title": "Create ping check",
+            "vals": {"check_type": "ping", "target": target, "display_name": ping},
+        }
+    )
+    return buttons
+
+
 def build_scan_view(
     result: dict[str, Any] | None, existing_checks: set[str]
 ) -> dict[str, Any]:
@@ -93,6 +148,7 @@ def build_scan_view(
         host["all_checks_exist"] = all(
             name in existing_checks for name in expected_check_names(host)
         )
+        host["quick_checks"] = quick_checks(host, existing_checks)
 
     monitored = sum(1 for host in hosts if host["all_checks_exist"])
 
