@@ -113,14 +113,14 @@
 {# `name` is optional: a JS-driven field (filter box, sort control) has no form name,
    and emitting name="" would submit an empty key. Same convention as checkbox(). #}
 {# A value shown once to copy (a new key or token): read-only, selectable, with a
-   Copy button that copies the element `value_id` names. `button_attrs` adds
-   attributes to the button (an id a page's script reads, a type). #}
-{% macro copy_value(value, value_id, text_size='text-sm', break_all=false, button_attrs='') %}
+   Copy button that copies the element `value_id` names. `button_id` sets the
+   button's id (one a page's script reads). #}
+{% macro copy_value(value, value_id, text_size='text-sm', break_all=false, button_id=none) %}
 <div class="relative">
     <div class="input font-mono {{ text_size }} bg-dark-bg-tertiary border-2 border-brand-500 pr-24{% if break_all %} break-all{% endif %}">
         <span id="{{ value_id }}" class="select-all">{{ value }}</span>
     </div>
-    {{ btn_copy(extra_classes='absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1 text-sm', extra_attrs=(button_attrs ~ ' data-copy-source="' ~ value_id ~ '"')|trim) }}
+    {{ btn_copy(extra_classes='absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1 text-sm', attrs={'data-copy-source': value_id, 'id': button_id}) }}
 </div>
 {% endmacro %}
 

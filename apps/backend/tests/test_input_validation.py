@@ -304,7 +304,7 @@ async def test_a_refused_heartbeat_names_each_error_once(
     )
 
     assert resp.status_code == 422, resp.text
-    locs = [tuple(e["loc"]) for e in api_body(resp)["detail"]]
+    locs = [e["loc"] for e in api_body(resp)["errors"]]
     assert len(locs) == len(set(locs)) == 1, locs
 
 

@@ -289,8 +289,9 @@ async def test_a1_single_forged_401_does_not_abandon_a_valid_key(
 # --------------------------------------------------------------------------
 # A2. Docker liveness: an agent whose own key is refused and cannot recover
 # one (registration key revoked) keeps stamping its liveness file, because the
-# secret-authenticated heartbeat is a 200. app/health/check.py promises
-# "credentials rejected -> stops stamping -> UNHEALTHY".
+# secret-authenticated heartbeat is a 200. The Docker HEALTHCHECK (scripts/
+# healthcheck.py alive) promises "credentials rejected -> stops stamping ->
+# UNHEALTHY".
 # --------------------------------------------------------------------------
 async def test_a2_agent_that_cannot_authenticate_is_not_stamped_live(
     server: Server, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

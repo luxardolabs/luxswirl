@@ -100,7 +100,6 @@ apps/                                # one self-contained component per dir (lux
 │   ├── app/
 │   │   ├── agent/core.py            # LuxSwirlAgent class
 │   │   ├── checks/                  # ping, http, tcp, json, dns, mysql, postgres, synthetic
-│   │   ├── health/check.py          # Docker HEALTHCHECK (python -m app.health.check)
 │   │   └── main.py                 # Agent entrypoint (python -m app.main)
 │   ├── tests/
 │   ├── pyproject.toml + poetry.lock # Agent deps only (playwright, db drivers, …)

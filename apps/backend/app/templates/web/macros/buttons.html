@@ -289,7 +289,8 @@
 {# Copy — clipboard icon, primary #}
 {% macro btn_copy(label='Copy', size='', extra_classes='', extra_attrs='', attrs={}) %}
 {% set svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-duplicate.svg" %}</span>{% endset %}
-{{ text_btn(svg, label, style='primary', size=size, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
+{#- A copy button never submits the form it sits in. -#}
+{{ text_btn(svg, label, style='primary', size=size, type='button', extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
 {% endmacro %}
 
 {# Download — download arrow icon #}

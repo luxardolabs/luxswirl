@@ -5,7 +5,8 @@ cannot encode. A refusal that quoted it could not be sent: encoding the response
 would raise UnicodeEncodeError, a ValueError, and the ValueError handler would
 answer 400 in place of the 422. Every text field refuses a surrogate in its own
 validator with a message that does not quote it, and the validation handler
-drops each error's `input`, so the refusal is a 422 holding only text UTF-8 can
+(the emitted app/web/exception_handlers.py) writes each error's path and kind
+only, never its `input`, so the refusal is a 422 holding only text UTF-8 can
 encode: on the admin API, through each branch of the content-negotiated error
 renderer (JSON, HTMX toast, HTML page), and as an MCP tool error. A schema a
 service validates itself refuses through the ValueError handler (400), and that
@@ -22,10 +23,11 @@ import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.rate_limit import limiter
-from app.main import app, validation_exception_handler, value_error_handler
+from app.main import app, value_error_handler
 from app.schemas.admin_status_page_schema import AdminStatusPageCreate
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from app.web.exception_handlers import validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 from fixtures.envelope import api_body
@@ -94,8 +96,7 @@ async def test_a_status_page_description_holding_a_surrogate_is_a_clean_422(
     _assert_clean(resp.content)
     payload = api_body(resp)
     assert payload["error"] == "VALIDATION_ERROR"
-    assert [e["loc"] for e in payload["detail"]] == [["body", "description"]]
-    assert all("input" not in e for e in payload["detail"])
+    assert payload["errors"] == [{"loc": "body.description", "type": "value_error"}]
 
 
 @pytest.mark.integration

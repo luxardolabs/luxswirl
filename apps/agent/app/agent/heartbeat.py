@@ -42,10 +42,11 @@ if TYPE_CHECKING:
 
 logger = get_logger("luxswirl.agent.heartbeat")
 
-# Liveness stamp read by the Docker HEALTHCHECK (app/health/check.py). Written only on a
+# Liveness stamp read by the Docker HEALTHCHECK (scripts/healthcheck.py alive). Written only on a
 # heartbeat the server ACCEPTED, so a wedged agent stops stamping and reads unhealthy even
 # though its process is still alive.
-HEALTH_FILE = Path(os.getenv("LUXSWIRL_HEALTH_FILE", "/app/data/agent_health"))
+# A fixed path: the image's HEALTHCHECK names it (apps/agent/Dockerfile).
+HEALTH_FILE = Path("/app/data/agent_health")
 
 
 def _stamp_liveness() -> None:

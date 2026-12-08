@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from app.core.scan_panel import panel_result
+from app.core.scan_panel import panel_result, quick_checks
 from app.services.core.network_discover_core_service import NetworkDiscoverCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
 from app.web.templates import templates
@@ -96,7 +96,10 @@ def _scan_result(ports: list[int], *, chunks: int | None = None) -> dict[str, An
 
 def _scan_html(result: dict[str, Any]) -> str:
     enriched = NetworkScanCoreService.enrich_result(result)
-    hosts = [{**h, "all_checks_exist": False} for h in enriched["discovered_hosts"]]
+    hosts = [
+        {**h, "all_checks_exist": False, "quick_checks": quick_checks(h, set())}
+        for h in enriched["discovered_hosts"]
+    ]
     defaults = SimpleNamespace(
         interval_seconds=60,
         timeout_seconds=10,

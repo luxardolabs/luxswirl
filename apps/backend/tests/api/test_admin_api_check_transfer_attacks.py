@@ -2,7 +2,6 @@
 
 A field a request does not take is refused, never dropped; a viewer polling an
 import job reads no secret; an export keeps a 0 as 0; the web import form never
-from fixtures.envelope import api_body
 answers a bad file with a 500, and queues nothing for it.
 """
 
@@ -21,6 +20,7 @@ from app.models.enum_model import MaintenanceJobKind
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select

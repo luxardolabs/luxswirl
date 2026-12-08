@@ -13,7 +13,7 @@
     {% if created_token %}
     <div class="p-4 bg-orange-500/10 border-2 border-orange-500 rounded-lg space-y-3">
         <p class="text-sm font-semibold text-orange-400">Copy "{{ created_name }}" now: it is shown only this once.</p>
-        {{ copy_value(created_token, 'api-token-value', text_size='text-xs', break_all=true, button_attrs='type="button"') }}
+        {{ copy_value(created_token, 'api-token-value', text_size='text-xs', break_all=true) }}
         <p class="text-xs text-dark-text-muted">Send it as <code>Authorization: Bearer &lt;token&gt;</code> to <code>/api/v1/admin</code>. It acts as you, with your role, narrowed to the access you gave it.</p>
     </div>
     {% endif %}

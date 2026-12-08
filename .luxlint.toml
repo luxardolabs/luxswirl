@@ -14,6 +14,8 @@ paths = [
   # on every deploy, so they are held to the same set as the app.
   "apps/backend/alembic",
   "apps/backend/scripts",
+  # The agent image's container healthcheck (`luxarch --emit healthcheck`).
+  "apps/agent/scripts",
   # The shipped test-db-bound block (`luxarch --emit test-db-bound`): its conftest
   # and the plugin package written beside it, both one directory ABOVE the
   # tests, so the tests/ dir rule does not reach them. The test block loads the
