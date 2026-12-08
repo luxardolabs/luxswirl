@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.386.0",
+  "guard_version": "0.386.1",
   "repo": "/repo",
   "targets": [
     {
@@ -669,15 +669,15 @@
         },
         {
           "rule": "fw.no_private_cross_module_imports",
-          "status": "PASS",
+          "status": "FAIL",
           "since": "0.2.0",
-          "violations": 0,
+          "violations": 2,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "",
-          "example": ""
+          "fix": "A leading `_` marks an implementation detail: a `_` name is private to its module, and a `_` module or package is private to its parent package and that package's children. Code outside (a test included) that imports it, patches it, or reaches it as an attribute or by a string depends on that detail, so the detail can no longer change without breaking that code. Decide what the private thing is (the playbook's one question): an implementation detail, so test the public behaviour that runs it and fake only what crosses the app's boundary (HTTP, clock, storage); a real capability, so extract it to a public service and test that; or shared data or config wearing an underscore, so make it public where it belongs. Never make it public just so a test can reach it, and never swap the import for a string-path patch, an attribute access or a getattr: that is the same coupling, hidden.",
+          "example": "red     from app.services.core._oidc import _pkce_pair\n        monkeypatch.setattr(\"app.services.core._oidc._discover\", fake_discover)\n\n        def test_pkce_pair():\n            verifier, challenge = _pkce_pair()\n            assert challenge == s256(verifier)\n\nclears  from app.services.core.auth import build_login_redirect   # the public seam\n\n        def test_login_redirect_carries_an_s256_challenge(httpx_mock):\n            httpx_mock.add_response(url=DISCOVERY_URL, json=DISCOVERY)  # fake the IdP, not _oidc\n            url = build_login_redirect(state=\"s\")\n            q = parse_qs(urlparse(url).query)\n            assert q[\"code_challenge_method\"] == [\"S256\"]\n\nThe PKCE coverage survives: it is asserted through the URL the user is sent to, which is\nthe behaviour that matters, and _oidc can now be rewritten without touching a test."
         },
         {
           "rule": "fw.paginated_responses_subclass_base",
@@ -2505,8 +2505,8 @@
         }
       ],
       "summary": {
-        "PASS": 179,
-        "FAIL": 1,
+        "PASS": 178,
+        "FAIL": 2,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 28
@@ -3490,14 +3490,14 @@
       },
       {
         "rule": "repo.test_block_wired",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.271.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Paste `luxarch --emit test-block` below the build core (`luxarch --emit build-core`; and below the image block when the repo has one) and delete the hand-written `test` (keep `test-db-up`/`test-db-down` only if another target, such as db-verify, calls them); set TEST_SERVICES (the backing services) and TEST_ENV (their URLs) above it, and never commit PYTEST_ARGS. Each test service: a healthcheck that is only the probe (Postgres: `pg_isready -h 127.0.0.1 -U <user> -d <db>`); no `container_name`, fixed host port, `network_mode`, bind-mounted or named volume, or named or shared network. A TEST_ENV value holding a quote, `$`, backslash or backtick goes in an `--env-file` git tracks (`test-suite.env`). LUXLINT is luxlint 0.67.0 or later in every value it can take. A `$(if \u2026)` fallback branch of the luxlint pin is pinned as `luxlint:$(LUXLINT_VERSION)`, never `luxlint:local`: the fleet never runs `:local`, and an offline run uses the one declared offline profile. See --doc FLEET-MAKEFILE-STANDARD \u00a71.",
+        "fix": "",
         "example": ""
       },
       {
@@ -3706,8 +3706,8 @@
       }
     ],
     "summary": {
-      "PASS": 77,
-      "FAIL": 5,
+      "PASS": 78,
+      "FAIL": 4,
       "XFAIL": 0,
       "XPASS": 0,
       "INERT": 4
@@ -3720,6 +3720,6 @@
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "887cbcdf52a5b891563b66845bebe2b44de4f6ea",
-  "generated_at": "2026-12-08T16:49:04Z"
+  "commit": "af69977dfc5994cb78d1815d9de924b56b2689a4",
+  "generated_at": "2026-12-08T18:31:32Z"
 }
