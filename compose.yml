@@ -136,7 +136,6 @@ services:
     # No --debug flag: it only raised the log level, which LOG__LEVEL in the
     # environment file already does, and a conditional flag cannot live in a
     # command list without passing an empty argument.
-    command: ["python", "-m", "app.main"]
     <<: *agent-hardening
     volumes:
       - ./data/${DATA_DIR:-.}/agent:/app/data
@@ -191,7 +190,6 @@ services:
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?set TAG in .env.${ENV}}
     container_name: luxswirl_agent
     hostname: luxswirl_agent
-    command: ["python", "-m", "app.main"]
     # On the host network the node's own net.ipv4.ping_group_range decides
     # whether ping works without capabilities (SECURITY.md).
     <<: *agent-hardening
