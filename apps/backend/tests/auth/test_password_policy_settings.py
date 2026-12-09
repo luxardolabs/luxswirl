@@ -8,6 +8,7 @@ is enforced, and a rule turned off is not, with the defaults in
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -316,6 +317,102 @@ async def test_relaxed_policy_accepts_a_zwj_between_visible_characters(
     await _relaxed(db)
     password = "qwz\U0001f469\u200d\U0001f4bbxkv"
     assert (await AuthCoreService.validate_password_complexity(db, password))[0]
+
+
+# Characters that draw nothing on their own outside the Cf/Cc/Z* categories:
+# variation selectors and other Mn default-ignorables, and Cn code points
+# Unicode reserves as default-ignorable. Twelve of each, so /setup's own
+# 12-character minimum is met too.
+DRAWS_NOTHING = {
+    "vs16": "️" * 12,
+    "cgj": "͏" * 12,
+    "khmer-inherent-aq": "឴" * 12,
+    "mongolian-fvs1": "᠋" * 12,
+    "tag-range-unassigned": "\U000e0080" * 12,
+    "unassigned-2065": "⁥" * 12,
+    "vs17": "\U000e0100" * 12,
+}
+
+# Passwords in scripts whose letters carry combining marks, and an emoji one.
+VISIBLE_CONTROLS = {
+    "thai": "รหัสผ่านที่ยาวพอ",
+    "devanagari": "पासवर्ड सुरक्षित है",
+    "cjk": "这是一个足够长的密码",
+    "emoji": "❤️\U0001f511\U0001f409\U0001f30b\U0001f3b2\U0001f98a",
+    "latin-nfd": unicodedata.normalize("NFD", "été à côté du lac"),
+}
+
+
+@pytest.mark.parametrize("blank", DRAWS_NOTHING.values(), ids=DRAWS_NOTHING.keys())
+async def test_relaxed_policy_refuses_a_password_that_draws_nothing(
+    db: AsyncSession, blank: str
+) -> None:
+    await _relaxed(db)
+    valid, problem = await AuthCoreService.validate_password_complexity(db, blank)
+    assert valid is False, f"invisible-only password {blank!r} accepted"
+    assert problem == "Password cannot be blank or whitespace only"
+
+
+@pytest.mark.parametrize("blank", DRAWS_NOTHING.values(), ids=DRAWS_NOTHING.keys())
+async def test_user_create_refuses_a_password_that_draws_nothing(
+    db: AsyncSession, blank: str
+) -> None:
+    await _relaxed(db)
+    with pytest.raises(ValidationException, match="blank"):
+        await UserCoreService().create_user(
+            db, UserCreate(username="invisible-pw", password=blank)
+        )
+    assert await _users(db) == 0
+
+
+@pytest.mark.parametrize("blank", DRAWS_NOTHING.values(), ids=DRAWS_NOTHING.keys())
+async def test_admin_reset_refuses_a_password_that_draws_nothing(
+    db: AsyncSession, blank: str
+) -> None:
+    await _relaxed(db)
+    user = make_user()
+    db.add(user)
+    await db.flush()
+    with pytest.raises(ValidationException, match="blank"):
+        await AuthCoreService().reset_password(db, user.id, blank)
+    assert AuthCoreService.verify_password("TestPass123!", user.password_hash)
+
+
+@pytest.mark.parametrize("blank", DRAWS_NOTHING.values(), ids=DRAWS_NOTHING.keys())
+async def test_change_password_refuses_a_password_that_draws_nothing(
+    db: AsyncSession, blank: str
+) -> None:
+    await _relaxed(db)
+    user = make_user()
+    db.add(user)
+    await db.flush()
+    with pytest.raises(ValueError, match="blank"):
+        await AuthCoreService().change_password(db, user.id, "TestPass123!", blank)
+    assert AuthCoreService.verify_password("TestPass123!", user.password_hash)
+
+
+@pytest.mark.parametrize("blank", DRAWS_NOTHING.values(), ids=DRAWS_NOTHING.keys())
+async def test_setup_refuses_a_password_that_draws_nothing(
+    db: AsyncSession, client: AsyncClient, blank: str
+) -> None:
+    await _relaxed(db)
+    assert await _setup(db, client, blank) == 400
+    assert await _users(db) == 0
+
+
+@pytest.mark.parametrize(
+    "password", VISIBLE_CONTROLS.values(), ids=VISIBLE_CONTROLS.keys()
+)
+async def test_control_relaxed_policy_accepts_marks_beside_their_letters(
+    db: AsyncSession, password: str
+) -> None:
+    await _relaxed(db)
+    valid, problem = await AuthCoreService.validate_password_complexity(db, password)
+    assert valid is True, problem
+    await UserCoreService().create_user(
+        db, UserCreate(username="visible-pw", password=password)
+    )
+    assert await _users(db) == 1
 
 
 async def test_the_change_password_page_lists_the_stored_policy(

@@ -17,22 +17,55 @@ from app.core.storable_text import storable_text
 from app.schemas.setting_schema import PASSWORD_SPECIAL_CHARACTERS
 from app.services.core.settings_core_service import SettingsCoreService
 
-# Unicode categories that draw nothing: format (U+200B, U+FEFF, U+2060),
-# control, and the space and separator categories.
-_INVISIBLE_CATEGORIES = frozenset({"Cf", "Cc", "Zs", "Zl", "Zp"})
-# Letters and symbols that render as blank space: the Hangul fillers and the
-# empty braille pattern.
-_BLANK_LOOKING = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"})
+# Unicode's Default_Ignorable_Code_Point property (DerivedCoreProperties.txt,
+# Unicode 16.0), as inclusive ranges: code points a renderer draws nothing for
+# when it cannot show them. Beside the format characters it holds the soft
+# hyphen, the variation selectors (U+FE00-FE0F, U+E0100-E01EF), the combining
+# grapheme joiner U+034F, the Khmer inherent vowels, the Mongolian free
+# variation selectors, the Hangul fillers and the code points reserved for
+# more of these (U+2065, U+FFF0-FFF8, the rest of U+E0000-E0FFF).
+_DEFAULT_IGNORABLE = (
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
+# Categories that draw nothing: format, control, unassigned, and the space and
+# separator categories.
+_INVISIBLE_CATEGORIES = frozenset({"Cf", "Cc", "Cn", "Zs", "Zl", "Zp"})
+# The empty braille pattern: a symbol (So), not ignorable, that draws blank.
+_BRAILLE_BLANK = "\u2800"
+
+
+def _draws_nothing(c: str) -> bool:
+    """Whether the character `c` draws nothing on its own. A combining mark
+    outside the ignorable set (an accent, a Thai or Devanagari vowel sign)
+    draws on its letter, so it is not counted here."""
+    code = ord(c)
+    return (
+        c.isspace()
+        or c == _BRAILLE_BLANK
+        or unicodedata.category(c) in _INVISIBLE_CATEGORIES
+        or any(low <= code <= high for low, high in _DEFAULT_IGNORABLE)
+    )
 
 
 def _has_visible_character(password: str) -> bool:
     """Whether `password` holds at least one character that draws something."""
-    return any(
-        not c.isspace()
-        and c not in _BLANK_LOOKING
-        and unicodedata.category(c) not in _INVISIBLE_CATEGORIES
-        for c in password
-    )
+    return not all(_draws_nothing(c) for c in password)
 
 
 class PasswordCoreService:
