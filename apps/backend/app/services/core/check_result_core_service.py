@@ -12,6 +12,7 @@ from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_extensions import uuid7
 
+from app.core.clock_lead import shown_minutes
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException
 from app.core.ssl_expiry import ssl_expiry_fields
@@ -55,8 +56,8 @@ RESULT_CLOCK_TOLERANCE = timedelta(minutes=5)
 
 # How far ahead of the server's an agent's clock may be before it is shown as
 # fast: a report's own timestamp (the agent's clock as it sends) further ahead
-# is kept on the agent row as its clock lead, and a lead that moves by less is
-# not written again. Wide enough for the time a report spends in flight.
+# is kept on the agent row as its clock lead. Wide enough for the time a report
+# spends in flight.
 CLOCK_FIXED_MARGIN = timedelta(seconds=60)
 
 # How close it must come back before a recorded lead is cleared. Between the
@@ -69,6 +70,14 @@ class _ClockLead(NamedTuple):
     """A change to the agent row's clock lead: its seconds, None to clear."""
 
     seconds: int | None
+
+
+def _shown_clock(seconds: int | None) -> tuple[int, bool] | None:
+    """What a clock lead shows: the badge's minute figure, and whether the
+    agent's results are being refused as in the future; None for no badge."""
+    if seconds is None:
+        return None
+    return shown_minutes(seconds), seconds > RESULT_CLOCK_TOLERANCE.total_seconds()
 
 
 def _in_utc(when: datetime) -> datetime:
@@ -504,26 +513,28 @@ class CheckResultCoreService:
         arrived, so it is measured fresh by each report: a replayed backlog,
         a late batch or a server clock that jumped and came back never holds
         it. Past `CLOCK_FIXED_MARGIN` it is recorded; at or within
-        `CLOCK_CLEAR_MARGIN` (a slow clock too) it is cleared; in between the
-        row is left as it is. It is judged against the row loaded at the
-        report's start, so a right clock with no lead, or a lead that moved by
-        less than `CLOCK_FIXED_MARGIN`, changes nothing and runs no statement.
-        A report with no timestamp says nothing about the clock.
+        `CLOCK_CLEAR_MARGIN` (a slow clock too) it is cleared; in between, a
+        lead already recorded follows the clock and none is not started.
+
+        The row is written only when what it shows changes (`_shown_clock`):
+        the badge's minute figure, whether the agent's results are refused
+        (past `RESULT_CLOCK_TOLERANCE`), or badge against none. It is judged
+        against the row loaded at the report's start, so a steady clock, right
+        or fast, changes nothing and runs no statement, and a clock hovering
+        on a line is written only when its shown minute changes. A report with
+        no timestamp says nothing about the clock.
         """
         if sent_at is None:
             return None
         lead = int((_in_utc(sent_at) - received_at).total_seconds())
-        margin = int(CLOCK_FIXED_MARGIN.total_seconds())
-        if lead > margin:
-            new: int | None = lead
-        elif lead <= int(CLOCK_CLEAR_MARGIN.total_seconds()):
-            new = None
-        else:
-            return None
         old = agent.clock_ahead_seconds
-        if new is None and old is None:
+        if lead <= CLOCK_CLEAR_MARGIN.total_seconds():
+            new: int | None = None
+        elif lead <= CLOCK_FIXED_MARGIN.total_seconds() and old is None:
             return None
-        if new is not None and old is not None and abs(new - old) < margin:
+        else:
+            new = lead
+        if _shown_clock(new) == _shown_clock(old):
             return None
         return _ClockLead(new)
 
