@@ -284,6 +284,52 @@ def test_storable_json_passes_through() -> None:
     assert storable_json(value) == value
 
 
+def _nested(depth: int) -> dict[str, Any]:
+    value: dict[str, Any] = {"tags": ["x"]}
+    for level in range(depth):
+        value = {"a": [value]} if level % 2 else {"a": value}
+    return value
+
+
+def _nested_json(depth: int) -> str:
+    """A selector nested `depth` objects deep, written as JSON text without a
+    recursive encoder."""
+    return '{"a": ' * depth + '{"tags": ["x"]}' + "}" * depth
+
+
+def test_json_nested_past_the_limit_is_refused_not_recursed() -> None:
+    with pytest.raises(ValueError, match="nests deeper"):
+        storable_json(_nested(1500))
+
+
+def test_json_nested_within_the_limit_passes() -> None:
+    value = _nested(30)
+
+    assert storable_json(value) == value
+
+
+@pytest.mark.integration
+async def test_a_check_selector_nested_past_the_limit_is_refused(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    body = (
+        f'{{"agent_id": "{agent.id}", "display_name": "web", "check_type": "http",'
+        ' "target": "https://x.test", "assignment_mode": "replicate",'
+        f' "agent_selector": {_nested_json(1500)}}}'
+    )
+
+    resp = await client.post(
+        "/api/v1/admin/checks",
+        content=body.encode(),
+        headers=await _admin_headers(db),
+    )
+
+    assert resp.status_code == 422, resp.text[:500]
+
+
 @pytest_asyncio.fixture
 async def client(db: AsyncSession, monkeypatch) -> AsyncIterator[AsyncClient]:
     monkeypatch.setattr(settings.security, "auth_enabled", True)

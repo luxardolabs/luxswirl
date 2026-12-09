@@ -14,7 +14,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import UUID, uuid5
 
-from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.error_summary import error_summary
@@ -249,14 +248,15 @@ class CheckTransferCoreService:
     @staticmethod
     def _entry_names(entries: Sequence[Mapping[str, Any]]) -> set[str]:
         """The names `entries` are imported under (as `CheckExport` reads them,
-        stripped); an entry that is not a valid check is that entry's error
-        later, and names nothing here."""
+        stripped); an entry that cannot be read as a check, whatever fails, is
+        that entry's error later, as the import's loop catches it, and names
+        nothing here."""
         names: set[str] = set()
         for raw in entries:
-            # swallowed-exceptions: an invalid entry names no check; the import reports it as that entry's error when it validates it again
+            # swallowed-exceptions: an entry that cannot be read names no check; the import's loop reports it as that entry's error when it reads it again
             try:
                 names.add(CheckExport.model_validate(raw).name)
-            except ValidationError:
+            except Exception:
                 continue
         return names
 

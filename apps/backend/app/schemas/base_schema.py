@@ -29,6 +29,10 @@ _REFUSED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
 MAX_TAGS = 100
 MAX_TAG_LENGTH = 100
+# How many objects and arrays a JSON value an input sets may nest: one nested
+# past it is refused (422), so no later walk of it (a mask, an encoder, a
+# selector match) can recurse past Python's limit and answer 500.
+MAX_JSON_DEPTH = 64
 
 
 def upper_or_none(value: object) -> object:
@@ -106,17 +110,27 @@ def canonical_ip(value: str | None) -> str | None:
 
 
 def _refuse_unstorable(value: object) -> None:
-    if isinstance(value, str):
-        if not storable_text(value):
-            # The refused text is not repeated: no response or log line can hold it.
-            raise ValueError("must hold only text UTF-8 can encode, with no NUL")
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            _refuse_unstorable(key)
-            _refuse_unstorable(item)
-    elif isinstance(value, list):
-        for item in value:
-            _refuse_unstorable(item)
+    """Refuse a string no column can store, at any depth of `value`, and a
+    value nesting objects and arrays deeper than MAX_JSON_DEPTH. Walked with
+    a stack, never recursion, so no input can exhaust Python's limit here."""
+    pending: list[tuple[object, int]] = [(value, 0)]
+    while pending:
+        item, depth = pending.pop()
+        if isinstance(item, str):
+            if not storable_text(item):
+                # The refused text is not repeated: no response or log line can hold it.
+                raise ValueError("must hold only text UTF-8 can encode, with no NUL")
+        elif isinstance(item, dict | list):
+            if depth >= MAX_JSON_DEPTH:
+                raise ValueError(
+                    f"nests deeper than {MAX_JSON_DEPTH} levels of objects and arrays"
+                )
+            children = (
+                [part for pair in item.items() for part in pair]
+                if isinstance(item, dict)
+                else item
+            )
+            pending.extend((child, depth + 1) for child in children)
 
 
 def refuse_unstorable_text(value: str) -> str:
