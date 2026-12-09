@@ -25,6 +25,8 @@ import httpx
 from app.checks._ssrf_http import VettedTransport
 from app.shared.agent_protocol import (
     AGENT_KEY_REFUSED,
+    AGENT_UNKNOWN,
+    AGENT_UNKNOWN_STATUS,
     RECOVERY_SECRET_REFUSED,
     REFUSAL_HEADER,
     REFUSAL_STATUSES,
@@ -80,6 +82,17 @@ def refuses_registration_key(response: httpx.Response) -> bool:
     """Whether the server refused the shared registration key: the agent
     cannot recover a key or register until LUXSWIRL_AUTH_KEY is changed."""
     return _refusal_mark(response) == REGISTRATION_KEY_REFUSED
+
+
+def names_agent_unknown(response: httpx.Response) -> bool:
+    """Whether the server answered that it has no such agent (deleted, or its
+    database reset): its 404 marked `agent-unknown`, the only 404 the agent
+    registers again on. A 404 without the mark (a proxy's page, a wrong
+    route, a server from before the mark) is temporary, credentials kept."""
+    return (
+        response.status_code == AGENT_UNKNOWN_STATUS
+        and response.headers.get(REFUSAL_HEADER) == AGENT_UNKNOWN
+    )
 
 
 def check_client(*, verify: bool = True) -> httpx.AsyncClient:

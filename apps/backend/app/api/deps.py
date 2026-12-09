@@ -199,13 +199,9 @@ async def require_agent(
     authorization: Annotated[str | None, Header()] = None,
 ) -> VerifiedAgent:
     """`agent_id`, once that agent has authenticated with its key and is approved."""
-    try:
-        agent = await AgentCoreService.get_agent_by_id(db, agent_id)
-    except AgentNotFoundException:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Agent not found: {agent_id}",
-        ) from None
+    # An agent with no row raises AgentNotFoundException: its 404 is marked
+    # agent-unknown (`AgentProtocolRoute`), and the agent registers again.
+    agent = await AgentCoreService.get_agent_by_id(db, agent_id)
     key_hash = agent.api_key_hash
     await verify_agent_token(agent, authorization)
     return VerifiedAgent(agent_id=agent.id, key_hash=key_hash)
@@ -279,13 +275,9 @@ async def require_reporting_agent(
     registration key, so one agent cannot submit results as another. Runs
     before the route body, so nothing is written for a caller that fails.
     """
-    try:
-        agent = await AgentCoreService.get_agent_by_id(db, report.agent_id)
-    except AgentNotFoundException:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Agent not found: {report.agent_id}",
-        ) from None
+    # An agent with no row raises AgentNotFoundException: its 404 is marked
+    # agent-unknown (`AgentProtocolRoute`), and the agent registers again.
+    agent = await AgentCoreService.get_agent_by_id(db, report.agent_id)
     if not agent.api_key_hash:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -317,13 +309,9 @@ async def require_uploading_agent(
     assignment rule core applies on create. Runs before the route body, so
     nothing is written for a caller that fails.
     """
-    try:
-        agent = await AgentCoreService.get_agent_by_id(db, artifact.agent_id)
-    except AgentNotFoundException:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Agent not found: {artifact.agent_id}",
-        ) from None
+    # An agent with no row raises AgentNotFoundException: its 404 is marked
+    # agent-unknown (`AgentProtocolRoute`), and the agent registers again.
+    agent = await AgentCoreService.get_agent_by_id(db, artifact.agent_id)
     if not agent.api_key_hash:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

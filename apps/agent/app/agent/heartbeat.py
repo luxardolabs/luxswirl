@@ -25,6 +25,7 @@ import psutil
 from app.agent import server_api
 from app.agent.http_client import (
     is_marked_refusal,
+    names_agent_unknown,
     refuses_agent_key,
     refuses_recovery_secret,
     refuses_registration_key,
@@ -139,6 +140,11 @@ class HeartbeatSender:
         # again: while set, each heartbeat calls on_recovery_secret_refused,
         # which keeps its own waits.
         self._secret_refused = False
+        # Called at each heartbeat the server answers that it has no such
+        # agent (its 404 marked agent-unknown: deleted, or its database
+        # reset): set by the agent, which registers again under its backoff
+        # and keeps its credentials until the server takes the registration.
+        self.on_agent_unknown: Callable[[], Awaitable[bool]] | None = None
 
         # Agent state (updated by parent)
         self.hostname: str | None = None
@@ -388,6 +394,8 @@ class HeartbeatSender:
                             },
                         )
                         self._read_refusal(response, headers)
+                        if names_agent_unknown(response):
+                            await self._register_again_when_unknown()
 
                     if response.status_code == 200:
                         self._secret_refused = False
@@ -714,6 +722,18 @@ class HeartbeatSender:
         if not self._secret_refused or not self.on_recovery_secret_refused:
             return
         if await self.on_recovery_secret_refused():
+            # Registered again: a new agent, pending, with no key yet.
+            self._secret_refused = False
+            self.key_refused = False
+
+    async def _register_again_when_unknown(self) -> None:
+        """The server has no such agent (its marked 404): ask the agent to
+        register again. It holds its own backoff, and keeps the credentials
+        until the server takes the registration, so a failed one is tried
+        again at a later heartbeat. A 404 without the mark never comes here."""
+        if not self.on_agent_unknown:
+            return
+        if await self.on_agent_unknown():
             # Registered again: a new agent, pending, with no key yet.
             self._secret_refused = False
             self.key_refused = False

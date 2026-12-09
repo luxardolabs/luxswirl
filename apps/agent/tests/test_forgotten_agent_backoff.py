@@ -1,11 +1,11 @@
 """An agent the server answers 404 registers again, but not without bound.
 
-The server answers 404 on an agent's own request only when it has no row for
-that agent (`require_agent` and its kin: deleted, or the database reset), so the
-first 404 means "register again" and is acted on at once. A server, proxy or
-route that answers 404 to everything made the agent register, fetch, meet the
-404, and register again with no pause: thousands of pending agents. Repeats now
-wait `_REGISTER_AGAIN_WAIT`, doubling to a cap, and only one runs at a time.
+The server marks the 404 it answers when it has no row for the agent a request
+names (`X-LuxSwirl-Refused: agent-unknown`: deleted, or the database reset), so
+the first one means "register again" and is acted on at once. A server that
+marked every 404 would make the agent register, fetch, meet the 404, and
+register again with no pause: thousands of pending agents. Repeats wait
+`_REGISTER_AGAIN_WAIT`, doubling to a cap, and only one runs at a time.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from app.agent import http_client
 from app.agent import registration as registration_module
 from app.agent.core import LuxSwirlAgent
 from app.agent.credentials import AgentCredentials
+from app.shared.agent_protocol import AGENT_UNKNOWN, REFUSAL_HEADER
 
 pytestmark = pytest.mark.unit
 
@@ -37,7 +38,8 @@ REGISTRATIONS_ALLOWED = 50
 
 
 class NotFoundEverywhere:
-    """A server that registers agents, then answers 404 to everything else."""
+    """A server that registers agents, then answers its marked 404 (no such
+    agent) to everything else."""
 
     def __init__(self, register_delay: float = 0.0) -> None:
         self.registered: list[UUID] = []
@@ -61,7 +63,11 @@ class NotFoundEverywhere:
                     }
                 },
             )
-        return httpx.Response(404, json={"detail": "Agent not found"})
+        return httpx.Response(
+            404,
+            json={"error": "NOT_FOUND", "message": "Agent not found", "errors": []},
+            headers={REFUSAL_HEADER: AGENT_UNKNOWN},
+        )
 
 
 @pytest_asyncio.fixture

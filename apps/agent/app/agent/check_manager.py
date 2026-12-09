@@ -24,7 +24,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from app.agent import server_api
 from app.agent.credentials import AgentCredentials
-from app.agent.http_client import server_client
+from app.agent.http_client import names_agent_unknown, server_client
 from app.agent.install_key import legacy_key
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck
@@ -270,36 +270,32 @@ class CheckManager:
             return checks
 
         except httpx.HTTPStatusError as e:
-            if e.response.status_code == 404:
-                # Agent not found - credentials are invalid (orphaned agent)
+            if names_agent_unknown(e.response):
+                # The server's own word that it has no such agent (deleted,
+                # or its database reset). Any other 404 (a proxy's, a wrong
+                # route's) is temporary: the agent runs from its cache and
+                # keeps its credentials.
                 self.logger.warning(
-                    "Agent not found in server (orphaned - likely database reset)",
+                    "The server has no such agent (deleted, or its database reset)",
                     extra={"agent_id": str(agent_id)},
                 )
-                # Re-registration (which clears the credentials first) runs
-                # at most once per backoff interval; past that, this fetch
-                # fails and the agent runs from its cache.
-                if self.on_orphaned_agent:
-                    if await self.on_orphaned_agent():
-                        self.logger.info(
-                            "Re-registration successful",
-                            extra={"agent_id": str(self.config.get("agent_id"))},
-                        )
-                        # Retry fetching checks with new credentials
-                        return await self.fetch_checks_from_server()
-                    else:
-                        self.logger.exception(
-                            "Re-registration not done - cannot recover"
-                        )
-                        raise Exception("Cannot recover from orphaned state") from e
-                else:
-                    raise Exception("Cannot recover from orphaned state") from e
-            else:
-                self.logger.exception(
-                    "Failed to fetch checks from server",
-                    extra={"status_code": e.response.status_code},
-                )
-                raise
+                # Re-registration runs at most once per backoff interval, and
+                # replaces the credentials only once the server has taken it;
+                # past that, this fetch fails and the agent runs from its cache.
+                if self.on_orphaned_agent and await self.on_orphaned_agent():
+                    self.logger.info(
+                        "Re-registration successful",
+                        extra={"agent_id": str(self.config.get("agent_id"))},
+                    )
+                    # Retry fetching checks with new credentials
+                    return await self.fetch_checks_from_server()
+                self.logger.warning("Re-registration not done: running from cache")
+                raise Exception("Cannot recover from orphaned state") from e
+            self.logger.exception(
+                "Failed to fetch checks from server",
+                extra={"status_code": e.response.status_code},
+            )
+            raise
         except Exception:
             self.logger.exception("Failed to fetch checks from server")
             raise

@@ -21,6 +21,12 @@ The value names what was refused, where the agent acts on it:
 
 - `refused`: any other refusal (an agent that is not active, a job or check
   that is not its own, the same-origin guard's 403 to a cross-site request).
+
+The server marks one 404 the same way: `agent-unknown`, on any agent route,
+when it has no row for the agent the request names (an operator deleted it,
+or the database was reset). The agent registers again only on that mark,
+never on a 404 without it (a proxy's page, a wrong route, a server from before
+the mark), which it retries as a temporary failure, credentials kept.
 """
 
 from typing import Any
@@ -30,9 +36,13 @@ RECOVERY_SECRET_REFUSED = "recovery-secret"
 AGENT_KEY_REFUSED = "agent-key"
 REGISTRATION_KEY_REFUSED = "registration-key"
 REFUSED = "refused"
+AGENT_UNKNOWN = "agent-unknown"
 
 # The statuses that are refusals, and so always carry the header.
 REFUSAL_STATUSES = frozenset({401, 403})
+# The status the server answers, marked AGENT_UNKNOWN, for an agent it has no
+# row for.
+AGENT_UNKNOWN_STATUS = 404
 
 
 def response_data(body: object) -> dict[str, Any]:

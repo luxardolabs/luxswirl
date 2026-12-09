@@ -16,6 +16,12 @@ The cross-site guard (`app/core/same_origin.py`, an emitted asset) answers a
 browser's cross-site POST before any route runs, so no route marks that 403.
 `AgentRefusalMarkMiddleware`, added just outside the guard, marks every 401 and
 403 the app answers on an agent-protocol path that does not carry the mark yet.
+
+One 404 is marked too: `agent-unknown`, on an `AgentNotFoundException` a route
+raises, its dependencies' or core's (the server has no row for the agent the
+request names: deleted, or its database reset). The agent registers again only
+on that mark. Any other 404 (a job or check not found, a path no route
+matches) stays unmarked, so the agent keeps its credentials.
 """
 
 from collections.abc import Callable, Coroutine, Mapping
@@ -25,9 +31,14 @@ from fastapi import Request, Response
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.exceptions import LuxSwirlException
+from app.core.exceptions import AgentNotFoundException, LuxSwirlException
 from app.core.openapi_operations import HandlerNamedRoute
-from app.shared.agent_protocol import REFUSAL_HEADER, REFUSAL_STATUSES, REFUSED
+from app.shared.agent_protocol import (
+    AGENT_UNKNOWN,
+    REFUSAL_HEADER,
+    REFUSAL_STATUSES,
+    REFUSED,
+)
 
 
 def marked(headers: Mapping[str, str] | None) -> dict[str, str]:
@@ -37,8 +48,14 @@ def marked(headers: Mapping[str, str] | None) -> dict[str, str]:
     return marked_headers
 
 
+def marked_unknown(headers: Mapping[str, str] | None) -> dict[str, str]:
+    """`headers` with the refusal header naming the agent unknown."""
+    return {**(headers or {}), REFUSAL_HEADER: AGENT_UNKNOWN}
+
+
 class AgentProtocolRoute(HandlerNamedRoute):
-    """An agent-protocol route: each 401 and 403 it answers is marked."""
+    """An agent-protocol route: each 401 and 403 it answers is marked, and
+    its 404 for an agent the server has no row for is marked agent-unknown."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
@@ -49,6 +66,9 @@ class AgentProtocolRoute(HandlerNamedRoute):
             except HTTPException as refusal:
                 if refusal.status_code in REFUSAL_STATUSES:
                     refusal.headers = marked(refusal.headers)
+                raise
+            except AgentNotFoundException as unknown:
+                unknown.headers = marked_unknown(unknown.headers)
                 raise
             except LuxSwirlException as refusal:
                 if refusal.status_code in REFUSAL_STATUSES:

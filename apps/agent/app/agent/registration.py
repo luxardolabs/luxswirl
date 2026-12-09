@@ -306,17 +306,23 @@ class AgentRegistration:
         return True
 
     async def register_again_when_forgotten(self) -> bool:
-        """Answer the server's 404 for this agent: it has no row for it (deleted,
-        or its database reset), so the agent drops its credentials and
-        registers again, as a new pending agent for an operator to approve.
+        """Answer the server's word that it has no such agent (its 404 marked
+        `agent-unknown`: deleted, or its database reset) by registering
+        again, as a new pending agent for an operator to approve.
 
-        The first 404 is answered at once. A repeat waits: something that
-        answers 404 to every request (a proxy, a wrong route) would otherwise
-        make the agent register, meet the 404 and register again without end.
-        At most one re-registration runs at a time, and the next is not
-        before `_REGISTER_AGAIN_WAIT` after the last, the wait doubling each
-        time up to `_FORGOTTEN_WAIT_CAP`. The credentials are kept while it
-        waits.
+        The old credentials are replaced only once the server has taken the
+        new registration (`register_with_server` saves the new ones in their
+        place, or holds them in memory when the disk refuses them); a
+        registration that fails (a 429, the server unreachable) keeps them,
+        and the next marked 404 tries again. The heartbeat and the checks
+        fetch call this at each marked 404, so the retry needs no timer.
+
+        The first is answered at once. A repeat waits: a server that marked
+        every 404 would otherwise make the agent register, meet the 404 and
+        register again without end. At most one re-registration runs at a
+        time, and the next is not before `_REGISTER_AGAIN_WAIT` after the
+        last, the wait doubling each time up to `_FORGOTTEN_WAIT_CAP`; one
+        `_FORGOTTEN_QUIET` after the last is answered at once again.
 
         Returns:
             True if the agent registered again
@@ -349,10 +355,19 @@ class AgentRegistration:
                 "registering again; approve the new agent",
                 extra={"agent_id": str(self.config.get("agent_id"))},
             )
-            if not self.credentials.clear():
-                self.logger.error("Could not clear the agent's credentials")
+            if not await self.register_with_server():
+                self.logger.warning(
+                    "Registering again failed: keeping the old credentials, "
+                    "and trying again at a later 404"
+                )
                 return False
-            return await self.register_with_server()
+            # A new agent: nothing refused of the old one holds it back, and
+            # it proves itself with the registration key and its new secret
+            # until it is approved and recovers its own key.
+            self._secret_refused = False
+            self._register_again_not_before = 0.0
+            self.config["auth_key"] = self.registration_key()
+            return True
 
     async def _register_afresh(self) -> bool:
         """Drop the stored credentials and register as a new agent."""

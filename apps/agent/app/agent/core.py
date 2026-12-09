@@ -196,6 +196,7 @@ class LuxSwirlAgent:
         self.heartbeat_sender.on_recovery_secret_refused = (
             self._handle_recovery_secret_refused
         )
+        self.heartbeat_sender.on_agent_unknown = self._handle_orphaned_agent
         self.heartbeat_sender.hostname = self.hostname
         self.heartbeat_sender.ip_address = self.ip_address
         self.heartbeat_sender.checks = self.checks
@@ -233,9 +234,15 @@ class LuxSwirlAgent:
     # ========================================================================
 
     async def _handle_orphaned_agent(self) -> bool:
-        """The server answered 404 for this agent: register again, at most once
-        per backoff interval (callback for check_manager)."""
-        return await self.registration.register_again_when_forgotten()
+        """The server answered that it has no such agent (its 404 marked
+        agent-unknown): register again, at most once per backoff interval
+        (callback for check_manager and heartbeat_sender). Every HTTP client
+        moves to the registration key a new registration leaves in config."""
+        before = self.config.get("auth_key")
+        registered = await self.registration.register_again_when_forgotten()
+        if self.config.get("auth_key") != before:
+            await self._move_clients_to_auth_key()
+        return registered
 
     async def _reload_checks(self) -> None:
         """Reload checks from server (callback for heartbeat_sender)."""

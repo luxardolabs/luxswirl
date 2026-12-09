@@ -48,7 +48,7 @@ This removes the containers, orphans, **and** the `luxswirl_db_data` volume.
 make dev-deploy
 ```
 
-The deploy migrates the empty database (`alembic upgrade head`), then the server's `init_db()` runs at startup, recreating the full schema, the TimescaleDB hypertables, the compression/retention policies, the continuous aggregates, and the default settings. The agent comes up once the server is healthy.
+The deploy migrates the empty database (`alembic upgrade head`), then the server's `init_db()` runs at startup, recreating the full schema, the TimescaleDB hypertables, the compression/retention policies, the continuous aggregates, and the default settings. The agent comes up once the server is healthy. The empty database has no record of it, so the server answers its heartbeat that the agent is unknown, and the agent registers again as a new pending agent: approve it once the admin account exists.
 
 ### 5. Complete first-run setup
 

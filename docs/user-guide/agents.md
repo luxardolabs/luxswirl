@@ -262,7 +262,11 @@ Every refusal the server sends an agent, each 401 and 403 on every agent-protoco
 | `registration-key` | The registration key (`LUXSWIRL_AUTH_KEY`)                | Stops recovering until it is reconfigured           |
 | `refused`          | Anything else: an agent that is not active, another's job | Tries again later                                   |
 
-A 401 or 403 without the header, whatever its body, comes from something between the agent and the server (a proxy, a gateway, a misrouted service) and is temporary: the agent keeps its credentials and tries again at its usual interval. An agent therefore needs a server from the same release or later: a server from before the header marks nothing, so an agent pointed at one never recovers or replaces a refused key by itself. Upgrade the server first.
+A 401 or 403 without the header, whatever its body, comes from something between the agent and the server (a proxy, a gateway, a misrouted service) and is temporary: the agent keeps its credentials and tries again at its usual interval.
+
+One 404 carries the header too: `agent-unknown`, when the server has no record of the agent a heartbeat, check list, report or artifact names (an admin deleted it, pending or approved, or the database was reset). The agent then registers again as a new pending agent for an admin to approve, and keeps its old credentials until the server has taken that registration: one refused (the per-address registration limit, behind a shared NAT) is tried again at a later heartbeat, five minutes on, the wait doubling to an hour. A 404 without the header (a proxy's page, a wrong route, a job or check the server does not know) never makes it register again.
+
+An agent therefore needs a server from the same release or later: a server from before the header marks nothing, so an agent pointed at one never recovers or replaces a refused key by itself, and never registers again after it is deleted (delete its credentials file and restart it). Upgrade the server first.
 
 ______________________________________________________________________
 
