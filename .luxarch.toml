@@ -54,11 +54,11 @@ cascading_delete_calls = [
   "\\bbulk_create_checks\\b",
 ]
 uuid_typing = [
-  { added = "2026-07-15", path = "core/exceptions.py", name = "agent_id", evidence = "raised not-found message arg, not the column" },
+  { added = "2026-07-15", reviewed = "2026-12-08", path = "core/exceptions.py", name = "agent_id", evidence = "checked at bc48f3c3: agent_id is the text of AgentNotFound/CheckNotFound messages and details, not a column" },
 ]
 js_network = [
-  { added = "2026-07-15", file = "app.js", pattern = "window.location.reload(", evidence = "canonical refreshPage HX-Trigger handler" },
-  { added = "2026-07-15", file = "database-health.js", pattern = "fetch(", evidence = "Chart.js data refresh — Section B carve-out" },
+  { added = "2026-07-15", reviewed = "2026-12-08", file = "app.js", pattern = "window.location.reload(", evidence = "checked at bc48f3c3: two reloads, the refreshPage HX-Trigger handler and the maintenanceJobDone event after a job finishes" },
+  { added = "2026-07-15", reviewed = "2026-12-08", file = "database-health.js", pattern = "fetch(", evidence = "checked at bc48f3c3: the database growth chart fetches its series from the data-url fragment, the Section B Chart.js carve-out" },
 ]
 
 # ── Security posture the guards can enforce (AUDIT section: turn it ON, don't
@@ -352,7 +352,7 @@ lint_logic = true
 # NOTE: the old pages/alerts.html carve-out is intentionally absent — that orphan has
 # since been deleted, so exempting it would be a phantom (evidence-less) entry.
 exempt = [
-  { added = "2026-07-15", page = "logo-demo",           evidence = "admin-only design playground, not a product page" },
+  { added = "2026-07-15", reviewed = "2026-12-08", page = "logo-demo", evidence = "checked at bc48f3c3: settings.logo_demo is an admin-only design playground with no database access, not a product page" },
 ]
 
 
@@ -365,9 +365,10 @@ source_client = ["agent/reporter.py"]
 
 [target.observability]
 added = "2026-09-07"
+reviewed = "2026-12-08"
 # The agent emits no telemetry of its own: it reports check results and its own
 # health to the server over HTTP, and the server is what exports Prometheus.
-exempt_reason = "agent ships no traces or metrics — it reports results and self-health to the server, which owns the /metrics surface"
+exempt_reason = "checked at bc48f3c3: agent ships no traces or metrics — it reports results and self-health to the server, which owns the /metrics surface"
 
 [shared]
 paths = ["apps/shared"]
