@@ -50,7 +50,7 @@
                         <div class="flex items-center gap-2">
                             {{ icon_view(hx_get=row.urls.detail, hx_target='#panel-container') }}
                             {% if row.status in ['pending', 'assigned', 'running'] %}
-                            {{ cancel_icon_button(hx_post=row.urls.cancel, hx_confirm_text='Cancel job ' ~ row.job_type ~ '?') }}
+                            {{ cancel_icon_button(hx_post=row.urls.cancel) }}
                             {% endif %}
                             {# Deleting a job is an EditorUserWeb endpoint, but this
                                page is CurrentUserWeb — without this a viewer is shown

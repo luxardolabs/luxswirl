@@ -232,23 +232,6 @@ class DashboardRender:
         return [row.to_dashboard_check() for row in status_rows]
 
     @staticmethod
-    async def get_check_with_status(
-        db: AsyncSession, check_id: UUID
-    ) -> DashboardCheck | None:
-        """
-        Get a single check with status information.
-
-        Args:
-            db: Database session
-            check_id: Check UUID
-
-        Returns:
-            The check's dashboard row, or None
-        """
-        check_map = await DashboardRender.get_check_details_map(db, [check_id])
-        return check_map.get(check_id)
-
-    @staticmethod
     def extract_check_ids_from_items(items: list[dict[str, Any]]) -> list[UUID]:
         """
         Extract all check IDs from status page items (including nested checks in groups).
@@ -324,34 +307,6 @@ class DashboardRender:
             search=search,
             limit=1000,
         )
-
-    @staticmethod
-    async def calculate_check_uptime(
-        db: AsyncSession,
-        check_id: UUID,
-        hours: int = 168,  # 7 days default
-    ) -> float | None:
-        """
-        Calculate uptime percentage for a check over a time period.
-
-        Args:
-            db: Database session
-            check_id: Check UUID
-            hours: Hours to look back
-
-        Returns:
-            Uptime percentage (0-100), or None with no results in the window
-        """
-        # Get stats via core service
-        row = await CheckResultCoreService.get_check_detail_stats(db, check_id, hours)
-
-        total = (row.total or 0) if row else 0
-        successful = int(row.successful or 0) if row else 0
-
-        if total == 0:
-            return None
-
-        return round((successful / total) * 100, 2)
 
     @staticmethod
     async def generate_status_bars(

@@ -439,7 +439,7 @@
 {{ confirm_action_btn(icon_svg=svg, color='red', hx_delete=delete_url, hx_target=_target, hx_swap=hx_swap, title=title, timeout=timeout, extra_classes=extra_classes, ajax_source=ajax_source, page_version_from=page_version_from) }}
 {% endmacro %}
 
-{% macro cancel_icon_button(hx_post, hx_target='body', hx_swap='outerHTML', hx_confirm_text='',
+{% macro cancel_icon_button(hx_post, hx_target='body', hx_swap='outerHTML',
                             timeout=3000, title='Cancel') %}
 {%- set svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-circle.svg" %}</span>{% endset -%}
 {{ confirm_action_btn(icon_svg=svg, color='orange', hx_post=hx_post, hx_target=hx_target, hx_swap=hx_swap, title=title, timeout=timeout) }}

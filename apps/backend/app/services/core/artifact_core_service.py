@@ -134,37 +134,3 @@ class ArtifactCoreService:
     async def _require_check(db: AsyncSession, check_id: UUID) -> None:
         if await CheckCoreService.get_check_by_id(db, check_id) is None:
             raise CheckNotFoundException("unknown", str(check_id))
-
-    @staticmethod
-    async def delete_old_artifacts(
-        db: AsyncSession,
-        check_id: UUID,
-        keep_count: int = 10,
-    ) -> int:
-        """Delete old artifacts, keeping only the most recent N.
-
-        Args:
-            db: Database session
-            check_id: Check UUID
-            keep_count: Number of most recent artifacts to keep
-
-        Returns:
-            Number of artifacts deleted
-        """
-        keep_ids = await ArtifactCRUD.get_recent_ids_for_check(db, check_id, keep_count)
-        deleted_count = await ArtifactCRUD.delete_for_check_excluding(
-            db, check_id, keep_ids
-        )
-
-        if deleted_count > 0:
-            logger.info(
-                "Deleted old artifacts for check",
-                extra={
-                    "deleted_count": deleted_count,
-                    "check_id": str(check_id),
-                    # post-db-filter: log field: keep_ids is the bounded keep-list the delete excluded
-                    "kept_count": len(keep_ids),
-                },
-            )
-
-        return deleted_count

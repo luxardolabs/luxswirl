@@ -45,11 +45,7 @@ globals = [
   # declares it here.
   "showToast:writable",
   "closePanel:writable",
-  "initBulkTagPicker:writable",
-  "toggleCheckTagBrowser:writable",
   "toggleBulkTagBrowser:writable",
-  "addTag:writable",
-  "addTagFromBrowser:writable",
   "addBulkTag:writable",
   "addBulkTagFromBrowser:writable",
 ]
