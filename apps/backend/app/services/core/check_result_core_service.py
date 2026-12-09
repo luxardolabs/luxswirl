@@ -53,11 +53,16 @@ logger = get_logger("luxswirl.services.check_result")
 # a little fast.
 RESULT_CLOCK_TOLERANCE = timedelta(minutes=5)
 
-# How far ahead of the server's an agent's clock may be and still count as
-# right: a report's own timestamp (the agent's clock as it sends) further ahead
+# How far ahead of the server's an agent's clock may be before it is shown as
+# fast: a report's own timestamp (the agent's clock as it sends) further ahead
 # is kept on the agent row as its clock lead, and a lead that moves by less is
 # not written again. Wide enough for the time a report spends in flight.
 CLOCK_FIXED_MARGIN = timedelta(seconds=60)
+
+# How close it must come back before a recorded lead is cleared. Between the
+# two the row is left as it is, so a clock hovering near a minute fast (network
+# jitter across the line) is written once, not on every report.
+CLOCK_CLEAR_MARGIN = timedelta(seconds=30)
 
 
 class _ClockLead(NamedTuple):
@@ -187,8 +192,8 @@ class CheckResultCoreService:
         The report's own timestamp is the agent's clock as it sent the report:
         its lead over the server's clock, past `CLOCK_FIXED_MARGIN`, is kept on
         the agent row (`clock_ahead_seconds`, `clock_ahead_at`), which the
-        agents page shows as "clock N min fast"; within the margin, the row is
-        cleared (`_clock_lead_change`). A report that changes it is judged
+        agents page shows as "clock N min fast"; within `CLOCK_CLEAR_MARGIN`,
+        the row is cleared (`_clock_lead_change`). A report that changes it is judged
         again on the agent's row first, even with nothing to store.
 
         Args:
@@ -498,17 +503,23 @@ class CheckResultCoreService:
         report, every POST, replays included) less the server's clock as it
         arrived, so it is measured fresh by each report: a replayed backlog,
         a late batch or a server clock that jumped and came back never holds
-        it. Past `CLOCK_FIXED_MARGIN` it is recorded, otherwise cleared. It is
-        judged against the row loaded at the report's start, so a right clock
-        with no lead, or a lead that moved by less than the margin, changes
-        nothing and runs no statement. A report with no timestamp says
-        nothing about the clock.
+        it. Past `CLOCK_FIXED_MARGIN` it is recorded; at or within
+        `CLOCK_CLEAR_MARGIN` (a slow clock too) it is cleared; in between the
+        row is left as it is. It is judged against the row loaded at the
+        report's start, so a right clock with no lead, or a lead that moved by
+        less than `CLOCK_FIXED_MARGIN`, changes nothing and runs no statement.
+        A report with no timestamp says nothing about the clock.
         """
         if sent_at is None:
             return None
         lead = int((_in_utc(sent_at) - received_at).total_seconds())
         margin = int(CLOCK_FIXED_MARGIN.total_seconds())
-        new = lead if lead > margin else None
+        if lead > margin:
+            new: int | None = lead
+        elif lead <= int(CLOCK_CLEAR_MARGIN.total_seconds()):
+            new = None
+        else:
+            return None
         old = agent.clock_ahead_seconds
         if new is None and old is None:
             return None

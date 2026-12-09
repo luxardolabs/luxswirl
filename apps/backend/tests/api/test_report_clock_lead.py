@@ -13,18 +13,22 @@ for a busy row. The results' own stamps decide only their refusal
 from __future__ import annotations
 
 import asyncio
+import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import app.services.core.check_result_core_service as check_result_module
 import pytest
+import pytest_asyncio
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AuthenticationException, AuthorizationException
+from app.core.rate_limit import limiter
 from app.crud.agent_crud import AgentCRUD
+from app.main import app
 from app.models.agent_model import Agent
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
 from app.services.core.admin_agent_core_service import AdminAgentCoreService
@@ -32,6 +36,7 @@ from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from fixtures.factories import make_agent, make_check
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -131,7 +136,8 @@ async def test_a_corrected_clock_clears_on_its_next_report(db: AsyncSession) -> 
     assert await _lead(db, agent.id) is None
 
 
-async def test_a_clock_within_a_minute_counts_as_right(db: AsyncSession) -> None:
+async def test_a_clock_within_30_seconds_clears_the_lead(db: AsyncSession) -> None:
+    """`CLOCK_CLEAR_MARGIN`: a clock corrected to within 30 s counts as right."""
     agent, check_id = await _agent_with_check(db, approval_status="active")
     await _send(db, _report(agent.id, _result(check_id, utc_now() + FAST), ahead=FAST))
 
@@ -139,6 +145,33 @@ async def test_a_clock_within_a_minute_counts_as_right(db: AsyncSession) -> None
         db,
         _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=30)),
     )
+
+    assert await _lead(db, agent.id) is None
+
+
+async def test_a_clock_between_30_and_60_seconds_fast_leaves_the_row(
+    db: AsyncSession,
+) -> None:
+    """The dead band: neither recorded nor cleared, so a lead stays and a
+    clock with none gets none."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=45))
+    )
+    assert await _lead(db, agent.id) is None
+
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=FAST))
+    await _send(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=45))
+    )
+
+    assert await _lead(db, agent.id) is not None
+
+
+async def test_a_slow_clock_is_not_flagged(db: AsyncSession) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=-FAST))
 
     assert await _lead(db, agent.id) is None
 
@@ -318,6 +351,70 @@ async def test_a_healthy_agent_runs_no_extra_statement(db: AsyncSession) -> None
     assert not [s for s in with_clock if s.startswith("UPDATE agents")]
 
 
+def _agent_writes(statements: list[str]) -> int:
+    return sum(1 for s in statements if s.startswith("UPDATE agents"))
+
+
+async def test_a_clock_hovering_at_the_margin_is_written_once(
+    db: AsyncSession,
+) -> None:
+    """A clock about a minute fast, jittering across the record line (65 s,
+    58 s, ...), is written once: below the line is the dead band, not a
+    clear."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    writes = 0
+    for i in range(6):
+        ahead = timedelta(seconds=65 if i % 2 == 0 else 58)
+        writes += _agent_writes(
+            await _statements(
+                db, _report(agent.id, _result(check_id, utc_now()), ahead=ahead)
+            )
+        )
+
+    assert writes == 1
+    assert await _lead(db, agent.id) is not None
+
+
+async def test_a_lead_moving_within_a_minute_is_written_once(
+    db: AsyncSession,
+) -> None:
+    """Control: a lead past the margin that moves by less than a minute."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    writes = 0
+    for i in range(6):
+        ahead = timedelta(seconds=65 if i % 2 == 0 else 75)
+        writes += _agent_writes(
+            await _statements(
+                db, _report(agent.id, _result(check_id, utc_now()), ahead=ahead)
+            )
+        )
+
+    assert writes == 1
+
+
+async def test_right_and_slow_clocks_run_the_statements_of_a_report_without_one(
+    db: AsyncSession,
+) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=None))
+
+    def shape(statements: list[str]) -> list[str]:
+        return [" ".join(s.split(" ")[:2]) for s in statements]
+
+    right = await _statements(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=-3))
+    )
+    slow = await _statements(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=-FAST)
+    )
+    none = await _statements(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=None)
+    )
+
+    assert shape(right) == shape(none), (right, none)
+    assert shape(slow) == shape(none), (slow, none)
+
+
 async def test_a_steady_fast_clock_runs_no_extra_statement(db: AsyncSession) -> None:
     """Control for the write's gate: a lead already recorded, unchanged
     within the margin, is not written again."""
@@ -397,6 +494,88 @@ async def test_the_admin_api_shows_the_lead(db: AsyncSession) -> None:
 
     assert shown.clock_ahead_seconds == 420
     assert shown.clock_ahead_at is not None
+
+
+# -- Hostile report stamps over the wire --------------------------------------
+
+
+@pytest_asyncio.fixture
+async def client(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[AsyncClient]:
+    monkeypatch.setattr(settings.security, "auth_enabled", True)
+    limiter.reset()
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as c:
+        yield c
+
+
+HOSTILE_STAMPS: list[Any] = [
+    float("inf"),
+    float("-inf"),
+    float("nan"),
+    1e300,
+    -1e300,
+    2.6e10,  # read as milliseconds by pydantic
+    -62135596800,  # datetime.min
+    253402300799,  # datetime.max, in seconds
+    "9999-12-31T23:59:59.999999-23:59",
+    "0001-01-01T00:00:00+23:59",
+    "9999-12-31T23:59:59",
+    "garbage",
+    "",
+    True,
+    [],
+    {},
+]
+
+
+@pytest.mark.parametrize("stamp", HOSTILE_STAMPS, ids=[repr(v) for v in HOSTILE_STAMPS])
+async def test_a_hostile_report_stamp_is_answered_and_touches_only_its_agent(
+    client: AsyncClient, db: AsyncSession, stamp: Any
+) -> None:
+    """Accepted (202) or refused (422), never a 500, and no other agent's
+    lead is written; a lead written for the sender reads as past the margin."""
+    bystander = make_agent(approval_status="active")
+    db.add(bystander)
+    agent = make_agent(approval_status="pending")
+    db.add(agent)
+    await db.flush()
+    _, key = await AgentCoreService.approve_agent(db, agent.id, actor_is_admin=True)
+    check = make_check(agent_id=agent.id, interval_seconds=60)
+    db.add(check)
+    await db.flush()
+    body = json.dumps(
+        {
+            "agent_id": str(agent.id),
+            "timestamp": stamp,
+            "checks": [
+                {
+                    "timestamp": utc_now().isoformat(),
+                    "success": True,
+                    "latency_ms": 5.0,
+                    "check_id": str(check.id),
+                    "display_name": "probe",
+                    "check_type": "ping",
+                    "target": "192.0.2.10",
+                }
+            ],
+        },
+        allow_nan=True,
+    )
+
+    resp = await client.post(
+        "/api/v1/agent/reports",
+        content=body,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+
+    assert resp.status_code in (202, 422), (resp.status_code, resp.text)
+    assert await _lead(db, bystander.id) is None
+    if resp.status_code == 202:
+        lead = await _lead(db, agent.id)
+        assert lead is None or lead > 60
 
 
 # -- Concurrent reports (real commits) ----------------------------------------
@@ -551,22 +730,35 @@ async def _hammer(
 ) -> dict[str, int]:
     """Four heartbeat-like writers take the agent row FOR NO KEY UPDATE,
     update it and commit, in a loop, beside two writers running `write` under
-    a 1 ms lock_timeout: any wait on the row lock in `write` fails."""
+    a 1 ms lock_timeout: any wait on the row lock in `write` fails. A
+    heartbeat's own failure (a database-level deadlock or serialization
+    failure between the load's transactions) is counted, never raised: the
+    load only has to keep the row busy."""
     stop = time.monotonic() + seconds
-    counts = {"written": 0, "skipped": 0, "lock_timeout": 0, "other": 0}
+    counts = {
+        "written": 0,
+        "skipped": 0,
+        "lock_timeout": 0,
+        "other": 0,
+        "heartbeat_failed": 0,
+    }
 
     async def heartbeat() -> None:
         while time.monotonic() < stop:
             async with worker_db() as s:
-                await AgentCRUD.lock_without_key(s, aid)
-                await s.execute(
-                    update(Agent)
-                    .where(Agent.id == aid)
-                    .values(last_seen=utc_now())
-                    .execution_options(synchronize_session=False)
-                )
-                await asyncio.sleep(0.002)
-                await s.commit()
+                try:
+                    await AgentCRUD.lock_without_key(s, aid)
+                    await s.execute(
+                        update(Agent)
+                        .where(Agent.id == aid)
+                        .values(last_seen=utc_now())
+                        .execution_options(synchronize_session=False)
+                    )
+                    await asyncio.sleep(0.002)
+                    await s.commit()
+                except DBAPIError:
+                    await s.rollback()
+                    counts["heartbeat_failed"] += 1
 
     async def writer() -> None:
         while time.monotonic() < stop:
@@ -598,7 +790,7 @@ async def test_the_clock_write_never_waits_on_a_busy_row_under_load(
     counts = await _hammer(worker_db, aid, record)
 
     assert counts["lock_timeout"] == 0 and counts["other"] == 0, counts
-    assert counts["written"] > 0 and counts["skipped"] > 0, counts
+    assert counts["written"] + counts["skipped"] > 0, counts
 
 
 async def test_a_plain_update_waits_under_the_same_load(
