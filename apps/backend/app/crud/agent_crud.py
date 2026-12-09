@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, selectinload
@@ -86,25 +86,56 @@ class AgentCRUD:
         )
 
     @staticmethod
+    async def _write_clock_lead_unless_busy(
+        db: AsyncSession,
+        agent_id: UUID,
+        condition: ColumnElement[bool],
+        seconds: int | None,
+        seen_at: datetime | None,
+    ) -> bool:
+        """Set the agent's clock lead where `condition` holds, skipping the
+        row (False) when another transaction holds it for a write: it is a
+        report's note, never worth a wait toward the statement timeout, and
+        the agent's next report writes it again."""
+        free_row = (
+            select(Agent.id)
+            .where(Agent.id == agent_id, condition)
+            .with_for_update(key_share=True, skip_locked=True)
+        )
+        written = await db.scalar(
+            update(Agent)
+            .where(Agent.id.in_(free_row))
+            .values(clock_ahead_seconds=seconds, clock_ahead_at=seen_at)
+            .returning(Agent.id)
+            .execution_options(synchronize_session=False)
+        )
+        return written is not None
+
+    @staticmethod
     async def record_clock_ahead(
         db: AsyncSession, agent_id: UUID, seconds: int, seen_at: datetime
-    ) -> None:
-        """Keep how far ahead the agent's clock was when a result was refused."""
-        await db.execute(
-            update(Agent)
-            .where(Agent.id == agent_id)
-            .values(clock_ahead_seconds=seconds, clock_ahead_at=seen_at)
-            .execution_options(synchronize_session=False)
+    ) -> bool:
+        """Keep how far ahead the agent's clock was when a result was refused
+        at `seen_at`; True when written. A lead seen later is never set back
+        to this one, and a busy row is skipped."""
+        return await AgentCRUD._write_clock_lead_unless_busy(
+            db,
+            agent_id,
+            or_(Agent.clock_ahead_at.is_(None), Agent.clock_ahead_at <= seen_at),
+            seconds,
+            seen_at,
         )
 
     @staticmethod
-    async def clear_clock_ahead(db: AsyncSession, agent_id: UUID) -> None:
-        """Forget the agent's clock lead; a row with none is not written."""
-        await db.execute(
-            update(Agent)
-            .where(Agent.id == agent_id, Agent.clock_ahead_at.is_not(None))
-            .values(clock_ahead_seconds=None, clock_ahead_at=None)
-            .execution_options(synchronize_session=False)
+    async def clear_clock_ahead(
+        db: AsyncSession, agent_id: UUID, newest_accepted: datetime
+    ) -> bool:
+        """Forget the agent's clock lead when a result stamped
+        `newest_accepted` was stored after it was seen; True when cleared. A
+        row with no lead, or a later one, is not written, and a busy row is
+        skipped."""
+        return await AgentCRUD._write_clock_lead_unless_busy(
+            db, agent_id, Agent.clock_ahead_at < newest_accepted, None, None
         )
 
     @staticmethod

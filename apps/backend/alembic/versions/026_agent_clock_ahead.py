@@ -3,7 +3,8 @@
 A report refuses a result timestamped more than five minutes past the server's
 clock. The agent row keeps the newest refused result's lead in seconds and
 when it was refused, so the agents page can warn that the agent's clock is
-fast; a later report that stores a result and refuses none clears both.
+fast; a later report that refuses none and inserts a result stamped after
+the lead was seen clears both.
 
 NULL while no result of the agent is refused as in the future.
 

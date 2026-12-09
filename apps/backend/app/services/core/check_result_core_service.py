@@ -23,7 +23,6 @@ from app.crud.check_result_crud import (
     ResultCounts,
     UptimeCounts,
 )
-from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
 from app.schemas.agent_schema import AgentOption
 from app.schemas.check_artifact_schema import CheckArtifactResponse
@@ -173,9 +172,11 @@ class CheckResultCoreService:
         `RESULT_CLOCK_TOLERANCE` is counted in `results_failed` and not stored,
         and the newest such result's lead over the server's clock is kept on
         the agent row (`clock_ahead_seconds`, `clock_ahead_at`), which the
-        agents page shows as "clock N min fast". A report that stores a result
-        and refuses none as in the future clears both: the agent's clock is
-        back within the tolerance.
+        agents page shows as "clock N min fast". A report that refuses none
+        clears both once it inserts a result stamped after the lead was seen:
+        the agent's clock is back within the tolerance. A report that writes
+        the lead is judged again on the agent's row first, even with nothing
+        to store.
 
         Args:
             db: Database session
@@ -392,7 +393,9 @@ class CheckResultCoreService:
         present = await CheckCRUD.key_share_existing(
             db, [row["check_id"] for row in rows_to_insert]
         )
-        if rows_to_insert:
+        # A report that writes nothing of the agent's (no result to store, no
+        # clock lead to note) is not judged again: it changes nothing.
+        if rows_to_insert or newest_refused is not None:
             await AgentCoreService.require_still_admitted(
                 db, agent.id, verified_key_hash
             )
@@ -453,15 +456,14 @@ class CheckResultCoreService:
             db, [(row["check_id"], row["timestamp"]) for row in kept_rows]
         )
 
-        # The agent row is written last, and only when there is a lead to keep
-        # or one to clear, so a report holds no write lock on it through its
-        # inserts and an agent whose clock is right never writes it.
+        # The agent row is written last, so a report holds no write lock on
+        # it through its inserts, and never waits for it.
         await CheckResultCoreService._note_clock_lead(
             db,
-            agent,
+            agent.id,
             newest_refused=newest_refused,
             received_at=received_at,
-            stored_any=results_processed > 0,
+            inserted=inserted_results,
         )
 
         return {
@@ -476,30 +478,37 @@ class CheckResultCoreService:
     @staticmethod
     async def _note_clock_lead(
         db: AsyncSession,
-        agent: Agent,
+        agent_id: UUID,
         *,
         newest_refused: datetime | None,
         received_at: datetime,
-        stored_any: bool,
+        inserted: Sequence[CheckResult],
     ) -> None:
         """Keep, or clear, how far ahead the agent's clock is.
 
-        A refused result records its lead over `received_at`. A report that
-        stored a result and refused none clears the lead: a result within the
-        tolerance is the evidence the clock is right again. A report that
-        stored nothing (every result unknown or invalid) says nothing about the
-        clock and leaves it as it is, so the badge never clears on an empty
-        report while the clock is still fast.
+        A refused result records its lead over `received_at`, unless a lead
+        seen later is already recorded. A report that refused none clears the
+        lead only with a result it inserted stamped after the lead was seen:
+        a fresh result within the tolerance is the evidence the clock is right
+        again. A replayed backlog (stamped before), a result already stored
+        (inserted nothing) or a report that stored nothing says nothing new
+        about the clock and leaves the lead, so the badge does not flap.
+
+        The write skips an agent row another transaction holds (a heartbeat,
+        another report's note, a delete or archive): the agent's next report
+        notes it again, so the badge is at most one report late.
         """
         if newest_refused is not None:
             await AgentCRUD.record_clock_ahead(
                 db,
-                agent.id,
+                agent_id,
                 int((newest_refused - received_at).total_seconds()),
                 received_at,
             )
-        elif stored_any and agent.clock_ahead_at is not None:
-            await AgentCRUD.clear_clock_ahead(db, agent.id)
+        elif inserted:
+            await AgentCRUD.clear_clock_ahead(
+                db, agent_id, max(_in_utc(r.timestamp) for r in inserted)
+            )
 
     # ------------------------------------------------------------------
     # CRUD delegation methods (used by view services)

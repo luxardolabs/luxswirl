@@ -229,8 +229,8 @@ class AgentInDB(AgentBase, TimestampSchema):
     stored_reports_oldest_timestamp: float | None = None
     dead_letter_count: int | None = None
     # How far ahead the agent's clock was when a report last refused one of
-    # its results as in the future, and when; both null once a report stores
-    # a result and refuses none.
+    # its results as in the future, and when; both null once a report refuses
+    # none and inserts a result stamped after the lead was seen.
     clock_ahead_seconds: int | None = None
     clock_ahead_at: datetime | None = None
     status_reason: str | None = None
