@@ -302,10 +302,15 @@ async def test_an_agent_restarted_offline_keeps_the_servers_policy(
         "auth_key": "k",
     }
     cache = tmp_path / "checks_cache.json"
+    # The cache's key is the install's, kept in its data directory.
+    credentials = AgentCredentials(str(tmp_path / "agent_credentials.json"))
     _mock_server({"checks": [], "block_private_networks": True})
     try:
         await CheckManager(
-            config=config, cache_file=cache, credentials=None, on_orphaned_agent=None
+            config=config,
+            cache_file=cache,
+            credentials=credentials,
+            on_orphaned_agent=None,
         ).load_checks()
     finally:
         await http_client.aclose_all()
@@ -319,7 +324,10 @@ async def test_an_agent_restarted_offline_keeps_the_servers_policy(
     http_client._server_client = httpx.AsyncClient(transport=httpx.MockTransport(down))
     try:
         await CheckManager(
-            config=config, cache_file=cache, credentials=None, on_orphaned_agent=None
+            config=config,
+            cache_file=cache,
+            credentials=credentials,
+            on_orphaned_agent=None,
         ).load_checks()
     finally:
         await http_client.aclose_all()

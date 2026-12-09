@@ -130,8 +130,10 @@ services:
     logging: *logging
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?set TAG in .env.${ENV}}
     container_name: luxswirl_agent${STACK_SUFFIX:-}
-    # IMPORTANT: the credential encryption key is derived from the hostname, so
-    # changing this invalidates stored credentials and forces a re-registration.
+    # Keep it stable: an agent upgraded from a release that derived its
+    # encryption key from the hostname opens its old files with it once, on its
+    # first start, before writing them again under the install's own key
+    # (/app/data/agent_encryption.key).
     hostname: luxswirl_agent${STACK_SUFFIX:-}
     # No --debug flag: it only raised the log level, which LOG__LEVEL in the
     # environment file already does, and a conditional flag cannot live in a
@@ -182,8 +184,9 @@ services:
   #
   # Host networking so the agent can ping and reach services on its own LAN.
   # It reuses the luxswirl_agent container/host name deliberately — this runs on
-  # a node where the full stack does not, and the name feeds the credential
-  # encryption key.
+  # a node where the full stack does not, and an agent upgraded from a release
+  # that derived its encryption key from the hostname needs the same name once,
+  # to read its old files.
   luxswirl_agent_standalone:
     logging: *logging
     profiles: ["standalone-agent"]

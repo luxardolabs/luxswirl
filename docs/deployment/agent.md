@@ -122,10 +122,8 @@ services:
 
 **Advantages:**
 
-- ✅ Credentials persist across container rebuilds
 - ✅ Can monitor services on host network (`localhost:80`)
 - ✅ No port mapping needed
-- ✅ Best credential encryption stability
 
 **Disadvantages:**
 
@@ -140,7 +138,7 @@ services:
 services:
   luxswirl_agent:
     image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
-    container_name: luxswirl_agent_prod  # IMPORTANT: Use fixed name
+    container_name: luxswirl_agent_prod
     restart: unless-stopped
 
     environment:
@@ -162,8 +160,6 @@ services:
 **Disadvantages:**
 
 - ⚠️ Cannot monitor `localhost` services on host
-- ⚠️ Credentials may break if `container_name` not specified
-- ⚠️ Must use `container_name` for stability
 
 ### Scenario 3: Monitoring Docker Containers
 
@@ -252,7 +248,7 @@ volumes:
 
 | Path                   | Purpose                       | Required                       |
 | ---------------------- | ----------------------------- | ------------------------------ |
-| `/app/data`            | Persistent credential storage | **Yes**                        |
+| `/app/data`            | Credentials and their key     | **Yes**                        |
 | `/app/reports`         | Pending reports, checks cache | **Yes** with `read_only: true` |
 | `/var/run/docker.sock` | Docker container monitoring   | Optional                       |
 | Custom config files    | Future use                    | Optional                       |
@@ -381,15 +377,15 @@ docker compose up -d luxswirl_agent
 docker compose logs luxswirl_agent | head -20
 ```
 
-**Note:** Credentials persist across updates (if using host networking or fixed `container_name`)
+**Note:** Credentials persist across updates while the `/app/data` volume does.
 
 ### Backup and Restore
 
 **Backup credentials:**
 
+The data volume holds the credentials and the key they are encrypted under (`agent_encryption.key`): back them up together, since one is useless without the other. Without a backup the agent can still register again.
+
 ```bash
-# Not necessary - agent can re-register automatically
-# But if desired:
 docker run --rm -v luxswirl_agent_data:/data -v $(pwd):/backup \
   alpine tar czf /backup/agent-credentials-backup.tar.gz -C /data .
 ```
@@ -401,7 +397,7 @@ docker run --rm -v luxswirl_agent_data:/data -v $(pwd):/backup \
   alpine tar xzf /backup/agent-credentials-backup.tar.gz -C /data
 ```
 
-**Note:** Restored credentials only work on same machine (see [Agent Credential Encryption](../architecture/security-credentials.md))
+**Note:** A restored volume works on any host: the key travels with it (see [Agent Credential Encryption](../architecture/security-credentials.md)). Keep its backups as private as the credentials.
 
 ### Reset Agent (Force Re-registration)
 
@@ -409,8 +405,8 @@ docker run --rm -v luxswirl_agent_data:/data -v $(pwd):/backup \
 # Stop agent
 docker compose stop luxswirl_agent
 
-# Remove credentials
-docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json
+# Remove credentials and their key
+docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
 
 # Start agent (will re-register)
 docker compose up -d luxswirl_agent
@@ -479,26 +475,25 @@ docker ps | grep luxswirl_agent
 
 ### Credentials Failed to Decrypt
 
-**Error message:**
+**Error message** (the agent exits):
 
 ```
-Failed to decrypt credentials - encryption key may have changed
+The credentials file /app/data/agent_credentials.json cannot be decrypted with the agent's encryption key file /app/data/agent_encryption.key
 ```
+
+or that the key file `cannot be read` / `does not hold a valid key`.
 
 **Cause:**
 
-- Container hostname changed
-- Host machine-id changed
-- Moved container to different machine
+- The key file was lost, damaged or replaced (a data volume restored only in part)
+- The credentials file came from another install
 
-**Solution:**
+**Solution:** restore `agent_encryption.key` from the backup the credentials came from and restart. Without one, start the install over and approve its new registration:
 
 ```bash
-# Delete credentials and re-register
-docker exec luxswirl_agent rm /app/data/agent_credentials.json
-docker compose restart luxswirl_agent
-
-# Approve new registration in server UI
+docker compose stop luxswirl_agent
+docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
+docker compose up -d luxswirl_agent
 ```
 
 See [Agent Credential Encryption](../architecture/security-credentials.md) for details.

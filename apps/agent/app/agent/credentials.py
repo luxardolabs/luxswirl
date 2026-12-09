@@ -4,24 +4,30 @@ Agent credentials manager.
 Handles saving/loading the agent UUID, its API key and its recovery secret to
 persistent storage.
 
-Credentials are encrypted using Fernet (AES-128-CBC + HMAC) with a key derived
-from container-specific data (hostname + machine-id). This provides protection
-against casual file inspection while maintaining deterministic decryption across
-container restarts.
+Credentials are encrypted using Fernet (AES-128-CBC + HMAC) under the install's
+own random key (`install_key.py`), kept owner-only beside them in the data
+directory. A file still encrypted under the key the agent once derived from the
+hostname and machine-id is read with that key once and written again under the
+install's key.
 """
 
-import base64
 import errno
-import hashlib
 import json
 import os
-import socket
 import tempfile
 from pathlib import Path
 from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.agent.install_key import (
+    EncryptionKeyError,
+    install_key,
+    key_file,
+    legacy_key,
+    read_install_key,
+    sync_directory,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.credentials")
@@ -50,37 +56,18 @@ def _write_in_place(target: Path, content: bytes, reason: OSError) -> None:
         os.fsync(handle.fileno())
 
 
-def _sync_directory(directory: Path) -> None:
-    """Flush a rename in `directory` to disk, where the filesystem can.
-
-    The file is already replaced when this runs, so a filesystem that cannot
-    flush a directory (EINVAL on some network and FUSE mounts) only loses the
-    guarantee that the rename survives a power cut; the save still stands.
-    """
-    try:
-        dir_fd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(dir_fd)
-        finally:
-            os.close(dir_fd)
-    except OSError as exc:
-        logger.warning(
-            "Could not flush the credentials directory after saving",
-            extra={"directory": str(directory), "reason": exc.strerror},
-        )
-
-
 class AgentCredentials:
     """
     Manages agent credentials (UUID and API key).
 
-    Credentials are encrypted at rest using Fernet encryption with a key derived
-    from container-specific data. This provides protection against file inspection
-    while maintaining backward compatibility with plaintext files (auto-migration).
+    Credentials are encrypted at rest using Fernet encryption under the
+    install's own key, kept in the same directory. Plaintext files, and files
+    encrypted under the old derived key, are read and written again under it.
     """
 
-    # Encryption salt (public, not secret - security comes from hostname+machine-id)
-    ENCRYPTION_SALT = b"luxswirl-agent-credentials-v1"
+    # Salt of the key derived from hostname + machine-id, before installs had a
+    # key of their own: kept only to read a file written under it.
+    LEGACY_ENCRYPTION_SALT = b"luxswirl-agent-credentials-v1"
 
     def __init__(self, credentials_file: str = "/app/data/agent_credentials.json"):
         """
@@ -90,6 +77,7 @@ class AgentCredentials:
             credentials_file: Path to credentials file (must be in mounted volume)
         """
         self.credentials_file = Path(credentials_file)
+        self._key: bytes | None = None
         self.agent_id: UUID | None = None
         self.api_key: str | None = None
         # Issued once at registration; recover-key needs it with the
@@ -107,60 +95,68 @@ class AgentCredentials:
             )
             self._encryption_enabled = False
 
-    def _get_encryption_key(self) -> bytes:
+    @property
+    def data_dir(self) -> Path:
+        """The agent's data directory, which holds the install's key: the
+        directory the credentials file is really in (a symlink followed), so
+        the key sits on the same storage as what it encrypts."""
+        return self.credentials_file.resolve().parent
+
+    def encryption_key(self) -> bytes:
+        """The install's key, generated and stored on first use; the checks
+        cache is encrypted under it too.
+
+        Raises:
+            EncryptionKeyError: the key file is there but unusable.
         """
-        Derive encryption key from container-specific data.
+        if self._key is None:
+            self._key = install_key(self.data_dir)
+        return self._key
 
-        Uses hostname + machine-id to create a deterministic key unique to this
-        container but consistent across restarts. This allows credentials to be
-        decrypted after container restart without external key storage.
+    def _decrypt(self, content: bytes) -> tuple[dict[str, str], bool]:
+        """The credentials in `content`, and whether they were under the old
+        derived key (and so are to be written again under the install's).
 
-        Returns:
-            32-byte Fernet-compatible encryption key (base64-encoded)
-
-        Security notes:
-        - Key is derived from public data (hostname, machine-id)
-        - Protects against casual file inspection
-        - Does NOT protect if attacker has filesystem + can read hostname/machine-id
-        - For stronger security, use OS keyring or external KMS (future enhancement)
+        Raises:
+            EncryptionKeyError: the key file is unusable, or neither key opens
+                the file. A missing key is never generated here: a file it
+                cannot open would be orphaned under a new one.
         """
-        # Get hostname (Docker container ID or system hostname)
-        hostname = socket.gethostname()
-
-        # Try to read machine-id (persistent across container restarts if in volume)
-        machine_id = ""
-        for path_str in ["/etc/machine-id", "/var/lib/dbus/machine-id"]:
+        key = read_install_key(self.data_dir)
+        if key is not None:
+            self._key = key
             try:
-                machine_id = Path(path_str).read_text().strip()
-                break
-            except FileNotFoundError, PermissionError:
-                continue
-
-        # Fallback: use hostname only (less secure but still better than plaintext)
-        if not machine_id:
-            logger.debug("machine-id not found, using hostname-only encryption key")
-            machine_id = self.ENCRYPTION_SALT.decode()
-
-        # Derive 32-byte key using PBKDF2-HMAC-SHA256
-        key_material = f"{hostname}:{machine_id}".encode()
-        key_bytes = hashlib.pbkdf2_hmac(
-            "sha256",
-            key_material,
-            self.ENCRYPTION_SALT,
-            100000,  # iterations
-        )
-
-        # Fernet requires base64-encoded 32-byte key
-        return base64.urlsafe_b64encode(key_bytes)
+                return json.loads(Fernet(key).decrypt(content).decode()), False
+            except InvalidToken:
+                logger.info(
+                    "Credentials are not under the install's key: trying the legacy key",
+                    extra={"credentials_file": str(self.credentials_file)},
+                )
+        try:
+            decrypted = Fernet(legacy_key(self.LEGACY_ENCRYPTION_SALT)).decrypt(content)
+        except InvalidToken as exc:
+            raise EncryptionKeyError(
+                f"The credentials file {self.credentials_file} cannot be decrypted "
+                f"with the agent's encryption key file {key_file(self.data_dir)}. "
+                "Restore that key file from the data volume's backup, or delete the "
+                "credentials file to register the agent again."
+            ) from exc
+        return json.loads(decrypted.decode()), True
 
     def load(self) -> bool:
         """
         Load credentials from file (supports both encrypted and plaintext).
 
-        Automatically detects file format and migrates plaintext to encrypted.
+        Automatically detects file format and migrates plaintext, and files
+        under the old derived key, to the install's key.
 
         Returns:
             True if credentials loaded successfully, False if file doesn't exist
+
+        Raises:
+            EncryptionKeyError: the install's key file is unusable, or the file
+                cannot be decrypted with it: the agent stops rather than
+                registering again over credentials it cannot read.
         """
         if not self.credentials_file.exists():
             logger.info(
@@ -194,18 +190,15 @@ class AgentCredentials:
                     )
                     return False
 
-                # Decrypt the content
-                fernet = Fernet(self._get_encryption_key())
-                try:
-                    decrypted = fernet.decrypt(content)
-                    data = json.loads(decrypted.decode())
-                    logger.debug("Loaded encrypted credentials")
-                except InvalidToken:
-                    logger.exception(
-                        "Failed to decrypt credentials - encryption key may have changed "
-                        "(hostname or machine-id changed). Delete credentials file to re-register."
+                data, under_legacy_key = self._decrypt(content)
+                logger.debug("Loaded encrypted credentials")
+                if under_legacy_key:
+                    logger.info("Re-encrypting credentials under the install's key")
+                    self.save(
+                        UUID(data["agent_id"]),
+                        data.get("api_key"),
+                        data.get("recovery_secret"),
                     )
-                    return False
 
             # Parse credentials
             self.agent_id = UUID(data["agent_id"])
@@ -218,6 +211,8 @@ class AgentCredentials:
             )
             return True
 
+        except EncryptionKeyError:
+            raise
         # swallowed-exceptions: credential load/save degrades rather than aborting startup; the agent re-registers when it cannot read what it stored
         except Exception:
             logger.exception(
@@ -265,7 +260,7 @@ class AgentCredentials:
 
             if self._encryption_enabled:
                 # Encrypt credentials with Fernet
-                fernet = Fernet(self._get_encryption_key())
+                fernet = Fernet(self.encryption_key())
                 plaintext = json.dumps(data).encode()
                 encrypted = fernet.encrypt(plaintext)
 
@@ -345,7 +340,7 @@ class AgentCredentials:
         except BaseException:
             tmp_path.unlink(missing_ok=True)
             raise
-        _sync_directory(target.parent)
+        sync_directory(target.parent)
 
     def hold_unsaved(self, api_key: str) -> None:
         """Use `api_key` though it could not be saved, and save it later

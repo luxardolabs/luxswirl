@@ -430,24 +430,23 @@ A failed notification is logged once, by `NotificationCoreService` (`deliver`, `
 
 **Credential Storage (Encrypted at Rest):**
 
-Agent credentials (`agent_id` + `api_key`) are automatically encrypted using **Fernet encryption (AES-128-CBC + HMAC)** and stored at `/app/data/agent_credentials.json`.
+Agent credentials (`agent_id`, `api_key`, `recovery_secret`) are encrypted using **Fernet encryption (AES-128-CBC + HMAC)** and stored at `/app/data/agent_credentials.json`. The checks cache (`/app/reports/checks_cache.json`, which holds the checks' targets and connection strings) is encrypted under the same key.
 
 **How it works:**
 
 1. **Registration:** Agent registers with server using `LUXSWIRL_AUTH_KEY` (registration key)
 1. **Approval:** Server generates unique agent-specific API key; the agent fetches it with the registration key plus the per-agent recovery secret it was given at registration
 1. **Storage:** Agent encrypts and saves credentials to persistent Docker volume, atomically (a temporary file, fsync, then rename), so a failed save leaves the old file whole
-1. **Restart:** Agent loads and decrypts credentials automatically using container-derived key
+1. **Restart:** Agent loads and decrypts credentials with the install's key
 
-**Encryption details:**
+**Encryption details** (`apps/agent/app/agent/install_key.py`):
 
 - **Algorithm:** Fernet (AES-128 in CBC mode + HMAC for authentication)
-- **Key derivation:** PBKDF2-HMAC-SHA256 from `hostname + machine-id` (100,000 iterations)
-  - Hostname: Docker container ID or system hostname
-  - Machine-ID: Read from `/etc/machine-id` (persistent across container restarts)
-- **File format:** Binary blob (not JSON-parseable)
-- **File permissions:** Automatically set to 0600 (owner read/write only)
-- **Migration:** Existing plaintext files automatically migrated on first load
+- **Key:** random, generated once per install (`Fernet.generate_key`) and stored at `/app/data/agent_encryption.key`, mode 0600, beside the credentials file (the directory the credentials file really sits in, a symlink followed). Written to a temporary file, flushed, then linked into place, so a key another process made first is kept
+- **Never replaced:** a key file that cannot be read or holds no valid key, and credentials that do not decrypt under the key, stop the agent with an error naming the key file (`EncryptionKeyError`; `main` exits 1). A missing key is generated only when nothing on disk needs it: credentials that no key opens are never re-registered over
+- **Files from before the install had a key:** a credentials file or checks cache encrypted under the old key derived from hostname + machine-id (PBKDF2-HMAC-SHA256, `legacy_key`, kept only for this) is read with it once and written again under the install's key; no agent re-registers. A checks cache that no key opens is dropped and fetched from the server
+- **File format:** Binary blob (not JSON-parseable), 0600
+- **Migration:** Existing plaintext credentials files are encrypted on first load
 
 **Docker usage:**
 
@@ -457,7 +456,7 @@ services:
   agent:
     image: luxswirl-agent:latest
     volumes:
-      - agent_data:/app/data  # Credentials persist here (encrypted)
+      - agent_data:/app/data  # Credentials and their key persist here
     environment:
       LUXSWIRL_SERVER_URL: https://server.example.com:9000
 
@@ -467,31 +466,29 @@ volumes:
 
 **Important notes:**
 
-- Credentials **automatically encrypted** on first save (v1.0+)
-- Encryption key derived from container-specific data (deterministic across restarts)
-- **Container rebuild:** If hostname/machine-id changes, old credentials cannot be decrypted
-  - Solution: Delete `/app/data/agent_credentials.json` and agent will re-register
-- **Plaintext migration:** Legacy JSON files automatically converted to encrypted format
-- **Disable encryption:** Set `LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION=true` (testing only - logs warning)
+- The key does not depend on the hostname or machine-id: a container rebuilt, renamed or moved to another host with its data volume keeps its credentials
+- Back up the data volume whole: the credentials file and `agent_encryption.key` are useless apart
+- **Disable encryption:** Set `LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION=true` (testing only - logs warning): the credentials file is written as plaintext JSON; the checks cache stays encrypted under the install's key
 
 **Security properties:**
 
-- ✅ Protected against casual file inspection
-- ✅ Protected in backups and log dumps
-- ✅ Automatic migration from plaintext
-- ⚠️ Requires hostname + machine-id to decrypt (not secret)
+- ✅ A copied credentials file or checks cache cannot be decrypted without the install's key
+- ✅ No two installs share a key, so one install cannot read another's files
+- ✅ The checks cache, on the reports volume, is protected by a key that is not on that volume
+- ✅ Automatic migration from plaintext and from the old derived key
+- ⚠️ The key sits on the data volume beside the credentials: it protects a copied file, not a copied volume
 - ⚠️ Does not protect against attacker with container shell access
 
 **Troubleshooting:**
 
-*Cannot decrypt credentials after container rebuild:*
+*The agent exits: the key file cannot be read, holds no valid key, or the credentials do not decrypt under it:*
 
 ```bash
-# Error: "Failed to decrypt credentials - encryption key may have changed"
-# Solution: Delete credentials and re-register
-docker exec luxswirl_agent rm /app/data/agent_credentials.json
-docker-compose restart agent
-# Agent will detect missing credentials and re-register automatically
+# Restore /app/data/agent_encryption.key from the backup the credentials came from, or start over:
+docker compose stop luxswirl_agent
+docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
+docker compose up -d luxswirl_agent
+# Agent registers again; approve it in the server UI
 ```
 
 *Inspect encrypted credentials (debugging):*

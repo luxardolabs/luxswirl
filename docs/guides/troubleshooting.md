@@ -79,8 +79,8 @@ curl https://server.example.com/health
 # Check agent credentials exist
 docker exec luxswirl_agent ls -la /app/data/agent_credentials.json
 
-# If missing or corrupted, delete and restart
-docker exec luxswirl_agent rm /app/data/agent_credentials.json
+# If missing or corrupted, delete it (and its key) and restart
+docker exec luxswirl_agent rm /app/data/agent_credentials.json /app/data/agent_encryption.key
 docker compose restart agent
 # Agent will re-register automatically
 ```
@@ -154,19 +154,19 @@ ______________________________________________________________________
 
 **Symptoms**:
 
-- Agent logs: `Failed to decrypt credentials - encryption key may have changed`
-- Agent repeatedly tries to register on every restart
+- Agent exits with: `The credentials file ... cannot be decrypted with the agent's encryption key file /app/data/agent_encryption.key`, or that the key file `cannot be read` / `does not hold a valid key`
 
-**Cause**: Container hostname or machine-id changed (credential decryption key derived from these)
+**Cause**: The install's key file (`/app/data/agent_encryption.key`, beside the credentials) was lost, damaged or replaced, or the credentials file came from another install. The agent stops rather than registering again over credentials it cannot read.
 
-**Solution**:
+**Solution**: Restore the key file from the backup the credentials came from and restart. Without one, start the install over:
 
 ```bash
-# Delete stored credentials (agent will re-register)
-docker exec luxswirl_agent rm -f /app/data/agent_credentials.json
+# Delete stored credentials and their key (agent will re-register)
+docker compose stop luxswirl_agent
+docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
 
-# Restart agent
-docker compose restart agent
+# Start agent
+docker compose up -d luxswirl_agent
 
 # Approve agent in web UI (if approval required)
 ```

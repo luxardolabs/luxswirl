@@ -602,7 +602,10 @@ def test_e3_a_failed_save_leaves_the_old_credentials_file_whole(
     assert reloaded.load()
     assert reloaded.api_key == STALE_KEY
     assert reloaded.recovery_secret == SECRET
-    assert [p.name for p in tmp_path.iterdir()] == [creds_path.name]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "agent_credentials.json",
+        "agent_encryption.key",
+    ]
 
 
 def _proxy_401_on_first_recovery(srv: Server) -> None:
@@ -685,7 +688,10 @@ def test_f2_a_file_no_rename_can_replace_is_rewritten_in_place(
     assert reloaded.load()
     assert reloaded.api_key == "luxswirl_ak_new"
     assert reloaded.recovery_secret == SECRET
-    assert [p.name for p in tmp_path.iterdir()] == [path.name]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "agent_credentials.json",
+        "agent_encryption.key",
+    ]
 
 
 # F3. A filesystem that cannot flush a directory (EINVAL): the file was

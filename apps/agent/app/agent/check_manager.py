@@ -8,13 +8,12 @@ Handles loading, caching, and managing check configurations including:
 - Configuration transformation (server format -> agent format)
 
 Security: Checks cache is encrypted using Fernet to protect database passwords
-and other sensitive configuration data stored in check definitions.
+and other sensitive configuration data stored in check definitions. Its key is
+the install's own, kept in the data directory (`install_key.py`), not on the
+reports volume the cache sits on.
 """
 
-import base64
-import hashlib
 import json
-import socket
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +25,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from app.agent import server_api
 from app.agent.credentials import AgentCredentials
 from app.agent.http_client import server_client
+from app.agent.install_key import legacy_key
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck
 from app.shared.agent_protocol import response_data
@@ -37,8 +37,9 @@ logger = get_logger("luxswirl.agent.check_manager")
 class CheckManager:
     """Manages check configurations and registration."""
 
-    # Encryption salt for checks cache (public, not secret)
-    ENCRYPTION_SALT = b"luxswirl-checks-cache-v1"
+    # Salt of the key the cache was once encrypted under (derived from hostname
+    # + machine-id): kept only to read a cache written under it.
+    LEGACY_ENCRYPTION_SALT = b"luxswirl-checks-cache-v1"
 
     def __init__(
         self,
@@ -71,39 +72,6 @@ class CheckManager:
 
         # Config version tracking
         self.config_version: str | None = None
-
-    def _get_encryption_key(self) -> bytes:
-        """
-        Derive encryption key for checks cache.
-
-        Uses same approach as AgentCredentials - derives key from hostname + machine-id.
-        This ensures checks cache can be decrypted after container restarts.
-
-        Returns:
-            32-byte Fernet-compatible encryption key (base64-encoded)
-        """
-        hostname = socket.gethostname()
-
-        # Try to read machine-id
-        machine_id = ""
-        for path_str in ["/etc/machine-id", "/var/lib/dbus/machine-id"]:
-            try:
-                machine_id = Path(path_str).read_text().strip()
-                break
-            except FileNotFoundError, PermissionError:
-                continue
-
-        # Fallback: use salt only
-        if not machine_id:
-            machine_id = self.ENCRYPTION_SALT.decode()
-
-        # Derive key using PBKDF2
-        key_material = f"{hostname}:{machine_id}".encode()
-        key_bytes = hashlib.pbkdf2_hmac(
-            "sha256", key_material, self.ENCRYPTION_SALT, 100000
-        )
-
-        return base64.urlsafe_b64encode(key_bytes)
 
     def register_check_type(self, name: str, check_class: type[BaseCheck]) -> None:
         """
@@ -145,7 +113,7 @@ class CheckManager:
             }
 
             # Encrypt the cache data
-            fernet = Fernet(self._get_encryption_key())
+            fernet = Fernet(self.credentials.encryption_key())
             plaintext = json.dumps(cache_data).encode()
             encrypted = fernet.encrypt(plaintext)
 
@@ -173,6 +141,29 @@ class CheckManager:
         # swallowed-exceptions: the check loop must outlive one bad check — a raise here stops every other check on this agent
         except Exception:
             self.logger.warning("Failed to save checks cache", exc_info=True)
+
+    def _decrypt_cache(self, content: bytes) -> tuple[bytes, bool] | None:
+        """The cache's plaintext, and whether it was under the old derived key
+        (and so is to be written again under the install's); None when neither
+        key opens it.
+        """
+        try:
+            return Fernet(self.credentials.encryption_key()).decrypt(content), False
+        except InvalidToken:
+            self.logger.info(
+                "Checks cache is not under the install's key: trying the legacy key",
+                extra={"cache_file": str(self.cache_file)},
+            )
+        try:
+            plaintext = Fernet(legacy_key(self.LEGACY_ENCRYPTION_SALT)).decrypt(content)
+        except InvalidToken:
+            self.logger.warning(
+                "Checks cache cannot be decrypted with the install's key; "
+                "it will be refreshed from the server",
+                extra={"cache_file": str(self.cache_file)},
+            )
+            return None
+        return plaintext, True
 
     def load_checks_cache(self) -> tuple[list[dict[str, Any]], str | None]:
         """
@@ -205,17 +196,19 @@ class CheckManager:
 
             except json.JSONDecodeError, UnicodeDecodeError:
                 # Not JSON - must be encrypted format
-                fernet = Fernet(self._get_encryption_key())
-                try:
-                    decrypted = fernet.decrypt(content)
-                    cache_data = json.loads(decrypted.decode())
-                    self.logger.debug("Loaded encrypted checks cache")
-                except InvalidToken:
-                    self.logger.exception(
-                        "Failed to decrypt checks cache - encryption key may have changed "
-                        "(hostname or machine-id changed). Cache will be refreshed from server."
-                    )
+                opened = self._decrypt_cache(content)
+                if opened is None:
                     return [], None
+                decrypted, under_legacy_key = opened
+                cache_data = json.loads(decrypted.decode())
+                self.logger.debug("Loaded encrypted checks cache")
+                if under_legacy_key:
+                    self.logger.info(
+                        "Re-encrypting checks cache under the install's key"
+                    )
+                    self.save_checks_cache(
+                        cache_data.get("checks", []), cache_data.get("config_version")
+                    )
 
             checks = cache_data.get("checks", [])
             version = cache_data.get("config_version")

@@ -8,9 +8,7 @@ import argparse
 import asyncio
 import logging
 import os
-import re
 import signal
-import socket
 import sys
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -20,6 +18,7 @@ from typing import Any
 import yaml
 
 from app.agent.core import LuxSwirlAgent
+from app.agent.install_key import EncryptionKeyError
 from app.agent.server_api import server_origin
 from app.checks.dns import DNSCheck
 from app.checks.http import HTTPCheck
@@ -87,33 +86,6 @@ async def main() -> int:
         logging.getLogger().setLevel(logging.DEBUG)
         logger.debug("Debug logging enabled")
 
-    # Check for random Docker hostname (critical for credential encryption)
-    hostname = socket.gethostname()
-    # Docker generates random 12-character hex hostnames like "abf8f0f9deb7"
-    if re.match(r"^[0-9a-f]{12}$", hostname):
-        logger.warning("")
-        logger.warning("=" * 80)
-        logger.warning("⚠️  CRITICAL: Random Docker hostname detected!")
-        logger.warning("Current hostname", extra={"hostname": hostname})
-        logger.warning("")
-        logger.warning(
-            "   This will cause credential encryption to BREAK on container restart!"
-        )
-        logger.warning("")
-        logger.warning("   FIX: Add 'hostname: luxswirl_agent' to your compose.yml:")
-        logger.warning("   services:")
-        logger.warning("     luxswirl_agent:")
-        logger.warning("       hostname: luxswirl_agent  # <-- Add this line")
-        logger.warning("")
-        logger.warning("   Without this fix:")
-        logger.warning("   - Each restart generates a NEW random hostname")
-        logger.warning("   - Credentials encrypted with OLD hostname cannot decrypt")
-        logger.warning("   - Agent will re-register and lose its identity")
-        logger.warning("=" * 80)
-        logger.warning("")
-    else:
-        logger.info("Hostname configured correctly", extra={"hostname": hostname})
-
     # Show version and exit if requested
     if args.version:
         print(f"Luxardo Labs LuxSwirl Agent v{__version__}")
@@ -156,6 +128,11 @@ async def main() -> int:
         _install_signal_handlers(agent, logger)
         await agent.run()
 
+    except EncryptionKeyError:
+        # The agent stops rather than register again over credentials it
+        # cannot read: the error names the key file and what to do.
+        logger.exception("The agent cannot use its encryption key")
+        return 1
     except Exception:
         logger.exception("Unhandled exception")
         if agent:

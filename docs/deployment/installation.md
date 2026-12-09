@@ -318,7 +318,7 @@ services:
   luxswirl_agent:
     image: ghcr.io/luxardolabs/luxswirl-agent:2026.09.0
     container_name: luxswirl_agent
-    hostname: luxswirl_agent  # Keep stable: used in credential encryption
+    hostname: luxswirl_agent
     command: ["python", "-m", "app.main"]
     restart: unless-stopped
     depends_on:
