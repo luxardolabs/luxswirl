@@ -233,8 +233,9 @@ class LuxSwirlAgent:
     # ========================================================================
 
     async def _handle_orphaned_agent(self) -> bool:
-        """Handle orphaned agent re-registration (callback for check_manager)."""
-        return await self.registration.register_with_server()
+        """The server answered 404 for this agent: register again, at most once
+        per backoff interval (callback for check_manager)."""
+        return await self.registration.register_again_when_forgotten()
 
     async def _reload_checks(self) -> None:
         """Reload checks from server (callback for heartbeat_sender)."""
