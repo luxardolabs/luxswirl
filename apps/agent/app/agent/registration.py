@@ -20,6 +20,7 @@ from app.agent.http_client import (
     refuses_registration_key,
     server_client,
 )
+from app.agent.install_key import EncryptionKeyError
 from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
@@ -218,6 +219,9 @@ class AgentRegistration:
                 },
             )
             return False
+        except EncryptionKeyError:
+            # Credentials it cannot save would be lost at restart: stop.
+            raise
         # swallowed-exceptions: registration returns failure so the caller retries with backoff
         except Exception:
             self.logger.exception("Registration failed")
@@ -410,6 +414,9 @@ class AgentRegistration:
                 },
             )
             return False
+        except EncryptionKeyError:
+            # Credentials it cannot save would be lost at restart: stop.
+            raise
         # swallowed-exceptions: registration returns failure so the caller retries with backoff
         except Exception:
             self.logger.exception("Key recovery failed")

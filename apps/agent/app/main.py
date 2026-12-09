@@ -126,7 +126,10 @@ async def main() -> int:
             extra={"version": __version__},
         )
         _install_signal_handlers(agent, logger)
-        await agent.run()
+        if not await agent.run():
+            # It could not register: exit non-zero, so a supervisor sees the
+            # failure rather than a clean stop.
+            return 1
 
     except EncryptionKeyError:
         # The agent stops rather than register again over credentials it

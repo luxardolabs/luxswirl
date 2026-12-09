@@ -154,7 +154,7 @@ ______________________________________________________________________
 
 **Symptoms**:
 
-- Agent exits with: `The credentials file ... cannot be decrypted with the agent's encryption key file /app/data/agent_encryption.key`, or that the key file `cannot be read` / `does not hold a valid key`
+- Agent exits with: `The credentials file ... cannot be decrypted with the agent's encryption key file /app/data/agent_encryption.key`, or `No key file at /app/data/agent_encryption.key, and the credentials file ... does not decrypt`, or that the key file `cannot be read` / `does not hold a valid key`
 
 **Cause**: The install's key file (`/app/data/agent_encryption.key`, beside the credentials) was lost, damaged or replaced, or the credentials file came from another install. The agent stops rather than registering again over credentials it cannot read.
 

@@ -376,8 +376,13 @@ class LuxSwirlAgent:
         # Sync running state back
         self.running = self.lifecycle_manager.running
 
-    async def run(self) -> None:
-        """Main run loop for the agent."""
+    async def run(self) -> bool:
+        """Main run loop for the agent.
+
+        Returns:
+            False when the agent cannot continue (it could not register), True
+            when it ran until it was stopped.
+        """
         self.logger.info("Starting LuxSwirl Agent")
 
         # Register with server if we don't have credentials
@@ -390,11 +395,11 @@ class LuxSwirlAgent:
                 )
             else:
                 self.logger.error("Failed to register with server - cannot continue")
-                return
+                return False
 
         elif not await self.registration.ensure_recoverable():
             self.logger.error("Failed to re-register with server - cannot continue")
-            return
+            return False
 
         self.logger.info(
             "Agent ID",
@@ -499,3 +504,4 @@ class LuxSwirlAgent:
             # Ensure clean shutdown
             if self.running:
                 await self.shutdown()
+        return True

@@ -137,15 +137,15 @@ class AgentCredentials:
         except InvalidToken as exc:
             if key is None:
                 raise EncryptionKeyError(
-                    f"The credentials file {self.credentials_file} cannot be "
-                    "decrypted: there is no encryption key file "
-                    f"({key_file(self.data_dir)}), and the key earlier releases "
-                    "derived from the hostname and machine-id does not open it. If "
-                    "the agent was upgraded from such a release, its hostname has "
-                    "likely changed since: start it with the hostname it had. If "
-                    "the install had a key file, it was lost: put it back from the "
-                    "data volume's backup. Otherwise delete the credentials file to "
-                    "register the agent again."
+                    f"No key file at {key_file(self.data_dir)}, and the credentials "
+                    f"file {self.credentials_file} does not decrypt under the key "
+                    "earlier releases derived from the hostname and machine-id. "
+                    "Either: the agent was upgraded from such a release and its "
+                    "hostname has changed since (start it with the hostname it "
+                    "had); or the install's key file was lost (put it back from the "
+                    "data volume's backup); or the file came from another install. "
+                    "Otherwise delete the credentials file to register the agent "
+                    "again."
                 ) from exc
             raise EncryptionKeyError(
                 f"The credentials file {self.credentials_file} cannot be decrypted "
@@ -235,6 +235,10 @@ class AgentCredentials:
                 "Failed to load credentials",
                 extra={"credentials_file": str(self.credentials_file)},
             )
+            if self._encryption_enabled:
+                # The agent registers next: a key it cannot keep stops it now,
+                # before the server makes an agent it could not save.
+                self.encryption_key()
             return False
 
     def save(

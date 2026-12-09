@@ -16,6 +16,7 @@ under the install's key.
 
 import base64
 import errno
+import fcntl
 import hashlib
 import os
 import socket
@@ -31,10 +32,21 @@ logger = get_logger("luxswirl.install_key")
 KEY_FILE_NAME = "agent_encryption.key"
 
 # Where a hard link cannot make the key file (a filesystem without them), it is
-# renamed into place instead.
+# renamed into place under a lock instead.
 _NO_LINK_ERRNOS = frozenset(
-    {errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.EXDEV, errno.EMLINK}
+    {
+        errno.EPERM,
+        errno.EOPNOTSUPP,
+        errno.ENOTSUP,
+        errno.EXDEV,
+        errno.EMLINK,
+        errno.ENOSYS,
+    }
 )
+# The lock every process making the key without hard links holds, and the
+# temporary files a killed one can leave behind.
+_LOCK_NAME = f".{KEY_FILE_NAME}.lock"
+_TEMP_GLOB = f".{KEY_FILE_NAME}.*.tmp"
 
 _MACHINE_ID_PATHS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
 
@@ -156,29 +168,45 @@ def _create(data_dir: Path, target: Path, key: bytes) -> bool:
         except OSError as exc:
             if exc.errno not in _NO_LINK_ERRNOS:
                 raise
-            return _create_exclusively(target, key)
+            return _rename_under_lock(data_dir, tmp_path, target)
         return True
     finally:
         tmp_path.unlink(missing_ok=True)
 
 
-def _create_exclusively(target: Path, key: bytes) -> bool:
-    """Write `key` to `target` only if nothing is there, where no hard link can
-    place it: True when written, False when a key was there first. A write that
-    fails removes the file it began."""
+def _rename_under_lock(data_dir: Path, tmp_path: Path, target: Path) -> bool:
+    """Where no hard link can place the key: rename the whole, flushed
+    temporary file into place, holding the lock every maker takes and only if
+    no key is there yet. True when it was placed, False when one was there.
+
+    A rename is all or nothing, so a process killed here leaves at most its
+    temporary file, never a partial key, and one that finds no key waits on
+    the lock for the maker in progress. Temporary files left by killed makers
+    are removed once a key is in place.
+    """
+    lock_fd = os.open(data_dir / _LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return False
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(key)
-            handle.flush()
-            os.fsync(handle.fileno())
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    return True
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        placed = not target.exists()
+        if placed:
+            os.rename(tmp_path, target)
+            sync_directory(data_dir)
+        _remove_stale_temps(data_dir)
+        return placed
+    finally:
+        os.close(lock_fd)
+
+
+def _remove_stale_temps(data_dir: Path) -> None:
+    """Remove the temporary files of makers that never placed their key. Run
+    under the lock once a key is in place: any maker still holding one finds
+    the key there and uses it."""
+    for stale in data_dir.glob(_TEMP_GLOB):
+        stale.unlink(missing_ok=True)
+        logger.info(
+            "Removed a temporary key file a stopped agent left",
+            extra={"path": str(stale)},
+        )
 
 
 def legacy_key(salt: bytes) -> bytes:

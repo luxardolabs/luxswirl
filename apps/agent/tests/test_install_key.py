@@ -20,18 +20,27 @@ import json
 import logging
 import os
 import shutil
+import signal
 import socket
+import subprocess
 import sys
 import tempfile
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import app as app_package
+import httpx
 import pytest
+import pytest_asyncio
 from app import main as agent_main
+from app.agent import core as core_module
+from app.agent import http_client
 from app.agent import install_key as install_key_module
 from app.agent.check_manager import CheckManager
 from app.agent.credentials import AgentCredentials
+from app.agent.registration import AgentRegistration
 from app.shared import config as shared_config
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -41,6 +50,8 @@ KEY_FILE = "agent_encryption.key"
 CREDENTIALS_SALT = b"luxswirl-agent-credentials-v1"
 CACHE_SALT = b"luxswirl-checks-cache-v1"
 REAL_MKSTEMP = tempfile.mkstemp
+REAL_READ_BYTES = Path.read_bytes
+SECRET = "luxswirl_rs_" + "ab" * 32
 CHECKS = [{"name": "db", "type": "postgres", "target": "postgresql://u:pw@db/x"}]
 
 
@@ -248,7 +259,7 @@ def test_a_key_another_process_made_first_is_kept_and_used(
     assert [p.name for p in tmp_path.iterdir()] == [KEY_FILE]
 
 
-def test_a_filesystem_without_hard_links_gets_the_key_created_exclusively(
+def test_a_filesystem_without_hard_links_gets_the_key_by_a_locked_rename(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def no_links(*_args: Any) -> None:
@@ -259,7 +270,7 @@ def test_a_filesystem_without_hard_links_gets_the_key_created_exclusively(
 
     assert (tmp_path / KEY_FILE).read_bytes() == key
     assert (tmp_path / KEY_FILE).stat().st_mode & 0o777 == 0o600
-    assert [p.name for p in tmp_path.iterdir()] == [KEY_FILE]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f".{KEY_FILE}.lock", KEY_FILE]
 
 
 async def test_the_agent_exits_naming_the_key_file_it_cannot_use(
@@ -435,6 +446,7 @@ def test_an_upgraded_install_whose_hostname_changed_is_told_so(
 
     with pytest.raises(RuntimeError, match="hostname") as refused:
         AgentCredentials(str(target)).load()
+    assert str(refused.value).startswith(f"No key file at {tmp_path / KEY_FILE}")
     assert "Restore that key file" not in str(refused.value)
     assert not (tmp_path / KEY_FILE).exists()
 
@@ -474,27 +486,278 @@ def test_without_hard_links_a_key_another_process_made_is_never_replaced(
     keys = _race(tmp_path, monkeypatch)
     on_disk = (tmp_path / KEY_FILE).read_bytes()
     assert keys == [on_disk, on_disk]
-    assert sorted(p.name for p in tmp_path.iterdir()) == [KEY_FILE]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f".{KEY_FILE}.lock", KEY_FILE]
 
 
-def test_without_hard_links_a_failed_write_leaves_no_partial_key(
+def test_without_hard_links_a_failed_write_leaves_no_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real_fsync = os.fsync
-    calls = 0
-
-    def second_fsync_fails(fd: int) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 2:  # the exclusive write's, after the temporary file's
-            raise OSError(errno.ENOSPC, "No space left on device")
-        real_fsync(fd)
+    def full_disk(*_args: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
 
     def no_link(*_args: Any) -> None:
         raise OSError(errno.EPERM, "Operation not permitted")
 
     monkeypatch.setattr(os, "link", no_link)
-    monkeypatch.setattr(os, "fsync", second_fsync_fails)
+    monkeypatch.setattr(os, "fsync", full_disk)
     with pytest.raises(RuntimeError, match="No space"):
         install_key_module.install_key(tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+# --- A credentials file load() cannot use, beside a key the agent cannot keep ---
+
+
+class Server:
+    """A fake server that registers every agent that asks."""
+
+    def __init__(self) -> None:
+        self.registered: list[UUID] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/agent/register":
+            agent_id = uuid4()
+            self.registered.append(agent_id)
+            return httpx.Response(
+                201,
+                json={
+                    "data": {
+                        "agent_id": str(agent_id),
+                        "status": "pending",
+                        "message": "registered",
+                        "recovery_secret": SECRET,
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+
+@pytest_asyncio.fixture
+async def server() -> AsyncIterator[Server]:
+    fake = Server()
+    http_client._server_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(fake.handle)
+    )
+    try:
+        yield fake
+    finally:
+        await http_client.aclose_all()
+
+
+def _unreadable(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
+    """`target` exists but the agent's uid cannot read it."""
+
+    def read_bytes(self: Path) -> bytes:
+        if self == target:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return REAL_READ_BYTES(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+
+def _registration(creds: AgentCredentials) -> AgentRegistration:
+    config: dict[str, Any] = {
+        "server_url": "https://server.example",
+        "auth_key": "luxswirl_rk_shared",
+    }
+    registration = AgentRegistration(config, creds)
+    registration.hostname = "agent-host"
+    return registration
+
+
+def _agent_main_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, target: Path
+) -> None:
+    """`main()` runs the real agent with its credentials at `target`."""
+    monkeypatch.setattr(
+        core_module, "AgentCredentials", lambda: AgentCredentials(str(target))
+    )
+    monkeypatch.setitem(
+        shared_config.DEFAULT_AGENT_CONFIG, "server_url", "https://server.example"
+    )
+    monkeypatch.setitem(
+        shared_config.DEFAULT_AGENT_CONFIG,
+        "report_storage_path",
+        str(tmp_path / "reports"),
+    )
+    monkeypatch.setattr(sys, "argv", ["app.main"])
+
+
+async def test_control_unreadable_credentials_in_a_writable_dir_register_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: Server
+) -> None:
+    target = tmp_path / "agent_credentials.json"
+    target.write_bytes(b"root-owned")
+    _unreadable(monkeypatch, target)
+    creds = AgentCredentials(str(target))
+
+    assert creds.load() is False
+    assert await _registration(creds).register_with_server() is True
+    assert len(server.registered) == 1
+    assert (tmp_path / KEY_FILE).exists()
+
+
+async def test_unreadable_credentials_where_no_key_can_be_made_stop_before_registering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: Server
+) -> None:
+    target = tmp_path / "agent_credentials.json"
+    target.write_bytes(b"root-owned")
+    _unreadable(monkeypatch, target)
+    _no_new_files_in(monkeypatch, tmp_path)
+    creds = AgentCredentials(str(target))
+
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        creds.load()
+    assert server.registered == []
+
+
+async def test_a_corrupt_key_beside_credentials_with_no_agent_id_stops_the_agent(
+    tmp_path: Path, server: Server
+) -> None:
+    target = tmp_path / "agent_credentials.json"
+    target.write_text("{}")
+    (tmp_path / KEY_FILE).write_bytes(b"half-a-key")
+
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        AgentCredentials(str(target)).load()
+    assert server.registered == []
+    assert (tmp_path / KEY_FILE).read_bytes() == b"half-a-key"
+
+
+async def test_a_registration_whose_credentials_cannot_be_saved_stops_the_agent(
+    tmp_path: Path, server: Server
+) -> None:
+    """A key that goes bad between the load and the save: registration lets
+    the error through instead of reporting a failure the agent retries."""
+    creds = AgentCredentials(str(tmp_path / "agent_credentials.json"))
+    (tmp_path / KEY_FILE).write_bytes(b"half-a-key")
+
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        await _registration(creds).register_with_server()
+
+
+async def test_an_agent_that_cannot_keep_its_key_exits_1_and_registers_nobody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: Server
+) -> None:
+    """The whole agent, started three times as a restart policy would."""
+    data = tmp_path / "data"
+    data.mkdir()
+    target = data / "agent_credentials.json"
+    target.write_bytes(b"root-owned")
+    _unreadable(monkeypatch, target)
+    _no_new_files_in(monkeypatch, data)
+    _agent_main_with(monkeypatch, tmp_path, target)
+
+    results = [await agent_main.main() for _restart in range(3)]
+
+    assert (results, len(server.registered)) == ([1, 1, 1], 0)
+
+
+async def test_an_agent_whose_registration_fails_exits_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`run()` stops because it cannot continue: the exit code says so."""
+
+    def unavailable(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    http_client._server_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(unavailable)
+    )
+    _agent_main_with(
+        monkeypatch, tmp_path, tmp_path / "data" / "agent_credentials.json"
+    )
+    try:
+        assert await agent_main.main() == 1
+    finally:
+        await http_client.aclose_all()
+
+
+# --- Making the key without hard links, with a real second process ---
+
+_MAKER = """
+import errno, fcntl, os, sys, time
+from pathlib import Path
+from app.agent import install_key as ik
+def no_link(*_a):
+    raise OSError(errno.EPERM, "Operation not permitted")
+os.link = no_link
+real_flock = fcntl.flock
+def flock(fd, op):
+    real_flock(fd, op)
+    sys.stdout.write("in-create\\n"); sys.stdout.flush()
+    time.sleep(float(sys.argv[2]))
+fcntl.flock = flock
+ik.install_key(Path(sys.argv[1]))
+"""
+
+
+def _start_maker(data: Path, sleep: float) -> subprocess.Popen[str]:
+    """Another agent process making the key without hard links, paused while
+    it holds the makers' lock with its temporary key written."""
+    app_root = str(Path(app_package.__file__).resolve().parent.parent)
+    env = dict(os.environ, PYTHONPATH=app_root)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", _MAKER, str(data), str(sleep)],
+        stdout=subprocess.PIPE,
+        text=True,
+        env=env,
+        cwd=app_root,
+    )
+    assert proc.stdout is not None
+    line = proc.stdout.readline().strip()
+    proc.stdout.close()
+    assert line == "in-create"
+    return proc
+
+
+def _no_links(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_link(*_args: Any) -> None:
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_link)
+
+
+def test_control_an_uninterrupted_maker_leaves_a_whole_key(tmp_path: Path) -> None:
+    proc = _start_maker(tmp_path, 0.0)
+    assert proc.wait(timeout=30) == 0
+    assert AgentCredentials(str(tmp_path / "agent_credentials.json")).load() is False
+    assert len((tmp_path / KEY_FILE).read_bytes().strip()) == 44
+
+
+def test_a_maker_killed_mid_create_leaves_no_key_and_the_next_start_makes_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc = _start_maker(tmp_path, 30.0)
+    proc.send_signal(signal.SIGKILL)
+    proc.wait(timeout=30)
+    assert not (tmp_path / KEY_FILE).exists()
+
+    _no_links(monkeypatch)
+    assert AgentCredentials(str(tmp_path / "agent_credentials.json")).load() is False
+    Fernet((tmp_path / KEY_FILE).read_bytes())
+    assert not list(tmp_path.glob(f".{KEY_FILE}.*.tmp"))
+
+
+def test_a_process_making_the_key_while_another_does_waits_and_uses_its_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proc = _start_maker(tmp_path, 2.0)
+    _no_links(monkeypatch)
+    try:
+        key = install_key_module.install_key(tmp_path)
+    finally:
+        assert proc.wait(timeout=30) == 0
+    assert key == (tmp_path / KEY_FILE).read_bytes()
+    assert not list(tmp_path.glob(f".{KEY_FILE}.*.tmp"))
+
+
+def test_a_filesystem_without_link_support_at_all_uses_the_locked_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_syscall(*_args: Any) -> None:
+        raise OSError(errno.ENOSYS, "Function not implemented")
+
+    monkeypatch.setattr(os, "link", no_syscall)
+    key = install_key_module.install_key(tmp_path)
+    assert (tmp_path / KEY_FILE).read_bytes() == key
