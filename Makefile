@@ -48,7 +48,7 @@ PROD_FILES            := nginx/nginx.conf
 # Makefile.local (gitignored): copy Makefile.local.example -> Makefile.local and set it.
 # Contributors don't need it — lint/test and the import-linter contracts run without it.
 LUXARCH_REGISTRY ?=
-LUXARCH_VERSION := 0.386.1
+LUXARCH_VERSION := 0.386.2
 LUXARCH_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxarch:$(LUXARCH_VERSION)
 # Dependency-CVE guard (luxaudit) — same private registry as luxarch, mount-only.
 # Scans the pinned poetry.locks against the live advisory feed (see .luxaudit.toml).
@@ -282,7 +282,7 @@ override sq = $(if $(findstring $(IB_NL),$(1)),$(error REFUSING: a value a block
 override sqw = $(foreach w,$(1),$(call sq,$(w)))
 # luxarch:build-core end - DO NOT edit this marker line: the image block's runtime guard reads its range.
 
-# luxarch:image-block asset v32 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit image-block`.
+# luxarch:image-block asset v33 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit image-block`.
 # ── Images: ONE naming scheme, and the NAME declares what the image IS ──────────────────────────
 # Emitted by `luxarch --emit image-block`. Two axes, both readable from the name alone:
 #
@@ -958,11 +958,26 @@ endef
 # (check-gate v12's `make land-gate`), so `make release` runs `make check` on the commit it releases,
 # every leg, once its tag is proved to be HEAD and before anything is built, and refuses a red. The
 # check gate's record of each leg that passed on this tree makes a commit already checked cost nothing.
+# v33: a red gate is released as FLEET-RELEASE-PROCESS §0 allows: every red leg the gate's own FAILED
+# line names is in backticks in a list item under `## Known reds` in the one change_logs/<VERSION>.md
+# HEAD commits, before the key of its escalation in this repo's LuxPM project (`<PROJECT>-<n>`, the
+# project the committed .luxpm-receipt names). The check is per leg, the gate's own verdict: a rule's
+# count cannot rise on the main line (the land check refuses it), and the release still scans every
+# image it builds. Any other red refuses.
 # It runs as make itself (MAKE_COMMAND, as make sets it), on this makefile, never `$(MAKE)`: a recipe
 # line naming that runs even under `make -n`, which would release.
 override define release_check
 $(if $(filter-out default,$(origin MAKE_COMMAND)),$(error REFUSING: MAKE_COMMAND is set by the $(origin MAKE_COMMAND), so the gate make release runs first would not be make))echo "make check on v"$(call sq,$(VERSION))"'s commit before it is built (the whole gate: a red is not released)"; \
-$(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null || { echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), so nothing is built or pushed: fix the red, then release"; exit 1; }
+ib_ck_f=$$(mktemp); { ib_ck_r=0; $(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null 2>&1 || ib_ck_r=$$?; echo "$$ib_ck_r" > "$$ib_ck_f.rc"; } | tee "$$ib_ck_f"; ib_ck_rc=$$(cat "$$ib_ck_f.rc" 2>/dev/null || echo 1); \
+if [ "$$ib_ck_rc" != 0 ]; then \
+  ib_ck_kr=$$(git ls-tree -r --name-only HEAD | awk -v n="change_logs/"$(call sq,$(VERSION))".md" '$$0 == n || substr($$0, length($$0) - length(n)) == "/" n'); \
+  [ -n "$$ib_ck_kr" ] && [ "$$(printf '%s\n' "$$ib_ck_kr" | wc -l)" -eq 1 ] || { rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and HEAD commits not exactly one change_logs/"$(call sq,$(VERSION))".md to record its red legs under ## Known reds, so nothing is built or pushed: fix the red, or record each red leg with its escalation (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
+  ib_ck_pj=$$(git show HEAD:.luxpm-receipt 2>/dev/null | tr -d '\r' | sed -n 's/^project: *\([A-Z][A-Z0-9]*\) *$$/\1/p' | head -n 1); \
+  [ -n "$$ib_ck_pj" ] || { rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and no committed .luxpm-receipt names this repo's LuxPM project, so no escalation key can be read, and nothing is built or pushed: fix the red, or commit the receipt (luxpm_issue_sync_receipt)"; exit 1; }; \
+  git show "HEAD:$$ib_ck_kr" > "$$ib_ck_f.kr"; ib_ck_miss=$$(awk -v kr="$$ib_ck_f.kr" -v pj="$$ib_ck_pj" 'function flush(   x, k, p, q, e) { x = item; item = ""; k = 0; while (match(substr(x, k + 1), /[A-Z][A-Z0-9]*-[0-9]+/)) { p = k + RSTART; e = p + RLENGTH; q = substr(x, p, RLENGTH); sub(/-.*/, "", q); if (pj != "" && q == pj && (p == 1 || substr(x, p - 1, 1) !~ /[A-Za-z0-9_.\/-]/) && substr(x, e, 1) !~ /[-A-Za-z0-9_]/) break; k = p + RLENGTH - 1; p = 0 } if (!p) return; x = substr(x, 1, p - 1); while (match(x, /`[^`]+`/)) { ok[substr(x, RSTART + 1, RLENGTH - 2)] = 1; x = substr(x, RSTART + RLENGTH) } } BEGIN { s = 0; fc = ""; fl = 0; cm = 0; item = ""; while ((getline l < kr) > 0) { sub(/\r$$/, "", l); t = l; sub(/^ ? ? ?/, "", t); if (fl) { u = t; sub(/[ \t]+$$/, "", u); if (substr(u, 1, 1) == fc && u ~ /^(`+|~+)$$/ && length(u) >= fl) fl = 0; continue } if (t ~ /^(```+|~~~+)/) { match(t, /^(`+|~+)/); fc = substr(t, 1, 1); fl = RLENGTH; flush(); continue } if (cm) { if (index(l, "-->")) cm = 0; continue } if (index(l, "<!--")) { if (!index(substr(l, index(l, "<!--") + 4), "-->")) cm = 1; flush(); continue } if (t ~ /^#+([ \t]|$$)/ || t ~ /^(=+|-+|\*\*\*+|___+)[ \t]*$$/) { flush(); s = (l ~ /^## Known reds( \([^)]*\))?[ \t]*$$/); continue } if (!s) continue; if (l ~ /^[ \t]*$$/) { flush(); continue } if (l ~ /^([-*+]|[0-9]+[.)]) /) { flush(); item = l; continue } if (item != "" && l ~ /^[ \t]/) item = item " " l; else flush() } flush() } /^✗ make check FAILED:/ { f = $$0; sub(/^✗ make check FAILED:/, "", f); sub(/ \(every leg ran.*$$/, "", f) } END { if (f == "") { print "(no leg: the gate printed no FAILED line)"; exit } n = split(f, L, " "); for (i = 1; i <= n; i++) if (!(L[i] in ok)) printf "%s ", L[i] }' "$$ib_ck_f"); rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; \
+  [ -z "$$ib_ck_miss" ] || { echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and $$ib_ck_kr at HEAD does not record the red leg(s) $$ib_ck_miss under ## Known reds (each leg in backticks in a list item, before its escalation's key in this repo's LuxPM project, $$ib_ck_pj-<n>), so nothing is built or pushed: fix the red, or record it (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
+  echo "make check is red on v"$(call sq,$(VERSION))"'s commit, and every red leg is recorded under ## Known reds in $$ib_ck_kr with its escalation: going on, as FLEET-RELEASE-PROCESS §0 allows"; \
+else rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; fi
 endef
 
 # v23: and, with PUBLIC_REGISTRY set, a version already public there: a new private `:$(VERSION)` would
@@ -2507,7 +2522,7 @@ dev-agent-shell: ## Bash into the dev agent container
 
 ##@ Prod stack (compose.yml + .env.prod on the prod node; hosts in Makefile.local)
 
-# luxarch:prod-deploy asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit prod-deploy`.
+# luxarch:prod-deploy asset v9 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit prod-deploy`.
 # ── Prod: deploy a RELEASED version to the prod node over SSH, then prove it is live ──────────────
 # Emitted by `luxarch --emit prod-deploy`; paste below the image block (it uses VERSION, RELEASE_IMAGE,
 # sq and pin_env_tag from there). `prod-sync` and `prod-deploy` are the fleet's target names
@@ -2758,12 +2773,24 @@ endef
 
 # v8: the whole gate, on this checkout, before anything is sent; not again on the release tag's own
 # commit when the images were built from it (prod_revision_line sets pv_match).
+# v9: a red gate deploys as FLEET-RELEASE-PROCESS §0 allows, as image block v33 releases one: every
+# red leg is recorded under `## Known reds` in the committed change_logs/<VERSION>.md, before the key
+# of its escalation in this repo's LuxPM project.
 define prod_check_line
 $(if $(filter-out default,$(origin MAKE_COMMAND)),$(error REFUSING: MAKE_COMMAND is set by the $(origin MAKE_COMMAND), so the gate prod-deploy runs first would not be make))pv_tag=$$(git rev-parse -q --verify "refs/tags/v"$(call sq,$(VERSION))"^{commit}" 2>/dev/null) || pv_tag=; \
 pv_ib=$$(sed -n 's/^# luxarch:image-block asset v\([0-9][0-9]*\) .*/\1/p' $(call sqw,$(MAKEFILE_LIST)) 2>/dev/null | head -n 1); case "$$pv_ib" in ''|*[!0-9]*) pv_ib=0 ;; esac; \
 if [ -n "$$pv_match" ] && [ -n "$$pv_tag" ] && [ "$$pv_tag" = "$$pv_head" ] && [ "$$pv_ib" -ge 32 ]; then echo "make check not run again: HEAD is the release tag v"$(call sq,$(VERSION))" and the image was built from it (make release ran make check on this commit)"; \
 else echo "make check on this checkout before the deploy (the whole gate: a red is not deployed)"; \
-$(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null || { echo "REFUSING: make check is red on this checkout (its legs above), so nothing is deployed: fix the red, then deploy"; exit 1; }; fi
+pv_ck_f=$$(mktemp); { pv_ck_r=0; $(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null 2>&1 || pv_ck_r=$$?; echo "$$pv_ck_r" > "$$pv_ck_f.rc"; } | tee "$$pv_ck_f"; pv_ck_rc=$$(cat "$$pv_ck_f.rc" 2>/dev/null || echo 1); \
+if [ "$$pv_ck_rc" != 0 ]; then \
+  pv_ck_kr=$$(git ls-tree -r --name-only HEAD | awk -v n="change_logs/"$(call sq,$(VERSION))".md" '$$0 == n || substr($$0, length($$0) - length(n)) == "/" n'); \
+  [ -n "$$pv_ck_kr" ] && [ "$$(printf '%s\n' "$$pv_ck_kr" | wc -l)" -eq 1 ] || { rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; echo "REFUSING: make check is red on this checkout (its legs above), and HEAD commits not exactly one change_logs/"$(call sq,$(VERSION))".md to record its red legs under ## Known reds, so nothing is deployed: fix the red, or record each red leg with its escalation (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
+  pv_ck_pj=$$(git show HEAD:.luxpm-receipt 2>/dev/null | tr -d '\r' | sed -n 's/^project: *\([A-Z][A-Z0-9]*\) *$$/\1/p' | head -n 1); \
+  [ -n "$$pv_ck_pj" ] || { rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; echo "REFUSING: make check is red on this checkout (its legs above), and no committed .luxpm-receipt names this repo's LuxPM project, so no escalation key can be read, and nothing is deployed: fix the red, or commit the receipt (luxpm_issue_sync_receipt)"; exit 1; }; \
+  git show "HEAD:$$pv_ck_kr" > "$$pv_ck_f.kr"; pv_ck_miss=$$(awk -v kr="$$pv_ck_f.kr" -v pj="$$pv_ck_pj" 'function flush(   x, k, p, q, e) { x = item; item = ""; k = 0; while (match(substr(x, k + 1), /[A-Z][A-Z0-9]*-[0-9]+/)) { p = k + RSTART; e = p + RLENGTH; q = substr(x, p, RLENGTH); sub(/-.*/, "", q); if (pj != "" && q == pj && (p == 1 || substr(x, p - 1, 1) !~ /[A-Za-z0-9_.\/-]/) && substr(x, e, 1) !~ /[-A-Za-z0-9_]/) break; k = p + RLENGTH - 1; p = 0 } if (!p) return; x = substr(x, 1, p - 1); while (match(x, /`[^`]+`/)) { ok[substr(x, RSTART + 1, RLENGTH - 2)] = 1; x = substr(x, RSTART + RLENGTH) } } BEGIN { s = 0; fc = ""; fl = 0; cm = 0; item = ""; while ((getline l < kr) > 0) { sub(/\r$$/, "", l); t = l; sub(/^ ? ? ?/, "", t); if (fl) { u = t; sub(/[ \t]+$$/, "", u); if (substr(u, 1, 1) == fc && u ~ /^(`+|~+)$$/ && length(u) >= fl) fl = 0; continue } if (t ~ /^(```+|~~~+)/) { match(t, /^(`+|~+)/); fc = substr(t, 1, 1); fl = RLENGTH; flush(); continue } if (cm) { if (index(l, "-->")) cm = 0; continue } if (index(l, "<!--")) { if (!index(substr(l, index(l, "<!--") + 4), "-->")) cm = 1; flush(); continue } if (t ~ /^#+([ \t]|$$)/ || t ~ /^(=+|-+|\*\*\*+|___+)[ \t]*$$/) { flush(); s = (l ~ /^## Known reds( \([^)]*\))?[ \t]*$$/); continue } if (!s) continue; if (l ~ /^[ \t]*$$/) { flush(); continue } if (l ~ /^([-*+]|[0-9]+[.)]) /) { flush(); item = l; continue } if (item != "" && l ~ /^[ \t]/) item = item " " l; else flush() } flush() } /^✗ make check FAILED:/ { f = $$0; sub(/^✗ make check FAILED:/, "", f); sub(/ \(every leg ran.*$$/, "", f) } END { if (f == "") { print "(no leg: the gate printed no FAILED line)"; exit } n = split(f, L, " "); for (i = 1; i <= n; i++) if (!(L[i] in ok)) printf "%s ", L[i] }' "$$pv_ck_f"); rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; \
+  [ -z "$$pv_ck_miss" ] || { echo "REFUSING: make check is red on this checkout (its legs above), and $$pv_ck_kr at HEAD does not record the red leg(s) $$pv_ck_miss under ## Known reds (each leg in backticks in a list item, before its escalation's key in this repo's LuxPM project, $$pv_ck_pj-<n>), so nothing is deployed: fix the red, or record it (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
+  echo "make check is red on this checkout, and every red leg is recorded under ## Known reds in $$pv_ck_kr with its escalation: going on, as FLEET-RELEASE-PROCESS §0 allows"; \
+else rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; fi; fi
 endef
 
 # v8: the image deployed is the commit `make check` judged: each image of :$(VERSION) (each platform's,

@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.386.1",
+  "guard_version": "0.386.2",
   "repo": "/repo",
   "targets": [
     {
@@ -3010,25 +3010,25 @@
       },
       {
         "rule": "repo.luxpm_receipt_current",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.211.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "re-issue it and commit the text VERBATIM: `luxpm_issue_sync_receipt` for this project, written to `.luxpm-receipt`. Editing any byte invalidates the signature, which is the point \u2014 the counts are the TRACKER's statement, not the repo's. If it names a different repository_url it was copied from a sibling and attests nothing about this one.",
+        "fix": "",
         "example": ""
       },
       {
         "rule": "repo.luxpm_backlog_triaged",
-        "status": "INERT",
+        "status": "PASS",
         "since": "0.252.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
-        "inert": true,
-        "inert_reason": "`.luxpm-receipt` is stale or undated (issued 2026-11-21T01:02:50+00:00) \u2014 the backlog counts are only trusted from a verified receipt (`repo.luxpm_receipt_current` says what to fix). NOT a clearance",
+        "inert": false,
+        "inert_reason": "",
         "fix": "",
         "example": ""
       },
@@ -3706,20 +3706,20 @@
       }
     ],
     "summary": {
-      "PASS": 80,
-      "FAIL": 2,
+      "PASS": 82,
+      "FAIL": 1,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 4
+      "INERT": 3
     }
   },
   "summary": {
-    "PASS": 267,
-    "FAIL": 4,
+    "PASS": 269,
+    "FAIL": 3,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 35
+    "INERT": 34
   },
-  "commit": "a0e097c27cadf760e6ca7c861a04e813d27d652b",
-  "generated_at": "2026-12-09T03:55:23Z"
+  "commit": "573aaee3e0030a77b7418e86884ba12f10e00256",
+  "generated_at": "2026-12-09T05:37:09Z"
 }
