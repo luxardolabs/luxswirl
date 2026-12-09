@@ -27,8 +27,5 @@ class MaintenanceJobResponse(BaseModel):
     target_id: UUID | None = None
     status: MaintenanceJobStatus
     owner_id: UUID | None = None
-    # Whether the job also stands for another user's request (`enqueue` handed
-    # it to a second requester): then only an admin cancels it.
-    shared: bool = False
     progress: dict[str, Any] | None = None
     error: str | None = None

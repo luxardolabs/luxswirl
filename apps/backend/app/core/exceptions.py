@@ -143,23 +143,6 @@ class MaintenanceJobStartedException(LuxSwirlException):
         )
 
 
-class MaintenanceJobSharedException(LuxSwirlException):
-    """Raised when a queued maintenance job also stands for another user's request.
-
-    Its owner cancelling it would withdraw that request too, so only an
-    admin's request cancels it.
-    """
-
-    status_code = 409
-    error_code = "JOB_SHARED"
-
-    def __init__(self, job_id: object):
-        super().__init__(
-            message=("This job also carries another request; an admin can cancel it"),
-            details={"job_id": str(job_id)},
-        )
-
-
 class UserNotFoundException(NotFoundException):
     """Raised when no user has the id."""
 
@@ -181,6 +164,38 @@ class DuplicateResourceException(LuxSwirlException):
 
     status_code = 409
     error_code = "DUPLICATE_RESOURCE"
+
+
+class MaintenanceJobQueuedException(DuplicateResourceException):
+    """Raised when another user's job for the same target is queued or running.
+
+    A request never rides on another user's job (its owner could cancel it),
+    so it is refused, naming the job, until that job ends.
+    """
+
+    error_code = "JOB_QUEUED"
+
+    def __init__(self, description: str, job_id: object):
+        article = "An" if description[:1].lower() in "aeiou" else "A"
+        super().__init__(
+            message=(
+                f"{article} {description} of this target is already queued "
+                f"(job {job_id})"
+            ),
+            details={"job_id": str(job_id)},
+        )
+
+
+class MaintenanceTargetBusyException(DuplicateResourceException):
+    """Raised when jobs for a target keep starting and ending as a request is
+    queued, so it is neither queued nor answered with a job of its own."""
+
+    error_code = "TARGET_BUSY"
+
+    def __init__(self) -> None:
+        super().__init__(
+            message="This target is busy with another job; try again",
+        )
 
 
 class CheckBusyException(LuxSwirlException):

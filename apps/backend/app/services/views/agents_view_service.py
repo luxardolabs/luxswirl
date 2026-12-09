@@ -318,8 +318,9 @@ class AgentsViewService:
             AgentNotFoundException: no such agent, so no job is queued.
             ValidationException: `confirm_name` is not the agent's name as the
                 confirmation shows it.
-            DuplicateResourceException: a delete of this agent queued by a
-                user of another role is still in flight.
+            DuplicateResourceException: a delete of this agent is still in
+                flight, queued by another user (`MaintenanceJobQueuedException`)
+                or by this one with other rights.
         """
         agent = await AgentCoreService.get_agent(db, agent_id)
         expected = AgentsViewService._delete_confirm_name(

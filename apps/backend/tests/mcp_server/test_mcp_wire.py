@@ -726,7 +726,17 @@ async def test_cancel_maintenance_job_calls_are_audited_refused_and_done(
     db.add_all([owner, other])
     await db.flush()
     owner_id, other_id = owner.id, other.id
-    job_id = await _job_owned_by_user(db, owner_id)
+    job = MaintenanceJob(
+        id=uuid4(),
+        kind=MaintenanceJobKind.BULK_CHECK_DELETE,
+        target_id=uuid4(),
+        params={"check_ids": []},
+        status=MaintenanceJobStatus.QUEUED,
+        owner_id=owner_id,
+    )
+    db.add(job)
+    await db.flush()
+    job_id = job.id
     _, owner_token = await ApiTokenCoreService.create_token(
         db, owner_id, ApiTokenCreate(name="o", scopes=["*"])
     )
@@ -753,17 +763,3 @@ async def test_cancel_maintenance_job_calls_are_audited_refused_and_done(
     assert by_user[owner_id].success is True
     assert str(job_id) in json.dumps(by_user[owner_id].arguments)
     assert not await _queued(db, job_id)
-
-
-async def _job_owned_by_user(db: AsyncSession, owner_id: UUID) -> UUID:
-    job = MaintenanceJob(
-        id=uuid4(),
-        kind=MaintenanceJobKind.BULK_CHECK_DELETE,
-        target_id=uuid4(),
-        params={"check_ids": []},
-        status=MaintenanceJobStatus.QUEUED,
-        owner_id=owner_id,
-    )
-    db.add(job)
-    await db.flush()
-    return job.id

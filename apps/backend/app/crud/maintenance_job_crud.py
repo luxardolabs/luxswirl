@@ -17,17 +17,11 @@ from app.models.maintenance_job_model import MaintenanceJob
 class MaintenanceJobCRUD:
     @staticmethod
     async def get_by_id(db: AsyncSession, job_id: UUID) -> MaintenanceJob | None:
-        """The job without its params, so its status reads under any key.
-
-        Read as stored (`populate_existing`): a status a write in this session
-        refused, or another transaction changed, is never answered from the
-        session's earlier copy.
-        """
+        """The job without its params, so its status reads under any key."""
         result = await db.execute(
             select(MaintenanceJob)
             .options(defer(MaintenanceJob.params))
             .where(MaintenanceJob.id == job_id)
-            .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()
 
@@ -129,33 +123,8 @@ class MaintenanceJobCRUD:
         )
 
     @staticmethod
-    async def mark_shared(db: AsyncSession, job_id: UUID) -> bool:
-        """Mark the in-flight job as handed to another request; whether it was.
-
-        False when the job is no longer queued or running (it ended, or was
-        cancelled, since it was read), so the caller queues a job of its own.
-        A cancel by the owner alone (`cancel_queued(..., owner_alone=True)`)
-        matches only an unshared row, so the two never both win.
-        """
-        marked = await db.scalar(
-            update(MaintenanceJob)
-            .where(
-                MaintenanceJob.id == job_id,
-                MaintenanceJob.status.in_(
-                    [
-                        MaintenanceJobStatus.QUEUED.value,
-                        MaintenanceJobStatus.RUNNING.value,
-                    ]
-                ),
-            )
-            .values(shared=True)
-            .returning(MaintenanceJob.id)
-        )
-        return marked is not None
-
-    @staticmethod
     async def cancel_queued(
-        db: AsyncSession, job_id: UUID, error: str, *, owner_alone: bool
+        db: AsyncSession, job_id: UUID, error: str
     ) -> MaintenanceJob | None:
         """Fail the job with `error` if it is still queued: the row, else None.
 
@@ -163,19 +132,14 @@ class MaintenanceJobCRUD:
         row (`claim_next`'s FOR UPDATE) makes it wait, and once the claim commits
         the row reads running and is left alone; a cancel holding the row makes
         the claim skip it, and once the cancel commits it is never queued again.
-        So the cancel and the claim never both win. With `owner_alone` (an
-        owner's cancel, no admin's) it matches only a job no other request was
-        handed (`shared` false), atomically against `mark_shared`.
+        So the cancel and the claim never both win.
         """
-        conditions = [
-            MaintenanceJob.id == job_id,
-            MaintenanceJob.status == MaintenanceJobStatus.QUEUED.value,
-        ]
-        if owner_alone:
-            conditions.append(MaintenanceJob.shared.is_(False))
         return await db.scalar(
             update(MaintenanceJob)
-            .where(*conditions)
+            .where(
+                MaintenanceJob.id == job_id,
+                MaintenanceJob.status == MaintenanceJobStatus.QUEUED.value,
+            )
             .values(
                 status=MaintenanceJobStatus.FAILED.value,
                 error=error,

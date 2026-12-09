@@ -15,14 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.credential_mask import mask_credentials
 from app.core.exceptions import (
     AuthorizationException,
-    DatabaseException,
     DuplicateResourceException,
-    MaintenanceJobSharedException,
+    MaintenanceJobQueuedException,
     MaintenanceJobStartedException,
+    MaintenanceTargetBusyException,
     NotFoundException,
 )
 from app.crud.maintenance_job_crud import MaintenanceJobCRUD
-from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus
+from app.models.enum_model import MaintenanceJobKind
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.user_core_service import UserCoreService
@@ -39,8 +39,17 @@ ACTOR_IS_ADMIN = "actor_is_admin"
 # job ran, so API v1's statuses (queued, running, done, failed) hold it.
 CANCELLED_ERROR = "Cancelled before it ran"
 
-# How often `enqueue` tries again when the job in flight ends as it is read.
-_ENQUEUE_ATTEMPTS = 3
+# How a refusal names each kind of job ("A status page delete of this target is
+# already queued").
+_KIND_DESCRIPTIONS: dict[str, str] = {
+    MaintenanceJobKind.AGENT_DELETE: "agent delete",
+    MaintenanceJobKind.STATUS_PAGE_DELETE: "status page delete",
+    MaintenanceJobKind.BULK_CHECK_DELETE: "bulk delete",
+    MaintenanceJobKind.BULK_CHECK_TOGGLE: "bulk enable or disable",
+    MaintenanceJobKind.BULK_CHECK_MODIFY: "bulk change",
+    MaintenanceJobKind.BULK_CHECK_IMPORT: "check import",
+    MaintenanceJobKind.BULK_CHECK_CREATE: "bulk create",
+}
 
 # Where a SQLAlchemy error's text starts its statement and parameters.
 _SQL_DETAIL = re.compile(r"\[SQL: |\[parameters: ")
@@ -64,12 +73,16 @@ class MaintenanceJobCoreService:
         owner_id: UUID | None = None,
         actor_is_admin: bool | None = None,
     ) -> MaintenanceJobResponse:
-        """Insert an intent row, idempotently.
+        """Insert an intent row, idempotently for its owner.
 
         The partial unique index ``(kind, target_id) WHERE status IN (queued,
         running)`` lets the INSERT use ON CONFLICT DO NOTHING, so a double-click
         or a race both collapse to the single inflight row — the DB enforces it,
-        no catch and no rollback here.
+        no catch and no rollback here. That row is answered only to its own
+        owner: a request never rides on another user's job, whose owner could
+        cancel it, so another user's request is refused, naming the job, until
+        it ends. When the in-flight job ends between the conflict and its read,
+        the insert is tried once more.
 
         `actor_is_admin`, for a job that may reach a synthetic check, is whether
         the request could act on one (an admin by the web; an admin's token
@@ -78,6 +91,10 @@ class MaintenanceJobCoreService:
         only when it is set (see `maintenance_handlers/_job_owner.py`).
 
         Raises:
+            MaintenanceJobQueuedException: another user's job for the same
+                target is queued or running.
+            MaintenanceTargetBusyException: jobs for the target kept starting
+                and ending as this one was queued; nothing was queued.
             DuplicateResourceException: an inflight job for the same target was
                 queued with a different `actor_is_admin`; two requests that may
                 do different things are never one job.
@@ -86,10 +103,8 @@ class MaintenanceJobCoreService:
         if actor_is_admin is not None:
             params = {**(params or {}), ACTOR_IS_ADMIN: actor_is_admin}
 
-        # An in-flight job can end (run, or be cancelled) between the insert's
-        # conflict and the read or mark that follow; the request then queues a
-        # job of its own on the next attempt.
-        for _ in range(_ENQUEUE_ATTEMPTS):
+        existing = None
+        for _ in range(2):
             job = await MaintenanceJobCRUD.insert(
                 db,
                 kind=kind_value,
@@ -115,37 +130,31 @@ class MaintenanceJobCoreService:
             existing = await MaintenanceJobCRUD.get_inflight_for_target(
                 db, kind_value, target_id
             )
-            if existing is None:
-                continue
-            if actor_is_admin is not None:
-                queued = await MaintenanceJobCRUD.get_params(db, existing.id) or {}
-                if queued.get(ACTOR_IS_ADMIN) is not actor_is_admin:
-                    raise DuplicateResourceException(
-                        "This is already queued by a request with other rights "
-                        "over synthetic checks; try again once that job has finished"
-                    )
-            if existing.owner_id != owner_id:
-                # The job now stands for this request too: its owner may no
-                # longer withdraw it alone (`cancel`).
-                if not await MaintenanceJobCRUD.mark_shared(db, existing.id):
-                    continue
-                existing = await MaintenanceJobCRUD.get_by_id(db, existing.id)
-                if existing is None:
-                    continue
-            logger.info(
-                "Maintenance job already inflight — returning existing",
-                extra={
-                    "job_id": str(existing.id),
-                    "kind": kind_value,
-                    "target_id": str(target_id),
-                    "shared": existing.shared,
-                },
+            if existing is not None:
+                break
+        if existing is None:
+            raise MaintenanceTargetBusyException()
+        if existing.owner_id != owner_id:
+            raise MaintenanceJobQueuedException(
+                _KIND_DESCRIPTIONS.get(kind_value, "job"),
+                existing.id,
             )
-            return MaintenanceJobResponse.model_validate(existing)
-        raise DatabaseException(
-            f"Could not queue {kind_value} for {target_id}: the job in flight "
-            "kept ending as it was read"
+        if actor_is_admin is not None:
+            queued = await MaintenanceJobCRUD.get_params(db, existing.id) or {}
+            if queued.get(ACTOR_IS_ADMIN) is not actor_is_admin:
+                raise DuplicateResourceException(
+                    "This is already queued by a request with other rights over "
+                    "synthetic checks; try again once that job has finished"
+                )
+        logger.info(
+            "Maintenance job already inflight — returning existing",
+            extra={
+                "job_id": str(existing.id),
+                "kind": kind_value,
+                "target_id": str(target_id),
+            },
         )
+        return MaintenanceJobResponse.model_validate(existing)
 
     @staticmethod
     async def cancel(
@@ -165,43 +174,27 @@ class MaintenanceJobCoreService:
         user who is still an active admin. An admin's "Read and write" token is
         refused another user's job, as an editor is.
 
-        A job `enqueue` handed to a second requester (`shared`) stands for both
-        requests, so no one but an admin's request cancels it: its owner, or the
-        other requester, is answered `MaintenanceJobSharedException`. The
-        owner's cancel matches only an unshared row, atomically against
-        `MaintenanceJobCRUD.mark_shared`.
-
         Raises:
             NotFoundException: There is no such job.
             AuthorizationException: The actor is neither the job's owner (an
                 active editor or admin) nor an active admin whose request may
                 act as one (`actor_is_admin`).
-            MaintenanceJobSharedException: The job also stands for another
-                user's request, and this is no admin's request.
             MaintenanceJobStartedException: The job is running or finished.
         """
         job = await MaintenanceJobCRUD.get_by_id(db, job_id)
         if job is None:
             raise NotFoundException(f"Maintenance job {job_id} not found")
-        as_admin = actor_is_admin and await UserCoreService.is_active_admin(
-            db, actor_id
+        may_cancel = (
+            await UserCoreService.is_active_editor(db, actor_id)
+            if job.owner_id == actor_id
+            else actor_is_admin and await UserCoreService.is_active_admin(db, actor_id)
         )
-        if not as_admin and not (
-            (job.owner_id == actor_id or job.shared)
-            and await UserCoreService.is_active_editor(db, actor_id)
-        ):
+        if not may_cancel:
             raise AuthorizationException(
                 "Only the job's owner or an admin can cancel it"
             )
-        cancelled = await MaintenanceJobCRUD.cancel_queued(
-            db, job_id, CANCELLED_ERROR, owner_alone=not as_admin
-        )
+        cancelled = await MaintenanceJobCRUD.cancel_queued(db, job_id, CANCELLED_ERROR)
         if cancelled is None:
-            current = await MaintenanceJobCRUD.get_by_id(db, job_id)
-            if current is None:
-                raise NotFoundException(f"Maintenance job {job_id} not found")
-            if current.status == MaintenanceJobStatus.QUEUED and current.shared:
-                raise MaintenanceJobSharedException(job_id)
             raise MaintenanceJobStartedException(job_id)
         logger.info(
             "Maintenance job cancelled",
