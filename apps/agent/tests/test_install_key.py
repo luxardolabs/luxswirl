@@ -13,6 +13,7 @@ never replaced, since that would orphan everything encrypted under it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import errno
 import hashlib
@@ -47,6 +48,8 @@ from cryptography.fernet import Fernet, InvalidToken
 pytestmark = pytest.mark.unit
 
 KEY_FILE = "agent_encryption.key"
+LOCK_FILE = f".{KEY_FILE}.lock"
+TEMP_GLOB = f".{KEY_FILE}.*.tmp"
 CREDENTIALS_SALT = b"luxswirl-agent-credentials-v1"
 CACHE_SALT = b"luxswirl-checks-cache-v1"
 REAL_MKSTEMP = tempfile.mkstemp
@@ -77,6 +80,12 @@ def _legacy_key(salt: bytes) -> bytes:
     return base64.urlsafe_b64encode(
         hashlib.pbkdf2_hmac("sha256", material, salt, 100000)
     )
+
+
+def _no_key_left(directory: Path) -> bool:
+    """No key and no temporary key in `directory` (the makers' lock file may
+    stay: it holds nothing)."""
+    return not (directory / KEY_FILE).exists() and not list(directory.glob(TEMP_GLOB))
 
 
 def _install(root: Path) -> tuple[AgentCredentials, CheckManager]:
@@ -170,7 +179,7 @@ def test_the_key_file_is_owner_only(tmp_path: Path) -> None:
     key_file = credentials.credentials_file.parent / KEY_FILE
     assert key_file.exists()
     assert key_file.stat().st_mode & 0o777 == 0o600
-    assert not list(key_file.parent.glob(f".{KEY_FILE}*"))
+    assert not list(key_file.parent.glob(TEMP_GLOB))
 
 
 def test_a_corrupt_key_file_stops_the_agent_and_is_never_replaced(
@@ -243,36 +252,6 @@ def test_disabled_encryption_still_writes_plaintext_credentials(
     assert reloaded.api_key == "luxswirl_ak_plain"
 
 
-def test_a_key_another_process_made_first_is_kept_and_used(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    theirs = Fernet.generate_key()
-    real_link = os.link
-
-    def made_meanwhile(src: Any, dst: Any) -> None:
-        Path(dst).write_bytes(theirs)
-        real_link(src, dst)
-
-    monkeypatch.setattr(os, "link", made_meanwhile)
-    assert install_key_module.install_key(tmp_path) == theirs
-    assert (tmp_path / KEY_FILE).read_bytes() == theirs
-    assert [p.name for p in tmp_path.iterdir()] == [KEY_FILE]
-
-
-def test_a_filesystem_without_hard_links_gets_the_key_by_a_locked_rename(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def no_links(*_args: Any) -> None:
-        raise OSError(errno.EPERM, "Operation not permitted")
-
-    monkeypatch.setattr(os, "link", no_links)
-    key = install_key_module.install_key(tmp_path)
-
-    assert (tmp_path / KEY_FILE).read_bytes() == key
-    assert (tmp_path / KEY_FILE).stat().st_mode & 0o777 == 0o600
-    assert sorted(p.name for p in tmp_path.iterdir()) == [f".{KEY_FILE}.lock", KEY_FILE]
-
-
 async def test_the_agent_exits_naming_the_key_file_it_cannot_use(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -308,7 +287,7 @@ def test_a_key_that_cannot_be_written_stops_the_agent_and_leaves_nothing(
     monkeypatch.setattr(os, "fsync", full_disk)
     with pytest.raises(RuntimeError, match="No space"):
         install_key_module.install_key(tmp_path)
-    assert list(tmp_path.iterdir()) == []
+    assert _no_key_left(tmp_path)
 
 
 def test_a_data_directory_that_refuses_the_key_stops_the_agent(
@@ -317,22 +296,10 @@ def test_a_data_directory_that_refuses_the_key_stops_the_agent(
     def read_only(*_args: Any) -> None:
         raise OSError(errno.EROFS, "Read-only file system")
 
-    monkeypatch.setattr(os, "link", read_only)
+    monkeypatch.setattr(os, "rename", read_only)
     with pytest.raises(RuntimeError, match="Read-only"):
         install_key_module.install_key(tmp_path)
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_a_key_that_vanishes_while_made_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def taken_then_gone(*_args: Any) -> None:
-        raise FileExistsError(errno.EEXIST, "File exists")
-
-    monkeypatch.setattr(os, "link", taken_then_gone)
-    with pytest.raises(RuntimeError, match=KEY_FILE):
-        install_key_module.install_key(tmp_path)
-    assert list(tmp_path.iterdir()) == []
+    assert _no_key_left(tmp_path)
 
 
 def test_the_legacy_key_without_a_machine_id_is_hostname_and_salt(
@@ -378,7 +345,7 @@ def test_a_data_directory_that_takes_no_new_file_stops_the_agent(
         AgentCredentials(str(target)).load()
     with pytest.raises(RuntimeError, match=KEY_FILE):
         AgentCredentials(str(target)).save(uuid4(), recovery_secret="luxswirl_rs_x")
-    assert list(tmp_path.iterdir()) == []
+    assert _no_key_left(tmp_path)
 
 
 def test_a_legacy_file_in_a_directory_that_takes_no_new_file_stops_the_agent(
@@ -449,60 +416,6 @@ def test_an_upgraded_install_whose_hostname_changed_is_told_so(
     assert str(refused.value).startswith(f"No key file at {tmp_path / KEY_FILE}")
     assert "Restore that key file" not in str(refused.value)
     assert not (tmp_path / KEY_FILE).exists()
-
-
-def _race(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
-    """Process B finds no key; before it makes one, process A makes its own."""
-    keys: list[bytes] = []
-    ran_other = False
-
-    def mkstemp(*args: Any, **kwargs: Any) -> tuple[int, str]:
-        nonlocal ran_other
-        if not ran_other:
-            ran_other = True
-            keys.append(install_key_module.install_key(tmp_path))  # process A
-        return REAL_MKSTEMP(*args, **kwargs)
-
-    monkeypatch.setattr(tempfile, "mkstemp", mkstemp)
-    keys.append(install_key_module.install_key(tmp_path))  # process B
-    return keys
-
-
-def test_control_two_processes_making_the_key_share_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    keys = _race(tmp_path, monkeypatch)
-    on_disk = (tmp_path / KEY_FILE).read_bytes()
-    assert keys == [on_disk, on_disk]
-
-
-def test_without_hard_links_a_key_another_process_made_is_never_replaced(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def no_link(*_args: Any) -> None:
-        raise OSError(errno.EPERM, "Operation not permitted")
-
-    monkeypatch.setattr(os, "link", no_link)
-    keys = _race(tmp_path, monkeypatch)
-    on_disk = (tmp_path / KEY_FILE).read_bytes()
-    assert keys == [on_disk, on_disk]
-    assert sorted(p.name for p in tmp_path.iterdir()) == [f".{KEY_FILE}.lock", KEY_FILE]
-
-
-def test_without_hard_links_a_failed_write_leaves_no_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def full_disk(*_args: Any) -> None:
-        raise OSError(errno.ENOSPC, "No space left on device")
-
-    def no_link(*_args: Any) -> None:
-        raise OSError(errno.EPERM, "Operation not permitted")
-
-    monkeypatch.setattr(os, "link", no_link)
-    monkeypatch.setattr(os, "fsync", full_disk)
-    with pytest.raises(RuntimeError, match="No space"):
-        install_key_module.install_key(tmp_path)
-    assert list(tmp_path.iterdir()) == []
 
 
 # --- A credentials file load() cannot use, beside a key the agent cannot keep ---
@@ -673,91 +586,197 @@ async def test_an_agent_whose_registration_fails_exits_1(
         await http_client.aclose_all()
 
 
-# --- Making the key without hard links, with a real second process ---
+# --- Making the key: one path on every filesystem, with real second processes ---
 
+# Another agent process making the key, paused (or killed) with its temporary
+# key written and flushed, just before it renames it into place.
 _MAKER = """
-import errno, fcntl, os, sys, time
+import os, sys, time
 from pathlib import Path
 from app.agent import install_key as ik
-def no_link(*_a):
-    raise OSError(errno.EPERM, "Operation not permitted")
-os.link = no_link
-real_flock = fcntl.flock
-def flock(fd, op):
-    real_flock(fd, op)
-    sys.stdout.write("in-create\\n"); sys.stdout.flush()
+real_rename = os.rename
+def paused_rename(src, dst, *a, **k):
+    sys.stdout.write("before-rename\\n"); sys.stdout.flush()
     time.sleep(float(sys.argv[2]))
-fcntl.flock = flock
-ik.install_key(Path(sys.argv[1]))
+    return real_rename(src, dst, *a, **k)
+os.rename = paused_rename
+try:
+    key = ik.install_key(Path(sys.argv[1]))
+except ik.EncryptionKeyError as exc:
+    sys.stderr.write(f"EncryptionKeyError: {exc}\\n")
+    sys.exit(3)
+sys.stdout.write(key.decode() + "\\n")
 """
 
 
 def _start_maker(data: Path, sleep: float) -> subprocess.Popen[str]:
-    """Another agent process making the key without hard links, paused while
-    it holds the makers' lock with its temporary key written."""
+    """Start a maker and return once its temporary key is written."""
     app_root = str(Path(app_package.__file__).resolve().parent.parent)
-    env = dict(os.environ, PYTHONPATH=app_root)
     proc = subprocess.Popen(
         [sys.executable, "-c", _MAKER, str(data), str(sleep)],
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        env=env,
+        env=dict(os.environ, PYTHONPATH=app_root),
         cwd=app_root,
     )
     assert proc.stdout is not None
-    line = proc.stdout.readline().strip()
-    proc.stdout.close()
-    assert line == "in-create"
+    assert proc.stdout.readline().strip() == "before-rename"
     return proc
-
-
-def _no_links(monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_link(*_args: Any) -> None:
-        raise OSError(errno.EPERM, "Operation not permitted")
-
-    monkeypatch.setattr(os, "link", no_link)
 
 
 def test_control_an_uninterrupted_maker_leaves_a_whole_key(tmp_path: Path) -> None:
     proc = _start_maker(tmp_path, 0.0)
-    assert proc.wait(timeout=30) == 0
-    assert AgentCredentials(str(tmp_path / "agent_credentials.json")).load() is False
-    assert len((tmp_path / KEY_FILE).read_bytes().strip()) == 44
+    out, err = proc.communicate(timeout=30)
+    assert proc.returncode == 0, err
+    assert out.strip().encode() == (tmp_path / KEY_FILE).read_bytes()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [LOCK_FILE, KEY_FILE]
 
 
-def test_a_maker_killed_mid_create_leaves_no_key_and_the_next_start_makes_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_control_a_start_after_the_key_is_placed_uses_it(tmp_path: Path) -> None:
+    key = install_key_module.install_key(tmp_path)
+    assert install_key_module.install_key(tmp_path) == key
+
+
+def test_the_key_is_placed_owner_only_beside_only_its_lock(tmp_path: Path) -> None:
+    key = install_key_module.install_key(tmp_path)
+
+    assert (tmp_path / KEY_FILE).read_bytes() == key
+    assert (tmp_path / KEY_FILE).stat().st_mode & 0o777 == 0o600
+    assert sorted(p.name for p in tmp_path.iterdir()) == [LOCK_FILE, KEY_FILE]
+
+
+def test_concurrent_makers_share_one_key_and_none_is_stopped(tmp_path: Path) -> None:
+    """A maker with its temporary key written holds the lock: another waits,
+    then uses its key; no cleanup removes the first one's live temporary file."""
+    proc = _start_maker(tmp_path, 2.0)
+    key = install_key_module.install_key(tmp_path)  # waits on the lock
+    out, err = proc.communicate(timeout=30)
+
+    assert proc.returncode == 0, f"the first maker stopped: {err.strip()}"
+    assert out.strip().encode() == key == (tmp_path / KEY_FILE).read_bytes()
+    assert not list(tmp_path.glob(TEMP_GLOB))
+
+
+def test_a_maker_killed_mid_create_leaves_no_partial_key_and_the_next_start_cleans_up(
+    tmp_path: Path,
 ) -> None:
     proc = _start_maker(tmp_path, 30.0)
     proc.send_signal(signal.SIGKILL)
-    proc.wait(timeout=30)
+    proc.communicate(timeout=30)
     assert not (tmp_path / KEY_FILE).exists()
+    leftover = list(tmp_path.glob(TEMP_GLOB))
+    assert len(leftover) == 1
 
-    _no_links(monkeypatch)
     assert AgentCredentials(str(tmp_path / "agent_credentials.json")).load() is False
     Fernet((tmp_path / KEY_FILE).read_bytes())
-    assert not list(tmp_path.glob(f".{KEY_FILE}.*.tmp"))
+    assert not list(tmp_path.glob(TEMP_GLOB))
 
 
-def test_a_process_making_the_key_while_another_does_waits_and_uses_its_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_crashed_makers_temp_is_removed_by_the_next_start_when_a_key_exists(
+    tmp_path: Path,
 ) -> None:
-    proc = _start_maker(tmp_path, 2.0)
-    _no_links(monkeypatch)
-    try:
-        key = install_key_module.install_key(tmp_path)
-    finally:
-        assert proc.wait(timeout=30) == 0
-    assert key == (tmp_path / KEY_FILE).read_bytes()
-    assert not list(tmp_path.glob(f".{KEY_FILE}.*.tmp"))
+    """A start killed with its temporary key written, and a key in place by
+    the next start: that start finds the key and still removes the leftover."""
+    proc = _start_maker(tmp_path, 30.0)
+    proc.send_signal(signal.SIGKILL)
+    proc.communicate(timeout=30)
+    assert len(list(tmp_path.glob(TEMP_GLOB))) == 1
+    (tmp_path / KEY_FILE).write_bytes(Fernet.generate_key())
+
+    assert AgentCredentials(str(tmp_path / "agent_credentials.json")).load() is False
+    assert not list(tmp_path.glob(TEMP_GLOB))
 
 
-def test_a_filesystem_without_link_support_at_all_uses_the_locked_rename(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def no_syscall(*_args: Any) -> None:
-        raise OSError(errno.ENOSYS, "Function not implemented")
-
-    monkeypatch.setattr(os, "link", no_syscall)
+def test_a_stale_temp_left_beside_a_key_is_removed(tmp_path: Path) -> None:
+    """The same, without a second process: a leftover from any earlier crash."""
     key = install_key_module.install_key(tmp_path)
-    assert (tmp_path / KEY_FILE).read_bytes() == key
+    stale = tmp_path / f".{KEY_FILE}.crashed.tmp"
+    stale.write_bytes(Fernet.generate_key())
+
+    assert install_key_module.install_key(tmp_path) == key
+    assert not stale.exists()
+
+
+@pytest.mark.parametrize("refusal", [errno.ENOLCK, errno.EOPNOTSUPP])
+def test_a_filesystem_without_locks_stops_the_agent_naming_the_data_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: int
+) -> None:
+    def no_locks(*_args: Any) -> None:
+        raise OSError(refusal, os.strerror(refusal))
+
+    monkeypatch.setattr(install_key_module.fcntl, "flock", no_locks)
+    with pytest.raises(RuntimeError, match="lock") as refused:
+        install_key_module.install_key(tmp_path)
+    assert str(tmp_path) in str(refused.value)
+    assert _no_key_left(tmp_path)
+
+
+async def test_an_agent_on_a_filesystem_without_locks_exits_1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    server: Server,
+) -> None:
+    def no_locks(*_args: Any) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(install_key_module.fcntl, "flock", no_locks)
+    data = tmp_path / "data"
+    _agent_main_with(monkeypatch, tmp_path, data / "agent_credentials.json")
+
+    with caplog.at_level(logging.ERROR):
+        # Bounded: an agent that does not stop runs until it is killed.
+        assert await asyncio.wait_for(agent_main.main(), 30) == 1
+    assert server.registered == []
+    assert any(
+        r.exc_info is not None and str(data) in str(r.exc_info[1])
+        for r in caplog.records
+    )
+
+
+def test_control_disabled_encryption_with_plaintext_in_a_read_only_dir_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With encryption disabled the key is never touched."""
+    monkeypatch.setenv("LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION", "true")
+    target = tmp_path / "agent_credentials.json"
+    target.write_text(json.dumps({"agent_id": str(uuid4()), "api_key": "k"}))
+    _no_new_files_in(monkeypatch, tmp_path)
+
+    assert AgentCredentials(str(target)).load() is True
+    assert not (tmp_path / KEY_FILE).exists()
+
+
+def test_a_data_directory_where_the_lock_cannot_be_made_stops_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = os.open
+
+    def no_new_lock(path: Any, *args: Any, **kwargs: Any) -> int:
+        if Path(path).name == LOCK_FILE:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", no_new_lock)
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        install_key_module.install_key(tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_stale_temp_that_cannot_be_removed_does_not_stop_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = install_key_module.install_key(tmp_path)
+    stale = tmp_path / f".{KEY_FILE}.crashed.tmp"
+    stale.write_bytes(b"x")
+    real_unlink = Path.unlink
+
+    def refused(self: Path, missing_ok: bool = False) -> None:
+        if self == stale:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refused)
+    assert install_key_module.install_key(tmp_path) == key
+    assert stale.exists()

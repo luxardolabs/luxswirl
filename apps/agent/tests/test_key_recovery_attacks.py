@@ -603,6 +603,7 @@ def test_e3_a_failed_save_leaves_the_old_credentials_file_whole(
     assert reloaded.api_key == STALE_KEY
     assert reloaded.recovery_secret == SECRET
     assert sorted(p.name for p in tmp_path.iterdir()) == [
+        ".agent_encryption.key.lock",
         "agent_credentials.json",
         "agent_encryption.key",
     ]
@@ -689,6 +690,7 @@ def test_f2_a_file_no_rename_can_replace_is_rewritten_in_place(
     assert reloaded.api_key == "luxswirl_ak_new"
     assert reloaded.recovery_secret == SECRET
     assert sorted(p.name for p in tmp_path.iterdir()) == [
+        ".agent_encryption.key.lock",
         "agent_credentials.json",
         "agent_encryption.key",
     ]

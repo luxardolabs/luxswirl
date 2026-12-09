@@ -8,6 +8,13 @@ there but cannot be read, or does not hold a Fernet key, raises
 `EncryptionKeyError` naming it, since a new key would orphan every file
 encrypted under the old one.
 
+Every process reads or makes the key holding one lock, `.agent_encryption.key.lock`
+in the data directory, on every filesystem: a new key is written to a
+temporary file, flushed, and renamed into place under it, so a key another
+process made is never replaced, a process killed part way leaves only its
+temporary file (never a partial key), and the temporary files of killed
+processes are removed under the lock by the next one.
+
 `legacy_key` is the key the agent derived before it had one of its own (from the
 hostname and machine-id, which every default install shares). It is kept only to
 read a file still encrypted under it, once, before that file is written again
@@ -15,7 +22,6 @@ under the install's key.
 """
 
 import base64
-import errno
 import fcntl
 import hashlib
 import os
@@ -31,22 +37,11 @@ logger = get_logger("luxswirl.install_key")
 
 KEY_FILE_NAME = "agent_encryption.key"
 
-# Where a hard link cannot make the key file (a filesystem without them), it is
-# renamed into place under a lock instead.
-_NO_LINK_ERRNOS = frozenset(
-    {
-        errno.EPERM,
-        errno.EOPNOTSUPP,
-        errno.ENOTSUP,
-        errno.EXDEV,
-        errno.EMLINK,
-        errno.ENOSYS,
-    }
-)
-# The lock every process making the key without hard links holds, and the
-# temporary files a killed one can leave behind.
+# The lock every process holds while it reads or makes the key, and the
+# temporary files a process killed while making it leaves behind.
 _LOCK_NAME = f".{KEY_FILE_NAME}.lock"
-_TEMP_GLOB = f".{KEY_FILE_NAME}.*.tmp"
+_TEMP_PREFIX = f".{KEY_FILE_NAME}."
+_TEMP_SUFFIX = ".tmp"
 
 _MACHINE_ID_PATHS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
 
@@ -83,6 +78,8 @@ def key_file(data_dir: Path) -> Path:
 def read_install_key(data_dir: Path) -> bytes | None:
     """The install's key, or None when it has none yet.
 
+    Safe without the lock: a key file only ever appears whole, by rename.
+
     Raises:
         EncryptionKeyError: the key file is there but cannot be read or does
             not hold a Fernet key.
@@ -110,99 +107,99 @@ def read_install_key(data_dir: Path) -> bytes | None:
 
 
 def install_key(data_dir: Path) -> bytes:
-    """The install's key, generated and stored on first use.
-
-    Written to a temporary file (owner-only from the start), flushed, then
-    linked into place; where the filesystem has no hard links, created
-    exclusively in place. Either way a key another process made meanwhile is
-    kept and used, never replaced.
+    """The install's key, read, or generated and stored on first use, holding
+    the makers' lock.
 
     Raises:
-        EncryptionKeyError: the key file is there but unusable, or it cannot be
-            made (the data directory takes no new file, or the write fails):
-            nothing could be saved under a key that is not stored.
+        EncryptionKeyError: the key file is there but unusable; or the key
+            cannot be made (the data directory takes no new file, the write
+            fails, or the filesystem has no file locks): nothing could be saved
+            under a key that is not stored.
     """
-    existing = read_install_key(data_dir)
-    if existing is not None:
-        return existing
     target = key_file(data_dir)
+    lock_fd = _hold_lock(data_dir, target)
+    try:
+        key = read_install_key(data_dir)
+        if key is None:
+            key = _place_new_key(data_dir, target)
+        _remove_stale_temps(data_dir)
+        return key
+    finally:
+        os.close(lock_fd)
+
+
+def _hold_lock(data_dir: Path, target: Path) -> int:
+    """Open and take the makers' lock (blocking while another holds it); the
+    lock is released when the returned descriptor is closed."""
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        lock_fd = os.open(data_dir / _LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as exc:
+        raise _cannot_create(data_dir, target, exc) from exc
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    except OSError as exc:
+        os.close(lock_fd)
+        raise EncryptionKeyError(
+            f"The agent's data directory {data_dir} does not support file locks "
+            f"({exc.strerror}). The agent takes one to make and read its encryption "
+            f"key file {target} safely: put the data directory on a filesystem "
+            "that supports flock, such as a local Docker volume."
+        ) from exc
+    return lock_fd
+
+
+def _place_new_key(data_dir: Path, target: Path) -> bytes:
+    """Generate a key, write it to a temporary file (0600 from the start),
+    flush it, rename it onto `target` and flush the directory. Called under
+    the lock with no key in place."""
     key = Fernet.generate_key()
     try:
-        created = _create(data_dir, target, key)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=data_dir, prefix=_TEMP_PREFIX, suffix=_TEMP_SUFFIX
+        )
     except OSError as exc:
-        raise EncryptionKeyError(
-            f"The agent's encryption key file {target} cannot be created "
-            f"({exc.strerror}). The agent's data directory {data_dir} must be "
-            "writable by the agent: its credentials are encrypted under a key "
-            "kept there."
-        ) from exc
-    if not created:
-        made = read_install_key(data_dir)
-        if made is None:
-            raise EncryptionKeyError(
-                f"The agent's encryption key file {target} vanished while it was made."
-            )
-        return made
-    sync_directory(data_dir)
-    logger.info("Generated the agent's encryption key", extra={"key_file": str(target)})
-    return key
-
-
-def _create(data_dir: Path, target: Path, key: bytes) -> bool:
-    """Store `key` at `target` unless a key is already there: True when it was
-    stored, False when another process's key was there first."""
-    data_dir.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=data_dir, prefix=f".{KEY_FILE_NAME}.", suffix=".tmp"
-    )
+        raise _cannot_create(data_dir, target, exc) from exc
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as tmp:
             tmp.write(key)
             tmp.flush()
             os.fsync(tmp.fileno())
-        try:
-            os.link(tmp_path, target)
-        except FileExistsError:
-            return False
-        except OSError as exc:
-            if exc.errno not in _NO_LINK_ERRNOS:
-                raise
-            return _rename_under_lock(data_dir, tmp_path, target)
-        return True
-    finally:
+        os.rename(tmp_path, target)
+    except OSError as exc:
         tmp_path.unlink(missing_ok=True)
+        raise _cannot_create(data_dir, target, exc) from exc
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    sync_directory(data_dir)
+    logger.info("Generated the agent's encryption key", extra={"key_file": str(target)})
+    return key
 
 
-def _rename_under_lock(data_dir: Path, tmp_path: Path, target: Path) -> bool:
-    """Where no hard link can place the key: rename the whole, flushed
-    temporary file into place, holding the lock every maker takes and only if
-    no key is there yet. True when it was placed, False when one was there.
-
-    A rename is all or nothing, so a process killed here leaves at most its
-    temporary file, never a partial key, and one that finds no key waits on
-    the lock for the maker in progress. Temporary files left by killed makers
-    are removed once a key is in place.
-    """
-    lock_fd = os.open(data_dir / _LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        placed = not target.exists()
-        if placed:
-            os.rename(tmp_path, target)
-            sync_directory(data_dir)
-        _remove_stale_temps(data_dir)
-        return placed
-    finally:
-        os.close(lock_fd)
+def _cannot_create(data_dir: Path, target: Path, exc: OSError) -> EncryptionKeyError:
+    return EncryptionKeyError(
+        f"The agent's encryption key file {target} cannot be created "
+        f"({exc.strerror}). The agent's data directory {data_dir} must be "
+        "writable by the agent: its credentials are encrypted under a key "
+        "kept there."
+    )
 
 
 def _remove_stale_temps(data_dir: Path) -> None:
-    """Remove the temporary files of makers that never placed their key. Run
-    under the lock once a key is in place: any maker still holding one finds
-    the key there and uses it."""
-    for stale in data_dir.glob(_TEMP_GLOB):
-        stale.unlink(missing_ok=True)
+    """Remove temporary key files left by processes killed while making the
+    key. Run under the lock: every maker holds it while it has a temporary
+    file, so none found here is live."""
+    for stale in data_dir.glob(f"{_TEMP_PREFIX}*{_TEMP_SUFFIX}"):
+        try:
+            stale.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning(
+                "Could not remove a temporary key file a stopped agent left",
+                extra={"path": str(stale), "reason": exc.strerror},
+            )
+            continue
         logger.info(
             "Removed a temporary key file a stopped agent left",
             extra={"path": str(stale)},
