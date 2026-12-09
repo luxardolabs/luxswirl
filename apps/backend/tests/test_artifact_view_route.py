@@ -145,3 +145,15 @@ async def test_the_check_panel_links_artifacts_for_editors_only(
 
     assert resp.status_code == 200
     assert (f"/artifacts/{screenshot.id}/" in resp.text) is linked
+
+
+async def test_the_trace_viewer_page_embeds_no_frame(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    artifact = await _artifact(db, CheckArtifactType.TRACE)
+    await _sign_in(client, db, "editor")
+
+    resp = await client.get(f"/artifacts/{artifact.id}/viewer")
+
+    assert resp.status_code == 200
+    assert "<iframe" not in resp.text
