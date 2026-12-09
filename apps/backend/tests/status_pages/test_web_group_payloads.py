@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
+from app.core.exceptions import ValidationException
 from app.main import app
 from app.models.check_model import Check
 from app.schemas.status_page_schema import StatusPageCreate
@@ -167,7 +168,7 @@ async def test_a_reorder_cannot_hold_more_items_than_a_page_takes(
 ) -> None:
     page = await _page(db, None)
 
-    with pytest.raises(ValueError, match="at most 500"):
+    with pytest.raises(ValidationException, match="at most 500"):
         await StatusPageCoreService.reorder_all_items(
             db, page.id, [{"type": "group", "oldIndex": i} for i in range(501)]
         )
@@ -192,7 +193,7 @@ async def test_a_reorder_cannot_name_more_checks_than_a_page_takes(
         await StatusPageCoreService.add_group_to_page(db, page.id, "group", None)
 
     # 11 groups of 1000 checks: within the item cap, past the checks cap.
-    with pytest.raises(ValueError, match="at most 10000 checks"):
+    with pytest.raises(ValidationException, match="at most 10000 checks"):
         await StatusPageCoreService.reorder_all_items(
             db,
             page.id,
@@ -250,11 +251,11 @@ async def test_a_reorder_cannot_grow_a_page_past_the_item_cap(
     [check_id] = await _check_ids(db)
     grown = [*_in_place(page), {"type": "check", "checkId": check_id}]
 
-    with pytest.raises(ValueError, match="at most 501 items"):
+    with pytest.raises(ValidationException, match="at most 501 items"):
         await StatusPageCoreService.reorder_all_items(db, page.id, grown)
-    with pytest.raises(ValueError, match="at most 500"):
+    with pytest.raises(ValidationException, match="at most 500"):
         await StatusPageCoreService.add_check_to_page(db, page.id, UUID(check_id))
-    with pytest.raises(ValueError, match="at most 500"):
+    with pytest.raises(ValidationException, match="at most 500"):
         await StatusPageCoreService.add_group_to_page(db, page.id, "one more", None)
 
 
@@ -289,7 +290,7 @@ async def test_a_reorder_cannot_grow_a_page_past_the_check_cap(
     # One check new to the page, placed on its own: a page of 12 items.
     grown = [*_in_place(page), {"type": "check", "checkId": str(uuid4())}]
 
-    with pytest.raises(ValueError, match="at most 10001 checks"):
+    with pytest.raises(ValidationException, match="at most 10001 checks"):
         await StatusPageCoreService.reorder_all_items(db, page.id, grown)
 
 
@@ -418,9 +419,9 @@ async def test_a_page_cannot_be_given_more_items_than_a_reorder_takes(
         ),
     )
 
-    with pytest.raises(ValueError, match="at most 500"):
+    with pytest.raises(ValidationException, match="at most 500"):
         await StatusPageCoreService.add_check_to_page(db, page.id, uuid4())
-    with pytest.raises(ValueError, match="at most 500"):
+    with pytest.raises(ValidationException, match="at most 500"):
         await StatusPageCoreService.add_group_to_page(db, page.id, "one more", None)
 
 

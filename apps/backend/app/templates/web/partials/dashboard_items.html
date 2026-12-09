@@ -128,9 +128,13 @@
                     {% if 'filter' in item %}
                         <!-- Filter-based group - show matching checks -->
                         {% set matching_checks = shown.matching_checks %}
-                        {% if matching_checks %}
+                        {% if shown.match and not shown.match.resolved %}
+                        <div class="text-xs text-yellow-400 text-center py-4 border-2 border-dashed border-yellow-600/30 rounded" data-group-unresolved>
+                            Not shown: a status page shows the checks of its first {{ max_filter_groups }} filter groups. Remove filter groups to show this one.
+                        </div>
+                        {% elif matching_checks %}
                         <div class="space-y-1">
-                            <div class="text-xs text-purple-400 font-medium px-2 mb-1">Matching: {{ matching_checks|length }} checks</div>
+                            <div class="text-xs text-purple-400 font-medium px-2 mb-1">Matching: {{ matching_checks|length }} checks{% if shown.match and shown.match.more %} <span data-more-checks="{{ shown.match.more }}">and {{ shown.match.more }} more not shown</span>{% endif %}</div>
                             {% for check in matching_checks %}
                             <div class="flex items-center gap-2 p-2 bg-dark-bg-tertiary rounded border border-purple-600/20">
                                 <div class="flex-1 min-w-0 text-xs">

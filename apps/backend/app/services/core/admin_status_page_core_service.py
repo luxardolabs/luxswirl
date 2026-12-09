@@ -173,10 +173,7 @@ class AdminStatusPageCoreService:
             db, status_page_id
         )
         items = _stored_items(data.items)
-        try:
-            StatusPageCoreService.require_within_caps(items, stored.items)
-        except ValueError as exc:
-            raise ValidationException(str(exc)) from None
+        StatusPageCoreService.require_within_caps(items, stored.items)
         await AdminStatusPageCoreService._require_references(db, data.items)
         updated = await StatusPageCoreService.update_status_page(
             db, status_page_id, StatusPageUpdate(items=items)

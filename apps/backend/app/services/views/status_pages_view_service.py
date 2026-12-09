@@ -24,6 +24,7 @@ from app.schemas.status_page_schema import (
     ALLOWED_TIME_RANGES,
     DashboardItemShown,
     DashboardItemUrls,
+    FilterGroupMatch,
     StatusPageCreate,
     StatusPageInDB,
     StatusPageRow,
@@ -138,7 +139,8 @@ def _item_shown(
     details: dict[Any, Any] = context.get("check_details_map", {})
     if "filter" in item:
         matches = context.get("filter_group_matches", {})
-        return DashboardItemShown(matching_checks=list(matches.get(index, [])))
+        match = matches.get(index, FilterGroupMatch())
+        return DashboardItemShown(matching_checks=list(match.checks), match=match)
     if item.get("checks"):
         ordered = context.get("container_group_sorted_checks", {})
         ids = ordered.get(index, item["checks"])

@@ -47,6 +47,11 @@ Auto-populate with checks matching filter criteria and update themselves as you 
 | Check selection | Manual (drag)             | Automatic (filter)                     |
 | Updates         | Static list               | Auto-updates as checks change          |
 | Best for        | A curated set of services | Broad categorization by tag/type/agent |
+| Limit           | 1,000 listed checks       | 1,000 shown checks; 10 per page        |
+
+### Page limits
+
+A page holds at most 500 items, a container group lists at most 1,000 checks, a page names at most 10,000 checks in all, and a page holds at most 10 dynamic groups. A dynamic group shows at most 1,000 of the checks its filter matches, and says how many more it leaves out ("and N more checks not shown"). The editor and the admin API refuse a change past a limit with a `422` naming it. A page that already holds more than a limit keeps rendering: it can be saved as it stands, reordered or edited down, never grown, and only its first 10 dynamic groups show their checks; each one past them shows a note instead, on the public page and in the editor, until enough dynamic groups are removed.
 
 ______________________________________________________________________
 
@@ -157,7 +162,7 @@ The public page is built for accessibility: color-coded status indicators paired
 
 ## Performance
 
-Each check on a page costs a status query, and the 20-second auto-refresh adds load (public pages can have many concurrent viewers). For large pages, use groups (default lower-priority ones to collapsed), aim for **\<50 checks per page**, and split by environment or service. There is no caching layer today, and the 20s refresh interval is fixed.
+A page's checks and container groups are read together in a fixed number of queries, however many checks they name; each dynamic group adds its own few queries, which is why a page shows at most 10 of them and each at most 1,000 checks (see [Page limits](#page-limits)). The 20-second auto-refresh repeats that work for every open viewer, and public pages can have many. For large pages, use groups (default lower-priority ones to collapsed), aim for **\<50 checks per page**, and split by environment or service. There is no caching layer today, and the 20s refresh interval is fixed.
 
 ______________________________________________________________________
 

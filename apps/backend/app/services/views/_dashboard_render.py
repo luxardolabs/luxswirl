@@ -12,9 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.sparkline import sparkline_path
 from app.models.enum_model import CheckHealthStatus
+from app.schemas.admin_status_page_schema import MAX_FILTER_GROUPS, MAX_GROUP_CHECKS
 from app.schemas.check_result_schema import CheckUptime, StatusBarResult
 from app.schemas.check_schema import DashboardCheck
-from app.schemas.status_page_schema import StatusPageInDB
+from app.schemas.status_page_schema import FilterGroupMatch, StatusPageInDB
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -283,30 +284,53 @@ class DashboardRender:
     @staticmethod
     async def get_checks_matching_filter(
         db: AsyncSession, filter: dict[str, Any]
-    ) -> list[DashboardCheck]:
+    ) -> FilterGroupMatch:
         """
-        Get checks matching a dynamic filter configuration.
+        The checks a filter group shows: at most MAX_GROUP_CHECKS, cut by the
+        query's LIMIT, and how many more match.
 
         Args:
             db: Database session
             filter: Filter configuration dict with agent_id, check_type, tags, search
 
         Returns:
-            Dashboard rows, status included
+            The shown dashboard rows, status included, and the count left out
         """
-        agent_id = filter.get("agent_id")
-        check_type = filter.get("check_type")
-        tags = filter.get("tags") or None
-        search = filter.get("search")
-
-        return await DashboardRender.get_filtered_checks_with_status(
+        status_rows, total = await StatusViewService.get_all_checks_status(
             db=db,
-            agent_id=agent_id,
-            check_type=check_type,
-            tags=tags,
-            search=search,
-            limit=1000,
+            agent_id=filter.get("agent_id"),
+            check_type=filter.get("check_type"),
+            tags=filter.get("tags") or None,
+            search=filter.get("search"),
+            limit=MAX_GROUP_CHECKS,
         )
+        checks = [row.to_dashboard_check() for row in status_rows]
+        return FilterGroupMatch(checks=checks, more=max(0, total - len(checks)))
+
+    @staticmethod
+    async def match_filter_groups(
+        db: AsyncSession, items: list[dict[str, Any]]
+    ) -> dict[int, FilterGroupMatch]:
+        """Each filter group's match, by item index: the page's first
+        MAX_FILTER_GROUPS filter groups are resolved, and any past them (a page
+        stored before the cap) is marked unresolved, so a render's statements
+        stop growing at the cap.
+        """
+        matches: dict[int, FilterGroupMatch] = {}
+        for idx, item in enumerate(items):
+            if item.get("type") != "group" or "filter" not in item:
+                continue
+            if len(matches) >= MAX_FILTER_GROUPS:
+                matches[idx] = FilterGroupMatch(resolved=False)
+                continue
+            # n-plus-one: bounded by MAX_FILTER_GROUPS, not rows; each group
+            # carries its own agent/type/tag/search filter with its own LIMIT,
+            # so there is no single predicate to batch them into without
+            # de-multiplexing the rows back per group.
+            matches[idx] = await DashboardRender.get_checks_matching_filter(
+                db, item.get("filter", {})
+            )
+        return matches
 
     @staticmethod
     async def generate_status_bars(
@@ -628,7 +652,8 @@ class DashboardRender:
         all_types = await CheckCoreService.get_distinct_check_types(db)
 
         # Build filter group matches and container group sorted checks
-        filter_group_matches = {}
+        matches = await DashboardRender.match_filter_groups(db, status_page.items)
+        filter_group_matches: dict[int, FilterGroupMatch] = {}
         container_group_sorted_checks = {}
 
         for idx, item in enumerate(status_page.items):
@@ -637,19 +662,13 @@ class DashboardRender:
                 sort_direction = item.get("sort_direction", "asc")
 
                 if "filter" in item:
-                    # Dynamic filter group
-                    # n-plus-one: bounded by the page's group count, not rows, and
-                    # each group carries its own agent/type/tag/search filter with its
-                    # own 1000-row cap — there is no single predicate to batch them
-                    # into without de-multiplexing the rows back per group.
-                    matching_checks = await DashboardRender.get_checks_matching_filter(
-                        db, item.get("filter", {})
+                    match = matches[idx]
+                    filter_group_matches[idx] = replace(
+                        match,
+                        checks=DashboardRender.sort_checks(
+                            match.checks, sort_by, sort_direction
+                        ),
                     )
-                    # Apply sorting
-                    matching_checks = DashboardRender.sort_checks(
-                        matching_checks, sort_by, sort_direction
-                    )
-                    filter_group_matches[idx] = matching_checks
 
                 elif "checks" in item and sort_by != "manual":
                     # Container group with non-manual sorting
@@ -676,6 +695,7 @@ class DashboardRender:
             "all_types": all_types,
             "filter_group_matches": filter_group_matches,
             "container_group_sorted_checks": container_group_sorted_checks,
+            "max_filter_groups": MAX_FILTER_GROUPS,
         }
 
     @staticmethod
@@ -695,7 +715,9 @@ class DashboardRender:
 
         Every check the items name, alone or in a container group, is read in
         one `get_check_details_map`, so the statements a request runs do not
-        grow with the checks on the page; a dynamic group reads its own filter.
+        grow with the checks on the page; a dynamic group reads its own filter,
+        for the page's first MAX_FILTER_GROUPS of them, each cut at
+        MAX_GROUP_CHECKS (`match_filter_groups`).
 
         Args:
             db: Database session
@@ -713,26 +735,25 @@ class DashboardRender:
         )
         named = await DashboardRender.get_check_details_map(db, named_ids)
 
+        matches = await DashboardRender.match_filter_groups(db, status_page.items)
         check_map: dict[str, DashboardCheck] = {}
-        items_with_checks: list[tuple[dict[str, Any], list[str]]] = []
+        items_with_checks: list[tuple[dict[str, Any], list[str], FilterGroupMatch]] = []
+        listed = FilterGroupMatch()
 
-        for item in status_page.items:
+        for idx, item in enumerate(status_page.items):
             item_type = item.get("type")
 
             if item_type == "check":
                 check = named_check(named, item.get("check_id"))
                 if check:
                     check_map[str(check.id)] = check
-                    items_with_checks.append((item, [str(check.id)]))
+                    items_with_checks.append((item, [str(check.id)], listed))
 
             elif item_type == "group":
                 group_checks: list[DashboardCheck] = []
+                match = matches.get(idx, listed)
                 if "filter" in item:
-                    # n-plus-one: same as the private dashboard above — one query per
-                    # group on the page, each with its own filter and row cap.
-                    group_checks = await DashboardRender.get_checks_matching_filter(
-                        db, item.get("filter", {})
-                    )
+                    group_checks = match.checks
                 elif "checks" in item:
                     group_checks = [
                         check
@@ -747,7 +768,7 @@ class DashboardRender:
                     check_map[check_id_str] = check
                     group_check_ids.append(check_id_str)
 
-                items_with_checks.append((item, group_check_ids))
+                items_with_checks.append((item, group_check_ids, match))
 
         # PHASE 2: Bulk calculate stats for ALL checks (5 queries total instead of 5*N)
         # Convert string keys to UUID objects for bulk queries
@@ -800,7 +821,7 @@ class DashboardRender:
         rendered_items: list[dict[str, Any]] = []
         all_checks = []
 
-        for item, check_ids in items_with_checks:
+        for item, check_ids, match in items_with_checks:
             item_type = item.get("type")
 
             if item_type == "check":
@@ -838,6 +859,12 @@ class DashboardRender:
                         ),
                         "sort_by": sort_by,
                         "sort_direction": sort_direction,
+                        # A filter group's matches past MAX_GROUP_CHECKS, and
+                        # whether the page resolved it at all (a group past
+                        # MAX_FILTER_GROUPS is drawn with a note instead).
+                        "more": match.more,
+                        "resolved": match.resolved,
+                        "max_filter_groups": MAX_FILTER_GROUPS,
                     }
                 )
                 all_checks.extend(group_checks)

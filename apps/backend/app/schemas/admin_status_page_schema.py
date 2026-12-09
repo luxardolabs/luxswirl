@@ -18,14 +18,24 @@ from app.schemas.base_schema import NoteText, PlainText, StorableText, Tag
 from app.schemas.paginated_response_schema import PaginatedResponse
 from app.schemas.status_page_schema import StatusBarMinutes
 
-# The most items one page holds, checks one group lists, and checks one page
-# names in all (its check items and its groups' lists together). A new page is
-# held to them here; a change to a stored page may keep what it already holds
-# past them, never grow it, so `StatusPageCoreService` judges that against the
-# stored page.
+# The most items one page holds, checks one group lists, checks one page names
+# in all (its check items and its groups' lists together), and groups one page
+# holds that pick their checks by a filter. A new page is held to them here; a
+# change to a stored page may keep what it already holds past them, never grow
+# it, so `StatusPageCoreService` judges that against the stored page.
+#
+# What bounds a render: the named checks are read in one statement, but each
+# filter group resolves its own checks (a count and one page of rows, cut at
+# MAX_GROUP_CHECKS by the query's LIMIT, then their latest results, 24 h stats
+# and dependents), so a render runs a fixed set of statements per filter group
+# and resolves only the page's first MAX_FILTER_GROUPS of them. Every check a
+# render resolves is then bound once in the IN list of the bulk uptime and bar
+# reads, so MAX_PAGE_CHECKS + MAX_FILTER_GROUPS * MAX_GROUP_CHECKS (20,000) stays
+# under the 32,767 parameters PostgreSQL takes in one statement.
 MAX_ITEMS = 500
 MAX_GROUP_CHECKS = 1000
 MAX_PAGE_CHECKS = 10_000
+MAX_FILTER_GROUPS = 10
 
 # A slug is a URL path segment: letters, digits, hyphens and underscores.
 SLUG_PATTERN = r"^[A-Za-z0-9_-]+$"
@@ -104,6 +114,11 @@ def named_check_ids(items: list[StatusPageItem]) -> list[UUID]:
 def _within_page_cap(items: list[StatusPageItem]) -> list[StatusPageItem]:
     if len(named_check_ids(items)) > MAX_PAGE_CHECKS:
         raise ValueError(f"A page names at most {MAX_PAGE_CHECKS} checks")
+    filter_groups = sum(
+        1 for item in items if isinstance(item, GroupItem) and item.filter is not None
+    )
+    if filter_groups > MAX_FILTER_GROUPS:
+        raise ValueError(f"A page holds at most {MAX_FILTER_GROUPS} filter groups")
     return items
 
 

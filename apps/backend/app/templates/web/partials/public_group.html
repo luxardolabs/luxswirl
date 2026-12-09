@@ -199,4 +199,13 @@
         </div>
         {% endfor %}
     </div>
+    {% if not item.resolved %}
+    <p class="mt-4 text-sm text-dark-text-muted" data-group-unresolved>
+        Not shown: a status page shows the checks of its first {{ item.max_filter_groups }} filter groups.
+    </p>
+    {% elif item.more %}
+    <p class="mt-4 text-sm text-dark-text-muted" data-more-checks="{{ item.more }}">
+        and {{ item.more }} more check{{ 's' if item.more != 1 else '' }} not shown
+    </p>
+    {% endif %}
 {% endcall %}

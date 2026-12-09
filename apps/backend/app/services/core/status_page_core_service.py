@@ -16,10 +16,12 @@ from app.core.exceptions import (
     DuplicateResourceException,
     StalePageException,
     StatusPageNotFoundException,
+    ValidationException,
 )
 from app.crud.status_page_crud import StatusPageCRUD
 from app.models.status_page_model import StatusPage
 from app.schemas.admin_status_page_schema import (
+    MAX_FILTER_GROUPS,
     MAX_ITEMS,
     MAX_PAGE_CHECKS,
     EditorReorder,
@@ -65,10 +67,25 @@ def _check_cap(stored: list[dict[str, Any]]) -> int:
     return max(MAX_PAGE_CHECKS, len(_named_check_ids(stored)))
 
 
-def _room_for_one_more(items: list[dict[str, Any]]) -> None:
-    """Refuse an item past what one page holds."""
+def _filter_groups(items: list[dict[str, Any]]) -> int:
+    """How many of a page's items are groups that pick their checks by a filter."""
+    return sum(1 for i in items if i.get("type") == "group" and "filter" in i)
+
+
+def _filter_group_cap(stored: list[dict[str, Any]]) -> int:
+    """The most filter groups a change may leave the page: the cap, or what it
+    already holds past it."""
+    return max(MAX_FILTER_GROUPS, _filter_groups(stored))
+
+
+def _room_for_one_more(items: list[dict[str, Any]], *, filter_group: bool) -> None:
+    """Refuse an item past what one page holds (422)."""
     if len(items) >= MAX_ITEMS:
-        raise ValueError(f"A page holds at most {MAX_ITEMS} items")
+        raise ValidationException(f"A page holds at most {MAX_ITEMS} items")
+    if filter_group and _filter_groups(items) >= MAX_FILTER_GROUPS:
+        raise ValidationException(
+            f"A page holds at most {MAX_FILTER_GROUPS} filter groups"
+        )
 
 
 def _stored_filter(filter: dict[str, Any]) -> dict[str, Any]:
@@ -356,8 +373,9 @@ class StatusPageCoreService:
 
         Raises:
             StatusPageNotFoundException: If status page not found
-            ValueError: If the page is full, already names the check, or no
-                check has the id
+            ValueError: If the page already names the check, or no check has
+                the id
+            ValidationException: If the page holds no more items or checks
         """
         status_page = await StatusPageCoreService.get_status_page_for_update(
             db, status_page_id
@@ -365,9 +383,9 @@ class StatusPageCoreService:
         named = _named_check_ids(status_page.items)
         if str(check_id) in named:
             raise ValueError("The check is already on the page")
-        _room_for_one_more(status_page.items)
+        _room_for_one_more(status_page.items, filter_group=False)
         if len(named | {str(check_id)}) > MAX_PAGE_CHECKS:
-            raise ValueError(f"A page names at most {MAX_PAGE_CHECKS} checks")
+            raise ValidationException(f"A page names at most {MAX_PAGE_CHECKS} checks")
         # The check must exist, as the admin API and the reorder require.
         if not await CheckCoreService.get_checks_by_ids(db, [check_id]):
             raise ValueError(f"No check has the id {check_id}")
@@ -412,6 +430,8 @@ class StatusPageCoreService:
         Raises:
             StatusPageNotFoundException: If status page not found
             ValueError: If the name or filter is not one a group takes
+            ValidationException: If the page holds no more items, or no more
+                filter groups for a filter group
         """
         name = _GROUP_NAME.validate_python(name)
         if filter is not None:
@@ -419,7 +439,7 @@ class StatusPageCoreService:
         status_page = await StatusPageCoreService.get_status_page_for_update(
             db, status_page_id
         )
-        _room_for_one_more(status_page.items)
+        _room_for_one_more(status_page.items, filter_group=filter is not None)
         status_page.add_group(name, filter, order, collapsed)
         status_page.updated_at = utc_now()
 
@@ -543,12 +563,18 @@ class StatusPageCoreService:
         them keeps what it holds, never more.
 
         Raises:
-            ValueError: If the items hold more than the page may
+            ValidationException: If the items hold more than the page may
         """
         if len(items) > _item_cap(stored):
-            raise ValueError(f"A page holds at most {_item_cap(stored)} items")
+            raise ValidationException(f"A page holds at most {_item_cap(stored)} items")
         if len(_named_check_ids(items)) > _check_cap(stored):
-            raise ValueError(f"A page names at most {_check_cap(stored)} checks")
+            raise ValidationException(
+                f"A page names at most {_check_cap(stored)} checks"
+            )
+        if _filter_groups(items) > _filter_group_cap(stored):
+            raise ValidationException(
+                f"A page holds at most {_filter_group_cap(stored)} filter groups"
+            )
 
     @staticmethod
     async def reorder_all_items(
@@ -571,6 +597,7 @@ class StatusPageCoreService:
         Raises:
             StatusPageNotFoundException: If status page not found
             ValueError: If an item is not one the editor sends
+            ValidationException: If the items grow the page past a cap
         """
         reordered = _REORDER.validate_python(client_items)
 
@@ -588,7 +615,7 @@ class StatusPageCoreService:
 
         # Each entry is at most one item: a page grows no further past the cap.
         if len(reordered) > _item_cap(status_page.items):
-            raise ValueError(
+            raise ValidationException(
                 f"A page holds at most {_item_cap(status_page.items)} items"
             )
 
@@ -627,7 +654,7 @@ class StatusPageCoreService:
 
         named = _named_check_ids(new_items)
         if len(named) > _check_cap(status_page.items):
-            raise ValueError(
+            raise ValidationException(
                 f"A page names at most {_check_cap(status_page.items)} checks"
             )
         # Only a check dragged into a group leaves its own place; any other item

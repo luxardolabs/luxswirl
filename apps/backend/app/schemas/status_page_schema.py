@@ -14,6 +14,7 @@ from app.schemas.base_schema import (
     StorableText,
     TimestampSchema,
 )
+from app.schemas.check_schema import DashboardCheck
 
 # The status-bar windows a page may show, in minutes.
 StatusBarMinutes = Literal[30, 60, 120, 240, 480, 1440]
@@ -165,6 +166,21 @@ class StatusPageUrls:
 
 
 @dataclass(frozen=True)
+class FilterGroupMatch:
+    """What a filter group resolves to when its page renders.
+
+    - `checks`: the checks it shows, at most MAX_GROUP_CHECKS;
+    - `more`: how many more match than it shows;
+    - `resolved`: False for a group past the page's first MAX_FILTER_GROUPS
+      filter groups (a page stored before the cap), which is not read at all.
+    """
+
+    checks: list[DashboardCheck] = field(default_factory=list)
+    more: int = 0
+    resolved: bool = True
+
+
+@dataclass(frozen=True)
 class DashboardItemUrls:
     """Finished hrefs for one dashboard item. The item routes address an item by
     its position, so each href is built for the index the item renders at."""
@@ -183,12 +199,15 @@ class DashboardItemShown:
     - `matching_checks`: a filter group's matching checks;
     - `group_checks`: a container group's checks in display order, each id with
       its check (None when the check is gone);
-    - `check`: a check item's check (None when it is gone).
+    - `check`: a check item's check (None when it is gone);
+    - `match`: a filter group's whole match, with the count it leaves out and
+      whether the page resolved it.
     """
 
     matching_checks: list[Any] = field(default_factory=list)
     group_checks: list[tuple[Any, Any]] = field(default_factory=list)
     check: Any = None
+    match: FilterGroupMatch | None = None
 
 
 class StatusPageRow(StatusPageInDB):
