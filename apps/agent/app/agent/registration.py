@@ -4,6 +4,7 @@ Agent registration and authentication management.
 Handles agent registration with the server and API key recovery.
 """
 
+import asyncio
 import math
 import os
 import time
@@ -39,8 +40,21 @@ _DEFAULT_RETRY_AFTER = 60.0
 _RECOVERY_REPEAT_WINDOW = 3600.0
 _MIN_RECOVERY_GAP = 60.0
 
-# How long a failed re-registration (after a revoke) waits before the next.
+# How long a failed re-registration (after a revoke) waits before the next,
+# and the first wait between re-registrations after the server answers 404.
 _REGISTER_AGAIN_WAIT = 300.0
+
+# The longest wait between re-registrations after 404s: the wait doubles from
+# _REGISTER_AGAIN_WAIT up to this.
+_FORGOTTEN_WAIT_CAP = 3600.0
+# A 404 this long after the last re-registration is a new event (the agent
+# deleted again), answered at once with the wait back at _REGISTER_AGAIN_WAIT.
+_FORGOTTEN_QUIET = 2 * _FORGOTTEN_WAIT_CAP
+
+
+def _monotonic() -> float:
+    """The clock the re-registration schedule runs on."""
+    return time.monotonic()
 
 
 # The longest a 429 can hold recovery back: a value past it (or one that is
@@ -91,6 +105,12 @@ class AgentRegistration:
         # next be tried after a failed attempt.
         self._secret_refused = False
         self._register_again_not_before = 0.0
+        # Re-registration after the server answered 404 (it has no such agent):
+        # one at a time, the first at once, the next not before
+        # _forgotten_not_before, each wait twice the last up to the cap.
+        self._forgotten_lock = asyncio.Lock()
+        self._forgotten_last: float | None = None
+        self._forgotten_wait = _REGISTER_AGAIN_WAIT
         self.hostname: str | None = None  # Will be set by caller
 
     def registration_key(self) -> str | None:
@@ -284,6 +304,55 @@ class AgentRegistration:
         # secret until it is approved and recovers its own key.
         self.config["auth_key"] = self.registration_key()
         return True
+
+    async def register_again_when_forgotten(self) -> bool:
+        """Answer the server's 404 for this agent: it has no row for it (deleted,
+        or its database reset), so the agent drops its credentials and
+        registers again, as a new pending agent for an operator to approve.
+
+        The first 404 is answered at once. A repeat waits: something that
+        answers 404 to every request (a proxy, a wrong route) would otherwise
+        make the agent register, meet the 404 and register again without end.
+        At most one re-registration runs at a time, and the next is not
+        before `_REGISTER_AGAIN_WAIT` after the last, the wait doubling each
+        time up to `_FORGOTTEN_WAIT_CAP`. The credentials are kept while it
+        waits.
+
+        Returns:
+            True if the agent registered again
+        """
+        if self._forgotten_lock.locked():
+            self.logger.info("A re-registration after a 404 is already running")
+            return False
+        async with self._forgotten_lock:
+            now = _monotonic()
+            last = self._forgotten_last
+            if last is not None:
+                if now - last >= _FORGOTTEN_QUIET:
+                    self._forgotten_wait = _REGISTER_AGAIN_WAIT
+                elif now < last + self._forgotten_wait:
+                    self.logger.warning(
+                        "The server again answers that it has no such agent: "
+                        "not registering again yet",
+                        extra={
+                            "retry_in_seconds": round(last + self._forgotten_wait - now)
+                        },
+                    )
+                    return False
+                else:
+                    self._forgotten_wait = min(
+                        self._forgotten_wait * 2, _FORGOTTEN_WAIT_CAP
+                    )
+            self._forgotten_last = now
+            self.logger.warning(
+                "The server has no such agent (deleted, or its database reset): "
+                "registering again; approve the new agent",
+                extra={"agent_id": str(self.config.get("agent_id"))},
+            )
+            if not self.credentials.clear():
+                self.logger.error("Could not clear the agent's credentials")
+                return False
+            return await self.register_with_server()
 
     async def _register_afresh(self) -> bool:
         """Drop the stored credentials and register as a new agent."""
