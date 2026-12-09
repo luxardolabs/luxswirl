@@ -8,12 +8,14 @@ there but cannot be read, or does not hold a Fernet key, raises
 `EncryptionKeyError` naming it, since a new key would orphan every file
 encrypted under the old one.
 
-Every process reads or makes the key holding one lock, `.agent_encryption.key.lock`
-in the data directory, on every filesystem: a new key is written to a
-temporary file, flushed, and renamed into place under it, so a key another
-process made is never replaced, a process killed part way leaves only its
-temporary file (never a partial key), and the temporary files of killed
-processes are removed under the lock by the next one.
+A key in place is read without a lock: it only ever appears whole, by rename.
+Only a process that finds no key takes the makers' lock,
+`.agent_encryption.key.lock` in the data directory, on every filesystem. Under
+it, it reads again and, if there is still no key, writes a new one to a
+temporary file, flushes it and renames it into place, so a key another process
+made is never replaced, a process killed part way leaves only its temporary
+file (never a partial key), and the temporary files of killed processes are
+removed under the lock by the next one that makes the key.
 
 `legacy_key` is the key the agent derived before it had one of its own (from the
 hostname and machine-id, which every default install shares). It is kept only to
@@ -26,6 +28,7 @@ import fcntl
 import hashlib
 import os
 import socket
+import stat
 import tempfile
 from pathlib import Path
 
@@ -103,26 +106,67 @@ def read_install_key(data_dir: Path) -> bytes | None:
             "Restore it from the data volume's backup; it is never replaced, since "
             "the agent's credentials and checks cache are encrypted under it."
         ) from exc
+    _keep_owner_only(path)
     return key
 
 
+def _keep_owner_only(path: Path) -> None:
+    """Make a key file others can read owner-only again (a restore by `cp -r`
+    without -p leaves it at the umask's 0644). One that cannot be changed is
+    still used, with a warning: stopping the agent would protect nothing."""
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except OSError as exc:
+        logger.warning(
+            "Could not read the encryption key file's permissions",
+            extra={"key_file": str(path), "reason": exc.strerror},
+        )
+        return
+    if not mode & 0o077:
+        return
+    try:
+        path.chmod(0o600)
+    except OSError as exc:
+        logger.warning(
+            "The encryption key file is readable by others and could not be "
+            "made owner-only",
+            extra={
+                "key_file": str(path),
+                "mode": f"{mode:04o}",
+                "reason": exc.strerror,
+            },
+        )
+        return
+    logger.warning(
+        "The encryption key file was readable by others: made it owner-only (0600)",
+        extra={"key_file": str(path), "mode": f"{mode:04o}"},
+    )
+
+
 def install_key(data_dir: Path) -> bytes:
-    """The install's key, read, or generated and stored on first use, holding
-    the makers' lock.
+    """The install's key: read when it is in place, else generated and stored
+    holding the makers' lock.
 
     Raises:
         EncryptionKeyError: the key file is there but unusable; or the key
-            cannot be made (the data directory takes no new file, the write
-            fails, or the filesystem has no file locks): nothing could be saved
-            under a key that is not stored.
+            cannot be made (the data directory takes no new file, the lock file
+            cannot be opened, the write fails, or the filesystem has no file
+            locks): nothing could be saved under a key that is not stored.
     """
+    # No lock to read: a key file only ever appears whole, by rename, so one
+    # that is there is complete. A key in place needs neither a writable lock
+    # file nor a filesystem with locks.
+    key = read_install_key(data_dir)
+    if key is not None:
+        return key
     target = key_file(data_dir)
     lock_fd = _hold_lock(data_dir, target)
     try:
+        # Another process may have made it while this one waited.
         key = read_install_key(data_dir)
         if key is None:
             key = _place_new_key(data_dir, target)
-        _remove_stale_temps(data_dir)
+            _remove_stale_temps(data_dir)
         return key
     finally:
         os.close(lock_fd)
@@ -133,9 +177,18 @@ def _hold_lock(data_dir: Path, target: Path) -> int:
     lock is released when the returned descriptor is closed."""
     try:
         data_dir.mkdir(parents=True, exist_ok=True)
-        lock_fd = os.open(data_dir / _LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
     except OSError as exc:
         raise _cannot_create(data_dir, target, exc) from exc
+    lock = data_dir / _LOCK_NAME
+    try:
+        lock_fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as exc:
+        raise EncryptionKeyError(
+            f"The agent's key lock file {lock} cannot be opened "
+            f"({exc.strerror}{_owner_and_mode(lock)}). The agent takes it to make its "
+            f"encryption key file {target}: make the lock file the agent's own, or "
+            "remove it (an earlier run as another user may have left it)."
+        ) from exc
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
     except OSError as exc:
@@ -147,6 +200,15 @@ def _hold_lock(data_dir: Path, target: Path) -> int:
             "that supports flock, such as a local Docker volume."
         ) from exc
     return lock_fd
+
+
+def _owner_and_mode(path: Path) -> str:
+    """ ", owner uid N, mode 0NNN" for an existing file, else nothing."""
+    try:
+        info = path.stat()
+    except OSError:
+        return ""
+    return f", owner uid {info.st_uid}, mode {stat.S_IMODE(info.st_mode):04o}"
 
 
 def _place_new_key(data_dir: Path, target: Path) -> bytes:
@@ -189,8 +251,8 @@ def _cannot_create(data_dir: Path, target: Path, exc: OSError) -> EncryptionKeyE
 
 def _remove_stale_temps(data_dir: Path) -> None:
     """Remove temporary key files left by processes killed while making the
-    key. Run under the lock: every maker holds it while it has a temporary
-    file, so none found here is live."""
+    key. Run under the lock, once the key is placed: every maker holds the lock
+    while it has a temporary file, so none found here is live."""
     for stale in data_dir.glob(f"{_TEMP_PREFIX}*{_TEMP_SUFFIX}"):
         try:
             stale.unlink(missing_ok=True)

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import errno
 import hashlib
 import json
@@ -23,9 +24,11 @@ import os
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -50,6 +53,7 @@ pytestmark = pytest.mark.unit
 KEY_FILE = "agent_encryption.key"
 LOCK_FILE = f".{KEY_FILE}.lock"
 TEMP_GLOB = f".{KEY_FILE}.*.tmp"
+APP_ROOT = str(Path(app_package.__file__).resolve().parent.parent)
 CREDENTIALS_SALT = b"luxswirl-agent-credentials-v1"
 CACHE_SALT = b"luxswirl-checks-cache-v1"
 REAL_MKSTEMP = tempfile.mkstemp
@@ -673,28 +677,15 @@ def test_a_maker_killed_mid_create_leaves_no_partial_key_and_the_next_start_clea
     assert not list(tmp_path.glob(TEMP_GLOB))
 
 
-def test_a_crashed_makers_temp_is_removed_by_the_next_start_when_a_key_exists(
-    tmp_path: Path,
-) -> None:
-    """A start killed with its temporary key written, and a key in place by
-    the next start: that start finds the key and still removes the leftover."""
-    proc = _start_maker(tmp_path, 30.0)
-    proc.send_signal(signal.SIGKILL)
-    proc.communicate(timeout=30)
-    assert len(list(tmp_path.glob(TEMP_GLOB))) == 1
-    (tmp_path / KEY_FILE).write_bytes(Fernet.generate_key())
-
-    assert AgentCredentials(str(tmp_path / "agent_credentials.json")).load() is False
-    assert not list(tmp_path.glob(TEMP_GLOB))
-
-
-def test_a_stale_temp_left_beside_a_key_is_removed(tmp_path: Path) -> None:
-    """The same, without a second process: a leftover from any earlier crash."""
-    key = install_key_module.install_key(tmp_path)
+def test_a_stale_temp_is_removed_when_the_key_is_made(tmp_path: Path) -> None:
+    """A temporary key can only be left with no key in place (a maker holds the
+    lock while it has one, and makes one only when there is no key): the start
+    that makes the key removes it."""
     stale = tmp_path / f".{KEY_FILE}.crashed.tmp"
     stale.write_bytes(Fernet.generate_key())
 
-    assert install_key_module.install_key(tmp_path) == key
+    key = install_key_module.install_key(tmp_path)
+    assert (tmp_path / KEY_FILE).read_bytes() == key
     assert not stale.exists()
 
 
@@ -767,7 +758,6 @@ def test_a_data_directory_where_the_lock_cannot_be_made_stops_the_agent(
 def test_a_stale_temp_that_cannot_be_removed_does_not_stop_the_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    key = install_key_module.install_key(tmp_path)
     stale = tmp_path / f".{KEY_FILE}.crashed.tmp"
     stale.write_bytes(b"x")
     real_unlink = Path.unlink
@@ -778,5 +768,300 @@ def test_a_stale_temp_that_cannot_be_removed_does_not_stop_the_agent(
         real_unlink(self, missing_ok=missing_ok)
 
     monkeypatch.setattr(Path, "unlink", refused)
-    assert install_key_module.install_key(tmp_path) == key
+    key = install_key_module.install_key(tmp_path)
+    assert (tmp_path / KEY_FILE).read_bytes() == key
     assert stale.exists()
+
+
+# --- A key in place is read without the lock; the lock is only for making one ---
+
+
+def _no_flock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The data directory is on a filesystem without locks (NFS without lockd)."""
+
+    def no_locks(*_args: Any) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(install_key_module.fcntl, "flock", no_locks)
+
+
+def _existing_install(data: Path) -> tuple[bytes, Path]:
+    """An install that already made its key and saved credentials under it."""
+    data.mkdir(parents=True, exist_ok=True)
+    target = data / "agent_credentials.json"
+    assert AgentCredentials(str(target)).save(uuid4(), "ak", SECRET)
+    return (data / KEY_FILE).read_bytes(), target
+
+
+def test_control_credentials_under_a_kept_key_load_without_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _key, target = _existing_install(tmp_path)
+    _no_flock(monkeypatch)
+    assert AgentCredentials(str(target)).load() is True
+
+
+def test_a_kept_key_is_read_on_a_filesystem_without_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _target = _existing_install(tmp_path)
+    _no_flock(monkeypatch)
+    assert install_key_module.install_key(tmp_path) == key
+
+
+def test_a_kept_key_with_deleted_credentials_is_used_without_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deleting the credentials file is what the key errors tell the operator
+    to do: with the key kept, nothing needs making, so nothing needs the lock."""
+    key, target = _existing_install(tmp_path)
+    target.unlink()
+    _no_flock(monkeypatch)
+    creds = AgentCredentials(str(target))
+    assert creds.load() is False
+    assert creds.encryption_key() == key
+
+
+async def test_an_agent_with_a_kept_key_registers_on_a_filesystem_without_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    key, target = _existing_install(data)
+    target.unlink()
+    _no_flock(monkeypatch)
+    _agent_main_with(monkeypatch, tmp_path, target)
+    fake = Server()
+
+    def registers_then_busy(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/agent/register":
+            return fake.handle(request)
+        return httpx.Response(503)  # transient: the agent keeps what it saved
+
+    http_client._server_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(registers_then_busy)
+    )
+    try:
+        task = asyncio.create_task(agent_main.main())
+        for _ in range(200):
+            if target.exists() or task.done():
+                break
+            await asyncio.sleep(0.05)
+        exited = task.result() if task.done() else None
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+    finally:
+        await http_client.aclose_all()
+    assert exited != 1, "the agent stopped though its key was in place"
+    assert len(fake.registered) == 1
+    stored = json.loads(Fernet(key).decrypt(target.read_bytes()))
+    assert UUID(stored["agent_id"]) == fake.registered[0]
+
+
+# --- A lock file the agent's uid cannot open (left by an earlier root run) ---
+
+
+def _run_as_agent_uid(code: str, data: Path) -> subprocess.CompletedProcess[str]:
+    """Run `code` as the image's non-root user (uid 1000) when tests run as root."""
+    preexec = None
+    if os.geteuid() == 0:
+
+        def preexec() -> None:
+            os.setgid(1000)
+            os.setuid(1000)
+
+    return subprocess.run(
+        [sys.executable, "-c", code, str(data)],
+        capture_output=True,
+        text=True,
+        env=dict(os.environ, PYTHONPATH=APP_ROOT),
+        cwd=APP_ROOT,
+        preexec_fn=preexec,
+        timeout=60,
+    )
+
+
+_READ_KEY = """
+import sys
+from pathlib import Path
+from app.agent import install_key as ik
+try:
+    print(ik.install_key(Path(sys.argv[1])).decode())
+except ik.EncryptionKeyError as exc:
+    print(f"EncryptionKeyError: {exc}", file=sys.stderr)
+    sys.exit(3)
+"""
+
+
+def _agent_data_with_root_owned_lock(with_key: bool) -> tuple[Path, bytes | None]:
+    """A data directory the agent (uid 1000) owns, with a lock file an earlier
+    root run left at 0600, and the agent's own key when `with_key`."""
+    # pytest's base temp is root-only (0700): put the volume where uid 1000
+    # can reach it, as /app/data is.
+    data = Path(tempfile.mkdtemp(prefix="luxswirl-524-", dir="/tmp")) / "data"
+    data.mkdir()
+    os.chmod(data.parent, 0o755)
+    key = None
+    if with_key:
+        key = Fernet.generate_key()
+        (data / KEY_FILE).write_bytes(key)
+        os.chmod(data / KEY_FILE, 0o600)
+    lock = data / LOCK_FILE
+    lock.write_bytes(b"")
+    if os.geteuid() == 0:
+        os.chown(data, 1000, 1000)
+        if with_key:
+            os.chown(data / KEY_FILE, 1000, 1000)
+        os.chmod(lock, 0o600)
+    else:
+        os.chmod(lock, 0o000)
+    return data, key
+
+
+def test_control_the_agent_uid_reads_its_key_when_the_lock_is_its_own() -> None:
+    data, key = _agent_data_with_root_owned_lock(with_key=True)
+    (data / LOCK_FILE).unlink()
+    done = _run_as_agent_uid(_READ_KEY, data)
+    assert done.returncode == 0, done.stderr
+    assert key is not None
+    assert done.stdout.strip().encode() == key
+
+
+def test_a_root_owned_lock_file_does_not_stop_an_agent_whose_key_is_readable() -> None:
+    data, key = _agent_data_with_root_owned_lock(with_key=True)
+    done = _run_as_agent_uid(_READ_KEY, data)
+    assert done.returncode == 0, f"stopped: {done.stderr.strip()}"
+    assert key is not None
+    assert done.stdout.strip().encode() == key
+
+
+def test_a_lock_file_the_agent_cannot_open_is_named_with_its_owner_and_mode() -> None:
+    """With no key yet the lock is needed: the error names the lock file and
+    why it cannot be opened, not the data directory as unwritable."""
+    data, _key = _agent_data_with_root_owned_lock(with_key=False)
+    done = _run_as_agent_uid(_READ_KEY, data)
+    assert done.returncode == 3
+    assert str(data / LOCK_FILE) in done.stderr
+    assert "Permission denied" in done.stderr
+    if os.geteuid() == 0:
+        assert "owner uid 0" in done.stderr
+        assert "mode 0600" in done.stderr
+    assert not (data / KEY_FILE).exists()
+
+
+# --- Many first starts at once, and a maker killed while writing ---
+
+_STARTER = """
+import sys, time
+from pathlib import Path
+from app.agent.credentials import AgentCredentials
+from app.agent.install_key import EncryptionKeyError
+go = float(sys.argv[2])
+while time.time() < go:
+    pass
+creds = AgentCredentials(str(Path(sys.argv[1]) / "agent_credentials.json"))
+try:
+    creds.load()
+    print(creds.encryption_key().decode())
+except EncryptionKeyError as exc:
+    print(f"EncryptionKeyError: {exc}", file=sys.stderr)
+    sys.exit(3)
+"""
+
+
+def test_eight_first_starts_at_once_make_one_key(tmp_path: Path) -> None:
+    go = str(time.time() + 3.0)
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", _STARTER, str(tmp_path), go],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=dict(os.environ, PYTHONPATH=APP_ROOT),
+            cwd=APP_ROOT,
+        )
+        for _ in range(8)
+    ]
+    outs = [p.communicate(timeout=60) for p in procs]
+    assert [p.returncode for p in procs] == [0] * 8, [e for _o, e in outs]
+    keys = {o.strip() for o, _e in outs}
+    assert keys == {(tmp_path / KEY_FILE).read_text().strip()}
+    assert sorted(p.name for p in tmp_path.iterdir()) == [LOCK_FILE, KEY_FILE]
+    assert stat.S_IMODE((tmp_path / KEY_FILE).stat().st_mode) == 0o600
+
+
+_KILLED_WRITING = """
+import os, sys, time
+from pathlib import Path
+from app.agent import install_key as ik
+def stalled_fsync(fd):
+    sys.stdout.write("writing\\n"); sys.stdout.flush()
+    time.sleep(60)
+os.fsync = stalled_fsync
+ik.install_key(Path(sys.argv[1]))
+"""
+
+
+def test_a_maker_killed_while_writing_its_temp_blocks_no_one(tmp_path: Path) -> None:
+    proc = subprocess.Popen(
+        [sys.executable, "-c", _KILLED_WRITING, str(tmp_path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=dict(os.environ, PYTHONPATH=APP_ROOT),
+        cwd=APP_ROOT,
+    )
+    assert proc.stdout is not None
+    assert proc.stdout.readline().strip() == "writing"
+    assert len(list(tmp_path.glob(TEMP_GLOB))) == 1
+    proc.kill()
+    proc.communicate(timeout=30)
+    assert not (tmp_path / KEY_FILE).exists()
+
+    key = install_key_module.install_key(tmp_path)  # the lock died with it
+    Fernet(key)
+    assert sorted(p.name for p in tmp_path.iterdir()) == [LOCK_FILE, KEY_FILE]
+
+
+# --- A key restored readable by others, and keys kept out of logs ---
+
+
+def test_a_key_file_restored_world_readable_is_made_owner_only_again(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A restore by `cp -r` (no -p) writes the key at the umask's 0644."""
+    _key, target = _existing_install(tmp_path)
+    os.chmod(tmp_path / KEY_FILE, 0o644)
+
+    with caplog.at_level(logging.WARNING):
+        assert AgentCredentials(str(target)).load() is True
+    assert stat.S_IMODE((tmp_path / KEY_FILE).stat().st_mode) == 0o600
+    assert any("owner-only" in r.getMessage() for r in caplog.records)
+
+
+def test_a_key_file_that_cannot_be_tightened_is_still_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _target = _existing_install(tmp_path)
+    os.chmod(tmp_path / KEY_FILE, 0o644)
+
+    def refused(*_args: Any, **_kwargs: Any) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(Path, "chmod", refused)
+    assert install_key_module.install_key(tmp_path) == key
+
+
+def test_control_the_key_never_reaches_a_log_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("DEBUG"):
+        key, target = _existing_install(tmp_path)
+        AgentCredentials(str(target)).load()
+        (tmp_path / KEY_FILE).write_bytes(b"half-a-key")
+        with pytest.raises(RuntimeError):
+            AgentCredentials(str(target)).load()
+    text = caplog.text + json.dumps([vars(r) for r in caplog.records], default=str)
+    assert key.decode() not in text
+    assert "half-a-key" not in text
