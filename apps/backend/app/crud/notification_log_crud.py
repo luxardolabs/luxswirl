@@ -21,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
@@ -403,12 +404,14 @@ class NotificationLogCRUD:
                 NotificationLog.notification_provider_id == notification_provider_id
             )
         if search:
-            pattern = f"%{search}%"
+            pattern = contains_pattern(search)
             conditions.append(
                 or_(
-                    Alert.name.ilike(pattern),
-                    NotificationProvider.friendly_name.ilike(pattern),
-                    Check.display_name.ilike(pattern),
+                    Alert.name.ilike(pattern, escape=LIKE_ESCAPE),
+                    NotificationProvider.friendly_name.ilike(
+                        pattern, escape=LIKE_ESCAPE
+                    ),
+                    Check.display_name.ilike(pattern, escape=LIKE_ESCAPE),
                 )
             )
 

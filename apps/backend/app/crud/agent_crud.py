@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, selectinload
 
 from app.core.datetime_utils import utc_now
+from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -227,12 +228,12 @@ class AgentCRUD:
         if exclude_pending:
             conditions.append(Agent.approval_status.not_in(["pending", "rejected"]))
         if search:
-            pattern = f"%{search}%"
+            pattern = contains_pattern(search)
             conditions.append(
                 or_(
-                    Agent.agent_name.ilike(pattern),
-                    Agent.hostname.ilike(pattern),
-                    Agent.ip_address.ilike(pattern),
+                    Agent.agent_name.ilike(pattern, escape=LIKE_ESCAPE),
+                    Agent.hostname.ilike(pattern, escape=LIKE_ESCAPE),
+                    Agent.ip_address.ilike(pattern, escape=LIKE_ESCAPE),
                 )
             )
         if conditions:

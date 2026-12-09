@@ -10,6 +10,7 @@ from sqlalchemy import ColumnElement, case, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.enum_model import UserRole
 from app.models.user_model import User
 
@@ -231,11 +232,11 @@ class UserCRUD:
         if is_active is not None:
             stmt = stmt.where(User.is_active.is_(is_active))
         if search:
-            pattern = f"%{search}%"
+            pattern = contains_pattern(search)
             stmt = stmt.where(
                 or_(
-                    User.username.ilike(pattern),
-                    User.full_name.ilike(pattern),
+                    User.username.ilike(pattern, escape=LIKE_ESCAPE),
+                    User.full_name.ilike(pattern, escape=LIKE_ESCAPE),
                 )
             )
 
