@@ -86,6 +86,28 @@ class AgentCRUD:
         )
 
     @staticmethod
+    async def record_clock_ahead(
+        db: AsyncSession, agent_id: UUID, seconds: int, seen_at: datetime
+    ) -> None:
+        """Keep how far ahead the agent's clock was when a result was refused."""
+        await db.execute(
+            update(Agent)
+            .where(Agent.id == agent_id)
+            .values(clock_ahead_seconds=seconds, clock_ahead_at=seen_at)
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
+    async def clear_clock_ahead(db: AsyncSession, agent_id: UUID) -> None:
+        """Forget the agent's clock lead; a row with none is not written."""
+        await db.execute(
+            update(Agent)
+            .where(Agent.id == agent_id, Agent.clock_ahead_at.is_not(None))
+            .values(clock_ahead_seconds=None, clock_ahead_at=None)
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
     async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
         """Delete agents with last_seen older than cutoff; the number deleted.
 

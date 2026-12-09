@@ -15,6 +15,7 @@ from uuid_extensions import uuid7
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException
 from app.core.ssl_expiry import ssl_expiry_fields
+from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import (
     AggregateRow,
@@ -22,6 +23,7 @@ from app.crud.check_result_crud import (
     ResultCounts,
     UptimeCounts,
 )
+from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
 from app.schemas.agent_schema import AgentOption
 from app.schemas.check_artifact_schema import CheckArtifactResponse
@@ -168,7 +170,12 @@ class CheckResultCoreService:
         Process a report from an agent containing multiple check results.
 
         A result timestamped later than the server's clock plus
-        `RESULT_CLOCK_TOLERANCE` is counted in `results_failed` and not stored.
+        `RESULT_CLOCK_TOLERANCE` is counted in `results_failed` and not stored,
+        and the newest such result's lead over the server's clock is kept on
+        the agent row (`clock_ahead_seconds`, `clock_ahead_at`), which the
+        agents page shows as "clock N min fast". A report that stores a result
+        and refuses none as in the future clears both: the agent's clock is
+        back within the tolerance.
 
         Args:
             db: Database session
@@ -195,7 +202,10 @@ class CheckResultCoreService:
         """
         agent_id = report.agent_id
         timestamp = report.timestamp or utc_now()
-        latest_allowed = utc_now() + RESULT_CLOCK_TOLERANCE
+        received_at = utc_now()
+        latest_allowed = received_at + RESULT_CLOCK_TOLERANCE
+        # The newest result refused as stamped in the future, if any.
+        newest_refused: datetime | None = None
 
         # Get agent
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
@@ -289,6 +299,8 @@ class CheckResultCoreService:
                         },
                     )
                     results_failed += 1
+                    if newest_refused is None or check_timestamp > newest_refused:
+                        newest_refused = check_timestamp
                     continue
 
                 # Process SSL cert info if present in metrics
@@ -441,6 +453,17 @@ class CheckResultCoreService:
             db, [(row["check_id"], row["timestamp"]) for row in kept_rows]
         )
 
+        # The agent row is written last, and only when there is a lead to keep
+        # or one to clear, so a report holds no write lock on it through its
+        # inserts and an agent whose clock is right never writes it.
+        await CheckResultCoreService._note_clock_lead(
+            db,
+            agent,
+            newest_refused=newest_refused,
+            received_at=received_at,
+            stored_any=results_processed > 0,
+        )
+
         return {
             "status": "ok",
             "agent_id": agent_id,
@@ -449,6 +472,34 @@ class CheckResultCoreService:
             "results_failed": results_failed,
             "check_display_names": check_display_names,
         }
+
+    @staticmethod
+    async def _note_clock_lead(
+        db: AsyncSession,
+        agent: Agent,
+        *,
+        newest_refused: datetime | None,
+        received_at: datetime,
+        stored_any: bool,
+    ) -> None:
+        """Keep, or clear, how far ahead the agent's clock is.
+
+        A refused result records its lead over `received_at`. A report that
+        stored a result and refused none clears the lead: a result within the
+        tolerance is the evidence the clock is right again. A report that
+        stored nothing (every result unknown or invalid) says nothing about the
+        clock and leaves it as it is, so the badge never clears on an empty
+        report while the clock is still fast.
+        """
+        if newest_refused is not None:
+            await AgentCRUD.record_clock_ahead(
+                db,
+                agent.id,
+                int((newest_refused - received_at).total_seconds()),
+                received_at,
+            )
+        elif stored_any and agent.clock_ahead_at is not None:
+            await AgentCRUD.clear_clock_ahead(db, agent.id)
 
     # ------------------------------------------------------------------
     # CRUD delegation methods (used by view services)

@@ -124,6 +124,8 @@ class AgentCoreService:
             stored_reports_count=agent.stored_reports_count,
             stored_reports_oldest_timestamp=agent.stored_reports_oldest_timestamp,
             dead_letter_count=agent.dead_letter_count,
+            clock_ahead_seconds=agent.clock_ahead_seconds,
+            clock_ahead_at=agent.clock_ahead_at,
             status_reason=agent.status_reason,
             api_key_last_used=agent.api_key_last_used,
             success_rate=agent.success_rate,

@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -27,6 +27,7 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import CheckHealthStatus
+from app.services.core.admin_agent_core_service import AdminAgentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.views.status_view_service import StatusViewService
@@ -233,3 +234,132 @@ async def test_a_result_within_the_clock_tolerance_is_stored(
     )
 
     assert (body["results_processed"], body["results_failed"]) == (1, 0)
+
+
+async def _reloaded(db: AsyncSession, agent: Agent) -> Agent:
+    await db.refresh(agent)
+    return agent
+
+
+async def _own_check(db: AsyncSession, agent: Agent) -> Check:
+    check = make_check(agent_id=agent.id, interval_seconds=60)
+    db.add(check)
+    await db.flush()
+    return check
+
+
+async def test_a_refused_result_records_how_far_ahead_the_agents_clock_is(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """The result is still refused, and the agent row keeps the refused
+    result's lead and when it was seen, for the agents page."""
+    agent, key = await _approved(db)
+    check = await _own_check(db, agent)
+    before = utc_now()
+
+    body = await _post(
+        client,
+        agent,
+        key,
+        _result(check.id, success=True, at=utc_now() + timedelta(minutes=6)),
+        _result(check.id, success=True, at=utc_now() + timedelta(minutes=3)),
+    )
+
+    assert (body["results_processed"], body["results_failed"]) == (1, 1)
+    agent = await _reloaded(db, agent)
+    assert agent.clock_ahead_seconds is not None
+    assert 355 <= agent.clock_ahead_seconds <= 360
+    assert agent.clock_ahead_at is not None
+    assert agent.clock_ahead_at >= before
+
+
+async def test_the_newest_refused_result_sets_the_lead(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent, key = await _approved(db)
+    check = await _own_check(db, agent)
+
+    await _post(
+        client,
+        agent,
+        key,
+        _result(check.id, success=True, at=utc_now() + timedelta(minutes=7)),
+        _result(check.id, success=True, at=utc_now() + timedelta(minutes=10)),
+    )
+
+    agent = await _reloaded(db, agent)
+    assert agent.clock_ahead_seconds is not None
+    assert 595 <= agent.clock_ahead_seconds <= 600
+
+
+async def test_a_later_report_with_an_accepted_result_clears_the_lead(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent, key = await _approved(db)
+    check = await _own_check(db, agent)
+    await _post(
+        client,
+        agent,
+        key,
+        _result(check.id, success=True, at=utc_now() + timedelta(minutes=6)),
+    )
+    assert (await _reloaded(db, agent)).clock_ahead_seconds is not None
+
+    body = await _post(
+        client, agent, key, _result(check.id, success=True, at=utc_now())
+    )
+
+    assert (body["results_processed"], body["results_failed"]) == (1, 0)
+    agent = await _reloaded(db, agent)
+    assert (agent.clock_ahead_seconds, agent.clock_ahead_at) == (None, None)
+
+
+async def test_a_report_with_nothing_stored_leaves_the_lead(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """A report whose results were all refused for another reason (an unknown
+    check) says nothing about the agent's clock, so the lead stays."""
+    agent, key = await _approved(db)
+    check = await _own_check(db, agent)
+    await _post(
+        client,
+        agent,
+        key,
+        _result(check.id, success=True, at=utc_now() + timedelta(minutes=6)),
+    )
+
+    await _post(client, agent, key, _result(uuid4(), success=True, at=utc_now()))
+
+    assert (await _reloaded(db, agent)).clock_ahead_seconds is not None
+
+
+async def test_a_result_within_the_tolerance_records_no_lead(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent, key = await _approved(db)
+    check = await _own_check(db, agent)
+
+    await _post(
+        client,
+        agent,
+        key,
+        _result(check.id, success=True, at=utc_now() + timedelta(minutes=4)),
+    )
+
+    agent = await _reloaded(db, agent)
+    assert (agent.clock_ahead_seconds, agent.clock_ahead_at) == (None, None)
+
+
+async def test_the_admin_api_shows_the_lead(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """The admin API's agent carries the lead as `dead_letter_count` is
+    carried: on `AgentResponse`."""
+    agent = make_agent(clock_ahead_seconds=420, clock_ahead_at=utc_now())
+    db.add(agent)
+    await db.flush()
+
+    shown = await AdminAgentCoreService.get_agent(db, agent.id)
+
+    assert shown.clock_ahead_seconds == 420
+    assert shown.clock_ahead_at is not None

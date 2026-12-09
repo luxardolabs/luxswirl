@@ -161,6 +161,32 @@ async def test_dead_lettered_batches_show_as_a_warning_on_the_card(
     assert "bg-yellow-600/20" in badge[badge.rindex("<span") :]
 
 
+async def test_a_fast_clock_shows_as_a_warning_on_the_card(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """An agent whose refused results were ahead of the server's clock shows
+    how far, in minutes, as a warning badge; one with no lead shows nothing."""
+    db.add_all(
+        [
+            make_agent(
+                agent_name="fast-clock",
+                clock_ahead_seconds=362,
+                clock_ahead_at=utc_now(),
+            ),
+            make_agent(agent_name="clock-fine"),
+        ]
+    )
+    await db.flush()
+
+    resp = await client.get("/agents")
+
+    assert resp.status_code == 200, resp.text[:500]
+    assert resp.text.count("min fast") == 1
+    assert "clock 6 min fast" in resp.text
+    badge = resp.text[: resp.text.index("clock 6 min fast")]
+    assert "bg-yellow-600/20" in badge[badge.rindex("<span") :]
+
+
 async def test_a_cards_version_executed_count_and_last_seen_sit_in_its_header(
     client: AsyncClient, db: AsyncSession
 ) -> None:

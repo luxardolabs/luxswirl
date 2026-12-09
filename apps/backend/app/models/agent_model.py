@@ -5,7 +5,7 @@ Agent model - represents monitoring agents.
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, Float, Index, Integer, String, func
+from sqlalchemy import ARRAY, BigInteger, Float, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.datetime_utils import utc_now
@@ -190,6 +190,18 @@ class Agent(UUIDBaseModel):
         Integer,
         nullable=True,
         comment="Report batches the agent dead-lettered after a permanent refusal",
+    )
+
+    # BIGINT: a result may be stamped as late as the year 9999.
+    clock_ahead_seconds: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        comment="Seconds the newest result refused as in the future was ahead",
+    )
+
+    clock_ahead_at: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When a result was last refused as in the future",
     )
 
     # Resource monitoring: detect subprocess/FD leaks

@@ -4551,6 +4551,29 @@
             ],
             "title": "Checks Executed Total"
           },
+          "clock_ahead_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Ahead At"
+          },
+          "clock_ahead_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Ahead Seconds"
+          },
           "created_at": {
             "description": "When the record was created",
             "format": "date-time",
