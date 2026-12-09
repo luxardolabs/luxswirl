@@ -32,7 +32,6 @@ from app.shared.agent_protocol import (
     RECOVERY_SECRET_REFUSED,
     REFUSAL_HEADER,
     REFUSED,
-    REGISTRATION_KEY_REFUSED,
 )
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -287,11 +286,11 @@ async def test_with_auth_off_a_paused_agents_heartbeat_is_answered(
 
 
 # P2: a pending agent with neither a key nor a secret (an agent build from
-# before secrets) whose registration key is refused was marked as refusing
-# an agent key it never had. Round 9, Q1: likewise a rejected one, which
-# only a pending agent can become.
+# before secrets) was marked as refusing an agent key it never had. Round 9,
+# Q1: likewise a rejected one, which only a pending agent can become. The
+# registration key never speaks for it: what it lacks is a recovery secret.
 @pytest.mark.parametrize("rejected", [False, True])
-async def test_a_keyless_agents_refused_registration_key_is_named(
+async def test_a_keyless_agent_with_no_secret_is_refused_as_a_missing_secret(
     client: AsyncClient, db: AsyncSession, rejected: bool
 ) -> None:
     _, registration_key = await RegistrationKeyCoreService.create_key(
@@ -318,7 +317,7 @@ async def test_a_keyless_agents_refused_registration_key_is_named(
     )
 
     assert refused.status_code == 401, refused.text
-    assert refused.headers[REFUSAL_HEADER] == REGISTRATION_KEY_REFUSED
+    assert refused.headers[REFUSAL_HEADER] == RECOVERY_SECRET_REFUSED
 
 
 async def test_a_returned_refusal_is_marked_and_a_set_mark_is_kept() -> None:

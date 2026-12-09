@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import current_rate_limits, limiter, update_rate_limits
 from app.main import app
+from app.models.agent_model import Agent
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.registration_key_schema import RegistrationKeyCreate
@@ -125,9 +126,9 @@ def _request(route: str, w: _World) -> tuple[str, str, dict[str, object] | None]
     return requests[route]
 
 
-# Routes where a wrong key ends at the registration-key check, so the
-# registration budget is the one that runs out: the heartbeat falls back to
-# that key when the agent's own key is refused.
+# Routes where a wrong key spends the registration budget: register and
+# recover-key check the registration key, and the heartbeat, once the agent's
+# own key is refused, checks the pending credential (its recovery secret).
 _REGISTRATION_KEYED = {"register", "recover-key", "heartbeat"}
 
 
@@ -183,27 +184,6 @@ def _beat(agent_id: UUID) -> dict[str, object]:
     }
 
 
-async def test_a_pending_agent_heartbeating_with_the_right_key_spends_nothing(
-    client: AsyncClient, db: AsyncSession, registration_key: str
-) -> None:
-    agent = make_agent(approval_status="pending")
-    db.add(agent)
-    await db.flush()
-    allowed = parse(settings.security.registration_rate_limit).amount
-    auth = {"Authorization": f"Bearer {registration_key}"}
-
-    statuses = [
-        (
-            await client.post(
-                "/api/v1/agent/heartbeat", json=_beat(agent.id), headers=auth
-            )
-        ).status_code
-        for _ in range(allowed * 3)
-    ]
-
-    assert set(statuses) == {200}, statuses
-
-
 @pytest.mark.parametrize("approval_status", ["active", "pending"])
 async def test_wrong_registration_keys_on_the_heartbeat_spend_the_registration_budget(
     client: AsyncClient,
@@ -211,7 +191,7 @@ async def test_wrong_registration_keys_on_the_heartbeat_spend_the_registration_b
     registration_key: str,
     approval_status: str,
 ) -> None:
-    # An active agent reaches the registration key once its own key is
+    # An active agent reaches the pending credential once its own key is
     # refused; a pending one has no key of its own.
     own_key = (
         bcrypt.hashpw(b"the-right-key", bcrypt.gensalt(rounds=4)).decode()
@@ -248,9 +228,9 @@ async def test_one_agent_s_refused_keys_never_shut_out_another_at_the_same_addre
     # An agent still on a revoked key heartbeats every interval and is refused;
     # a pending agent on the same host must still reach its approval.
     stale = make_agent(approval_status="pending", api_key_hash=None)
-    pending = make_agent(approval_status="pending", api_key_hash=None)
-    db.add_all([stale, pending])
+    db.add(stale)
     await db.flush()
+    pending_id, secret = await _registered(client, registration_key)
     allowed = parse(settings.security.registration_rate_limit).amount
 
     for _ in range(allowed + 1):
@@ -259,8 +239,8 @@ async def test_one_agent_s_refused_keys_never_shut_out_another_at_the_same_addre
         )
     resp = await client.post(
         "/api/v1/agent/heartbeat",
-        json=_beat(pending.id),
-        headers={"Authorization": f"Bearer {registration_key}"},
+        json=_beat(pending_id),
+        headers={"X-Agent-Recovery-Secret": secret},
     )
 
     assert resp.status_code == 200, resp.text
@@ -309,7 +289,7 @@ async def test_a_stale_key_keeps_its_marked_401_and_spends_nothing(
 
     assert [a.status_code for a in answers] == [401] * (allowed + 1)
     assert {a.headers[REFUSAL_HEADER] for a in answers} == {AGENT_KEY_REFUSED}
-    # The budget is whole, and still spent by what could be a registration key.
+    # The budget is whole, and still spent by any other refused credential.
     assert guesses == [401] * allowed + [429], guesses
 
 
@@ -549,66 +529,26 @@ async def test_a_recovery_secret_never_rewrites_a_pending_agent_that_holds_a_key
     assert agent.hostname == "secret-holder"
 
 
-async def test_a_refused_shared_key_heartbeat_is_not_logged_as_authenticated(
-    client: AsyncClient, db: AsyncSession, caplog: pytest.LogCaptureFixture
+async def test_a_concurrent_burst_of_wrong_secrets_gets_no_more_checks_than_the_budget(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agent = make_agent(approval_status="pending", api_key_hash=None)
-    db.add(agent)
-    await db.flush()
+    # A burst must not all pass a count that none of them has made yet: each
+    # check the budget lets through is counted.
+    checked: list[str | None] = []
+    refuse = security.verify_agent_recovery_secret
 
-    with caplog.at_level(logging.WARNING, logger="luxswirl.security"):
-        resp = await client.post(
-            "/api/v1/agent/heartbeat", json=_beat(agent.id), headers=_WRONG
-        )
+    def counted_refusal(agent: Agent, recovery_secret: str | None) -> None:
+        checked.append(recovery_secret)
+        refuse(agent, recovery_secret)
 
-    assert resp.status_code == 401, resp.text
-    assert not [
-        r for r in caplog.records if "shared registration key" in r.getMessage()
-    ]
-
-
-async def test_a_heartbeat_on_the_shared_registration_key_is_logged_for_upgrade(
-    client: AsyncClient,
-    db: AsyncSession,
-    registration_key: str,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    agent = make_agent(approval_status="pending", api_key_hash=None)
-    db.add(agent)
-    await db.flush()
-
-    with caplog.at_level(logging.WARNING, logger="luxswirl.security"):
-        resp = await client.post(
-            "/api/v1/agent/heartbeat",
-            json=_beat(agent.id),
-            headers={"Authorization": f"Bearer {registration_key}"},
-        )
-
-    assert resp.status_code == 200, resp.text
-    assert any(
-        "shared registration key" in r.getMessage()
-        and getattr(r, "agent_id", None) == str(agent.id)
-        for r in caplog.records
-    ), [r.getMessage() for r in caplog.records]
-
-
-async def test_a_concurrent_burst_of_wrong_keys_gets_no_more_checks_than_the_budget(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Each check awaits the database; a burst must not all pass a count that
-    # none of them has made yet.
-    async def slow_refusal(authorization: str | None, db: AsyncSession) -> str:
-        await asyncio.sleep(0.01)
-        raise HTTPException(status_code=401, detail="Invalid registration token")
-
-    monkeypatch.setattr(security, "verify_registration_token", slow_refusal)
+    monkeypatch.setattr(security, "verify_agent_recovery_secret", counted_refusal)
     agent = make_agent(approval_status="pending", api_key_hash=None)
     allowed = parse(settings.security.registration_rate_limit).amount
 
     async def one() -> int:
         try:
             await security.authenticate_heartbeat(
-                agent, "Bearer wrong", None, db, "198.51.100.99"
+                agent, "Bearer wrong", "luxswirl_rs_wrong", "198.51.100.99"
             )
         except HTTPException as refused:
             return refused.status_code
@@ -618,6 +558,7 @@ async def test_a_concurrent_burst_of_wrong_keys_gets_no_more_checks_than_the_bud
 
     assert burst.count(401) == allowed, burst
     assert burst.count(429) == 50 - allowed, burst
+    assert len(checked) == allowed, checked
 
 
 async def test_every_part_of_a_multi_part_registration_limit_holds_on_the_heartbeat(

@@ -251,7 +251,7 @@ async def require_heartbeat_sender(
     verified_key_hash = agent.api_key_hash
     verified_secret_hash = agent.recovery_secret_hash
     using_agent_key = await authenticate_heartbeat(
-        agent, authorization, recovery_secret, db, client_ip_from_request(request)
+        agent, authorization, recovery_secret, client_ip_from_request(request)
     )
     used_secret = not using_agent_key and recovery_secret is not None
     return HeartbeatSender(

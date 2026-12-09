@@ -345,7 +345,6 @@ async def authenticate_heartbeat(
     agent: Agent,
     authorization: str | None,
     recovery_secret: str | None,
-    db: AsyncSession,
     client: str,
 ) -> bool:
     """Authenticate a heartbeat; True when the agent's own key was used.
@@ -358,18 +357,17 @@ async def authenticate_heartbeat(
     (`AgentCoreService.process_heartbeat`).
 
     The pending credential is the agent's own recovery secret (header
-    X-Agent-Recovery-Secret), issued to it alone at registration. Only an
-    agent that never had a secret (registered by a build from before
-    secrets) is checked against the shared registration key instead, with a
-    warning to upgrade it; one with a secret that sends none, and one whose
-    secret a revoke voided (`recovery_secret_voided_at`), are refused as a
-    wrong secret is (401 marked `recovery-secret`). Each credential refused
+    X-Agent-Recovery-Secret), issued to it alone at registration; the shared
+    registration key never stands in for it. A heartbeat that sends none, one
+    for an agent with no secret on record, and one whose secret a revoke
+    voided (`recovery_secret_voided_at`) are refused as a wrong secret is
+    (401 marked `recovery-secret`). Each credential refused
     counts against `client` for this agent alone
     (`reserve_pending_heartbeat_attempt`), past the registration budget the
     heartbeat answers 429 without checking it, and a right one leaves no count.
 
-    A token in the agent-key format cannot be a registration key, so it is
-    refused here unchecked and spends nothing: an agent on a regenerated or
+    A token in the agent-key format sent with no secret is refused here
+    unchecked and spends nothing: an agent on a regenerated or
     revoked key keeps getting the marked 401 that sends it to its secret. That
     401 is unbudgeted, so its mark is the same whatever state the agent is in.
     """
@@ -406,53 +404,13 @@ async def authenticate_heartbeat(
         )
     refused = False
     try:
-        if (
-            recovery_secret is not None
-            or agent.recovery_secret_hash is not None
-            or agent.recovery_secret_voided_at is not None
-        ):
-            # An agent with a secret on record is spoken for by that secret
-            # alone: sent without it, it is refused as a wrong secret is. One
-            # whose secret a revoke voided is spoken for by nothing.
-            try:
-                verify_agent_recovery_secret(agent, recovery_secret)
-            except HTTPException:
-                refused = True
-                raise
-        else:
-            try:
-                await verify_registration_token(authorization, db)
-            except HTTPException as refusal:
-                refused = refusal.status_code == status.HTTP_401_UNAUTHORIZED
-                if not refused:
-                    raise
-                # The key the heartbeat carried is refused. An agent that
-                # never had a key of its own (pending, or rejected, which only
-                # a pending agent can be) sent the registration key; any other
-                # sent its own key, whether it still has one or a revoke
-                # cleared it (it proves its recovery secret next, and learns
-                # whether a revoke voided that too).
-                never_keyed = not agent.api_key_hash and agent.approval_status in (
-                    AgentApprovalStatus.PENDING,
-                    AgentApprovalStatus.REJECTED,
-                )
-                raise HTTPException(
-                    status_code=refusal.status_code,
-                    detail=refusal.detail,
-                    headers={
-                        **(refusal.headers or {}),
-                        REFUSAL_HEADER: (
-                            REGISTRATION_KEY_REFUSED
-                            if never_keyed
-                            else AGENT_KEY_REFUSED
-                        ),
-                    },
-                ) from refusal
-            logger.warning(
-                "Heartbeat authenticated by the shared registration key: "
-                "upgrade this agent so it sends its recovery secret",
-                extra={"agent_id": str(agent.id)},
-            )
+        # The pending credential is the agent's own secret alone: one sent
+        # without it, one with no secret on record, and one whose secret a
+        # revoke voided are refused as a wrong secret is.
+        verify_agent_recovery_secret(agent, recovery_secret)
+    except HTTPException:
+        refused = True
+        raise
     finally:
         attempt.settle(refused=refused)
     return False

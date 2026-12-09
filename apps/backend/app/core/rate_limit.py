@@ -138,9 +138,9 @@ def registration_rate_limit() -> str:
 # none has made yet, and right credentials in flight together never spend the
 # window.
 #
-# A pending agent's heartbeat: its recovery secret, or the shared registration
-# key from an agent build that sends no secret. A pending agent heartbeats with
-# the right credential every interval. Each (client address, agent) pair has
+# A pending agent's heartbeat: its recovery secret, the one credential that
+# speaks for it. A pending agent heartbeats with the right secret every
+# interval. Each (client address, agent) pair has
 # its own count, so an agent whose credential keeps being refused locks out
 # only itself; an unknown agent id is refused before any credential is checked.
 _HEARTBEAT_PENDING_REFUSALS = "heartbeat-pending-credential-refusals"

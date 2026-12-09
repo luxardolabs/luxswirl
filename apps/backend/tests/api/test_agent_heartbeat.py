@@ -1,11 +1,12 @@
 """POST /api/v1/agent/heartbeat authenticates through AuthenticatedHeartbeat.
 
-The agent's own key applies the heartbeat and dispatches jobs. The registration
-key, shared by every install, applies a heartbeat only for an agent that has no
-key of its own yet (a pending agent). For an agent that has one, it only reads
-the agent's status back (so an approved agent learns to recover its key):
-nothing is written onto the row and no job is dispatched. Anything else is
-refused before the heartbeat is applied. last_seen is the server's clock.
+The agent's own key applies the heartbeat and dispatches jobs. The agent's
+recovery secret applies a heartbeat only for an agent that has no key of its
+own yet (a pending agent). For an agent that has one, it only reads the agent's
+status back (so an approved agent learns to recover its key): nothing is
+written onto the row and no job is dispatched. The registration key, shared by
+every install, speaks for no agent here. Anything else is refused before the
+heartbeat is applied. last_seen is the server's clock.
 """
 
 from __future__ import annotations
@@ -91,15 +92,15 @@ async def test_the_agent_key_is_accepted(
     assert api_body(resp)["message"] is None
 
 
-async def test_the_registration_key_is_accepted_but_told_to_recover(
-    client: AsyncClient, approved: tuple[str, str], registration_token: str
+async def test_the_recovery_secret_is_accepted_but_told_to_recover(
+    client: AsyncClient, db: AsyncSession, registration_token: str
 ) -> None:
-    agent_id, _ = approved
+    agent_id, secret, _ = await _registered_and_approved(client, db, registration_token)
 
     resp = await client.post(
         "/api/v1/agent/heartbeat",
-        json=_beat(agent_id),
-        headers={"Authorization": f"Bearer {registration_token}"},
+        json=_beat(str(agent_id)),
+        headers={"X-Agent-Recovery-Secret": secret},
     )
 
     assert resp.status_code == 200, resp.text
@@ -180,10 +181,10 @@ async def test_registration_key_cannot_rewrite_an_approved_agents_row(
     registration_token: str,
     db: AsyncSession,
 ) -> None:
-    """Every install holds the shared registration key. Heartbeating as an
-    agent that already has its own key with it only reads that agent's status
-    (so an approved agent can learn to recover its key): it writes nothing onto
-    the row, neither identity (tags, hostname) nor liveness nor health."""
+    """Every install holds the shared registration key. Heartbeating with it
+    as an agent that already has its own key is refused as a missing recovery
+    secret is: it writes nothing onto the row, neither identity (tags,
+    hostname) nor liveness nor health."""
     agent_id, _ = approved
     agent = await db.get(Agent, UUID(agent_id))
     assert agent is not None
@@ -219,29 +220,47 @@ async def test_registration_key_cannot_rewrite_an_approved_agents_row(
         agent.dead_letter_count,
     )
     assert after == before, f"registration-key heartbeat rewrote the row: {after}"
-    assert resp.status_code == 200, resp.text
-    assert api_body(resp)["jobs"] == []
+    assert resp.status_code == 401, resp.text
+    assert resp.headers[REFUSAL_HEADER] == RECOVERY_SECRET_REFUSED
 
 
-async def test_registration_key_still_drives_an_agent_without_a_key(
-    client: AsyncClient, registration_token: str, db: AsyncSession
+# A pending agent with no recovery secret on record (registered by a build from
+# before secrets) and none voided is spoken for by no credential: the shared
+# registration key, which every install holds, never stands in for one.
+@pytest.mark.parametrize("with_registration_key", [True, False])
+async def test_a_pending_agent_with_no_secret_on_record_is_refused_and_budgeted(
+    client: AsyncClient,
+    registration_token: str,
+    db: AsyncSession,
+    with_registration_key: bool,
 ) -> None:
-    """A pending agent has no key of its own yet: the registration key is its
-    only credential, and its heartbeat is applied."""
     agent = make_agent(approval_status="pending", hostname="before")
     db.add(agent)
     await db.flush()
-
-    resp = await client.post(
-        "/api/v1/agent/heartbeat",
-        json={**_beat(str(agent.id)), "hostname": "after"},
-        headers={"Authorization": f"Bearer {registration_token}"},
+    assert agent.recovery_secret_hash is None
+    assert agent.recovery_secret_voided_at is None
+    headers = (
+        {"Authorization": f"Bearer {registration_token}"}
+        if with_registration_key
+        else {}
     )
+    allowed = parse(settings.security.registration_rate_limit).amount
 
-    assert resp.status_code == 200, resp.text
-    assert api_body(resp)["approval_status"] == "pending"
+    answers = [
+        await client.post(
+            "/api/v1/agent/heartbeat",
+            json={**_beat(str(agent.id)), "hostname": "after"},
+            headers=headers,
+        )
+        for _ in range(allowed + 1)
+    ]
+
+    refused = answers[0]
+    assert refused.status_code == 401, refused.text
+    assert refused.headers[REFUSAL_HEADER] == RECOVERY_SECRET_REFUSED
+    assert [a.status_code for a in answers] == [401] * allowed + [429]
     await db.refresh(agent)
-    assert agent.hostname == "after"
+    assert agent.hostname == "before"
 
 
 async def test_heartbeat_timestamp_cannot_pin_last_seen_in_the_future(
@@ -434,10 +453,9 @@ async def test_other_refusals_are_not_marked_as_refusing_the_secret(
     assert wrong_registration_key.headers[REFUSAL_HEADER] == REGISTRATION_KEY_REFUSED
 
 
-# The shared registration key stands in for the pending credential only for an
-# agent with no recovery secret on record (registered by a build from before
-# secrets). One that was issued a secret is spoken for by that secret alone:
-# anyone holding the registration key and its id would otherwise rewrite its
+# The shared registration key never stands in for the pending credential. An
+# agent that was issued a secret is spoken for by that secret alone: anyone
+# holding the registration key and its id would otherwise rewrite its
 # hostname, address and the tags an approver is shown.
 async def _registered_pending(client: AsyncClient, token: str) -> str:
     resp = await client.post(
