@@ -26,5 +26,6 @@ class MaintenanceJobResponse(BaseModel):
     kind: MaintenanceJobKind
     target_id: UUID | None = None
     status: MaintenanceJobStatus
+    owner_id: UUID | None = None
     progress: dict[str, Any] | None = None
     error: str | None = None

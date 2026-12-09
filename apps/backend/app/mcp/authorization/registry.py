@@ -54,6 +54,7 @@ REGISTRY: dict[str, ToolGate] = {
     "list_checks": ToolGate(("checks:read",)),
     "update_check": ToolGate(("checks:write",), _EDITOR),
     # --- Jobs ---------------------------------------------------------------
+    "cancel_maintenance_job": ToolGate(("jobs:write",), _EDITOR),
     "create_checks_from_job": ToolGate(("jobs:write", "checks:write"), _EDITOR),
     "create_job": ToolGate(("jobs:write",), _EDITOR),
     "get_job": ToolGate(("jobs:read",)),

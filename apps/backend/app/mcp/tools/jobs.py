@@ -85,6 +85,14 @@ TOOLS: list[Tool] = [
         ),
         inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
     ),
+    Tool(
+        name="cancel_maintenance_job",
+        description=(
+            "Cancel a background job while it is still queued: your own, or any "
+            "job for an admin. A running or finished job is refused."
+        ),
+        inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
+    ),
 ]
 
 
@@ -140,6 +148,18 @@ async def handle_get_maintenance_job(arguments: dict[str, Any]) -> list[TextCont
     )
 
 
+async def handle_cancel_maintenance_job(
+    arguments: dict[str, Any],
+) -> list[TextContent]:
+    return json_response(
+        await MaintenanceJobCoreService.cancel(
+            get_db(),
+            validate_uuid(arguments.get("job_id"), "job_id"),
+            principal().user.id,
+        )
+    )
+
+
 HANDLERS = {
     "list_jobs": handle_list_jobs,
     "get_job": handle_get_job,
@@ -147,4 +167,5 @@ HANDLERS = {
     "create_job": handle_create_job,
     "create_checks_from_job": handle_create_checks_from_job,
     "get_maintenance_job": handle_get_maintenance_job,
+    "cancel_maintenance_job": handle_cancel_maintenance_job,
 }

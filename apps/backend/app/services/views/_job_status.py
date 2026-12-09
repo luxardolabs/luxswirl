@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import Request
 
+from app.models.enum_model import MaintenanceJobStatus, UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 
@@ -24,8 +25,20 @@ def build_job_status_context(
         job: The maintenance job being polled.
 
     Returns:
-        Template context including the finished polling href.
+        Template context including the finished polling href, and the cancel
+        href with whether to offer it: a queued job, to its owner (an editor or
+        admin) or an admin. The core judges the cancel again when it is sent.
     """
+    may_cancel = (
+        current_user is not None
+        and job.status == MaintenanceJobStatus.QUEUED
+        and (
+            current_user.role == UserRole.ADMIN
+            or (
+                current_user.role == UserRole.EDITOR and current_user.id == job.owner_id
+            )
+        )
+    )
     return {
         "request": request,
         "current_user": current_user,
@@ -35,5 +48,9 @@ def build_job_status_context(
         # an https:// page.
         "job_status_url": request.url_for(
             "maintenance_jobs.status", job_id=job.id
+        ).path,
+        "can_cancel": may_cancel,
+        "job_cancel_url": request.url_for(
+            "maintenance_jobs.cancel", job_id=job.id
         ).path,
     }

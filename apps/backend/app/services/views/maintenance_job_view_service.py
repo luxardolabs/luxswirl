@@ -36,3 +36,14 @@ class MaintenanceJobViewService:
     ) -> dict[str, Any]:
         job = await MaintenanceJobCoreService.get_by_id(db, job_id)
         return build_job_status_context(request, current_user, job)
+
+    @staticmethod
+    async def cancel_and_build_status_context(
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        job_id: UUID,
+    ) -> dict[str, Any]:
+        """Cancel the queued job, then the partial's context for it, cancelled."""
+        job = await MaintenanceJobCoreService.cancel(db, job_id, current_user.id)
+        return build_job_status_context(request, current_user, job)

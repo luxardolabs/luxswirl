@@ -5,12 +5,17 @@
     Polls every 1s while queued/running. When the server returns a partial
     without `hx-trigger` (terminal state), HTMX stops polling automatically.
 
+    While the job is queued, its owner (an editor or admin) or an admin is
+    offered Cancel (`can_cancel`): it posts to `job_cancel_url`, which answers
+    this partial for the cancelled job. A running job is never cancelled.
+
     On `done` we emit an `hx-on::load` that fires the `maintenanceJobDone`
     custom event with the job kind + target_id so the originating page can
     do its own DOM cleanup (remove the deleted row, close the side panel,
     refresh the page, etc.).
 #}
-{%- set is_terminal = job.status in ['done', 'failed'] -%}
+{%- from 'macros/buttons.html' import icon_cancel -%}
+{%- set is_terminal = job.status in ['done', 'failed', 'cancelled'] -%}
 <div id="maintenance-{{ job.id }}"
      class="rounded-lg border p-3 text-sm
             {% if job.status == 'done' %}border-green-600/30 bg-green-500/10 text-green-300
@@ -32,6 +37,9 @@
         {% if job.status == 'queued' %}
         <span class="w-4 h-4 animate-pulse inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
         <span>Queued…</span>
+        {% if can_cancel %}
+        {{ icon_cancel(title='Cancel job', hx_post=job_cancel_url, hx_target='#maintenance-' ~ job.id, hx_swap='outerHTML', extra_classes='ml-auto') }}
+        {% endif %}
 
         {% elif job.status == 'running' %}
         <span class="w-4 h-4 animate-spin inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
@@ -53,6 +61,10 @@
         {% elif job.status == 'failed' %}
         <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
         <span class="font-mono">{{ job.error or 'Failed.' }}</span>
+
+        {% elif job.status == 'cancelled' %}
+        <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-circle.svg" %}</span>
+        <span>Cancelled.</span>
         {% endif %}
     </div>
 </div>

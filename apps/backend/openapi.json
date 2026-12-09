@@ -7899,6 +7899,18 @@
           "kind": {
             "$ref": "#/components/schemas/MaintenanceJobKind"
           },
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
           "progress": {
             "anyOf": [
               {
@@ -7940,7 +7952,8 @@
           "queued",
           "running",
           "done",
-          "failed"
+          "failed",
+          "cancelled"
         ],
         "title": "MaintenanceJobStatus",
         "type": "string"
@@ -13549,6 +13562,76 @@
           }
         },
         "summary": "Admin Get Maintenance Job",
+        "tags": [
+          "Admin API: Maintenance jobs"
+        ]
+      }
+    },
+    "/api/v1/admin/maintenance-jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cancel a queued job: its owner's, or any job for an admin.\n\nA running or finished job is a 409 (`JOB_STARTED`): a running job commits\nits entries as it goes, so it is never stopped half way.",
+        "operationId": "admin_cancel_maintenance_job_api_v1_admin_maintenance_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_MaintenanceJobResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Cancel Maintenance Job",
         "tags": [
           "Admin API: Maintenance jobs"
         ]

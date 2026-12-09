@@ -263,6 +263,7 @@ class MaintenanceJobStatus(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class MaintenanceJobKind(StrEnum):

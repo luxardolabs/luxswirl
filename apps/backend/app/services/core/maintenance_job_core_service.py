@@ -13,11 +13,17 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credential_mask import mask_credentials
-from app.core.exceptions import DuplicateResourceException, NotFoundException
+from app.core.exceptions import (
+    AuthorizationException,
+    DuplicateResourceException,
+    MaintenanceJobStartedException,
+    NotFoundException,
+)
 from app.crud.maintenance_job_crud import MaintenanceJobCRUD
 from app.models.enum_model import MaintenanceJobKind
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
+from app.services.core.user_core_service import UserCoreService
 from app.shared.log_redaction import scrub_text
 from app.shared.logger import get_logger
 
@@ -116,6 +122,49 @@ class MaintenanceJobCoreService:
             },
         )
         return MaintenanceJobResponse.model_validate(existing)
+
+    @staticmethod
+    async def cancel(
+        db: AsyncSession, job_id: UUID, actor_id: UUID
+    ) -> MaintenanceJobResponse:
+        """Cancel a queued job, for its owner or an admin.
+
+        Only a queued job is cancelled: a running one commits its entries as it
+        goes, so stopping it would leave it half applied. The cancel is one
+        conditional update, so it and the worker's claim never both win (see
+        `MaintenanceJobCRUD.cancel_queued`). The actor is judged as they are
+        now: an active editor who owns the job, or an active admin.
+
+        Raises:
+            NotFoundException: There is no such job.
+            AuthorizationException: The actor is neither the job's owner (an
+                active editor or admin) nor an active admin.
+            MaintenanceJobStartedException: The job is running or finished.
+        """
+        job = await MaintenanceJobCRUD.get_by_id(db, job_id)
+        if job is None:
+            raise NotFoundException(f"Maintenance job {job_id} not found")
+        may_cancel = (
+            await UserCoreService.is_active_editor(db, actor_id)
+            if job.owner_id == actor_id
+            else await UserCoreService.is_active_admin(db, actor_id)
+        )
+        if not may_cancel:
+            raise AuthorizationException(
+                "Only the job's owner or an admin can cancel it"
+            )
+        cancelled = await MaintenanceJobCRUD.cancel_queued(db, job_id)
+        if cancelled is None:
+            raise MaintenanceJobStartedException(job_id)
+        logger.info(
+            "Maintenance job cancelled",
+            extra={
+                "job_id": str(job_id),
+                "kind": cancelled.kind,
+                "actor_id": str(actor_id),
+            },
+        )
+        return MaintenanceJobResponse.model_validate(cancelled)
 
     @staticmethod
     async def claim_next(db: AsyncSession) -> UUID | None:

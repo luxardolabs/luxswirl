@@ -3,7 +3,8 @@
 NOT to be confused with the user-facing Jobs page (`jobs_router`). These rows
 are backend-internal intent rows; the only UI surface is the polling partial
 returned by GET /maintenance/{id}/status, which whichever page enqueued the
-job has embedded inline.
+job has embedded inline, and its Cancel button (POST /maintenance/{id}/cancel)
+while the job is queued.
 """
 
 from typing import Annotated
@@ -17,7 +18,7 @@ from app.core.exceptions import NotFoundException
 from app.db import get_db
 from app.services.views.maintenance_job_view_service import MaintenanceJobViewService
 from app.shared.logger import get_logger
-from app.web.deps import CurrentUserWeb
+from app.web.deps import CurrentUserWeb, EditorUserWeb
 from app.web.templates import templates
 
 logger = get_logger("luxswirl.web.routers.maintenance")
@@ -46,6 +47,30 @@ async def maintenance_job_status(
     except NotFoundException:
         return HTMLResponse("", status_code=404)
 
+    return templates.TemplateResponse(
+        request,
+        "partials/maintenance/job_status.html",
+        context,
+    )
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.post(
+    "/maintenance/{job_id}/cancel",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="maintenance_jobs.cancel",
+)
+async def maintenance_job_cancel(
+    request: Request,
+    job_id: Annotated[UUID, Path(description="Maintenance job UUID")],
+    current_user: EditorUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> HTMLResponse:
+    """Cancel a queued job (its owner's, or any for an admin): the partial, cancelled."""
+    context = await MaintenanceJobViewService.cancel_and_build_status_context(
+        db, request, current_user, job_id
+    )
     return templates.TemplateResponse(
         request,
         "partials/maintenance/job_status.html",

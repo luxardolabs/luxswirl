@@ -123,6 +123,26 @@ class JobFinishedException(LuxSwirlException):
         )
 
 
+class MaintenanceJobStartedException(LuxSwirlException):
+    """Raised when a maintenance job asked to be cancelled is no longer queued.
+
+    A running job commits its entries as it goes, so stopping one would leave it
+    half applied: only a queued job is cancelled.
+    """
+
+    status_code = 409
+    error_code = "JOB_STARTED"
+
+    def __init__(self, job_id: object):
+        super().__init__(
+            message=(
+                f"Maintenance job {job_id} has already started; "
+                "only a queued job can be cancelled"
+            ),
+            details={"job_id": str(job_id)},
+        )
+
+
 class UserNotFoundException(NotFoundException):
     """Raised when no user has the id."""
 

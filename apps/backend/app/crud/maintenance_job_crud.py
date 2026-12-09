@@ -123,6 +123,30 @@ class MaintenanceJobCRUD:
         )
 
     @staticmethod
+    async def cancel_queued(db: AsyncSession, job_id: UUID) -> MaintenanceJob | None:
+        """Cancel the job if it is still queued: the cancelled row, else None.
+
+        One conditional UPDATE (`WHERE status = 'queued'`). A claim holding the
+        row (`claim_next`'s FOR UPDATE) makes it wait, and once the claim commits
+        the row reads running and is left alone; a cancel holding the row makes
+        the claim skip it, and once the cancel commits it is never queued again.
+        So the cancel and the claim never both win.
+        """
+        return await db.scalar(
+            update(MaintenanceJob)
+            .where(
+                MaintenanceJob.id == job_id,
+                MaintenanceJob.status == MaintenanceJobStatus.QUEUED.value,
+            )
+            .values(
+                status=MaintenanceJobStatus.CANCELLED.value,
+                completed_at=utc_now(),
+            )
+            .returning(MaintenanceJob)
+            .execution_options(populate_existing=True)
+        )
+
+    @staticmethod
     async def mark_done(db: AsyncSession, job_id: UUID) -> None:
         await db.execute(
             update(MaintenanceJob)
@@ -182,6 +206,7 @@ class MaintenanceJobCRUD:
                     or_(
                         MaintenanceJob.status == MaintenanceJobStatus.DONE.value,
                         MaintenanceJob.status == MaintenanceJobStatus.FAILED.value,
+                        MaintenanceJob.status == MaintenanceJobStatus.CANCELLED.value,
                     ),
                     MaintenanceJob.completed_at < cutoff,
                 )

@@ -21,8 +21,14 @@ import pytest
 from app.core import rate_limit
 from app.mcp.server import MCPAuthMiddleware, mcp_server
 from app.models.check_model import Check
-from app.models.enum_model import JobStatus, JobType
+from app.models.enum_model import (
+    JobStatus,
+    JobType,
+    MaintenanceJobKind,
+    MaintenanceJobStatus,
+)
 from app.models.job_model import Job
+from app.models.maintenance_job_model import MaintenanceJob
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -565,3 +571,75 @@ async def test_an_unknown_id_is_the_core_s_not_found(db: AsyncSession) -> None:
     result = _result(response)
     assert result["isError"] is True
     assert "not found" in result["content"][0]["text"].lower()
+
+
+# ── Maintenance jobs ────────────────────────────────────────────────────────
+
+
+async def test_cancel_maintenance_job_cancels_a_queued_job_for_its_owner(
+    db: AsyncSession,
+) -> None:
+    owner = make_user(role="editor")
+    db.add(owner)
+    await db.flush()
+    _, owner_token = await ApiTokenCoreService.create_token(
+        db, owner.id, ApiTokenCreate(name="mcp-owner", scopes=["*"])
+    )
+    queued, running = (
+        MaintenanceJob(
+            id=uuid4(),
+            kind=MaintenanceJobKind.BULK_CHECK_DELETE,
+            target_id=uuid4(),
+            params={"check_ids": []},
+            status=status,
+            owner_id=owner.id,
+        )
+        for status in (MaintenanceJobStatus.QUEUED, MaintenanceJobStatus.RUNNING)
+    )
+    db.add_all([queued, running])
+    await db.flush()
+    queued_id, running_id = queued.id, running.id
+    other = await _token(db, "editor", ["*"])
+
+    async with wire_client() as client:
+        refused = await client.post(
+            "/mcp/",
+            headers=_headers(other),
+            json=_call("cancel_maintenance_job", {"job_id": str(queued_id)}),
+        )
+        started = await client.post(
+            "/mcp/",
+            headers=_headers(owner_token),
+            json=_call("cancel_maintenance_job", {"job_id": str(running_id)}),
+        )
+        cancelled = await client.post(
+            "/mcp/",
+            headers=_headers(owner_token),
+            json=_call("cancel_maintenance_job", {"job_id": str(queued_id)}),
+        )
+
+    assert _result(refused)["isError"] is True
+    assert _result(started)["isError"] is True
+    assert "already started" in _result(started)["content"][0]["text"]
+    assert _payload(cancelled)["status"] == "cancelled"
+    db.expire_all()
+    stored = await db.scalars(
+        select(MaintenanceJob.status).where(
+            MaintenanceJob.id.in_([queued_id, running_id])
+        )
+    )
+    assert sorted(stored) == ["cancelled", "running"]
+
+
+async def test_cancel_maintenance_job_needs_an_editor_with_jobs_write(
+    db: AsyncSession,
+) -> None:
+    assert "cancel_maintenance_job" in await _tool_names(
+        await _token(db, "editor", ["jobs:write"])
+    )
+    assert "cancel_maintenance_job" not in await _tool_names(
+        await _token(db, "editor", ["*:read"])
+    )
+    assert "cancel_maintenance_job" not in await _tool_names(
+        await _token(db, "viewer", ["*"])
+    )
