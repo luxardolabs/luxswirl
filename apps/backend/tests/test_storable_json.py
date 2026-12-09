@@ -36,6 +36,7 @@ from app.schemas.base_schema import (
     canonical_ip,
     refuse_control_chars,
     refuse_control_chars_in_notes,
+    refuse_search_controls,
     refuse_unstorable_text,
     storable_json,
 )
@@ -83,6 +84,7 @@ _TEXT_VALIDATORS = {
     canonical_ip,
     refuse_control_chars,
     refuse_control_chars_in_notes,
+    refuse_search_controls,
     refuse_unstorable_text,
 }
 
@@ -219,6 +221,7 @@ def test_every_request_body_field_refuses_what_no_column_can_store() -> None:
     [
         typing.Annotated[str, AfterValidator(refuse_control_chars)],
         typing.Annotated[str, AfterValidator(refuse_control_chars_in_notes)],
+        typing.Annotated[str, AfterValidator(refuse_search_controls)],
         StorableText,
         typing.Annotated[StorableText | None, Field(max_length=10)],
         IpAddressText,
