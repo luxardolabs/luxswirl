@@ -123,6 +123,7 @@ async def test_change_in_flight_when_insert_flushes(worker_db) -> None:
     finally:
         await req.close()
         await cp.close()
+    assert blocked, "the create did not wait on the change's deleted session row"
     assert not await _token_works(worker_db, plaintext), outcome
 
 
@@ -150,4 +151,5 @@ async def test_insert_flushed_before_change_deletes(worker_db) -> None:
     finally:
         await req.close()
         await cp.close()
+    assert blocked, "the change did not wait on the create's held session row"
     assert not await _token_works(worker_db, plaintext)

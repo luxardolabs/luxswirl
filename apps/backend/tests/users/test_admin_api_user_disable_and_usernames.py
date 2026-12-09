@@ -63,7 +63,9 @@ async def test_control_a_live_user_s_session_and_token_work(
     _, session_token = await auth.create_session(db, target_id)
 
     assert await auth.verify_session(db, session_token) is not None
-    assert (await client.get("/api/v1/admin/me", headers=target_token)).status_code == 200
+    assert (
+        await client.get("/api/v1/admin/me", headers=target_token)
+    ).status_code == 200
 
 
 async def test_disabling_a_user_ends_their_sessions_and_tokens(
