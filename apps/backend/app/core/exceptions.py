@@ -143,6 +143,23 @@ class MaintenanceJobStartedException(LuxSwirlException):
         )
 
 
+class MaintenanceJobSharedException(LuxSwirlException):
+    """Raised when a queued maintenance job also stands for another user's request.
+
+    Its owner cancelling it would withdraw that request too, so only an
+    admin's request cancels it.
+    """
+
+    status_code = 409
+    error_code = "JOB_SHARED"
+
+    def __init__(self, job_id: object):
+        super().__init__(
+            message=("This job also carries another request; an admin can cancel it"),
+            details={"job_id": str(job_id)},
+        )
+
+
 class UserNotFoundException(NotFoundException):
     """Raised when no user has the id."""
 

@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, Index, Text, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, Index, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.datetime_utils import utc_now
@@ -70,6 +70,17 @@ class MaintenanceJob(Base):
         Uuid,
         nullable=True,
         comment="User who initiated this job (audit trail)",
+    )
+
+    # Set when `enqueue` hands this job to another user's request for the same
+    # target: the job then stands for both, so its owner no longer cancels it
+    # alone (`MaintenanceJobCoreService.cancel`); an admin's request does.
+    shared: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="Whether the job was also handed to another user's request",
     )
 
     progress: Mapped[dict[str, Any] | None] = mapped_column(

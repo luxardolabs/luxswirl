@@ -7923,6 +7923,11 @@
             ],
             "title": "Progress"
           },
+          "shared": {
+            "default": false,
+            "title": "Shared",
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/MaintenanceJobStatus"
           },

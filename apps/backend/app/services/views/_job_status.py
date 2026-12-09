@@ -27,7 +27,8 @@ def build_job_status_context(
     Returns:
         Template context including the finished polling href, and the cancel
         href with whether to offer it: a queued job, to its owner (an editor or
-        admin) or an admin. The core judges the cancel again when it is sent.
+        admin) unless the job also stands for another request, or to an admin.
+        The core judges the cancel again when it is sent.
     """
     may_cancel = (
         current_user is not None
@@ -35,7 +36,9 @@ def build_job_status_context(
         and (
             current_user.role == UserRole.ADMIN
             or (
-                current_user.role == UserRole.EDITOR and current_user.id == job.owner_id
+                current_user.role == UserRole.EDITOR
+                and current_user.id == job.owner_id
+                and not job.shared
             )
         )
     )

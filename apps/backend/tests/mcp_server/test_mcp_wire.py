@@ -716,3 +716,54 @@ async def test_cancel_maintenance_job_lets_an_admin_token_granting_checks_admin(
 
     assert _payload(response)["status"] == "failed"
     assert not await _queued(db, job_id)
+
+
+async def test_cancel_maintenance_job_calls_are_audited_refused_and_done(
+    db: AsyncSession,
+) -> None:
+    owner = make_user(role="editor")
+    other = make_user(role="editor")
+    db.add_all([owner, other])
+    await db.flush()
+    owner_id, other_id = owner.id, other.id
+    job_id = await _job_owned_by_user(db, owner_id)
+    _, owner_token = await ApiTokenCoreService.create_token(
+        db, owner_id, ApiTokenCreate(name="o", scopes=["*"])
+    )
+    _, other_token = await ApiTokenCoreService.create_token(
+        db, other_id, ApiTokenCreate(name="x", scopes=["*"])
+    )
+
+    async with wire_client() as client:
+        for token in (other_token, owner_token):
+            await client.post(
+                "/mcp/",
+                headers=_headers(token),
+                json=_call("cancel_maintenance_job", {"job_id": str(job_id)}),
+            )
+
+    db.expire_all()
+    rows = (
+        await db.scalars(
+            select(MCPToolCall).where(MCPToolCall.tool_name == "cancel_maintenance_job")
+        )
+    ).all()
+    by_user = {row.user_id: row for row in rows}
+    assert by_user[other_id].success is False
+    assert by_user[owner_id].success is True
+    assert str(job_id) in json.dumps(by_user[owner_id].arguments)
+    assert not await _queued(db, job_id)
+
+
+async def _job_owned_by_user(db: AsyncSession, owner_id: UUID) -> UUID:
+    job = MaintenanceJob(
+        id=uuid4(),
+        kind=MaintenanceJobKind.BULK_CHECK_DELETE,
+        target_id=uuid4(),
+        params={"check_ids": []},
+        status=MaintenanceJobStatus.QUEUED,
+        owner_id=owner_id,
+    )
+    db.add(job)
+    await db.flush()
+    return job.id

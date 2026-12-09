@@ -9,7 +9,9 @@ refused with 409. The cancel is one conditional update (`WHERE status =
 'queued'`), so it and the worker's claim (FOR UPDATE SKIP LOCKED) never both
 win. The job's owner cancels it, or an admin whose request may act as one (the
 web's role; by the API and MCP, a token granting `checks:admin`); another
-editor, and an admin's token scoped short of that, are refused.
+editor, and an admin's token scoped short of that, are refused. A job handed
+to a second user's request (`shared`) stands for both, so only an admin's
+request cancels it; its owner and the other requester are told so (409).
 """
 
 from __future__ import annotations
@@ -26,13 +28,16 @@ from app.core.authorization.scopes import scope_grants
 from app.core.config import settings
 from app.core.exceptions import (
     AuthorizationException,
+    MaintenanceJobSharedException,
     MaintenanceJobStartedException,
     NotFoundException,
 )
 from app.core.rate_limit import limiter
+from app.crud.maintenance_job_crud import MaintenanceJobCRUD
 from app.main import app
 from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus
 from app.models.maintenance_job_model import MaintenanceJob
+from app.models.status_page_model import StatusPage
 from app.models.user_model import User
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -705,3 +710,223 @@ async def test_a_repeat_after_a_cancel_is_a_new_queued_job(db: AsyncSession) -> 
     )
     assert again.id != first.id
     assert again.status == MaintenanceJobStatus.QUEUED
+
+
+# ── A job handed to a second request ─────────────────────────────────────────
+
+
+async def _page(db: AsyncSession) -> UUID:
+    page = StatusPage(name="p", slug=f"p-{uuid4().hex[:8]}", items=[])
+    db.add(page)
+    await db.flush()
+    return page.id
+
+
+async def test_a_second_owners_request_shares_the_job_and_a_repeat_does_not(
+    db: AsyncSession,
+) -> None:
+    owner_id = (await _user(db, "editor")).id
+    other_id = (await _user(db, "editor")).id
+    target = uuid4()
+
+    async def enqueue(requester: UUID):
+        return await MaintenanceJobCoreService.enqueue(
+            db,
+            kind=MaintenanceJobKind.STATUS_PAGE_DELETE,
+            target_id=target,
+            owner_id=requester,
+        )
+
+    first = await enqueue(owner_id)
+    repeat = await enqueue(owner_id)
+    assert (repeat.id, repeat.shared) == (first.id, False)
+
+    merged = await enqueue(other_id)
+    assert (merged.id, merged.shared, merged.owner_id) == (first.id, True, owner_id)
+
+
+async def test_an_editor_cannot_withdraw_an_admins_request_merged_into_their_job(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """Editor A queues a page delete; admin B sends the same delete and is
+    answered with A's job. A cancelling it would withdraw B's accepted delete."""
+    page_id = await _page(db)
+    editor = await _user(db, "editor")
+    admin = await _user(db, "admin")
+    editor_h = await _token(db, editor, ["*"])
+    admin_h = await _token(db, admin, ["*"])
+
+    first = await client.delete(
+        f"/api/v1/admin/status-pages/{page_id}", headers=editor_h
+    )
+    assert first.status_code == 202, first.text
+    second = await client.delete(
+        f"/api/v1/admin/status-pages/{page_id}", headers=admin_h
+    )
+    assert second.status_code == 202, second.text
+    job_id = api_body(second)["id"]
+    assert job_id == api_body(first)["id"]
+    assert api_body(second)["owner_id"] == str(editor.id)
+    assert api_body(second)["shared"] is True
+
+    resp = await client.post(f"{JOBS}/{job_id}/cancel", headers=editor_h)
+
+    assert resp.status_code == 409, resp.text
+    assert api_body(resp)["error"] == "JOB_SHARED"
+    assert await _status(db, UUID(job_id)) == MaintenanceJobStatus.QUEUED
+
+    resp = await client.post(f"{JOBS}/{job_id}/cancel", headers=admin_h)
+    assert resp.status_code == 200, resp.text
+    await _assert_cancelled(db, UUID(job_id))
+
+
+async def test_a_requester_merged_into_another_editors_job_is_told_an_admin_can_cancel_it(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """Editor B's agent delete is answered with editor A's job: B's cancel of
+    the id it was given says why it is refused, not a bare 403."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    a = await _user(db, "editor")
+    b = await _user(db, "editor")
+    a_h, b_h = await _token(db, a, ["*"]), await _token(db, b, ["*"])
+
+    first = await client.delete(f"/api/v1/admin/agents/{agent.id}", headers=a_h)
+    assert first.status_code == 202, first.text
+    second = await client.delete(f"/api/v1/admin/agents/{agent.id}", headers=b_h)
+    assert second.status_code == 202, second.text
+    job_id = api_body(second)["id"]
+    assert job_id == api_body(first)["id"]
+
+    for headers in (b_h, a_h):
+        resp = await client.post(f"{JOBS}/{job_id}/cancel", headers=headers)
+        assert resp.status_code == 409, resp.text
+        body = api_body(resp)
+        assert body["error"] == "JOB_SHARED"
+        assert body["message"] == (
+            "This job also carries another request; an admin can cancel it"
+        )
+    assert await _status(db, UUID(job_id)) == MaintenanceJobStatus.QUEUED
+
+
+async def test_a_shared_job_offers_cancel_to_an_admin_alone_on_the_web(
+    db: AsyncSession,
+) -> None:
+    owner = await _user(db, "editor")
+    job = MaintenanceJob(
+        id=uuid4(),
+        kind=MaintenanceJobKind.BULK_CHECK_DELETE,
+        target_id=uuid4(),
+        params={"check_ids": []},
+        status=MaintenanceJobStatus.QUEUED,
+        owner_id=owner.id,
+        shared=True,
+    )
+    db.add(job)
+    await db.flush()
+    job_id = job.id
+    cancel_url = f"/maintenance/{job_id}/cancel"
+
+    async with await _web(db, owner) as c:
+        resp = await c.get(
+            f"/maintenance/{job_id}/status", headers={"HX-Request": "true"}
+        )
+    assert cancel_url not in resp.text
+
+    async with await _web(db, await _user(db, "admin")) as c:
+        resp = await c.get(
+            f"/maintenance/{job_id}/status", headers={"HX-Request": "true"}
+        )
+    assert cancel_url in resp.text
+
+
+async def test_a_lone_owner_cancels_their_status_page_delete(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    page_id = await _page(db)
+    editor = await _user(db, "editor")
+    h = await _token(db, editor, ["*"])
+    first = await client.delete(f"/api/v1/admin/status-pages/{page_id}", headers=h)
+    job_id = api_body(first)["id"]
+    resp = await client.post(f"{JOBS}/{job_id}/cancel", headers=h)
+    assert resp.status_code == 200, resp.text
+
+
+async def test_an_owner_now_a_viewer_is_refused_whatever_the_request(
+    db: AsyncSession,
+) -> None:
+    owner_id = (await _user(db, "viewer")).id
+    job_id = await _job(db, owner_id)
+    for flag in (False, True):
+        with pytest.raises(AuthorizationException):
+            await MaintenanceJobCoreService.cancel(
+                db, job_id, owner_id, actor_is_admin=flag
+            )
+    assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
+
+
+async def test_an_ownerless_job_needs_an_admins_request(db: AsyncSession) -> None:
+    editor_id = (await _user(db, "editor")).id
+    admin_id = (await _user(db, "admin")).id
+    job_id = await _job(db, None, kind=MaintenanceJobKind.STATUS_PAGE_DELETE)
+
+    with pytest.raises(AuthorizationException):
+        await MaintenanceJobCoreService.cancel(
+            db, job_id, editor_id, actor_is_admin=True
+        )
+    with pytest.raises(AuthorizationException):
+        await MaintenanceJobCoreService.cancel(
+            db, job_id, admin_id, actor_is_admin=False
+        )
+    done = await MaintenanceJobCoreService.cancel(
+        db, job_id, admin_id, actor_is_admin=True
+    )
+    assert done.status == MaintenanceJobStatus.FAILED
+
+
+async def test_a_jobs_admin_token_without_checks_admin_cannot_cancel_another_users_job(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """jobs:admin implies neither jobs:write nor checks:admin."""
+    owner = await _user(db, "editor")
+    job_id = await _job(db, owner.id, kind=MaintenanceJobKind.BULK_CHECK_IMPORT)
+    admin = await _user(db, "admin")
+    for scopes in (["jobs:admin"], ["jobs:admin", "jobs:write"]):
+        resp = await client.post(
+            f"{JOBS}/{job_id}/cancel", headers=await _token(db, admin, scopes)
+        )
+        assert resp.status_code == 403, (scopes, resp.text)
+    resp = await client.post(
+        f"{JOBS}/{job_id}/cancel",
+        headers=await _token(db, admin, ["jobs:write", "checks:admin"]),
+    )
+    assert resp.status_code == 200, resp.text
+
+
+async def test_an_owners_cancel_behind_a_hand_off_to_another_request_is_refused(
+    worker_db,
+) -> None:
+    """The hand-off holds the row: the owner's cancel waits for it, then finds
+    the job shared and is refused; the other request is never withdrawn."""
+    owner_id, job_id = await _seed(worker_db)
+
+    async with worker_db() as hand_off:
+        assert await MaintenanceJobCRUD.mark_shared(hand_off, job_id)
+
+        async def cancel() -> None:
+            async with worker_db() as s:
+                await MaintenanceJobCoreService.cancel(
+                    s, job_id, owner_id, actor_is_admin=False
+                )
+                await s.commit()
+
+        cancelling = asyncio.create_task(cancel())
+        await asyncio.sleep(0.5)
+        assert not cancelling.done(), "the cancel did not wait for the hand-off"
+        await hand_off.commit()
+
+    with pytest.raises(MaintenanceJobSharedException):
+        await cancelling
+    async with worker_db() as s:
+        assert await _status(s, job_id) == MaintenanceJobStatus.QUEUED
