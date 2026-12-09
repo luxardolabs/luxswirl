@@ -268,6 +268,47 @@ class CheckCRUD:
         return await CheckCRUD._within_request_wait(db, take) is not None
 
     @staticmethod
+    async def hold_agent_for_placement(db: AsyncSession, agent_id: UUID) -> bool:
+        """Hold `agent_id`'s row FOR NO KEY UPDATE to the transaction's end and
+        reload it as stored now, for a placement judgement of the agent made
+        under the placement lock: a write of the row in flight (an admin's
+        edit, an approval, a heartbeat) is waited for and seen, while a FOR
+        KEY SHARE holder (a writer of the agent's checks, for its whole run)
+        neither holds it up nor is held. A request waits for it at most part
+        of its statement timeout; False when that wait ran out."""
+
+        async def take() -> bool:
+            await db.execute(
+                select(Agent)
+                .where(Agent.id == agent_id)
+                # key_share on a write lock is PostgreSQL's FOR NO KEY UPDATE.
+                .with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            )
+            return True
+
+        return await CheckCRUD._within_request_wait(db, take) is not None
+
+    @staticmethod
+    async def any_by_selector_named(
+        db: AsyncSession, agent_id: UUID, names: Collection[str]
+    ) -> bool:
+        """Whether any of `agent_id`'s own checks named one of `names` is placed
+        by selector (replicate or distribute), of any type, read unheld."""
+        if not names:
+            return False
+        found = await db.scalar(
+            select(Check.id)
+            .where(
+                Check.agent_id == agent_id,
+                Check.display_name.in_(set(names)),
+                Check.assignment_mode != AssignmentMode.MANUAL,
+            )
+            .limit(1)
+        )
+        return found is not None
+
+    @staticmethod
     async def holds_placement(db: AsyncSession) -> bool:
         """Whether this transaction holds the synthetic placement lock."""
         held = await db.scalar(

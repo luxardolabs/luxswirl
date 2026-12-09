@@ -235,14 +235,15 @@ class AgentAssignmentCoreService:
         A new name or new tags can put the agent in (or take it out of) a
         synthetic check's selector: that change of where code runs is an
         admin's. A non-admin's is judged under the placement lock, then the
-        agent's row (the order an approval takes them), on the agent and the
-        checks as committed: a write placing a synthetic check by a selector
-        (whose owner's guard this does not take), and a change of the agent
-        itself, are waited for and seen. A name and tags sent as stored move
-        nothing and take neither.
+        agent's row FOR NO KEY UPDATE (`CheckCRUD.hold_agent_for_placement`,
+        which a writer of the agent's checks never holds up), on the agent and
+        the checks as committed: a write placing a synthetic check by a
+        selector (whose owner's guard this does not take), and a change of the
+        agent itself, are waited for and seen. A name and tags sent as stored
+        move nothing and take neither.
 
         Raises:
-            CheckBusyException: a request's wait for the lock ran out.
+            CheckBusyException: a request's wait for a lock ran out.
             AuthorizationException: a non-admin's change moves a synthetic check.
         """
         judged = not actor_is_admin and AgentAssignmentCoreService._renames_or_retags(
@@ -251,7 +252,8 @@ class AgentAssignmentCoreService:
         if judged:
             if not await CheckCRUD.hold_placement(db):
                 raise CheckBusyException()
-            await AgentCRUD.lock(db, agent.id)
+            if not await CheckCRUD.hold_agent_for_placement(db, agent.id):
+                raise CheckBusyException()
             stored = await AgentCRUD.get_by_id_with_checks(db, agent.id)
             if stored is None:
                 raise AgentNotFoundException(str(agent.id))
