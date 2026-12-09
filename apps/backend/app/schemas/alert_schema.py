@@ -13,6 +13,7 @@ from app.core.liveness import MAX_MISSED_INTERVALS
 from app.models.enum_model import AlertTriggerType
 from app.schemas.base_schema import (
     BaseSchema,
+    DisplayName,
     StorableJson,
     StorableText,
     TimestampSchema,
@@ -87,6 +88,9 @@ class AlertCreate(AlertBase):
     """Schema for creating a new alert."""
 
     # Validated here, not on AlertBase, which also reads stored rows.
+    name: DisplayName = Field(
+        ..., min_length=1, max_length=255, description="Name of the alert rule"
+    )
     trigger_config: StorableJson = Field(
         ..., description="Trigger-specific configuration"
     )
@@ -132,7 +136,7 @@ class AlertCreate(AlertBase):
 class AlertUpdate(BaseSchema):
     """Schema for updating an alert."""
 
-    name: StorableText | None = Field(None, min_length=1, max_length=255)
+    name: DisplayName | None = Field(None, min_length=1, max_length=255)
     description: StorableText | None = None
     trigger_type: AlertTriggerType | None = None
     trigger_config: StorableJson | None = None

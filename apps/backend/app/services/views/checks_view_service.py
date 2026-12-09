@@ -751,12 +751,12 @@ class ChecksViewService:
                     request, current_user, denial, 403
                 )
 
+            # The form posts the name back as it is: one left unchanged is not
+            # sent, so a check stored with a name the input now refuses is
+            # still edited.
+            sent_name = (form_kwargs.get("display_name") or "").strip() or None
             update_data = ChecksViewService.transform_form_data_for_update(
-                display_name=(
-                    form_kwargs["display_name"].strip()
-                    if form_kwargs.get("display_name")
-                    else None
-                ),
+                display_name=None if sent_name == check.display_name else sent_name,
                 target=form_kwargs.get("target"),
                 enabled=form_kwargs["enabled"],
                 interval=form_kwargs["interval"],

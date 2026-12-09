@@ -192,9 +192,15 @@ class NotificationProvidersViewService:
     async def update_provider(
         db: AsyncSession, provider_id: UUID, form: dict[str, Any]
     ) -> NotificationProviderInDB:
-        """Parse an update form, build the schema, delegate to core."""
+        """Parse an update form, build the schema, delegate to core.
+
+        The form posts the name back as it is: one left unchanged is not sent,
+        so a provider stored with a name the input now refuses is still edited.
+        """
+        stored = await NotificationCoreService.get_provider(db, provider_id)
+        name = str(form.get("friendly_name", ""))
         update_data = NotificationProviderUpdate(
-            friendly_name=form.get("friendly_name", ""),
+            friendly_name=None if name.strip() == stored.friendly_name else name,
             config=_parse_config_json(form.get("config_json", "")),
             is_enabled=form.get("is_enabled") == "true",
             is_default_enabled=form.get("is_default_enabled") == "true",

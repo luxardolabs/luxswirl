@@ -164,6 +164,14 @@ EncryptedText = Annotated[
 PlainText = Annotated[str, AfterValidator(refuse_control_chars)]
 """Free text an input sets on one line: a name, a hostname, a version."""
 
+DisplayName = Annotated[str, AfterValidator(refuse_search_controls)]
+"""The name of a check, alert or notification provider as an input sets it:
+refused exactly as a search filter is (`refuse_search_controls`), so every name
+stored is found by its own text, and no bidi control in it reorders what lists
+and notifications show around it. A zero-width joiner, a ZWNJ or a soft hyphen
+is kept, as a search for it is. A stored row is read as it is: only a name an
+input sends is held to this."""
+
 NoteText = Annotated[str, AfterValidator(refuse_control_chars_in_notes)]
 """Free text that may span lines: a description, a reason."""
 

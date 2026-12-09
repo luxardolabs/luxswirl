@@ -143,9 +143,14 @@ class AlertsViewService:
         custom_message: str | None,
         trigger_config: dict[str, Any] | None,
     ) -> AlertResponse:
-        """Build the AlertUpdate DTO from raw form inputs and update the alert."""
+        """Build the AlertUpdate DTO from raw form inputs and update the alert.
+
+        The form posts the name back as it is: one left unchanged is not sent,
+        so an alert stored with a name the input now refuses is still edited.
+        """
+        stored = await AlertCoreService.get_alert_response(db, alert_id)
         update_data = AlertUpdate(
-            name=name,
+            name=None if name.strip() == stored.name else name,
             description=description or None,
             is_enabled=is_enabled,
             notify_on_recovery=notify_on_recovery,

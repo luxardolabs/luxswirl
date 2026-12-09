@@ -12,6 +12,7 @@ from pydantic import Field
 from app.models.enum_model import NotificationProviderType
 from app.schemas.base_schema import (
     BaseSchema,
+    DisplayName,
     StorableJson,
     StorableText,
     TimestampSchema,
@@ -60,6 +61,12 @@ class NotificationProviderCreate(NotificationProviderBase):
     """Schema for creating a new notification provider."""
 
     # Validated here, not on NotificationProviderBase, which also reads stored rows.
+    friendly_name: DisplayName = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="User-friendly name for this provider instance",
+    )
     config: StorableJson = Field(
         ...,
         description="Provider-specific configuration (validated by provider class)",
@@ -90,7 +97,7 @@ class NotificationProviderCreate(NotificationProviderBase):
 class NotificationProviderUpdate(BaseSchema):
     """Schema for updating a notification provider."""
 
-    friendly_name: StorableText | None = Field(None, min_length=1, max_length=255)
+    friendly_name: DisplayName | None = Field(None, min_length=1, max_length=255)
     config: StorableJson | None = None
     is_enabled: bool | None = None
     is_default_enabled: bool | None = None

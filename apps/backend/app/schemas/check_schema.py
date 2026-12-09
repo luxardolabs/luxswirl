@@ -20,6 +20,7 @@ from app.models.enum_model import (
 from app.schemas.agent_schema import AgentOption
 from app.schemas.base_schema import (
     BaseSchema,
+    DisplayName,
     EncryptedText,
     StorableJson,
     StorableText,
@@ -55,6 +56,10 @@ class CheckBase(BaseSchema):
 class CheckCreate(CheckBase):
     """Schema for creating a new check."""
 
+    # Held here, not on CheckBase, which also reads stored rows.
+    display_name: DisplayName = Field(
+        ..., min_length=1, max_length=255, description="Display name of the check"
+    )
     # What is written must fit the encrypted column; a stored row is read as it is.
     target: EncryptedText = Field(
         ..., min_length=1, max_length=512, description="Check target"
@@ -157,7 +162,7 @@ class CheckCreate(CheckBase):
 class CheckUpdate(BaseSchema):
     """Schema for updating a check."""
 
-    display_name: StorableText | None = Field(None, min_length=1, max_length=255)
+    display_name: DisplayName | None = Field(None, min_length=1, max_length=255)
     check_type: CheckType | None = None
     # The create limits: past them the column refuses the value as a database
     # error (the target is stored encrypted, which makes it longer).
@@ -325,7 +330,7 @@ class BulkCheckCreateRequest(BaseSchema):
     url: EncryptedText = Field(
         ..., min_length=1, max_length=512, description="URL or target to check"
     )
-    display_name: StorableText | None = Field(
+    display_name: DisplayName | None = Field(
         None,
         max_length=255,
         description="Display name (auto-generated if not provided)",
