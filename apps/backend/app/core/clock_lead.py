@@ -1,11 +1,80 @@
-"""The minute figure an agent's clock lead is shown as.
+"""An agent's clock lead: the three states it puts the agent in, and its badge.
 
-One rounding for the agents page's "clock N min fast" badge and for the
-report's decision whether that badge changed (`CheckResultCoreService`), so
-the row is written exactly when what the badge says would change.
+A report's own timestamp is the agent's clock as it sent the report; its lead
+over the server's clock as the report arrives puts the agent in one state:
+
+- OK: no lead recorded, or the clock back within `CLOCK_CLEAR_MARGIN`.
+- FAST: past `CLOCK_FIXED_MARGIN`; its results are still stored.
+- REFUSING: past `RESULT_CLOCK_TOLERANCE`; its results are refused.
+
+Each state is left only past a dead band (FAST to OK at `CLOCK_CLEAR_MARGIN`,
+REFUSING to FAST at `CLOCK_REFUSING_CLEAR_MARGIN`), so a clock hovering on a
+line stays in one state. The agent row keeps the lead as of the last change
+of state (`clock_ahead_seconds`); the state is read back from it, since every
+change stores a lead on its own side of the lines (`clock_state`).
 """
+
+from datetime import timedelta
+
+from app.models.enum_model import ClockState
+
+# How far past the server's clock a result's timestamp may be. A result's
+# timestamp is the agent's clock, and every reader of a check's status bounds
+# results from below only (the newest result is the current one): a result
+# stamped later than this would stand as the check's status, whatever is
+# reported after it, until the clock caught up. Wide enough for an agent clock
+# a little fast. A report whose clock is this far ahead is REFUSING.
+RESULT_CLOCK_TOLERANCE = timedelta(minutes=5)
+
+# How far ahead an agent's clock may be before it is shown as fast (FAST).
+# Wide enough for the time a report spends in flight.
+CLOCK_FIXED_MARGIN = timedelta(seconds=60)
+
+# How close a FAST clock must come back to count as right again (OK).
+CLOCK_CLEAR_MARGIN = timedelta(seconds=30)
+
+# How far a REFUSING clock must come back before it is only FAST: a clock
+# jittering around five minutes stays REFUSING rather than flip every report.
+CLOCK_REFUSING_CLEAR_MARGIN = timedelta(seconds=270)
+
+
+def clock_state(stored_seconds: int | None) -> ClockState:
+    """The state of an agent row's stored lead: none is OK, one past the
+    tolerance REFUSING (only a move into REFUSING stores one), any other
+    FAST (a move into FAST stores one between the clear line and the
+    tolerance)."""
+    if stored_seconds is None:
+        return ClockState.OK
+    if stored_seconds > RESULT_CLOCK_TOLERANCE.total_seconds():
+        return ClockState.REFUSING
+    return ClockState.FAST
+
+
+def next_clock_state(current: ClockState, lead_seconds: int) -> ClockState:
+    """The state a report's lead moves the agent to from `current`: into a
+    state past its line, out of one only past its dead band."""
+    if lead_seconds > RESULT_CLOCK_TOLERANCE.total_seconds():
+        return ClockState.REFUSING
+    if (
+        current is ClockState.REFUSING
+        and lead_seconds > CLOCK_REFUSING_CLEAR_MARGIN.total_seconds()
+    ):
+        return ClockState.REFUSING
+    if current is ClockState.OK:
+        if lead_seconds > CLOCK_FIXED_MARGIN.total_seconds():
+            return ClockState.FAST
+        return ClockState.OK
+    if lead_seconds > CLOCK_CLEAR_MARGIN.total_seconds():
+        return ClockState.FAST
+    return ClockState.OK
 
 
 def shown_minutes(seconds: int) -> int:
-    """`seconds` of clock lead as whole minutes, half a minute rounding up."""
+    """`seconds` of clock lead as the badge's whole minutes, half a minute
+    rounding up."""
     return (seconds + 30) // 60
+
+
+def clock_refusing(stored_seconds: int | None) -> bool:
+    """Whether a stored lead is REFUSING: the badge reads "results refused"."""
+    return clock_state(stored_seconds) is ClockState.REFUSING

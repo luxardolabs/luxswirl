@@ -2,12 +2,13 @@
 
 Every report carries the agent's clock at send time (`timestamp`, set on every
 POST, replays included). Its offset from the server's clock when the report
-arrives is the agent's clock lead: past `CLOCK_FIXED_MARGIN` it is kept on the
-agent row (`clock_ahead_seconds`, `clock_ahead_at`) and shown as a badge; within
-it, the row is cleared. The row is written only when that state changes or the
-figure moves by the margin, judged on the agent's row first, and never waits
-for a busy row. The results' own stamps decide only their refusal
-(`RESULT_CLOCK_TOLERANCE`), never the lead.
+arrives is the agent's clock lead, which puts the agent in one of three states
+(`app/core/clock_lead.py`): OK, FAST past a minute, REFUSING past
+`RESULT_CLOCK_TOLERANCE`, each left only past a dead band. The agent row
+(`clock_ahead_seconds`, `clock_ahead_at`) is written only when the state
+changes, with the lead at that moment, judged on the agent's row first, and
+never waits for a busy row. The results' own stamps decide only their refusal,
+never the lead.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from uuid import UUID, uuid4
 import app.services.core.check_result_core_service as check_result_module
 import pytest
 import pytest_asyncio
-from app.core.clock_lead import shown_minutes
+from app.core.clock_lead import RESULT_CLOCK_TOLERANCE, shown_minutes
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AuthenticationException, AuthorizationException
@@ -231,71 +232,96 @@ async def test_a_partly_corrected_clock_shows_its_new_lead(db: AsyncSession) -> 
     assert lead is not None and 115 <= lead <= 120
 
 
-async def test_a_lead_whose_shown_minute_holds_is_not_rewritten(
-    db: AsyncSession,
-) -> None:
-    """3:00 and 3:20 both read "clock 3 min fast": nothing to write."""
-    agent, check_id = await _agent_with_check(db, approval_status="active")
-    await _send(
-        db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(minutes=3))
-    )
-    first = await _lead(db, agent.id)
-
-    await _send(
-        db,
-        _report(
-            agent.id,
-            _result(check_id, utc_now()),
-            ahead=timedelta(minutes=3, seconds=20),
-        ),
-    )
-
-    assert await _lead(db, agent.id) == first
-
-
-async def test_a_clock_corrected_from_5_minutes_into_the_band_shows_1_minute(
-    db: AsyncSession,
-) -> None:
-    """Recorded 300 s, then corrected to 45 s fast: between the clear and
-    record lines the recorded state stays, but its figure follows the clock,
-    so the badge reads 1 min, not 5."""
+async def _lead_after(
+    db: AsyncSession, stored: int | None, *aheads: float
+) -> tuple[int | None, int]:
+    """The agent's stored lead after reports `aheads` seconds fast, from a
+    row holding `stored`, and how many of those reports wrote the row."""
     agent, check_id = await _agent_with_check(
         db,
         approval_status="active",
-        clock_ahead_seconds=300,
-        clock_ahead_at=utc_now() - timedelta(hours=1),
+        clock_ahead_seconds=stored,
+        clock_ahead_at=None if stored is None else utc_now(),
     )
-
-    for _ in range(3):
-        await _send(
-            db,
-            _report(
-                agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=45)
-            ),
+    writes = 0
+    for seconds in aheads:
+        writes += _agent_writes(
+            await _statements(
+                db,
+                _report(
+                    agent.id,
+                    _result(check_id, utc_now()),
+                    ahead=timedelta(seconds=seconds),
+                ),
+            )
         )
-
-    lead = await _lead(db, agent.id)
-    assert lead is not None and shown_minutes(lead) == 1, lead
+    return await _lead(db, agent.id), writes
 
 
-async def test_a_clock_corrected_from_5_minutes_to_90_seconds_follows(
+async def test_a_clock_hovering_at_5_minutes_writes_nothing_after_entry(
     db: AsyncSession,
 ) -> None:
-    """Control: a correction that stays past the record line."""
-    agent, check_id = await _agent_with_check(
-        db,
-        approval_status="active",
-        clock_ahead_seconds=300,
-        clock_ahead_at=utc_now() - timedelta(hours=1),
-    )
+    lead, writes = await _lead_after(db, 310, 299, 301, 299, 301, 299, 301)
 
-    await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=90)),
-    )
+    assert (lead, writes) == (310, 0)
 
-    lead = await _lead(db, agent.id)
-    assert lead is not None and abs(lead - 90) <= 2, lead
+
+async def test_a_clock_jittering_across_5_minutes_writes_once(
+    db: AsyncSession,
+) -> None:
+    """From OK: entering FAST at 300 s, then REFUSING at 301 s; the jitter
+    after that is inside the refusing dead band."""
+    lead, writes = await _lead_after(db, None, 300.4, 301.6, 300.4, 301.6, 300.4)
+
+    assert writes == 2
+    assert lead is not None and lead > 300
+
+
+async def test_a_clock_jittering_below_5_minutes_writes_once(
+    db: AsyncSession,
+) -> None:
+    """Control: the same jitter at 295/298 s is one state, FAST."""
+    _, writes = await _lead_after(db, None, 295.4, 298.6, 295.4, 298.6)
+
+    assert writes == 1
+
+
+async def test_a_clock_hovering_at_a_minute_writes_nothing_after_entry(
+    db: AsyncSession,
+) -> None:
+    lead, writes = await _lead_after(db, 61, 59, 61, 45, 61, 59)
+
+    assert (lead, writes) == (61, 0)
+
+
+async def test_a_drift_from_2_to_4_minutes_writes_nothing(db: AsyncSession) -> None:
+    """One state, FAST: the figure stays as recorded."""
+    lead, writes = await _lead_after(db, 120, 150, 180, 210, 240)
+
+    assert writes == 0
+    assert lead == 120 and shown_minutes(lead) == 2
+
+
+async def test_a_refusing_clock_down_to_280_seconds_stays_refusing(
+    db: AsyncSession,
+) -> None:
+    lead, writes = await _lead_after(db, 310, 280)
+
+    assert (lead, writes) == (310, 0)
+
+
+async def test_a_refusing_clock_down_to_260_seconds_is_fast(db: AsyncSession) -> None:
+    lead, writes = await _lead_after(db, 310, 260)
+
+    assert writes == 1
+    assert lead is not None and 255 <= lead <= 260
+
+
+async def test_a_fast_clock_down_to_45_seconds_stays_fast(db: AsyncSession) -> None:
+    """The figure is as of when it was recorded: 5 min, not 1."""
+    lead, writes = await _lead_after(db, 300, 45)
+
+    assert (lead, writes) == (300, 0)
 
 
 async def test_a_lead_drifting_past_the_tolerance_is_rewritten(
@@ -338,8 +364,7 @@ async def test_a_clock_4_minutes_fast_is_stored_and_shows_4_minutes(
 
 
 async def test_61_seconds_drifting_to_45_keeps_1_minute(db: AsyncSession) -> None:
-    """In the band the recorded state stays, and its minute is unchanged, so
-    nothing is written."""
+    """In the band the recorded state stays, and nothing is written."""
     agent, check_id = await _agent_with_check(
         db, approval_status="active", clock_ahead_seconds=61, clock_ahead_at=utc_now()
     )
@@ -518,8 +543,8 @@ async def test_right_and_slow_clocks_run_the_statements_of_a_report_without_one(
 async def test_a_drift_across_the_tolerance_is_written_once(
     db: AsyncSession,
 ) -> None:
-    """290 s, 295 s, 310 s, 315 s: all read "5 min fast"; the one write after
-    the first is the move to the refusing side."""
+    """290 s, 295 s, 310 s, 315 s: the one write after the first is the move
+    from FAST to REFUSING."""
     agent, check_id = await _agent_with_check(db, approval_status="active")
     await _send(
         db,
@@ -541,6 +566,44 @@ async def test_a_drift_across_the_tolerance_is_written_once(
     assert writes == 1
     lead = await _lead(db, agent.id)
     assert lead is not None and lead > 300, lead
+
+
+async def test_right_clocks_up_to_a_minute_fast_run_no_extra_statement(
+    db: AsyncSession,
+) -> None:
+    """From OK, a clock up to a minute fast (and a slow one) runs the
+    statements of a report with no clock, and leaves no lead."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=None))
+
+    def shape(statements: list[str]) -> list[str]:
+        return [" ".join(s.split(" ")[:3]) for s in statements]
+
+    none = await _statements(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=None)
+    )
+    for seconds in (-2.0, 0.0, 29.9, 30.9, 45.0, 59.9):
+        right = await _statements(
+            db,
+            _report(
+                agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=seconds)
+            ),
+        )
+        assert shape(right) == shape(none), (seconds, right, none)
+    assert await _lead(db, agent.id) is None
+
+
+def test_a_refusing_lead_never_reads_under_5_minutes() -> None:
+    """`shown_minutes` of any lead past the tolerance is at least 5, and one
+    shown under 5 is within it."""
+    limit = int(RESULT_CLOCK_TOLERANCE.total_seconds())
+    for seconds in range(31, 100_000):
+        shown = shown_minutes(seconds)
+        assert shown >= 1
+        if seconds > limit:
+            assert shown >= 5, seconds
+        if shown <= 4:
+            assert seconds <= limit, seconds
 
 
 async def test_a_steady_fast_clock_runs_no_extra_statement(db: AsyncSession) -> None:

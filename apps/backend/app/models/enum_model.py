@@ -211,6 +211,15 @@ UNADMITTED_AGENT_STATUSES = frozenset(
 )
 
 
+class ClockState(StrEnum):
+    """Where an agent's clock lead puts it (`app/core/clock_lead.py`); read
+    back from `agents.clock_ahead_seconds`, never stored itself."""
+
+    OK = "ok"
+    FAST = "fast"
+    REFUSING = "refusing"
+
+
 # ============================================================================
 # Jobs (server-dispatched work units)
 # ============================================================================

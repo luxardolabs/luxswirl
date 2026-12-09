@@ -3,7 +3,7 @@ CheckResult service - business logic for check result operations and analytics.
 """
 
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -12,7 +12,11 @@ from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_extensions import uuid7
 
-from app.core.clock_lead import shown_minutes
+from app.core.clock_lead import (
+    RESULT_CLOCK_TOLERANCE,
+    clock_state,
+    next_clock_state,
+)
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException
 from app.core.ssl_expiry import ssl_expiry_fields
@@ -26,6 +30,7 @@ from app.crud.check_result_crud import (
 )
 from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
+from app.models.enum_model import ClockState
 from app.schemas.agent_schema import AgentOption
 from app.schemas.check_artifact_schema import CheckArtifactResponse
 from app.schemas.check_result_schema import (
@@ -46,38 +51,11 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.check_result")
 
-# How far past the server's clock a result's timestamp may be. A result's
-# timestamp is the agent's clock, and every reader of a check's status bounds
-# results from below only (the newest result is the current one): a result
-# stamped later than this would stand as the check's status, whatever is
-# reported after it, until the clock caught up. Wide enough for an agent clock
-# a little fast.
-RESULT_CLOCK_TOLERANCE = timedelta(minutes=5)
-
-# How far ahead of the server's an agent's clock may be before it is shown as
-# fast: a report's own timestamp (the agent's clock as it sends) further ahead
-# is kept on the agent row as its clock lead. Wide enough for the time a report
-# spends in flight.
-CLOCK_FIXED_MARGIN = timedelta(seconds=60)
-
-# How close it must come back before a recorded lead is cleared. Between the
-# two the row is left as it is, so a clock hovering near a minute fast (network
-# jitter across the line) is written once, not on every report.
-CLOCK_CLEAR_MARGIN = timedelta(seconds=30)
-
 
 class _ClockLead(NamedTuple):
     """A change to the agent row's clock lead: its seconds, None to clear."""
 
     seconds: int | None
-
-
-def _shown_clock(seconds: int | None) -> tuple[int, bool] | None:
-    """What a clock lead shows: the badge's minute figure, and whether the
-    agent's results are being refused as in the future; None for no badge."""
-    if seconds is None:
-        return None
-    return shown_minutes(seconds), seconds > RESULT_CLOCK_TOLERANCE.total_seconds()
 
 
 def _in_utc(when: datetime) -> datetime:
@@ -201,8 +179,9 @@ class CheckResultCoreService:
         The report's own timestamp is the agent's clock as it sent the report:
         its lead over the server's clock, past `CLOCK_FIXED_MARGIN`, is kept on
         the agent row (`clock_ahead_seconds`, `clock_ahead_at`), which the
-        agents page shows as "clock N min fast"; within `CLOCK_CLEAR_MARGIN`,
-        the row is cleared (`_clock_lead_change`). A report that changes it is judged
+        agents page shows as "clock N min fast" (and "results refused" past
+        the tolerance); the row changes only with the agent's clock state
+        (`_clock_lead_change`). A report that changes it is judged
         again on the agent's row first, even with nothing to store.
 
         Args:
@@ -512,31 +491,24 @@ class CheckResultCoreService:
         report, every POST, replays included) less the server's clock as it
         arrived, so it is measured fresh by each report: a replayed backlog,
         a late batch or a server clock that jumped and came back never holds
-        it. Past `CLOCK_FIXED_MARGIN` it is recorded; at or within
-        `CLOCK_CLEAR_MARGIN` (a slow clock too) it is cleared; in between, a
-        lead already recorded follows the clock and none is not started.
+        it. The lead moves the agent between the three states of
+        `app/core/clock_lead.py` (OK, FAST, REFUSING), each left only past a
+        dead band.
 
-        The row is written only when what it shows changes (`_shown_clock`):
-        the badge's minute figure, whether the agent's results are refused
-        (past `RESULT_CLOCK_TOLERANCE`), or badge against none. It is judged
-        against the row loaded at the report's start, so a steady clock, right
-        or fast, changes nothing and runs no statement, and a clock hovering
-        on a line is written only when its shown minute changes. A report with
-        no timestamp says nothing about the clock.
+        The row is written only when the state changes, with the lead at that
+        moment (None for OK). It is judged against the row loaded at the
+        report's start (`clock_state` of its stored lead), so a steady or
+        hovering clock, at any line, changes nothing and runs no statement. A
+        report with no timestamp says nothing about the clock.
         """
         if sent_at is None:
             return None
         lead = int((_in_utc(sent_at) - received_at).total_seconds())
-        old = agent.clock_ahead_seconds
-        if lead <= CLOCK_CLEAR_MARGIN.total_seconds():
-            new: int | None = None
-        elif lead <= CLOCK_FIXED_MARGIN.total_seconds() and old is None:
+        current = clock_state(agent.clock_ahead_seconds)
+        moved_to = next_clock_state(current, lead)
+        if moved_to is current:
             return None
-        else:
-            new = lead
-        if _shown_clock(new) == _shown_clock(old):
-            return None
-        return _ClockLead(new)
+        return _ClockLead(None if moved_to is ClockState.OK else lead)
 
     # ------------------------------------------------------------------
     # CRUD delegation methods (used by view services)

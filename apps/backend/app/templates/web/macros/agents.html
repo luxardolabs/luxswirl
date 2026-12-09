@@ -21,7 +21,8 @@
                     <span title="Report batches the server refused for good (400/413/422), kept in the agent's dead-letter table">{{ badge(item.agent.dead_letter_count ~ ' dead-lettered', 'warning') }}</span>
                     {% endif %}
                     {% if item.agent.clock_ahead_seconds is not none %}
-                    <span title="The agent's clock is {{ item.agent.clock_ahead_seconds }} s ahead of the server's (recorded {{ item.agent.clock_ahead_at|timeago }}); results stamped more than 5 minutes ahead are refused and not stored">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast', 'warning') }}</span>
+                    {% set clock_refused = item.agent.clock_ahead_seconds|clock_refusing %}
+                    <span title="The agent's clock was {{ item.agent.clock_ahead_seconds }} s ahead of the server's when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then. Results stamped more than 5 minutes ahead are refused and not stored">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast' ~ (': results refused' if clock_refused else ''), 'danger' if clock_refused else 'warning') }}</span>
                     {% endif %}
                     {% if item.agent.tags %}
                         {% for tag in item.agent.tags %}

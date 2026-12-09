@@ -13,7 +13,7 @@ from jinja2 import Environment, Undefined, pass_eval_context
 from jinja2.filters import do_xmlattr
 from jinja2.nodes import EvalContext
 
-from app.core.clock_lead import shown_minutes
+from app.core.clock_lead import clock_refusing, shown_minutes
 from app.core.display_settings import current_display_settings
 from app.core.target_origin import shown_target
 from app.models.enum_model import UserRole
@@ -354,9 +354,10 @@ def register_filters(jinja_env: Environment) -> None:
     # A check target shown on a page, as the signed-in user's role may read it:
     # `{{ check.target|shown_target(current_user) }}`.
     jinja_env.filters["shown_target"] = _shown_target
-    # An agent's clock lead as the badge's minutes, rounded as the report
-    # decides whether the badge changed: `{{ seconds|clock_minutes }}`.
+    # An agent's stored clock lead as the badge's minutes, and whether it is
+    # REFUSING (`app/core/clock_lead.py`): `{{ seconds|clock_minutes }}`.
     jinja_env.filters["clock_minutes"] = shown_minutes
+    jinja_env.filters["clock_refusing"] = clock_refusing
     jinja_env.globals["static_version"] = _compute_static_version()
     # paginated_url is universal (every paginated page uses the same URL
     # construction); registering as a global avoids per-template imports.

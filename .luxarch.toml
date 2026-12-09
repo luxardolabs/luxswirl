@@ -14,7 +14,7 @@ required = true
 declared = [
   "AgentApprovalStatus", "AgentStatus", "AlertTriggerType", "ApiTokenAccess",
   "ArtifactContentType", "AuditOutcome", "AuditSurface", "AssignmentMode", "BulkCheckOutcome",
-  "CheckArtifactType", "CheckErrorType", "CheckHealthStatus", "CheckType",
+  "CheckArtifactType", "CheckErrorType", "CheckHealthStatus", "CheckType", "ClockState",
   "DnsRecordType", "HttpMethod", "ImportMode", "JobStatus", "MCPDenialCode", "JobType", "MaintenanceJobKind",
   "MaintenanceJobStatus", "NotificationProviderType", "NotificationStatus",
   "RegistrationKeyStatus", "ScanCheckKind", "SchedulerExecutionStatus", "SchedulerJobCategory",
