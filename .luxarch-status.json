@@ -2331,7 +2331,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "the app registers a handler for an exception class the emitted handler does not answer (its own, or another library's) at apps/backend/app/main.py:323, apps/backend/app/main.py:343, apps/backend/app/main.py:362, apps/backend/app/main.py:375: whether it answers an API path, and in which shape, cannot be read without reading the handler. On the API surface raise HTTPException and let the emitted handler answer it; keep an own handler for the web surface only",
+          "inert_reason": "the app registers a handler for an exception class the emitted handler does not answer (its own, or another library's) at apps/backend/app/main.py:328, apps/backend/app/main.py:348, apps/backend/app/main.py:367, apps/backend/app/main.py:380: whether it answers an API path, and in which shape, cannot be read without reading the handler. On the API surface raise HTTPException and let the emitted handler answer it; keep an own handler for the web surface only",
           "fix": "",
           "example": ""
         },
@@ -3202,14 +3202,14 @@
       },
       {
         "rule": "repo.exceptions_reviewed",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.380.0",
-        "violations": 5,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Run `luxarch --review-exceptions` (one block: every overdue row with its evidence) and, for rows with no date, `luxarch --stamp-exceptions` (a patch with each row's real age from git). For each overdue one: re-check it against the code at HEAD; if the code is now the form, drop the row; if not, rewrite its evidence to what is true now, cite the commit you checked (its sha), and set `reviewed = <today>`. A deferral's reason names its tracker issue. A review or a dropped row is the owner's prompt; a stamp is not. See --playbook exceptions-review.",
+        "fix": "",
         "example": ""
       },
       {
@@ -3670,14 +3670,14 @@
       },
       {
         "rule": "repo.entrypoint_execs",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.380.0",
-        "violations": 2,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Use exec-form `CMD [\"uvicorn\", \u2026]` / `CMD [\"python3\", \"-m\", \"app.main\"]`, or in a shell wrapper `exec` the server \u2014 else SIGTERM hits `sh`, not the server, and shutdown is never graceful. A migration is never part of the start: the deploy runs it (repo.migrations_run_at_deploy, --playbook alembic). A compose `command:`/`entrypoint:` replaces the image's start, so the same holds there; and one that starts the image's own server again (`--reload`, other workers) is dropped, with what it changes moved into the Dockerfile CMD. A second role on the same image (a worker, a scheduler) starts through the image's own role-dispatch ENTRYPOINT (`case \"$1\" in web) exec uvicorn \u2026;; worker) exec celery \u2026;; *) exec \"$@\";; esac`), and its service selects it with a plain argument (`command: [\"worker\"]`); a second app server is its own build target. See --doc FLEET-BUILD-DEPLOY-STANDARD.",
+        "fix": "",
         "example": ""
       },
       {
@@ -3706,20 +3706,20 @@
       }
     ],
     "summary": {
-      "PASS": 78,
-      "FAIL": 4,
+      "PASS": 80,
+      "FAIL": 2,
       "XFAIL": 0,
       "XPASS": 0,
       "INERT": 4
     }
   },
   "summary": {
-    "PASS": 265,
-    "FAIL": 6,
+    "PASS": 267,
+    "FAIL": 4,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "520ce5c3c08e05663a645983ca51768216cd3069",
-  "generated_at": "2026-12-08T19:02:04Z"
+  "commit": "a0e097c27cadf760e6ca7c861a04e813d27d652b",
+  "generated_at": "2026-12-09T03:55:23Z"
 }
