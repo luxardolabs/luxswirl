@@ -20,9 +20,9 @@ import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.rate_limit import limiter
-from app.crud.artifact_crud import ArtifactCRUD
 from app.main import app
 from app.models.agent_model import Agent
+from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
@@ -31,6 +31,7 @@ from app.services.core.registration_key_core_service import RegistrationKeyCoreS
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -84,7 +85,11 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 async def _stored_for(db: AsyncSession, check_id: UUID) -> list[UUID]:
-    return await ArtifactCRUD.get_recent_ids_for_check(db, check_id, 100)
+    return list(
+        await db.scalars(
+            select(CheckArtifact.id).where(CheckArtifact.check_id == check_id)
+        )
+    )
 
 
 async def test_the_agent_key_uploads_for_its_own_check(

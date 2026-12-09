@@ -68,21 +68,3 @@ async def test_delete_older_than_counts_only_what_it_deleted(db: AsyncSession) -
 
     assert deleted == 2
     assert await _ids(db, check_id) == {keep.id}
-
-
-@pytest.mark.parametrize("keep", [0, 2])
-async def test_delete_for_check_excluding_spares_the_kept_and_other_checks(
-    db: AsyncSession, keep: int
-) -> None:
-    check_id, other_id = await _check(db), await _check(db)
-    mine = [_artifact(check_id, age_days=d) for d in range(5)]
-    theirs = _artifact(other_id)
-    db.add_all([*mine, theirs])
-    await db.flush()
-    kept = {a.id for a in mine[:keep]}
-
-    deleted = await ArtifactCRUD.delete_for_check_excluding(db, check_id, list(kept))
-
-    assert deleted == 5 - keep
-    assert await _ids(db, check_id) == kept
-    assert await _ids(db, other_id) == {theirs.id}

@@ -5,7 +5,7 @@ CheckArtifact CRUD - database queries for check artifacts (screenshots, logs, tr
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, delete, desc, select
+from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.check_artifact_model import CheckArtifact
@@ -47,26 +47,3 @@ class ArtifactCRUD:
             select(CheckArtifact).where(CheckArtifact.id == artifact_id)
         )
         return result.scalar_one_or_none()
-
-    @staticmethod
-    async def get_recent_ids_for_check(
-        db: AsyncSession, check_id: UUID, keep_count: int
-    ) -> list[UUID]:
-        """IDs of the most recent N artifacts for a check."""
-        result = await db.execute(
-            select(CheckArtifact.id)
-            .where(CheckArtifact.check_id == check_id)
-            .order_by(desc(CheckArtifact.created_at))
-            .limit(keep_count)
-        )
-        return [row[0] for row in result.fetchall()]
-
-    @staticmethod
-    async def delete_for_check_excluding(
-        db: AsyncSession, check_id: UUID, keep_ids: list[UUID]
-    ) -> int:
-        """Delete all artifacts for a check except those in keep_ids."""
-        criteria = CheckArtifact.check_id == check_id
-        if keep_ids:
-            criteria = and_(criteria, CheckArtifact.id.not_in(keep_ids))
-        return await _delete_counted(db, criteria)
