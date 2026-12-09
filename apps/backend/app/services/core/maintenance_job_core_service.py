@@ -23,7 +23,7 @@ from app.core.exceptions import (
     NotFoundException,
 )
 from app.crud.maintenance_job_crud import MaintenanceJobCRUD
-from app.models.enum_model import MaintenanceJobKind
+from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.user_core_service import UserCoreService
@@ -149,8 +149,8 @@ class MaintenanceJobCoreService:
                 # rights is, rather than a 500.
                 raise DuplicateResourceException(
                     f"This is already queued (job {existing.id}), and that job "
-                    "cannot be read with the configured key; an admin can "
-                    "cancel it",
+                    "cannot be read with the configured key; its owner or an "
+                    "admin can cancel it",
                     details={"job_id": str(existing.id)},
                 ) from unreadable
             if queued.get(ACTOR_IS_ADMIN) is not actor_is_admin:
@@ -192,6 +192,10 @@ class MaintenanceJobCoreService:
                 active editor or admin) nor an active admin whose request may
                 act as one (`actor_is_admin`).
             MaintenanceJobStartedException: The job is running or finished.
+
+        A cancel of a job already cancelled (a retry, a double-click, two
+        admins at once) answers the cancelled job again: it never ran, so it
+        is never reported as started.
         """
         job = await MaintenanceJobCRUD.get_by_id(db, job_id)
         if job is None:
@@ -205,11 +209,18 @@ class MaintenanceJobCoreService:
             raise AuthorizationException(
                 "Only the job's owner or an admin can cancel it"
             )
-        if not await MaintenanceJobCRUD.cancel_queued(db, job_id, CANCELLED_ERROR):
-            raise MaintenanceJobStartedException(job_id)
+        changed = await MaintenanceJobCRUD.cancel_queued(db, job_id, CANCELLED_ERROR)
         cancelled = await MaintenanceJobCRUD.get_by_id(db, job_id)
         if cancelled is None:
             raise NotFoundException(f"Maintenance job {job_id} not found")
+        if not changed:
+            if (
+                cancelled.status == MaintenanceJobStatus.FAILED
+                and cancelled.error == CANCELLED_ERROR
+                and cancelled.started_at is None
+            ):
+                return MaintenanceJobResponse.model_validate(cancelled)
+            raise MaintenanceJobStartedException(job_id)
         logger.info(
             "Maintenance job cancelled",
             extra={
