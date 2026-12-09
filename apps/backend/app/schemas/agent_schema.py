@@ -11,11 +11,11 @@ from pydantic import Field
 
 from app.models.enum_model import AgentApprovalStatus, AgentStatus
 from app.schemas.base_schema import (
+    AgentTagList,
     BaseSchema,
     IpAddressText,
     PlainText,
     StorableText,
-    TagList,
     TimestampSchema,
 )
 
@@ -30,7 +30,7 @@ class AgentRegisterRequest(BaseSchema):
         None, max_length=45, description="Agent IP address"
     )
     version: PlainText | None = Field(None, max_length=50, description="Agent version")
-    tags: TagList | None = Field(None, description="Agent tags")
+    tags: AgentTagList | None = Field(None, description="Agent tags")
 
     model_config = {
         "json_schema_extra": {
@@ -101,7 +101,7 @@ class AgentCreate(AgentBase):
         None, max_length=45, description="Agent IP address"
     )
     version: PlainText | None = Field(None, max_length=50, description="Agent version")
-    tags: TagList | None = Field(None, description="Tags for grouping/filtering")
+    tags: AgentTagList | None = Field(None, description="Tags for grouping/filtering")
     agent_run_id: StorableText | None = Field(
         None, max_length=255, description="Current run ID (UUID)"
     )
@@ -127,7 +127,7 @@ class AgentUpdate(BaseSchema):
     hostname: PlainText | None = Field(None, max_length=255)
     ip_address: IpAddressText = Field(None, max_length=45)
     version: PlainText | None = Field(None, max_length=50)
-    tags: TagList | None = None
+    tags: AgentTagList | None = None
     heartbeat_interval: int | None = Field(
         None, ge=1, le=600, description="Heartbeat interval in seconds"
     )

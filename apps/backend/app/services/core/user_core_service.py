@@ -23,6 +23,7 @@ from app.schemas.user_schema import (
     UserStatsResponse,
     UserUpdate,
 )
+from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.shared.logger import get_logger
 
@@ -54,6 +55,12 @@ class UserCoreService:
             ValidationException: The password does not meet the policy.
             DuplicateResourceException: The username is taken.
         """
+        # A username that reads as a taken one (it differs only in case) is taken.
+        if await UserCRUD.username_taken_ignoring_case(db, user_data.username):
+            raise DuplicateResourceException(
+                f"Username '{user_data.username}' already exists"
+            )
+
         # Validate password complexity
         valid, error_message = await self.auth_service.validate_password_complexity(
             db, user_data.password
@@ -211,6 +218,7 @@ class UserCoreService:
 
         # Track if role is changing (security: invalidate sessions on privilege escalation)
         original_role = user.role
+        was_active = user.is_active
         role_changed = False
 
         update_data = user_data.model_dump(exclude_unset=True)
@@ -238,6 +246,22 @@ class UserCoreService:
                     "user_id": str(user.id),
                     "from_role": original_role,
                     "to_role": user.role,
+                    "session_count": session_count,
+                },
+            )
+
+        # Security: a disable ends every session and API token of the user, so turning
+        # the account back on revives none of them (a stolen cookie or token included).
+        if was_active and user.is_active is False:
+            session_count = await self.auth_service.logout_all_sessions(db, user_id)
+            await ApiTokenCoreService.revoke_all_for_user(
+                db, user_id, "user_deactivated"
+            )
+            logger.warning(
+                "User deactivated - sessions and API tokens ended",
+                extra={
+                    "username": user.username,
+                    "user_id": str(user.id),
                     "session_count": session_count,
                 },
             )

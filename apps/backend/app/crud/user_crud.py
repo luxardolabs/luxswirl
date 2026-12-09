@@ -54,17 +54,21 @@ class UserCRUD:
         db: AsyncSession, user: User, *, max_attempts: int, lock_until: datetime
     ) -> None:
         """Count one failed sign-in in the statement that writes it, and lock the account
-        when the count reaches `max_attempts`. The row lock the UPDATE takes makes a
-        concurrent failure wait and add to this count, so none is lost. `user` is
-        refreshed with the stored values."""
-        raised = User.failed_login_attempts + 1
+        when the count reaches `max_attempts`. A lock that has run out starts the count
+        again at this failure, so one guess after a lock ends never locks the account
+        anew. The row lock the UPDATE takes makes a concurrent failure wait and add to
+        this count, so none is lost. `user` is refreshed with the stored values."""
+        expired = User.locked_until.is_not(None) & (User.locked_until <= utc_now())
+        raised = case((expired, 1), else_=User.failed_login_attempts + 1)
         await db.execute(
             update(User)
             .where(User.id == user.id)
             .values(
                 failed_login_attempts=raised,
                 locked_until=case(
-                    (raised >= max_attempts, lock_until), else_=User.locked_until
+                    (raised >= max_attempts, lock_until),
+                    (expired, None),
+                    else_=User.locked_until,
                 ),
             )
             .execution_options(synchronize_session=False)
@@ -75,6 +79,16 @@ class UserCRUD:
     async def delete_user(db: AsyncSession, user: User) -> None:
         """Delete a user (their sessions cascade)."""
         await db.delete(user)
+
+    @staticmethod
+    async def username_taken_ignoring_case(db: AsyncSession, username: str) -> bool:
+        """Whether a user's username equals `username` when case is ignored."""
+        result = await db.execute(
+            select(User.id)
+            .where(func.lower(User.username) == username.lower())
+            .limit(1)
+        )
+        return result.first() is not None
 
     @staticmethod
     async def get_by_username(db: AsyncSession, username: str) -> User | None:

@@ -4,7 +4,7 @@ Import/Export backs up, restores, migrates, and templates check configurations u
 
 **Access:** **Agents** page → an agent's **Import / Export** button (between Edit and View Checks on the agent card). Requires an **admin** account.
 
-**Exported:** each check's whole configuration — name, type, target, interval, timeout, retries and their interval, notification resend, enabled status, description, tags, every type's own settings (HTTP method and SSL verification, JSON path, DNS record type and nameserver, database connection string and query, synthetic script), and what the check depends on. An export imported onto another agent recreates its checks as they were.
+**Exported:** each check's whole configuration — name, type, target, where it runs (its assignment mode and agent selector), interval, timeout, retries and their interval, notification resend, enabled status, description, tags, every type's own settings (HTTP method and SSL verification, JSON path, DNS record type and nameserver, database connection string and query, synthetic script), and what the check depends on. An export imported onto another agent recreates its checks as they were.
 
 **Not exported:** historical check results and metrics, alert configurations, agent metadata (hostname, API keys, approval status), and notification providers.
 
@@ -43,33 +43,36 @@ Open the panel and click **Download JSON** — a one-click operation that includ
 
 ### Check fields
 
-| Field                       | Type   | Required for import    | Default | Notes                                                                   |
-| --------------------------- | ------ | ---------------------- | ------- | ----------------------------------------------------------------------- |
-| `name`                      | string | **Yes**                | —       | Unique within the agent                                                 |
-| `check_type`                | string | **Yes**                | —       | `http`, `ping`, `tcp`, `json`, `dns`, `mysql`, `postgres`, `synthetic`  |
-| `target`                    | string | **Yes**                | —       | URL / host / connection string, per type (below)                        |
-| `interval`                  | int    | No                     | 60      | Seconds between runs                                                    |
-| `timeout`                   | int    | No                     | 5       | Seconds per run                                                         |
-| `retry_attempts`            | int    | No                     | 2       | Retries before marking down                                             |
-| `enabled`                   | bool   | No                     | true    | —                                                                       |
-| `description`               | string | No                     | —       | —                                                                       |
-| `http_method`               | string | No (HTTP only)         | —       | GET, POST, …                                                            |
-| `expected_status`           | int    | No (HTTP only)         | —       | Expected HTTP status                                                    |
-| `json_path`                 | string | No (JSON only)         | —       | JSONata query                                                           |
-| `expected_value`            | string | No (JSON only)         | —       | Expected value for comparison                                           |
-| `tags`                      | list   | No                     | —       | Up to 100 strings, each one line of at most 100 characters              |
-| `retry_interval_seconds`    | int    | No                     | 30      | Seconds between retries                                                 |
-| `resend_notification_after` | int    | No                     | —       | Failures before a notification is sent again                            |
-| `verify_ssl`                | bool   | No (HTTP, JSON)        | —       | `false` skips certificate verification                                  |
-| `record_type`               | string | No (DNS only)          | —       | A, AAAA, MX, TXT, …                                                     |
-| `nameserver`                | string | No (DNS only)          | —       | The resolver to ask                                                     |
-| `port`                      | int    | No (DNS only)          | —       | The resolver's port                                                     |
-| `expect_value`              | string | No (DNS only)          | —       | An answer the record must contain                                       |
-| `connection_string`         | string | No (MySQL, PostgreSQL) | —       | `mysql://user:pass@host:3306/db` or `postgresql://…`                    |
-| `query`                     | string | No (MySQL, PostgreSQL) | —       | The SQL to run                                                          |
-| `script_code`               | string | No (synthetic only)    | —       | The Playwright script                                                   |
-| `depends_on`                | string | No                     | —       | Name of the check, on the agent you import onto, this one depends on    |
-| `depends_on_check_id`       | UUID   | No                     | —       | Id of another agent's check this one depends on (not with `depends_on`) |
+| Field                       | Type   | Required for import       | Default | Notes                                                                           |
+| --------------------------- | ------ | ------------------------- | ------- | ------------------------------------------------------------------------------- |
+| `name`                      | string | **Yes**                   | —       | Unique within the agent                                                         |
+| `check_type`                | string | **Yes**                   | —       | `http`, `ping`, `tcp`, `json`, `dns`, `mysql`, `postgres`, `synthetic`          |
+| `target`                    | string | **Yes**                   | —       | URL / host / connection string, per type (below)                                |
+| `interval`                  | int    | No                        | 60      | Seconds between runs                                                            |
+| `uses_agent_interval`       | bool   | No                        | false   | `true`: the check runs at its agent's interval, and `interval` is ignored       |
+| `timeout`                   | int    | No                        | 5       | Seconds per run                                                                 |
+| `retry_attempts`            | int    | No                        | 2       | Retries before marking down                                                     |
+| `enabled`                   | bool   | No                        | true    | —                                                                               |
+| `description`               | string | No                        | —       | —                                                                               |
+| `http_method`               | string | No (HTTP only)            | —       | GET, POST, …                                                                    |
+| `expected_status`           | int    | No (HTTP only)            | —       | Expected HTTP status                                                            |
+| `json_path`                 | string | No (JSON only)            | —       | JSONata query                                                                   |
+| `expected_value`            | string | No (JSON only)            | —       | Expected value for comparison                                                   |
+| `tags`                      | list   | No                        | —       | Up to 100 strings, each one line of at most 100 characters                      |
+| `retry_interval_seconds`    | int    | No                        | 30      | Seconds between retries                                                         |
+| `resend_notification_after` | int    | No                        | —       | Failures before a notification is sent again                                    |
+| `verify_ssl`                | bool   | No (HTTP, JSON)           | —       | `false` skips certificate verification                                          |
+| `record_type`               | string | No (DNS only)             | —       | A, AAAA, MX, TXT, …                                                             |
+| `nameserver`                | string | No (DNS only)             | —       | The resolver to ask                                                             |
+| `port`                      | int    | No (DNS only)             | —       | The resolver's port                                                             |
+| `expect_value`              | string | No (DNS only)             | —       | An answer the record must contain                                               |
+| `connection_string`         | string | No (MySQL, PostgreSQL)    | —       | `mysql://user:pass@host:3306/db` or `postgresql://…`                            |
+| `query`                     | string | No (MySQL, PostgreSQL)    | —       | The SQL to run                                                                  |
+| `script_code`               | string | No (synthetic only)       | —       | The Playwright script                                                           |
+| `assignment_mode`           | string | No                        | manual  | `manual`, `replicate` or `distribute`; Replace leaves it as it is when left out |
+| `agent_selector`            | object | With replicate/distribute | —       | The agents the check reaches, e.g. `{"tags": ["prod"]}`; none for manual        |
+| `depends_on`                | string | No                        | —       | Name of the check, on the agent you import onto, this one depends on            |
+| `depends_on_check_id`       | UUID   | No                        | —       | Id of another agent's check this one depends on (not with `depends_on`)         |
 
 The minimal valid check is `name` + `check_type` + `target`; everything else takes the defaults:
 

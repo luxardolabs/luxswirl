@@ -106,7 +106,7 @@ async def test_control_bulk_create_top_level_unknown_field_is_refused(
 async def test_import_entry_with_a_field_import_does_not_take_is_refused(
     db: AsyncSession, client: AsyncClient
 ) -> None:
-    """An entry's `agent_selector` is not a field the import takes: a 422."""
+    """An entry's `check_config` is not a field the import takes: a 422."""
     admin = await _as(db, "admin")
     agent_id = await _agent(db)
     resp = await client.post(
@@ -119,7 +119,7 @@ async def test_import_entry_with_a_field_import_does_not_take_is_refused(
                     "target": "db.test",
                     "connection_string": f"postgresql://m:{SECRET}@db.test/app",
                     "query": "SELECT 1",
-                    "agent_selector": {"tags": ["db"]},
+                    "check_config": {"tags": ["db"]},
                 }
             ]
         },

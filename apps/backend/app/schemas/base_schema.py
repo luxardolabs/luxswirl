@@ -181,13 +181,28 @@ Tag = Annotated[
 TagList = Annotated[list[Tag], Field(max_length=MAX_TAGS)]
 """An input's tags: at most MAX_TAGS, each one line of at most MAX_TAG_LENGTH."""
 
-_TAG_LIST = TypeAdapter(TagList)
+
+def refuse_comma(value: str) -> str:
+    """Refuse a tag holding a comma: the web forms and filters send an agent's
+    tags as one comma-joined field, so such a tag would come back split in two
+    (and an agent's tags decide which checks, synthetic ones included, it runs)."""
+    if "," in value:
+        raise ValueError("an agent tag must not contain a comma")
+    return value
+
+
+AgentTag = Annotated[Tag, AfterValidator(refuse_comma)]
+AgentTagList = Annotated[list[AgentTag], Field(max_length=MAX_TAGS)]
+"""An agent's tags as input: a TagList whose tags hold no comma."""
+
+_AGENT_TAG_LIST = TypeAdapter(AgentTagList)
 
 
 def storable_tags(tags: list[str]) -> list[str] | None:
-    """`tags` as a TagList stores them, or None when they do not fit one."""
+    """`tags` as an agent's AgentTagList stores them, or None when they do not
+    fit one."""
     try:
-        return _TAG_LIST.validate_python(tags)
+        return _AGENT_TAG_LIST.validate_python(tags)
     except ValidationError:
         return None
 

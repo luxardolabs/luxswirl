@@ -5493,6 +5493,30 @@
         "additionalProperties": false,
         "description": "Check export format.\n\nA field it does not name is refused, so an entry carrying a setting the\nimport cannot take is that entry's error, never a check made without it.",
         "properties": {
+          "agent_selector": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agents a replicate or distribute check reaches",
+            "title": "Agent Selector"
+          },
+          "assignment_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the check runs: manual (on the agent imported onto), replicate or distribute (on the agents its selector reaches)"
+          },
           "check_type": {
             "$ref": "#/components/schemas/CheckType"
           },
@@ -5729,6 +5753,12 @@
             "description": "Timeout in seconds",
             "title": "Timeout",
             "type": "integer"
+          },
+          "uses_agent_interval": {
+            "default": false,
+            "description": "The check runs at its agent's interval; `interval` is then not the check's own",
+            "title": "Uses Agent Interval",
+            "type": "boolean"
           },
           "verify_ssl": {
             "anyOf": [

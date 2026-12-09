@@ -42,6 +42,14 @@ class AdminAgentUpdate(AgentUpdate):
             )
         return self
 
+    @model_validator(mode="after")
+    def _name_kept(self) -> Self:
+        # A name is set or changed, never cleared: only a pending agent has none,
+        # as the web edit form keeps it.
+        if "agent_name" in self.model_fields_set and self.agent_name is None:
+            raise ValueError("agent_name cannot be null")
+        return self
+
 
 class AdminAgentReason(BaseModel):
     """Why an agent is rejected, paused or disabled; shown with its status."""

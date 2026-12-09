@@ -52,10 +52,11 @@ logger = get_logger("luxswirl.services.check_result")
 RESULT_CLOCK_TOLERANCE = timedelta(minutes=5)
 
 
-def _later_than(when: datetime, bound: datetime) -> bool:
-    """Whether `when` is after `bound`; a timestamp with no zone is UTC, as
-    the database stores it."""
-    return (when if when.tzinfo else when.replace(tzinfo=UTC)) > bound
+def _in_utc(when: datetime) -> datetime:
+    """`when` with its zone; a timestamp with no zone is UTC, as the database
+    stores it. Every result of a report is held in this one form, so results
+    sent with and without a zone compare with each other."""
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 class CheckResultCoreService:
@@ -273,10 +274,10 @@ class CheckResultCoreService:
                     continue
 
                 # Use check's individual timestamp, not batch timestamp
-                check_timestamp = (
+                check_timestamp = _in_utc(
                     check_data.timestamp if check_data.timestamp else timestamp
                 )
-                if _later_than(check_timestamp, latest_allowed):
+                if check_timestamp > latest_allowed:
                     logger.warning(
                         "Check result timestamped in the future - skipping result",
                         extra={

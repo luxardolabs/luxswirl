@@ -452,14 +452,14 @@ The table supports filtering by **role** and **active status**, a **search** box
 ### Creating a User
 
 1. On the User Management page, click **Create User**
-1. Fill in **Username** and **Password** (required)
+1. Fill in **Username** (letters A-Z, digits, `.`, `_`, `-`; one that differs from a taken username only in case is taken) and **Password** (required)
 1. Choose a **Role** (Viewer, Editor, or Admin) — defaults to Viewer
 1. Optionally set **Full Name**, **Active**, and **Must Change Password** (defaults to on)
 1. Submit
 
 ### Editing a User
 
-Use the edit (pencil) action to change role, full name, active status, and the must-change-password flag. The last active admin cannot be given another role or deactivated: make another user an active admin first.
+Use the edit (pencil) action to change role, full name, active status, and the must-change-password flag. The last active admin cannot be given another role or deactivated: make another user an active admin first. Deactivating a user ends their sessions and revokes their API tokens, so reactivating them brings neither back: they sign in again and make new tokens.
 
 ### Resetting a Password
 
@@ -467,7 +467,7 @@ Use the reset-password action to set a new password; **Must Change** defaults to
 
 ### Unlocking an Account
 
-After too many failed login attempts (see `security.max_failed_attempts`), an account locks for `security.account_lock_duration_minutes`. An admin can unlock it immediately with the unlock action.
+After too many failed login attempts (see `security.max_failed_attempts`), an account locks for `security.account_lock_duration_minutes`. An admin can unlock it immediately with the unlock action. Once a lock ends, the next failed attempt starts the count again from one.
 
 A wrong current password on a password change (the change-password page, My Account, or the forced change at first sign-in) counts as a failed sign-in, from the same budget. While the account is locked, a password change is refused with the same message as a wrong current password; on an unlocked account the right current password resets the count, as a successful sign-in does. A password change queues with the account's sign-ins and gets the same 429 below. While an account is locked its sessions are suspended, whether the lock came from a sign-in or a password change: each page sends the user to sign in. They are not deleted, so they work again once the lock ends or an admin unlocks the account.
 

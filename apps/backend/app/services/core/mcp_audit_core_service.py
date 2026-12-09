@@ -124,7 +124,9 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
         return [_masked(None, item, names, hidden) for item in value]
     if isinstance(value, str):
         return "***" if hidden and value else _kept(value)
-    return value
+    # A number or flag under a key naming a secret is hidden as a string is: a
+    # digits-only key or PIN sent as a JSON number is still the secret.
+    return "***" if hidden and value is not None else value
 
 
 def storable_text(text: str) -> str:

@@ -19,6 +19,7 @@ from app.core.exceptions import (
 )
 from app.core.query_params import PerPageFilter, SearchFilter
 from app.db import get_db
+from app.schemas.base_schema import StorableText
 from app.services.views.agents_view_service import AgentsViewService
 from app.services.views.maintenance_job_view_service import MaintenanceJobViewService
 from app.shared.logger import get_logger
@@ -27,6 +28,11 @@ from app.web.render import agent_status_message
 from app.web.templates import templates
 
 logger = get_logger("luxswirl.web.routers.agents")
+
+
+# Why an agent is rejected, paused or disabled: held to what its column stores, as
+# the admin API holds it (AdminAgentReason), so a long or NUL reason is a 422.
+StatusReason = Annotated[StorableText | None, Query(max_length=500)]
 
 router = APIRouter(tags=["Web UI - Agents"])
 
@@ -272,7 +278,7 @@ async def reject_agent_web(
     agent_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
-    reason: Annotated[str | None, Query()] = None,
+    reason: StatusReason = None,
 ) -> Response:
     """Reject agent via web UI."""
     return await AgentsViewService.reject_agent(db, agent_id, reason)
@@ -286,7 +292,7 @@ async def pause_agent_web(
     agent_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
-    reason: Annotated[str | None, Query()] = None,
+    reason: StatusReason = None,
 ) -> Response:
     return await AgentsViewService.pause_agent(db, agent_id, reason)
 
@@ -311,7 +317,7 @@ async def disable_agent_web(
     agent_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
-    reason: Annotated[str | None, Query()] = None,
+    reason: StatusReason = None,
 ) -> Response:
     return await AgentsViewService.disable_agent(db, agent_id, reason)
 

@@ -2,6 +2,7 @@
 User schemas - Pydantic models for user management.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -10,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enum_model import UserRole
 from app.schemas.base_schema import PlainText, StorableText
+
+_USERNAME = re.compile(r"[A-Za-z0-9._-]+")
 
 
 class UserCreate(BaseModel):
@@ -38,10 +41,12 @@ class UserCreate(BaseModel):
     @field_validator("username")
     @classmethod
     def validate_username(cls, v: str) -> str:
-        """Validate username format."""
-        if not v.replace("_", "").replace("-", "").replace(".", "").isalnum():
+        """Hold a username to ASCII letters, digits and `_ - .`, so no username can be
+        written with lookalike letters from another script (Cyrillic, fullwidth)."""
+        if not _USERNAME.fullmatch(v):
             raise ValueError(
-                "Username can only contain letters, numbers, underscores, hyphens, and periods"
+                "Username can only contain letters A-Z, numbers, underscores, hyphens, "
+                "and periods"
             )
         return v
 
