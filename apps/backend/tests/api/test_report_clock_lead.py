@@ -4,13 +4,15 @@ A report refuses a result stamped more than `RESULT_CLOCK_TOLERANCE` past the
 server's clock, and the agent row keeps the newest such result's lead
 (`clock_ahead_seconds`, `clock_ahead_at`). These hold the edges of that write:
 it is judged on the agent's row like every other agent write, only a result
-newer than the recorded lead clears it, a refusal never overwrites newer
+newer than the recorded lead and near the server's clock clears it, a refusal never overwrites newer
 evidence, and a busy agent row never holds the report up.
 """
 
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -26,7 +28,8 @@ from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from fixtures.factories import make_agent, make_check
-from sqlalchemy import select
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 pytestmark = pytest.mark.integration
@@ -201,6 +204,53 @@ async def test_a_fresh_accepted_result_clears_the_lead(db: AsyncSession) -> None
 
     await _send(
         db, _report(agent.id, _result(check_id, utc_now())), verified_key_hash=None
+    )
+
+    assert await _lead(db, agent.id) is None
+
+
+async def test_a_delayed_batch_from_a_still_fast_clock_leaves_the_lead(
+    db: AsyncSession,
+) -> None:
+    """The clock is 6 min fast and stays so. A batch it stamped after the
+    lead was seen arrives 2 min late, so it lands only 4 min ahead: within
+    the tolerance and stored, but still minutes ahead of the server, so it is
+    no evidence the clock was fixed."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    skew = timedelta(minutes=6)
+    await _send(
+        db,
+        _report(agent.id, _result(check_id, utc_now() + skew)),
+        verified_key_hash=None,
+    )
+    assert await _lead(db, agent.id) is not None
+
+    out = await _send(
+        db,
+        _report(agent.id, _result(check_id, utc_now() + skew - timedelta(minutes=2))),
+        verified_key_hash=None,
+    )
+
+    assert out["results_processed"] == 1
+    assert await _lead(db, agent.id) is not None
+
+
+async def test_a_clock_corrected_to_30_seconds_fast_clears_the_lead(
+    db: AsyncSession,
+) -> None:
+    """A clock within `CLOCK_FIXED_MARGIN` of the server's counts as fixed,
+    though it is not exact."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(
+        db,
+        _report(agent.id, _result(check_id, utc_now() + FAST)),
+        verified_key_hash=None,
+    )
+
+    await _send(
+        db,
+        _report(agent.id, _result(check_id, utc_now() + timedelta(seconds=30))),
+        verified_key_hash=None,
     )
 
     assert await _lead(db, agent.id) is None
@@ -414,3 +464,146 @@ async def test_a_good_report_beside_an_uncommitted_fast_one_is_cleared_by_the_ne
         await s.commit()
     async with worker_db() as s:
         assert await _lead(s, aid) is None
+
+
+async def test_a_refusal_seen_at_the_same_instant_overwrites(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    aid, _, _ = await _seed(worker_db)
+    at = utc_now()
+    async with worker_db() as s:
+        assert await AgentCRUD.record_clock_ahead(s, aid, 900, at)
+        await s.commit()
+    async with worker_db() as s:
+        assert await AgentCRUD.record_clock_ahead(s, aid, 400, at)
+        await s.commit()
+    async with worker_db() as s:
+        assert await _lead(s, aid) == 400
+
+
+async def test_a_clear_needs_a_result_strictly_after_the_lead(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    """With no lead a clear writes nothing; a result stamped at the very
+    instant the lead was seen leaves it; one a microsecond later clears it."""
+    aid, _, _ = await _seed(worker_db)
+    at = utc_now()
+    async with worker_db() as s:
+        assert not await AgentCRUD.clear_clock_ahead(s, aid, at)
+        assert await AgentCRUD.record_clock_ahead(s, aid, 900, at)
+        assert not await AgentCRUD.clear_clock_ahead(s, aid, at)
+        assert await AgentCRUD.clear_clock_ahead(s, aid, at + timedelta(microseconds=1))
+        await s.commit()
+    async with worker_db() as s:
+        assert await _lead(s, aid) is None
+
+
+async def test_naive_timestamps_compare_as_utc(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    aid, _, _ = await _seed(worker_db)
+    at = utc_now()
+    async with worker_db() as s:
+        assert await AgentCRUD.record_clock_ahead(s, aid, 900, at)
+        naive_before = (at - timedelta(seconds=1)).replace(tzinfo=None)
+        assert not await AgentCRUD.clear_clock_ahead(s, aid, naive_before)
+        naive_after = (at + timedelta(seconds=1)).replace(tzinfo=None)
+        assert await AgentCRUD.clear_clock_ahead(s, aid, naive_after)
+        await s.commit()
+
+
+async def test_a_naive_result_from_a_fast_clock_is_refused_and_recorded(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    """A result stamped with no zone is UTC, as the database stores it."""
+    aid, cid, _ = await _seed(worker_db)
+    async with worker_db() as s:
+        out = await CheckResultCoreService.process_agent_report(
+            s,
+            _report(aid, _result(cid, (utc_now() + FAST).replace(tzinfo=None))),
+            verified_key_hash=None,
+        )
+        await s.commit()
+    assert out["results_failed"] == 1
+    async with worker_db() as s:
+        lead = await _lead(s, aid)
+    assert lead is not None and 1790 <= lead <= 1800
+
+
+async def _hammer(
+    worker_db: async_sessionmaker[AsyncSession],
+    aid: UUID,
+    write: Callable[[AsyncSession], Awaitable[bool]],
+    seconds: float = 3.0,
+) -> dict[str, int]:
+    """Four heartbeat-like writers take the agent row FOR NO KEY UPDATE,
+    update it and commit, in a loop, beside two writers running `write` under
+    a 1 ms lock_timeout: any wait on the row lock in `write` fails."""
+    stop = time.monotonic() + seconds
+    counts = {"written": 0, "skipped": 0, "lock_timeout": 0, "other": 0}
+
+    async def heartbeat() -> None:
+        while time.monotonic() < stop:
+            async with worker_db() as s:
+                await AgentCRUD.lock_without_key(s, aid)
+                await s.execute(
+                    update(Agent)
+                    .where(Agent.id == aid)
+                    .values(last_seen=utc_now())
+                    .execution_options(synchronize_session=False)
+                )
+                await asyncio.sleep(0.002)
+                await s.commit()
+
+    async def writer() -> None:
+        while time.monotonic() < stop:
+            async with worker_db() as s:
+                await s.execute(text("SET LOCAL lock_timeout = '1ms'"))
+                try:
+                    ok = await write(s)
+                    await s.commit()
+                    counts["written" if ok else "skipped"] += 1
+                except DBAPIError as e:
+                    await s.rollback()
+                    if "lock timeout" in str(e).lower():
+                        counts["lock_timeout"] += 1
+                    else:
+                        counts["other"] += 1
+
+    await asyncio.gather(*(heartbeat() for _ in range(4)), writer(), writer())
+    return counts
+
+
+async def test_the_clock_write_never_waits_on_a_busy_row_under_load(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    aid, _, _ = await _seed(worker_db)
+
+    async def record(s: AsyncSession) -> bool:
+        return await AgentCRUD.record_clock_ahead(s, aid, 600, utc_now())
+
+    counts = await _hammer(worker_db, aid, record)
+
+    assert counts["lock_timeout"] == 0 and counts["other"] == 0, counts
+    assert counts["written"] > 0 and counts["skipped"] > 0, counts
+
+
+async def test_a_plain_update_waits_under_the_same_load(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    """Control: the same load makes an ordinary UPDATE of the row wait (its
+    1 ms lock_timeout fires), so the test above measures something."""
+    aid, _, _ = await _seed(worker_db)
+
+    async def plain(s: AsyncSession) -> bool:
+        await s.execute(
+            update(Agent)
+            .where(Agent.id == aid)
+            .values(clock_ahead_seconds=1)
+            .execution_options(synchronize_session=False)
+        )
+        return True
+
+    counts = await _hammer(worker_db, aid, plain)
+
+    assert counts["lock_timeout"] > 0, counts

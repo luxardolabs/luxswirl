@@ -52,6 +52,12 @@ logger = get_logger("luxswirl.services.check_result")
 # a little fast.
 RESULT_CLOCK_TOLERANCE = timedelta(minutes=5)
 
+# How close to the server's clock an accepted result must be stamped to show
+# that an agent whose results were refused as in the future has its clock
+# right again. A fast clock's results that arrive late land within the
+# tolerance without being right; a clock set to within a minute is fixed.
+CLOCK_FIXED_MARGIN = timedelta(seconds=60)
+
 
 def _in_utc(when: datetime) -> datetime:
     """`when` with its zone; a timestamp with no zone is UTC, as the database
@@ -173,8 +179,9 @@ class CheckResultCoreService:
         and the newest such result's lead over the server's clock is kept on
         the agent row (`clock_ahead_seconds`, `clock_ahead_at`), which the
         agents page shows as "clock N min fast". A report that refuses none
-        clears both once it inserts a result stamped after the lead was seen:
-        the agent's clock is back within the tolerance. A report that writes
+        clears both once it inserts a result stamped after the lead was seen
+        and within `CLOCK_FIXED_MARGIN` of the server's clock: the agent's
+        clock is right again. A report that writes
         the lead is judged again on the agent's row first, even with nothing
         to store.
 
@@ -488,11 +495,12 @@ class CheckResultCoreService:
 
         A refused result records its lead over `received_at`, unless a lead
         seen later is already recorded. A report that refused none clears the
-        lead only with a result it inserted stamped after the lead was seen:
-        a fresh result within the tolerance is the evidence the clock is right
-        again. A replayed backlog (stamped before), a result already stored
-        (inserted nothing) or a report that stored nothing says nothing new
-        about the clock and leaves the lead, so the badge does not flap.
+        lead only with a result it inserted stamped after the lead was seen
+        and no more than `CLOCK_FIXED_MARGIN` past `received_at`: the evidence
+        the clock is right again. A replayed backlog (stamped before), a
+        delayed batch from a clock still fast (minutes ahead, though within
+        the tolerance), a result already stored (inserted nothing) or a report
+        that stored nothing leaves the lead, so the badge does not flap.
 
         The write skips an agent row another transaction holds (a heartbeat,
         another report's note, a delete or archive): the agent's next report
@@ -505,10 +513,14 @@ class CheckResultCoreService:
                 int((newest_refused - received_at).total_seconds()),
                 received_at,
             )
-        elif inserted:
-            await AgentCRUD.clear_clock_ahead(
-                db, agent_id, max(_in_utc(r.timestamp) for r in inserted)
-            )
+        else:
+            near_server = [
+                stamp
+                for stamp in (_in_utc(r.timestamp) for r in inserted)
+                if stamp <= received_at + CLOCK_FIXED_MARGIN
+            ]
+            if near_server:
+                await AgentCRUD.clear_clock_ahead(db, agent_id, max(near_server))
 
     # ------------------------------------------------------------------
     # CRUD delegation methods (used by view services)
