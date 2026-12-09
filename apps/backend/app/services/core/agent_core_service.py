@@ -952,6 +952,12 @@ class AgentCoreService:
         # Its checks locked in id order first, as a report locks them: the cascade
         # below removes them in the ORM's dependency order.
         await CheckCRUD.lock_for_delete(db, agent_id=agent_id)
+        # Judged again on the held checks: one placed by selector since the
+        # first read, with the placement lock not held, is answered busy.
+        if not await CheckCRUD.holds_placement(
+            db
+        ) and await CheckCRUD.any_placed_by_selector(db, agent_id=agent_id):
+            raise CheckBusyException()
         await AgentCRUD.delete_agent(db, agent)
 
         logger.info(
@@ -1120,13 +1126,22 @@ class AgentCoreService:
             AgentNotFoundException: If agent not found
             ValidationException: If the agent is already active, or in a
                 status it cannot be approved from
+            CheckBusyException: A non-admin's wait for the placement lock or
+                the agent's row ran out
         """
 
         # A non-admin's approval is judged under the placement lock, taken
         # before the agent's row: a write placing a synthetic check by a
-        # selector the agent matches is waited for and seen.
-        if not actor_is_admin and not await CheckCRUD.hold_placement(db):
-            raise CheckBusyException()
+        # selector the agent matches is waited for and seen. The row is then
+        # held within the request wait, so the placement lock is never held
+        # past it.
+        if not actor_is_admin:
+            if not await CheckCRUD.hold_placement(db):
+                raise CheckBusyException()
+            if not await CheckCRUD.hold_agent_for_placement(
+                db, agent_id, for_update=True
+            ):
+                raise CheckBusyException()
         # Locked against a heartbeat that would change the tags judged below.
         await AgentCRUD.lock(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)

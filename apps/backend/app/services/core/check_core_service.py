@@ -1009,6 +1009,17 @@ class CheckCoreService:
                 # Locked in id order first, as a report locks them: the delete
                 # below takes its row locks in scan order.
                 await CheckCRUD.lock_for_delete(db, check_ids=check_ids)
+                # Judged again on the held rows: a check placed by selector
+                # since the first read, with the placement lock not held, is
+                # left alone and reported busy.
+                if not await CheckCRUD.holds_placement(db):
+                    placed = await CheckCRUD.placed_by_selector_ids(db, check_ids)
+                    check_ids = [i for i in check_ids if i not in placed]
+                    refused = refused + [
+                        f"Check {check_id}: being changed by another request; "
+                        "send it again"
+                        for check_id in sorted(placed)
+                    ]
                 affected = await CheckCoreService._touch_agents_of(db, check_ids)
                 success_count = await CheckCRUD.bulk_delete_by_ids(db, check_ids)
         except SQLAlchemyError as e:

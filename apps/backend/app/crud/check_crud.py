@@ -268,21 +268,25 @@ class CheckCRUD:
         return await CheckCRUD._within_request_wait(db, take) is not None
 
     @staticmethod
-    async def hold_agent_for_placement(db: AsyncSession, agent_id: UUID) -> bool:
-        """Hold `agent_id`'s row FOR NO KEY UPDATE to the transaction's end and
+    async def hold_agent_for_placement(
+        db: AsyncSession, agent_id: UUID, *, for_update: bool = False
+    ) -> bool:
+        """Hold `agent_id`'s row FOR NO KEY UPDATE (FOR UPDATE with
+        `for_update`, what an approval takes) to the transaction's end and
         reload it as stored now, for a placement judgement of the agent made
         under the placement lock: a write of the row in flight (an admin's
         edit, an approval, a heartbeat) is waited for and seen, while a FOR
         KEY SHARE holder (a writer of the agent's checks, for its whole run)
-        neither holds it up nor is held. A request waits for it at most part
-        of its statement timeout; False when that wait ran out."""
+        neither holds FOR NO KEY UPDATE up nor is held by it. A request waits
+        for it at most part of its statement timeout, so the placement lock is
+        never held longer for it; False when that wait ran out."""
 
         async def take() -> bool:
             await db.execute(
                 select(Agent)
                 .where(Agent.id == agent_id)
                 # key_share on a write lock is PostgreSQL's FOR NO KEY UPDATE.
-                .with_for_update(key_share=True)
+                .with_for_update(key_share=not for_update)
                 .execution_options(populate_existing=True)
             )
             return True
@@ -349,6 +353,23 @@ class CheckCRUD:
             .limit(1)
         )
         return found is not None
+
+    @staticmethod
+    async def placed_by_selector_ids(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> set[UUID]:
+        """Which of `check_ids` are synthetic checks placed by selector, as
+        committed now (what a write that holds their rows judges again)."""
+        if not check_ids:
+            return set()
+        rows = await db.scalars(
+            select(Check.id).where(
+                Check.id.in_(set(check_ids)),
+                Check.check_type == CheckType.SYNTHETIC,
+                Check.assignment_mode != AssignmentMode.MANUAL,
+            )
+        )
+        return set(rows)
 
     @staticmethod
     async def hold_dependency(db: AsyncSession, check_ids: Collection[UUID]) -> bool:
