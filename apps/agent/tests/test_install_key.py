@@ -22,6 +22,7 @@ import os
 import shutil
 import socket
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -39,6 +40,7 @@ pytestmark = pytest.mark.unit
 KEY_FILE = "agent_encryption.key"
 CREDENTIALS_SALT = b"luxswirl-agent-credentials-v1"
 CACHE_SALT = b"luxswirl-checks-cache-v1"
+REAL_MKSTEMP = tempfile.mkstemp
 CHECKS = [{"name": "db", "type": "postgres", "target": "postgresql://u:pw@db/x"}]
 
 
@@ -174,7 +176,8 @@ def test_a_corrupt_key_file_stops_the_agent_and_is_never_replaced(
     with pytest.raises(RuntimeError, match=KEY_FILE):
         AgentCredentials(str(credentials.credentials_file)).load()
     fresh = AgentCredentials(str(credentials.credentials_file))
-    assert not fresh.save(uuid4(), "luxswirl_ak_other")
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        fresh.save(uuid4(), "luxswirl_ak_other")
     CheckManager(
         config={"agent_id": "unknown"},
         cache_file=manager.cache_file,
@@ -245,7 +248,7 @@ def test_a_key_another_process_made_first_is_kept_and_used(
     assert [p.name for p in tmp_path.iterdir()] == [KEY_FILE]
 
 
-def test_a_filesystem_without_hard_links_gets_the_key_by_rename(
+def test_a_filesystem_without_hard_links_gets_the_key_created_exclusively(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def no_links(*_args: Any) -> None:
@@ -285,26 +288,26 @@ async def test_the_agent_exits_naming_the_key_file_it_cannot_use(
     assert (tmp_path / KEY_FILE).read_bytes() == b"garbage"
 
 
-def test_a_failed_key_write_leaves_no_key_and_no_temp_file(
+def test_a_key_that_cannot_be_written_stops_the_agent_and_leaves_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def full_disk(*_args: Any) -> None:
         raise OSError(errno.ENOSPC, "No space left on device")
 
     monkeypatch.setattr(os, "fsync", full_disk)
-    with pytest.raises(OSError, match="No space"):
+    with pytest.raises(RuntimeError, match="No space"):
         install_key_module.install_key(tmp_path)
     assert list(tmp_path.iterdir()) == []
 
 
-def test_a_link_refused_otherwise_is_raised(
+def test_a_data_directory_that_refuses_the_key_stops_the_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def read_only(*_args: Any) -> None:
         raise OSError(errno.EROFS, "Read-only file system")
 
     monkeypatch.setattr(os, "link", read_only)
-    with pytest.raises(OSError, match="Read-only"):
+    with pytest.raises(RuntimeError, match="Read-only"):
         install_key_module.install_key(tmp_path)
     assert list(tmp_path.iterdir()) == []
 
@@ -333,3 +336,165 @@ def test_the_legacy_key_without_a_machine_id_is_hostname_and_salt(
         )
     )
     assert install_key_module.legacy_key(CACHE_SALT) == expected
+
+
+def _no_new_files_in(monkeypatch: pytest.MonkeyPatch, directory: Path) -> None:
+    """The directory takes no new file (a single-file mount on a read-only
+    root, or a directory the agent's uid cannot write)."""
+
+    def mkstemp(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        if Path(kwargs.get("dir", "")).resolve() == directory.resolve():
+            raise OSError(errno.EACCES, "Permission denied")
+        return REAL_MKSTEMP(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "mkstemp", mkstemp)
+
+
+def test_control_a_writable_data_directory_saves(tmp_path: Path) -> None:
+    creds = AgentCredentials(str(tmp_path / "agent_credentials.json"))
+    assert creds.save(uuid4(), recovery_secret="luxswirl_rs_x")
+
+
+def test_a_data_directory_that_takes_no_new_file_stops_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No key can be made, so nothing can be saved: the agent stops at start
+    rather than registering a new pending agent on every restart."""
+    target = tmp_path / "agent_credentials.json"
+    _no_new_files_in(monkeypatch, tmp_path)
+
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        AgentCredentials(str(target)).load()
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        AgentCredentials(str(target)).save(uuid4(), recovery_secret="luxswirl_rs_x")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_legacy_file_in_a_directory_that_takes_no_new_file_stops_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file cannot leave the shared derived key, so the agent stops rather
+    than run on with it."""
+    target = tmp_path / "agent_credentials.json"
+    stored = Fernet(_legacy_key(CREDENTIALS_SALT)).encrypt(
+        json.dumps({"agent_id": str(uuid4()), "api_key": "ak"}).encode()
+    )
+    target.write_bytes(stored)
+    _no_new_files_in(monkeypatch, tmp_path)
+
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        AgentCredentials(str(target)).load()
+    assert target.read_bytes() == stored
+
+
+def test_a_corrupt_key_with_no_credentials_stops_the_agent(tmp_path: Path) -> None:
+    key_file = tmp_path / KEY_FILE
+    key_file.write_bytes(b"half-a-key")
+    target = tmp_path / "agent_credentials.json"
+
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        AgentCredentials(str(target)).load()
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        AgentCredentials(str(target)).save(uuid4(), recovery_secret="luxswirl_rs_x")
+    assert not target.exists()
+    assert key_file.read_bytes() == b"half-a-key"
+
+
+def test_a_corrupt_key_beside_plaintext_credentials_stops_the_agent(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "agent_credentials.json"
+    target.write_text(json.dumps({"agent_id": str(uuid4()), "api_key": "ak"}))
+    (tmp_path / KEY_FILE).write_bytes(b"half-a-key")
+
+    with pytest.raises(RuntimeError, match=KEY_FILE):
+        AgentCredentials(str(target)).load()
+    assert (tmp_path / KEY_FILE).read_bytes() == b"half-a-key"
+
+
+def test_an_upgraded_install_whose_hostname_changed_is_told_so(
+    tmp_path: Path,
+) -> None:
+    """No key file was ever made, so the error does not send the operator to
+    restore one: it names the hostname the old key came from."""
+    target = tmp_path / "agent_credentials.json"
+    machine_id = CREDENTIALS_SALT.decode()
+    for name in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        if Path(name).is_file():
+            machine_id = Path(name).read_text().strip()
+            break
+    old_key = base64.urlsafe_b64encode(
+        hashlib.pbkdf2_hmac(
+            "sha256",
+            f"old_host:{machine_id}".encode(),
+            CREDENTIALS_SALT,
+            100000,
+        )
+    )
+    target.write_bytes(Fernet(old_key).encrypt(b'{"agent_id": "x"}'))
+
+    with pytest.raises(RuntimeError, match="hostname") as refused:
+        AgentCredentials(str(target)).load()
+    assert "Restore that key file" not in str(refused.value)
+    assert not (tmp_path / KEY_FILE).exists()
+
+
+def _race(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """Process B finds no key; before it makes one, process A makes its own."""
+    keys: list[bytes] = []
+    ran_other = False
+
+    def mkstemp(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        nonlocal ran_other
+        if not ran_other:
+            ran_other = True
+            keys.append(install_key_module.install_key(tmp_path))  # process A
+        return REAL_MKSTEMP(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "mkstemp", mkstemp)
+    keys.append(install_key_module.install_key(tmp_path))  # process B
+    return keys
+
+
+def test_control_two_processes_making_the_key_share_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = _race(tmp_path, monkeypatch)
+    on_disk = (tmp_path / KEY_FILE).read_bytes()
+    assert keys == [on_disk, on_disk]
+
+
+def test_without_hard_links_a_key_another_process_made_is_never_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_link(*_args: Any) -> None:
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_link)
+    keys = _race(tmp_path, monkeypatch)
+    on_disk = (tmp_path / KEY_FILE).read_bytes()
+    assert keys == [on_disk, on_disk]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [KEY_FILE]
+
+
+def test_without_hard_links_a_failed_write_leaves_no_partial_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_fsync = os.fsync
+    calls = 0
+
+    def second_fsync_fails(fd: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:  # the exclusive write's, after the temporary file's
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real_fsync(fd)
+
+    def no_link(*_args: Any) -> None:
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_link)
+    monkeypatch.setattr(os, "fsync", second_fsync_fails)
+    with pytest.raises(RuntimeError, match="No space"):
+        install_key_module.install_key(tmp_path)
+    assert list(tmp_path.iterdir()) == []

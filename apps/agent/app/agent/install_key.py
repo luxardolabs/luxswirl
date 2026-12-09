@@ -101,18 +101,45 @@ def install_key(data_dir: Path) -> bytes:
     """The install's key, generated and stored on first use.
 
     Written to a temporary file (owner-only from the start), flushed, then
-    linked into place, so a key another process made meanwhile is kept and used
-    rather than replaced.
+    linked into place; where the filesystem has no hard links, created
+    exclusively in place. Either way a key another process made meanwhile is
+    kept and used, never replaced.
 
     Raises:
-        EncryptionKeyError: the key file is there but unusable.
+        EncryptionKeyError: the key file is there but unusable, or it cannot be
+            made (the data directory takes no new file, or the write fails):
+            nothing could be saved under a key that is not stored.
     """
     existing = read_install_key(data_dir)
     if existing is not None:
         return existing
-    data_dir.mkdir(parents=True, exist_ok=True)
     target = key_file(data_dir)
     key = Fernet.generate_key()
+    try:
+        created = _create(data_dir, target, key)
+    except OSError as exc:
+        raise EncryptionKeyError(
+            f"The agent's encryption key file {target} cannot be created "
+            f"({exc.strerror}). The agent's data directory {data_dir} must be "
+            "writable by the agent: its credentials are encrypted under a key "
+            "kept there."
+        ) from exc
+    if not created:
+        made = read_install_key(data_dir)
+        if made is None:
+            raise EncryptionKeyError(
+                f"The agent's encryption key file {target} vanished while it was made."
+            )
+        return made
+    sync_directory(data_dir)
+    logger.info("Generated the agent's encryption key", extra={"key_file": str(target)})
+    return key
+
+
+def _create(data_dir: Path, target: Path, key: bytes) -> bool:
+    """Store `key` at `target` unless a key is already there: True when it was
+    stored, False when another process's key was there first."""
+    data_dir.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         dir=data_dir, prefix=f".{KEY_FILE_NAME}.", suffix=".tmp"
     )
@@ -125,25 +152,33 @@ def install_key(data_dir: Path) -> bytes:
         try:
             os.link(tmp_path, target)
         except FileExistsError:
-            tmp_path.unlink()
-            made = read_install_key(data_dir)
-            if made is None:
-                raise EncryptionKeyError(
-                    f"The agent's encryption key file {target} vanished while it was made."
-                ) from None
-            return made
+            return False
         except OSError as exc:
             if exc.errno not in _NO_LINK_ERRNOS:
                 raise
-            os.replace(tmp_path, target)
-        else:
-            tmp_path.unlink()
-    except BaseException:
+            return _create_exclusively(target, key)
+        return True
+    finally:
         tmp_path.unlink(missing_ok=True)
+
+
+def _create_exclusively(target: Path, key: bytes) -> bool:
+    """Write `key` to `target` only if nothing is there, where no hard link can
+    place it: True when written, False when a key was there first. A write that
+    fails removes the file it began."""
+    try:
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(key)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        target.unlink(missing_ok=True)
         raise
-    sync_directory(data_dir)
-    logger.info("Generated the agent's encryption key", extra={"key_file": str(target)})
-    return key
+    return True
 
 
 def legacy_key(salt: bytes) -> bytes:

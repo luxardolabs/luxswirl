@@ -135,6 +135,18 @@ class AgentCredentials:
         try:
             decrypted = Fernet(legacy_key(self.LEGACY_ENCRYPTION_SALT)).decrypt(content)
         except InvalidToken as exc:
+            if key is None:
+                raise EncryptionKeyError(
+                    f"The credentials file {self.credentials_file} cannot be "
+                    "decrypted: there is no encryption key file "
+                    f"({key_file(self.data_dir)}), and the key earlier releases "
+                    "derived from the hostname and machine-id does not open it. If "
+                    "the agent was upgraded from such a release, its hostname has "
+                    "likely changed since: start it with the hostname it had. If "
+                    "the install had a key file, it was lost: put it back from the "
+                    "data volume's backup. Otherwise delete the credentials file to "
+                    "register the agent again."
+                ) from exc
             raise EncryptionKeyError(
                 f"The credentials file {self.credentials_file} cannot be decrypted "
                 f"with the agent's encryption key file {key_file(self.data_dir)}. "
@@ -159,6 +171,10 @@ class AgentCredentials:
                 registering again over credentials it cannot read.
         """
         if not self.credentials_file.exists():
+            if self._encryption_enabled:
+                # Fail at start, not at the first save after registering: an
+                # agent that can keep no key would register again each restart.
+                self.encryption_key()
             logger.info(
                 "Credentials file not found",
                 extra={"credentials_file": str(self.credentials_file)},
@@ -240,6 +256,9 @@ class AgentCredentials:
 
         Returns:
             True if saved successfully
+
+        Raises:
+            EncryptionKeyError: the install's key cannot be read or made.
         """
         try:
             # Ensure directory exists
@@ -294,6 +313,9 @@ class AgentCredentials:
             )
             return True
 
+        except EncryptionKeyError:
+            # The agent stops: what it saves now would be lost at restart.
+            raise
         # swallowed-exceptions: credential load/save degrades rather than aborting startup; the agent re-registers when it cannot read what it stored
         except Exception:
             logger.exception(
