@@ -192,16 +192,16 @@ class Agent(UUIDBaseModel):
         comment="Report batches the agent dead-lettered after a permanent refusal",
     )
 
-    # BIGINT: a result may be stamped as late as the year 9999.
+    # BIGINT: a report may be stamped as late as the year 9999.
     clock_ahead_seconds: Mapped[int | None] = mapped_column(
         BigInteger,
         nullable=True,
-        comment="Seconds the newest result refused as in the future was ahead",
+        comment="Seconds the agent's clock was ahead of the server's at its last report",
     )
 
     clock_ahead_at: Mapped[datetime | None] = mapped_column(
         nullable=True,
-        comment="When a result was last refused as in the future",
+        comment="When that clock lead was recorded",
     )
 
     # Resource monitoring: detect subprocess/FD leaks

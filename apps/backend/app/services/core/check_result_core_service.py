@@ -4,7 +4,7 @@ CheckResult service - business logic for check result operations and analytics.
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -23,6 +23,7 @@ from app.crud.check_result_crud import (
     ResultCounts,
     UptimeCounts,
 )
+from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
 from app.schemas.agent_schema import AgentOption
 from app.schemas.check_artifact_schema import CheckArtifactResponse
@@ -52,11 +53,17 @@ logger = get_logger("luxswirl.services.check_result")
 # a little fast.
 RESULT_CLOCK_TOLERANCE = timedelta(minutes=5)
 
-# How close to the server's clock an accepted result must be stamped to show
-# that an agent whose results were refused as in the future has its clock
-# right again. A fast clock's results that arrive late land within the
-# tolerance without being right; a clock set to within a minute is fixed.
+# How far ahead of the server's an agent's clock may be and still count as
+# right: a report's own timestamp (the agent's clock as it sends) further ahead
+# is kept on the agent row as its clock lead, and a lead that moves by less is
+# not written again. Wide enough for the time a report spends in flight.
 CLOCK_FIXED_MARGIN = timedelta(seconds=60)
+
+
+class _ClockLead(NamedTuple):
+    """A change to the agent row's clock lead: its seconds, None to clear."""
+
+    seconds: int | None
 
 
 def _in_utc(when: datetime) -> datetime:
@@ -175,15 +182,14 @@ class CheckResultCoreService:
         Process a report from an agent containing multiple check results.
 
         A result timestamped later than the server's clock plus
-        `RESULT_CLOCK_TOLERANCE` is counted in `results_failed` and not stored,
-        and the newest such result's lead over the server's clock is kept on
+        `RESULT_CLOCK_TOLERANCE` is counted in `results_failed` and not stored.
+
+        The report's own timestamp is the agent's clock as it sent the report:
+        its lead over the server's clock, past `CLOCK_FIXED_MARGIN`, is kept on
         the agent row (`clock_ahead_seconds`, `clock_ahead_at`), which the
-        agents page shows as "clock N min fast". A report that refuses none
-        clears both once it inserts a result stamped after the lead was seen
-        and within `CLOCK_FIXED_MARGIN` of the server's clock: the agent's
-        clock is right again. A report that writes
-        the lead is judged again on the agent's row first, even with nothing
-        to store.
+        agents page shows as "clock N min fast"; within the margin, the row is
+        cleared (`_clock_lead_change`). A report that changes it is judged
+        again on the agent's row first, even with nothing to store.
 
         Args:
             db: Database session
@@ -212,13 +218,14 @@ class CheckResultCoreService:
         timestamp = report.timestamp or utc_now()
         received_at = utc_now()
         latest_allowed = received_at + RESULT_CLOCK_TOLERANCE
-        # The newest result refused as stamped in the future, if any.
-        newest_refused: datetime | None = None
 
         # Get agent
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         if not agent:
             raise AgentNotFoundException(str(agent_id))
+        clock_lead = CheckResultCoreService._clock_lead_change(
+            agent, report.timestamp, received_at
+        )
 
         logger.info(
             "Processing report from agent",
@@ -307,8 +314,6 @@ class CheckResultCoreService:
                         },
                     )
                     results_failed += 1
-                    if newest_refused is None or check_timestamp > newest_refused:
-                        newest_refused = check_timestamp
                     continue
 
                 # Process SSL cert info if present in metrics
@@ -401,8 +406,8 @@ class CheckResultCoreService:
             db, [row["check_id"] for row in rows_to_insert]
         )
         # A report that writes nothing of the agent's (no result to store, no
-        # clock lead to note) is not judged again: it changes nothing.
-        if rows_to_insert or newest_refused is not None:
+        # clock lead to change) is not judged again: it changes nothing.
+        if rows_to_insert or clock_lead is not None:
             await AgentCoreService.require_still_admitted(
                 db, agent.id, verified_key_hash
             )
@@ -464,14 +469,15 @@ class CheckResultCoreService:
         )
 
         # The agent row is written last, so a report holds no write lock on
-        # it through its inserts, and never waits for it.
-        await CheckResultCoreService._note_clock_lead(
-            db,
-            agent.id,
-            newest_refused=newest_refused,
-            received_at=received_at,
-            inserted=inserted_results,
-        )
+        # it through its inserts; a row another transaction holds is skipped,
+        # never waited for, and the agent's next report writes it.
+        if clock_lead is not None:
+            await AgentCRUD.set_clock_ahead(
+                db,
+                agent.id,
+                clock_lead.seconds,
+                received_at if clock_lead.seconds is not None else None,
+            )
 
         return {
             "status": "ok",
@@ -483,44 +489,32 @@ class CheckResultCoreService:
         }
 
     @staticmethod
-    async def _note_clock_lead(
-        db: AsyncSession,
-        agent_id: UUID,
-        *,
-        newest_refused: datetime | None,
-        received_at: datetime,
-        inserted: Sequence[CheckResult],
-    ) -> None:
-        """Keep, or clear, how far ahead the agent's clock is.
+    def _clock_lead_change(
+        agent: Agent, sent_at: datetime | None, received_at: datetime
+    ) -> _ClockLead | None:
+        """How the agent row's clock lead changes with this report, or None.
 
-        A refused result records its lead over `received_at`, unless a lead
-        seen later is already recorded. A report that refused none clears the
-        lead only with a result it inserted stamped after the lead was seen
-        and no more than `CLOCK_FIXED_MARGIN` past `received_at`: the evidence
-        the clock is right again. A replayed backlog (stamped before), a
-        delayed batch from a clock still fast (minutes ahead, though within
-        the tolerance), a result already stored (inserted nothing) or a report
-        that stored nothing leaves the lead, so the badge does not flap.
-
-        The write skips an agent row another transaction holds (a heartbeat,
-        another report's note, a delete or archive): the agent's next report
-        notes it again, so the badge is at most one report late.
+        The lead is the report's timestamp (the agent's clock as it sent the
+        report, every POST, replays included) less the server's clock as it
+        arrived, so it is measured fresh by each report: a replayed backlog,
+        a late batch or a server clock that jumped and came back never holds
+        it. Past `CLOCK_FIXED_MARGIN` it is recorded, otherwise cleared. It is
+        judged against the row loaded at the report's start, so a right clock
+        with no lead, or a lead that moved by less than the margin, changes
+        nothing and runs no statement. A report with no timestamp says
+        nothing about the clock.
         """
-        if newest_refused is not None:
-            await AgentCRUD.record_clock_ahead(
-                db,
-                agent_id,
-                int((newest_refused - received_at).total_seconds()),
-                received_at,
-            )
-        else:
-            near_server = [
-                stamp
-                for stamp in (_in_utc(r.timestamp) for r in inserted)
-                if stamp <= received_at + CLOCK_FIXED_MARGIN
-            ]
-            if near_server:
-                await AgentCRUD.clear_clock_ahead(db, agent_id, max(near_server))
+        if sent_at is None:
+            return None
+        lead = int((_in_utc(sent_at) - received_at).total_seconds())
+        margin = int(CLOCK_FIXED_MARGIN.total_seconds())
+        new = lead if lead > margin else None
+        old = agent.clock_ahead_seconds
+        if new is None and old is None:
+            return None
+        if new is not None and old is not None and abs(new - old) < margin:
+            return None
+        return _ClockLead(new)
 
     # ------------------------------------------------------------------
     # CRUD delegation methods (used by view services)

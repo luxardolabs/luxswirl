@@ -1,12 +1,12 @@
-"""agent_clock_ahead — how far ahead an agent's clock was when a result was refused.
+"""agent_clock_ahead — how far ahead of the server's an agent's clock is.
 
-A report refuses a result timestamped more than five minutes past the server's
-clock. The agent row keeps the newest refused result's lead in seconds and
-when it was refused, so the agents page can warn that the agent's clock is
-fast; a later report that refuses none and inserts a result stamped after
-the lead was seen, within a minute of the server's clock, clears both.
+Each report carries the agent's clock as it sent it. When that is more than a
+minute ahead of the server's clock, the agent row keeps the lead in seconds
+and when it was recorded, so the agents page can warn that the agent's clock
+is fast before (and while) its results are refused as in the future; a report
+from a clock within a minute clears both.
 
-NULL while no result of the agent is refused as in the future.
+NULL while the agent's clock is right.
 
 Revision ID: 4d9a7739e450
 Revises: 5c1e9a7b2d40
@@ -28,10 +28,10 @@ def upgrade() -> None:
         "agents",
         sa.Column(
             "clock_ahead_seconds",
-            # A result may be stamped as late as the year 9999.
+            # A report may be stamped as late as the year 9999.
             sa.BigInteger(),
             nullable=True,
-            comment="Seconds the newest result refused as in the future was ahead",
+            comment="Seconds the agent's clock was ahead of the server's at its last report",
         ),
     )
     op.add_column(
@@ -40,7 +40,7 @@ def upgrade() -> None:
             "clock_ahead_at",
             sa.DateTime(timezone=True),
             nullable=True,
-            comment="When a result was last refused as in the future",
+            comment="When that clock lead was recorded",
         ),
     )
 

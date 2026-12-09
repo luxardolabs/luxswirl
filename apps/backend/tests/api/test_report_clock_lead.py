@@ -1,11 +1,13 @@
 """How a report keeps, or clears, how far ahead its agent's clock is.
 
-A report refuses a result stamped more than `RESULT_CLOCK_TOLERANCE` past the
-server's clock, and the agent row keeps the newest such result's lead
-(`clock_ahead_seconds`, `clock_ahead_at`). These hold the edges of that write:
-it is judged on the agent's row like every other agent write, only a result
-newer than the recorded lead and near the server's clock clears it, a refusal never overwrites newer
-evidence, and a busy agent row never holds the report up.
+Every report carries the agent's clock at send time (`timestamp`, set on every
+POST, replays included). Its offset from the server's clock when the report
+arrives is the agent's clock lead: past `CLOCK_FIXED_MARGIN` it is kept on the
+agent row (`clock_ahead_seconds`, `clock_ahead_at`) and shown as a badge; within
+it, the row is cleared. The row is written only when that state changes or the
+figure moves by the margin, judged on the agent's row first, and never waits
+for a busy row. The results' own stamps decide only their refusal
+(`RESULT_CLOCK_TOLERANCE`), never the lead.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import app.services.core.check_result_core_service as check_result_module
 import pytest
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
@@ -24,11 +27,12 @@ from app.core.exceptions import AuthenticationException, AuthorizationException
 from app.crud.agent_crud import AgentCRUD
 from app.models.agent_model import Agent
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
+from app.services.core.admin_agent_core_service import AdminAgentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from fixtures.factories import make_agent, make_check
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -49,12 +53,21 @@ def _result(check_id: UUID, at: datetime) -> CheckResultCreate:
     )
 
 
-def _report(agent_id: UUID, *results: CheckResultCreate) -> AgentReportRequest:
-    return AgentReportRequest(agent_id=agent_id, checks=list(results))
+def _report(
+    agent_id: UUID, *results: CheckResultCreate, ahead: timedelta | None
+) -> AgentReportRequest:
+    """A report sent by a clock `ahead` of the server's (None: no clock)."""
+    sent_at = None if ahead is None else utc_now() + ahead
+    return AgentReportRequest(
+        agent_id=agent_id, timestamp=sent_at, checks=list(results)
+    )
 
 
 async def _send(
-    db: AsyncSession, report: AgentReportRequest, *, verified_key_hash: str | None
+    db: AsyncSession,
+    report: AgentReportRequest,
+    *,
+    verified_key_hash: str | None = None,
 ) -> dict[str, Any]:
     """One report as its own request sees the agent: loaded fresh."""
     db.expire_all()
@@ -84,14 +97,248 @@ async def _agent_with_check(db: AsyncSession, **agent_kw: Any) -> tuple[Agent, U
     return agent, check.id
 
 
-# -- Judged on the agent's row before it is written --------------------------
+# -- The lead is the report's own clock ---------------------------------------
 
 
-async def test_a_changed_key_refuses_a_report_whose_every_result_is_refused(
+async def test_a_clock_2_minutes_fast_gets_a_lead_before_any_refusal(
+    db: AsyncSession,
+) -> None:
+    """Its results are within the tolerance and stored; the clock is still
+    shown as fast."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    out = await _send(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now() + timedelta(minutes=2)),
+            ahead=timedelta(minutes=2),
+        ),
+    )
+
+    assert (out["results_processed"], out["results_failed"]) == (1, 0)
+    lead = await _lead(db, agent.id)
+    assert lead is not None and 115 <= lead <= 120
+
+
+async def test_a_corrected_clock_clears_on_its_next_report(db: AsyncSession) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(db, _report(agent.id, _result(check_id, utc_now() + FAST), ahead=FAST))
+    assert await _lead(db, agent.id) is not None
+
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(0)))
+
+    assert await _lead(db, agent.id) is None
+
+
+async def test_a_clock_within_a_minute_counts_as_right(db: AsyncSession) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(db, _report(agent.id, _result(check_id, utc_now() + FAST), ahead=FAST))
+
+    await _send(
+        db,
+        _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(seconds=30)),
+    )
+
+    assert await _lead(db, agent.id) is None
+
+
+async def test_a_replayed_batch_from_a_correct_clock_sets_no_lead(
+    db: AsyncSession,
+) -> None:
+    """Results the agent stored an hour ago, sent now by a right clock."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    await _send(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now() - timedelta(hours=1)),
+            ahead=timedelta(0),
+        ),
+    )
+
+    assert await _lead(db, agent.id) is None
+
+
+async def test_a_replay_delayed_by_about_the_lead_keeps_it(db: AsyncSession) -> None:
+    """The clock is 10 min fast and stays so. A batch made about 9.5 min ago
+    lands 30 s ahead, but the report is sent by the same fast clock."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    lead = timedelta(minutes=10)
+    await _send(db, _report(agent.id, _result(check_id, utc_now() + lead), ahead=lead))
+
+    out = await _send(
+        db,
+        _report(
+            agent.id, _result(check_id, utc_now() + timedelta(seconds=30)), ahead=lead
+        ),
+    )
+
+    assert out["results_processed"] == 1
+    kept = await _lead(db, agent.id)
+    assert kept is not None and 595 <= kept <= 600
+
+
+async def test_a_partly_corrected_clock_shows_its_new_lead(db: AsyncSession) -> None:
+    """Refused at 6 min fast, then set to 2 min fast: the figure follows."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    six = timedelta(minutes=6)
+    out = await _send(
+        db, _report(agent.id, _result(check_id, utc_now() + six), ahead=six)
+    )
+    assert out["results_failed"] == 1
+    assert (await _lead(db, agent.id) or 0) >= 355
+
+    two = timedelta(minutes=2)
+    await _send(db, _report(agent.id, _result(check_id, utc_now() + two), ahead=two))
+
+    lead = await _lead(db, agent.id)
+    assert lead is not None and 115 <= lead <= 120
+
+
+async def test_a_lead_that_moves_less_than_a_minute_is_not_rewritten(
+    db: AsyncSession,
+) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(minutes=3))
+    )
+    first = await _lead(db, agent.id)
+
+    await _send(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now()),
+            ahead=timedelta(minutes=3, seconds=30),
+        ),
+    )
+
+    assert await _lead(db, agent.id) == first
+
+
+async def test_a_server_clock_jump_does_not_freeze_the_lead(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server's clock runs an hour ahead for a while and records a lead
+    then; once both clocks are right, the next report clears it."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    jump = timedelta(hours=1)
+    real = check_result_module.utc_now
+    monkeypatch.setattr(check_result_module, "utc_now", lambda: real() + jump)
+    await _send(
+        db,
+        _report(
+            agent.id, _result(check_id, real()), ahead=jump + timedelta(minutes=10)
+        ),
+    )
+    assert await _lead(db, agent.id) is not None
+    monkeypatch.setattr(check_result_module, "utc_now", real)
+
+    out = await _send(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(0))
+    )
+
+    assert out["results_processed"] == 1
+    assert await _lead(db, agent.id) is None
+
+
+async def test_a_report_without_a_clock_leaves_the_lead(db: AsyncSession) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=FAST))
+
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=None))
+
+    assert await _lead(db, agent.id) is not None
+
+
+async def test_a_naive_report_timestamp_is_utc(db: AsyncSession) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    naive = (utc_now() + FAST).replace(tzinfo=None)
+
+    await _send(
+        db,
+        AgentReportRequest(
+            agent_id=agent.id, timestamp=naive, checks=[_result(check_id, utc_now())]
+        ),
+    )
+
+    lead = await _lead(db, agent.id)
+    assert lead is not None and 1795 <= lead <= 1800
+
+
+async def test_a_lead_from_the_year_9999_fits(db: AsyncSession) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    far = datetime.fromisoformat("9999-12-31T23:59:59+00:00")
+
+    await _send(
+        db,
+        AgentReportRequest(
+            agent_id=agent.id, timestamp=far, checks=[_result(check_id, utc_now())]
+        ),
+    )
+
+    assert (await _lead(db, agent.id) or 0) > 2.4e11
+
+
+# -- A healthy agent pays nothing ---------------------------------------------
+
+
+async def _statements(db: AsyncSession, report: AgentReportRequest) -> list[str]:
+    connection = (await db.connection()).sync_connection
+    assert connection is not None
+    seen: list[str] = []
+
+    def count(*args: Any) -> None:
+        seen.append(" ".join(str(args[2]).split()))
+
+    event.listen(connection, "before_cursor_execute", count)
+    try:
+        await _send(db, report)
+    finally:
+        event.remove(connection, "before_cursor_execute", count)
+    return seen
+
+
+async def test_a_healthy_agent_runs_no_extra_statement(db: AsyncSession) -> None:
+    """A right clock with no lead recorded runs exactly the statements a
+    report with no clock at all runs: nothing reads or writes the lead."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=None))
+
+    with_clock = await _statements(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=timedelta(0))
+    )
+    without_clock = await _statements(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=None)
+    )
+
+    assert len(with_clock) == len(without_clock), (with_clock, without_clock)
+    assert not [s for s in with_clock if s.startswith("UPDATE agents")]
+
+
+async def test_a_steady_fast_clock_runs_no_extra_statement(db: AsyncSession) -> None:
+    """Control for the write's gate: a lead already recorded, unchanged
+    within the margin, is not written again."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send(db, _report(agent.id, _result(check_id, utc_now()), ahead=FAST))
+
+    again = await _statements(
+        db, _report(agent.id, _result(check_id, utc_now()), ahead=FAST)
+    )
+
+    assert not [s for s in again if s.startswith("UPDATE agents")]
+
+
+# -- Judged on the agent's row before it is written ---------------------------
+
+
+async def test_a_changed_key_refuses_a_fast_report_with_nothing_to_store(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A regenerate or revoke that landed while the report was in flight
-    refuses it 401, and the lead is not written, even with nothing stored."""
+    refuses it 401 and its lead is not written, even with nothing stored."""
     monkeypatch.setattr(settings.security, "auth_enabled", True)
     agent, check_id = await _agent_with_check(
         db, approval_status="active", api_key_hash="current-hash"
@@ -100,13 +347,13 @@ async def test_a_changed_key_refuses_a_report_whose_every_result_is_refused(
     with pytest.raises(AuthenticationException):
         await _send(
             db,
-            _report(agent.id, _result(check_id, utc_now() + FAST)),
+            _report(agent.id, _result(check_id, utc_now() + FAST), ahead=FAST),
             verified_key_hash="stale-hash",
         )
     assert await _lead(db, agent.id) is None
 
 
-async def test_an_agent_out_of_active_refuses_a_report_whose_every_result_is_refused(
+async def test_an_agent_out_of_active_refuses_a_fast_report_with_nothing_to_store(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings.security, "auth_enabled", True)
@@ -117,7 +364,7 @@ async def test_an_agent_out_of_active_refuses_a_report_whose_every_result_is_ref
     with pytest.raises(AuthorizationException):
         await _send(
             db,
-            _report(agent.id, _result(check_id, utc_now() + FAST)),
+            _report(agent.id, _result(check_id, utc_now() + FAST), ahead=FAST),
             verified_key_hash="h",
         )
     assert await _lead(db, agent.id) is None
@@ -134,141 +381,25 @@ async def test_a_changed_key_refuses_a_report_with_a_stored_result(
     with pytest.raises(AuthenticationException):
         await _send(
             db,
-            _report(
-                agent.id,
-                _result(check_id, utc_now()),
-                _result(check_id, utc_now() + FAST),
-            ),
+            _report(agent.id, _result(check_id, utc_now()), ahead=None),
             verified_key_hash="stale-hash",
         )
 
 
-# -- Only a result newer than the lead clears it -----------------------------
+async def test_the_admin_api_shows_the_lead(db: AsyncSession) -> None:
+    """The admin API's agent carries the lead as `dead_letter_count` is
+    carried: on `AgentResponse`."""
+    agent = make_agent(clock_ahead_seconds=420, clock_ahead_at=utc_now())
+    db.add(agent)
+    await db.flush()
+
+    shown = await AdminAgentCoreService.get_agent(db, agent.id)
+
+    assert shown.clock_ahead_seconds == 420
+    assert shown.clock_ahead_at is not None
 
 
-async def test_a_replayed_backlog_leaves_the_lead_while_the_clock_is_fast(
-    db: AsyncSession,
-) -> None:
-    """A batch the agent stored an hour ago and replays now is in the past
-    whatever its clock says: no evidence the clock is right, so the badge does
-    not flap off and on."""
-    agent, check_id = await _agent_with_check(db, approval_status="active")
-    await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() + FAST)),
-        verified_key_hash=None,
-    )
-    assert await _lead(db, agent.id) is not None
-
-    out = await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() - timedelta(hours=1))),
-        verified_key_hash=None,
-    )
-
-    assert out["results_processed"] == 1
-    assert await _lead(db, agent.id) is not None
-
-
-async def test_a_report_that_inserts_nothing_leaves_the_lead(
-    db: AsyncSession,
-) -> None:
-    """A result already stored (the replay of a report whose answer was lost)
-    is kept but inserts nothing, so it says nothing new about the clock."""
-    agent, check_id = await _agent_with_check(db, approval_status="active")
-    stored_before = utc_now() - timedelta(hours=1)
-    await _send(
-        db, _report(agent.id, _result(check_id, stored_before)), verified_key_hash=None
-    )
-    await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() + FAST)),
-        verified_key_hash=None,
-    )
-    assert await _lead(db, agent.id) is not None
-
-    await _send(
-        db, _report(agent.id, _result(check_id, stored_before)), verified_key_hash=None
-    )
-
-    assert await _lead(db, agent.id) is not None
-
-
-async def test_a_fresh_accepted_result_clears_the_lead(db: AsyncSession) -> None:
-    agent, check_id = await _agent_with_check(db, approval_status="active")
-    await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() + FAST)),
-        verified_key_hash=None,
-    )
-
-    await _send(
-        db, _report(agent.id, _result(check_id, utc_now())), verified_key_hash=None
-    )
-
-    assert await _lead(db, agent.id) is None
-
-
-async def test_a_delayed_batch_from_a_still_fast_clock_leaves_the_lead(
-    db: AsyncSession,
-) -> None:
-    """The clock is 6 min fast and stays so. A batch it stamped after the
-    lead was seen arrives 2 min late, so it lands only 4 min ahead: within
-    the tolerance and stored, but still minutes ahead of the server, so it is
-    no evidence the clock was fixed."""
-    agent, check_id = await _agent_with_check(db, approval_status="active")
-    skew = timedelta(minutes=6)
-    await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() + skew)),
-        verified_key_hash=None,
-    )
-    assert await _lead(db, agent.id) is not None
-
-    out = await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() + skew - timedelta(minutes=2))),
-        verified_key_hash=None,
-    )
-
-    assert out["results_processed"] == 1
-    assert await _lead(db, agent.id) is not None
-
-
-async def test_a_clock_corrected_to_30_seconds_fast_clears_the_lead(
-    db: AsyncSession,
-) -> None:
-    """A clock within `CLOCK_FIXED_MARGIN` of the server's counts as fixed,
-    though it is not exact."""
-    agent, check_id = await _agent_with_check(db, approval_status="active")
-    await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() + FAST)),
-        verified_key_hash=None,
-    )
-
-    await _send(
-        db,
-        _report(agent.id, _result(check_id, utc_now() + timedelta(seconds=30))),
-        verified_key_hash=None,
-    )
-
-    assert await _lead(db, agent.id) is None
-
-
-async def test_a_lead_from_the_year_9999_fits(db: AsyncSession) -> None:
-    agent, check_id = await _agent_with_check(db, approval_status="active")
-    far = datetime.fromisoformat("9999-12-31T23:59:59+00:00")
-
-    out = await _send(
-        db, _report(agent.id, _result(check_id, far)), verified_key_hash=None
-    )
-
-    assert out["results_failed"] == 1
-    assert (await _lead(db, agent.id) or 0) > 2.4e11
-
-
-# -- Concurrent reports (real commits) ---------------------------------------
+# -- Concurrent reports (real commits) ----------------------------------------
 
 
 async def _seed(
@@ -287,7 +418,7 @@ async def _seed(
     async with worker_db() as s:
         await CheckResultCoreService.process_agent_report(
             s,
-            _report(aid, _result(i1, utc_now() - timedelta(minutes=10))),
+            _report(aid, _result(i1, utc_now() - timedelta(minutes=10)), ahead=None),
             verified_key_hash=None,
         )
         await s.commit()
@@ -320,17 +451,16 @@ async def _race_with_pause(
     outcomes: list[str] = []
 
     async def report(cid: UUID, commit_after: asyncio.Event | None) -> None:
-        second = (
-            _result(cid, utc_now() + FAST + timedelta(minutes=1))
-            if fast
-            else _result(cid, utc_now() - timedelta(seconds=30))
-        )
         name = "R1" if cid == c1 else "R2"
         async with worker_db() as s:
             try:
                 await CheckResultCoreService.process_agent_report(
                     s,
-                    _report(aid, _result(cid, utc_now()), second),
+                    _report(
+                        aid,
+                        _result(cid, utc_now()),
+                        ahead=FAST if fast else timedelta(0),
+                    ),
                     verified_key_hash=None,
                 )
                 if commit_after is not None:
@@ -381,13 +511,13 @@ async def test_two_good_reports_and_a_pause_finish_without_deadlock(
     assert all(o.endswith(": ok") for o in outcomes), outcomes
 
 
-async def test_a_busy_agent_row_never_holds_up_a_refused_report(
+async def test_a_busy_agent_row_never_holds_up_a_report(
     worker_db: async_sessionmaker[AsyncSession],
 ) -> None:
     """Another transaction holds the agent's row for a write (a heartbeat's
     FOR NO KEY UPDATE, which the report's FOR KEY SHARE admission read does
-    not wait for). The report's clock write skips the busy row instead of
-    waiting toward the statement timeout; the next report records it."""
+    not wait for). The clock write skips the busy row instead of waiting
+    toward the statement timeout; the next report writes it."""
     aid, c1, _ = await _seed(worker_db)
     async with worker_db() as holder:
         await AgentCRUD.lock_without_key(holder, aid)
@@ -395,7 +525,7 @@ async def test_a_busy_agent_row_never_holds_up_a_refused_report(
             out = await asyncio.wait_for(
                 CheckResultCoreService.process_agent_report(
                     s,
-                    _report(aid, _result(c1, utc_now() + FAST)),
+                    _report(aid, _result(c1, utc_now() + FAST), ahead=FAST),
                     verified_key_hash=None,
                 ),
                 3,
@@ -406,128 +536,11 @@ async def test_a_busy_agent_row_never_holds_up_a_refused_report(
 
     async with worker_db() as s:
         await CheckResultCoreService.process_agent_report(
-            s, _report(aid, _result(c1, utc_now() + FAST)), verified_key_hash=None
+            s, _report(aid, _result(c1, utc_now()), ahead=FAST), verified_key_hash=None
         )
         await s.commit()
     async with worker_db() as s:
         assert await _lead(s, aid) is not None
-
-
-async def test_a_refusal_never_overwrites_a_newer_lead(
-    worker_db: async_sessionmaker[AsyncSession],
-) -> None:
-    """A report that read the clock first but writes its lead last does not
-    set the lead back to an older observation."""
-    aid, c1, _ = await _seed(worker_db)
-    newer = utc_now()
-    async with worker_db() as s:
-        assert await AgentCRUD.record_clock_ahead(s, aid, 900, newer)
-        await s.commit()
-    async with worker_db() as s:
-        assert not await AgentCRUD.record_clock_ahead(
-            s, aid, 400, newer - timedelta(seconds=5)
-        )
-        await s.commit()
-    async with worker_db() as s:
-        assert await _lead(s, aid) == 900
-
-
-async def test_a_good_report_beside_an_uncommitted_fast_one_is_cleared_by_the_next(
-    worker_db: async_sessionmaker[AsyncSession],
-) -> None:
-    """A good report whose clock write meets a fast report's uncommitted one
-    skips it rather than wait (the busy-row rule), so the lead the fast
-    report commits stands until the agent's next good report, which clears
-    it: the badge is at most one report late, never stuck."""
-    aid, c1, c2 = await _seed(worker_db)
-    async with worker_db() as s_fast:
-        await CheckResultCoreService.process_agent_report(
-            s_fast,
-            _report(aid, _result(c1, utc_now() + FAST)),
-            verified_key_hash=None,
-        )
-        async with worker_db() as s_good:
-            out = await asyncio.wait_for(
-                CheckResultCoreService.process_agent_report(
-                    s_good, _report(aid, _result(c2, utc_now())), verified_key_hash=None
-                ),
-                3,
-            )
-            assert out["results_processed"] == 1
-            await s_good.commit()
-        await s_fast.commit()
-
-    async with worker_db() as s:
-        await CheckResultCoreService.process_agent_report(
-            s, _report(aid, _result(c2, utc_now())), verified_key_hash=None
-        )
-        await s.commit()
-    async with worker_db() as s:
-        assert await _lead(s, aid) is None
-
-
-async def test_a_refusal_seen_at_the_same_instant_overwrites(
-    worker_db: async_sessionmaker[AsyncSession],
-) -> None:
-    aid, _, _ = await _seed(worker_db)
-    at = utc_now()
-    async with worker_db() as s:
-        assert await AgentCRUD.record_clock_ahead(s, aid, 900, at)
-        await s.commit()
-    async with worker_db() as s:
-        assert await AgentCRUD.record_clock_ahead(s, aid, 400, at)
-        await s.commit()
-    async with worker_db() as s:
-        assert await _lead(s, aid) == 400
-
-
-async def test_a_clear_needs_a_result_strictly_after_the_lead(
-    worker_db: async_sessionmaker[AsyncSession],
-) -> None:
-    """With no lead a clear writes nothing; a result stamped at the very
-    instant the lead was seen leaves it; one a microsecond later clears it."""
-    aid, _, _ = await _seed(worker_db)
-    at = utc_now()
-    async with worker_db() as s:
-        assert not await AgentCRUD.clear_clock_ahead(s, aid, at)
-        assert await AgentCRUD.record_clock_ahead(s, aid, 900, at)
-        assert not await AgentCRUD.clear_clock_ahead(s, aid, at)
-        assert await AgentCRUD.clear_clock_ahead(s, aid, at + timedelta(microseconds=1))
-        await s.commit()
-    async with worker_db() as s:
-        assert await _lead(s, aid) is None
-
-
-async def test_naive_timestamps_compare_as_utc(
-    worker_db: async_sessionmaker[AsyncSession],
-) -> None:
-    aid, _, _ = await _seed(worker_db)
-    at = utc_now()
-    async with worker_db() as s:
-        assert await AgentCRUD.record_clock_ahead(s, aid, 900, at)
-        naive_before = (at - timedelta(seconds=1)).replace(tzinfo=None)
-        assert not await AgentCRUD.clear_clock_ahead(s, aid, naive_before)
-        naive_after = (at + timedelta(seconds=1)).replace(tzinfo=None)
-        assert await AgentCRUD.clear_clock_ahead(s, aid, naive_after)
-        await s.commit()
-
-
-async def test_a_naive_result_from_a_fast_clock_is_refused_and_recorded(
-    worker_db: async_sessionmaker[AsyncSession],
-) -> None:
-    """A result stamped with no zone is UTC, as the database stores it."""
-    aid, cid, _ = await _seed(worker_db)
-    async with worker_db() as s:
-        out = await CheckResultCoreService.process_agent_report(
-            s,
-            _report(aid, _result(cid, (utc_now() + FAST).replace(tzinfo=None))),
-            verified_key_hash=None,
-        )
-        await s.commit()
-    assert out["results_failed"] == 1
-    async with worker_db() as s:
-        lead = await _lead(s, aid)
-    assert lead is not None and 1790 <= lead <= 1800
 
 
 async def _hammer(
@@ -580,7 +593,7 @@ async def test_the_clock_write_never_waits_on_a_busy_row_under_load(
     aid, _, _ = await _seed(worker_db)
 
     async def record(s: AsyncSession) -> bool:
-        return await AgentCRUD.record_clock_ahead(s, aid, 600, utc_now())
+        return await AgentCRUD.set_clock_ahead(s, aid, 600, utc_now())
 
     counts = await _hammer(worker_db, aid, record)
 
