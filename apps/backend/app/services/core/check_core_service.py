@@ -2,7 +2,7 @@
 Check service - business logic for check operations.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 from urllib.parse import ParseResult, urlparse
 from uuid import UUID
@@ -160,6 +160,40 @@ class CheckCoreService:
             require_admin_actor(actor_is_admin=actor_is_admin)
 
     @staticmethod
+    def _placed_by_selector(check: Check, update_data: Mapping[str, Any]) -> bool:
+        """Whether `check` is, or after `update_data` becomes, a synthetic check
+        placed by selector (replicate or distribute): it reaches every agent
+        its selector matches, whoever owns it, so a write of it holds the
+        placement lock (`CheckCRUD.hold_placement`) that an agent rename,
+        retag or approval judged on it waits for."""
+        after_type = update_data.get("check_type") or check.check_type
+        after_mode = update_data.get("assignment_mode") or check.assignment_mode
+        return any(
+            check_type == SYNTHETIC and mode != AssignmentMode.MANUAL
+            for check_type, mode in (
+                (check.check_type, check.assignment_mode),
+                (after_type, after_mode),
+            )
+        )
+
+    @staticmethod
+    async def _require_placement_held(
+        db: AsyncSession, check: Check, update_data: Mapping[str, Any]
+    ) -> None:
+        """Refuse a write of a check placed by selector (`_placed_by_selector`,
+        judged on the check as held) by a transaction without the placement
+        lock: it became one after the lock was or was not taken, and the lock
+        cannot be taken once rows are held.
+
+        Raises:
+            CheckBusyException: nothing was changed; the write can be sent again.
+        """
+        if CheckCoreService._placed_by_selector(
+            check, update_data
+        ) and not await CheckCRUD.holds_placement(db):
+            raise CheckBusyException()
+
+    @staticmethod
     async def _get_check_to_change(
         db: AsyncSession,
         check_id: UUID,
@@ -168,6 +202,7 @@ class CheckCoreService:
         for_delete: bool = False,
         key_share_ids: Collection[UUID] = (),
         dependency_ids: Collection[UUID] = (),
+        placed: Callable[[Check], bool] | None = None,
     ) -> Check:
         """The check as committed, under its agent's synthetic guard and its row
         held to the transaction's end, for a write that judges it (a synthetic
@@ -177,7 +212,9 @@ class CheckCoreService:
         (a parent the write points the check at) are held FOR KEY SHARE, what
         the write's foreign key reads, in the same id-ordered pass;
         `dependency_ids` (the check and that parent) take the dependency lock
-        between the guard and the rows.
+        between the guard and the rows. When `placed` says the check as
+        committed is a write of a synthetic check placed by selector, the
+        placement lock is taken first, before the guard.
 
         Raises:
             CheckNotFoundException: No such check.
@@ -187,7 +224,14 @@ class CheckCoreService:
         """
         # The agent id as a value: the reload below refreshes the session's one
         # copy of the check in place, so its attribute would read the new agent.
-        guarded_agent = (await CheckCoreService.get_check_by_id(db, check_id)).agent_id
+        committed = await CheckCoreService.get_check_by_id(db, check_id)
+        guarded_agent = committed.agent_id
+        if (
+            placed is not None
+            and placed(committed)
+            and not await CheckCRUD.hold_placement(db)
+        ):
+            raise CheckBusyException()
         if not await CheckCRUD.hold_synthetic_guard(db, {guarded_agent}):
             raise CheckBusyException()
         if not await CheckCRUD.hold_dependency(db, dependency_ids):
@@ -243,6 +287,13 @@ class CheckCoreService:
         )
         if data.check_type == SYNTHETIC:
             require_admin_actor(actor_is_admin=actor_is_admin)
+            # Placed by selector, it reaches agents other than its owner:
+            # made under the placement lock, before anything else is held.
+            if (
+                data.assignment_mode != AssignmentMode.MANUAL
+                and not await CheckCRUD.hold_placement(db)
+            ):
+                raise CheckBusyException()
             # Made under the agent's synthetic guard, before any row is held:
             # a delete of the agent judging its checks waits for it.
             if not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
@@ -559,6 +610,9 @@ class CheckCoreService:
                 include_script_code=True,
                 key_share_ids=parent_ids,
                 dependency_ids=[check_id, *parent_ids] if parent_ids else (),
+                placed=lambda held: CheckCoreService._placed_by_selector(
+                    held, update_data
+                ),
             )
             CheckCoreService._require_admin_for_synthetic(
                 check, update_data, actor_is_admin=actor_is_admin
@@ -584,6 +638,7 @@ class CheckCoreService:
         ):
             # Its endpoints, or the parent it points at, changed meanwhile.
             raise CheckBusyException()
+        await CheckCoreService._require_placement_held(db, check, update_data)
 
         if "depends_on_check_id" in update_data:
             await CheckDependencyCoreService.validate_dependency(
@@ -815,10 +870,16 @@ class CheckCoreService:
         """Delete a check; a synthetic one only for an admin, judged under its
         agent's synthetic guard."""
         check = await CheckCoreService._get_check_to_change(
-            db, check_id, for_delete=True
+            db,
+            check_id,
+            for_delete=True,
+            placed=lambda held: (
+                actor_is_admin and CheckCoreService._placed_by_selector(held, {})
+            ),
         )
         if check.check_type == SYNTHETIC:
             require_admin_actor(actor_is_admin=actor_is_admin)
+        await CheckCoreService._require_placement_held(db, check, {})
 
         # Get agent before deleting check
         await CheckCRUD.load_agent(db, check)
@@ -934,6 +995,14 @@ class CheckCoreService:
         # swallowed-exceptions: a DB failure (a lock waited on past the timeout included) is reported as failures; the savepoint keeps the worker's session committable, which is what delivers that report
         try:
             async with db.begin_nested():
+                # An admin's delete of a synthetic check placed by selector
+                # holds the placement lock first (a job waits for it).
+                if (
+                    actor_is_admin
+                    and await CheckCRUD.any_placed_by_selector(db, check_ids=check_ids)
+                    and not await CheckCRUD.hold_placement(db)
+                ):
+                    raise CheckBusyException()
                 check_ids, refused = await CheckCoreService._bulk_permitted(
                     db, check_ids, actor_is_admin=actor_is_admin, for_delete=True
                 )
@@ -992,6 +1061,19 @@ class CheckCoreService:
             check.id: check
             for check in await CheckCRUD.get_checks_by_ids(db, check_ids)
         }
+        # A change of a synthetic check placed by selector (or of a check into
+        # one) holds the placement lock first; one that became one after this
+        # read is refused busy by update_check.
+        changes = update_data.model_dump(exclude_unset=True)
+        if (
+            actor_is_admin
+            and any(
+                CheckCoreService._placed_by_selector(check, changes)
+                for check in checks_by_id.values()
+            )
+            and not await CheckCRUD.hold_placement(db)
+        ):
+            raise CheckBusyException()
         guarded: set[UUID] = set()
         if actor_is_admin and update_data.check_type == SYNTHETIC:
             guarded = (

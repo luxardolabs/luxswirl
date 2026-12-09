@@ -275,15 +275,26 @@ class CheckTransferCoreService:
         counts = {"created": 0, "updated": 0, "skipped": 0}
         errors: list[dict[str, str]] = []
 
+        # An import that makes a synthetic check, or overwrites the agent's
+        # checks while one is placed by selector, holds the placement lock
+        # from its start, before anything else; an entry whose check became
+        # one meanwhile is that entry's busy error.
+        makes_synthetic = any(raw.get("check_type") == SYNTHETIC for raw in checks)
+        if (
+            makes_synthetic
+            or (
+                overwrite
+                and await CheckCRUD.any_placed_by_selector(db, agent_id=agent_id)
+            )
+        ) and not await CheckCRUD.hold_placement(db):
+            raise CheckBusyException()
         # A second import or bulk create for the agent waits for this one's
         # end, then reads the names it made. An agent that takes no checks
         # keeps the ones it has, too.
         await CheckCoreService.hold_check_names(db, agent_id)
         # An import that makes a synthetic check holds the agent's synthetic
         # guard from its start, before any entry's row is written.
-        if any(
-            raw.get("check_type") == SYNTHETIC for raw in checks
-        ) and not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
+        if makes_synthetic and not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
             raise CheckBusyException()
 
         existing = await CheckCoreService.list_checks_for_agent(db, agent_id)

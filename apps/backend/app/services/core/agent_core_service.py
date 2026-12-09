@@ -554,6 +554,11 @@ class AgentCoreService:
         placement_changes = not actor_is_admin and bool(
             {"agent_name", "tags"} & update_data.keys()
         )
+        # Judged under the placement lock: a write placing a synthetic check by
+        # a selector the new name or tags match (its owner is another agent,
+        # whose synthetic guard this does not take) is waited for and seen.
+        if placement_changes and not await CheckCRUD.hold_placement(db):
+            raise CheckBusyException()
         before = (
             await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent)
             if placement_changes
@@ -943,6 +948,14 @@ class AgentCoreService:
         # create) is waited for first, so the checks it makes are judged; and
         # under the agent's synthetic guard, no check is being made synthetic
         # on it while the delete judges what its cascade removes.
+        # An admin's delete of an agent owning a synthetic check placed by
+        # selector holds the placement lock first, before anything else.
+        if (
+            actor_is_admin
+            and await CheckCRUD.any_placed_by_selector(db, agent_id=agent_id)
+            and not await CheckCRUD.hold_placement(db)
+        ):
+            raise CheckBusyException()
         if not await CheckCRUD.hold_names(db, agent_id):
             raise CheckBusyException()
         if not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
@@ -1125,6 +1138,11 @@ class AgentCoreService:
                 status it cannot be approved from
         """
 
+        # A non-admin's approval is judged under the placement lock, taken
+        # before the agent's row: a write placing a synthetic check by a
+        # selector the agent matches is waited for and seen.
+        if not actor_is_admin and not await CheckCRUD.hold_placement(db):
+            raise CheckBusyException()
         # Locked against a heartbeat that would change the tags judged below.
         await AgentCRUD.lock(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)

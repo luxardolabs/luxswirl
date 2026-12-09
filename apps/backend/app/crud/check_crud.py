@@ -44,6 +44,10 @@ _CHECK_NAMES_LOCK_CLASS = 1_826_301_559
 _SYNTHETIC_GUARD_LOCK_CLASS = 1_826_301_560
 # The first key of the dependency lock (`hold_dependency`), likewise.
 _CHECK_DEPENDENCY_LOCK_CLASS = 1_826_301_561
+# The placement lock (`hold_placement`): one lock for the whole server, its
+# two keys this class and 0.
+_SYNTHETIC_PLACEMENT_LOCK_CLASS = 1_826_301_562
+_SYNTHETIC_PLACEMENT_KEY = 0
 # The share of a transaction's statement timeout it waits for the locks a
 # judged write takes (the web pool's 5 s gives 3 s), so a refusal comes before
 # the timeout's 500.
@@ -236,6 +240,74 @@ class CheckCRUD:
         return await CheckCRUD._advisory_locks(
             db, _SYNTHETIC_GUARD_LOCK_CLASS, agent_ids
         )
+
+    @staticmethod
+    async def hold_placement(db: AsyncSession) -> bool:
+        """Take the transaction's synthetic placement lock: one lock for the
+        server, before any other a write takes (the names hold, the synthetic
+        guards, the dependency lock, rows). Every write that creates, changes
+        or deletes a synthetic check placed by selector (replicate or
+        distribute, which reaches every agent its selector matches, whoever
+        owns it), and every non-admin agent rename, retag or approval, which
+        judges the synthetic checks the agent is placed to run, holds it to
+        its transaction's end, so that judgement reads them as committed with
+        no such write in flight. Taking it again in the same transaction waits
+        for nothing. A request waits for it at most part of its statement
+        timeout; False when that wait ran out."""
+
+        async def take() -> bool:
+            await db.execute(
+                select(
+                    func.pg_advisory_xact_lock(
+                        _SYNTHETIC_PLACEMENT_LOCK_CLASS, _SYNTHETIC_PLACEMENT_KEY
+                    )
+                )
+            )
+            return True
+
+        return await CheckCRUD._within_request_wait(db, take) is not None
+
+    @staticmethod
+    async def holds_placement(db: AsyncSession) -> bool:
+        """Whether this transaction holds the synthetic placement lock."""
+        held = await db.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"
+                " AND granted AND pid = pg_backend_pid() AND objsubid = 2"
+                " AND classid::bigint = :lock_class AND objid::bigint = :key)"
+            ).bindparams(
+                lock_class=_SYNTHETIC_PLACEMENT_LOCK_CLASS,
+                key=_SYNTHETIC_PLACEMENT_KEY,
+            )
+        )
+        return bool(held)
+
+    @staticmethod
+    async def any_placed_by_selector(
+        db: AsyncSession,
+        *,
+        check_ids: Collection[UUID] = (),
+        agent_id: UUID | None = None,
+    ) -> bool:
+        """Whether any of `check_ids`, or of `agent_id`'s own checks, is a
+        synthetic check placed by selector, as committed now, read unheld."""
+        owned: list[ColumnElement[bool]] = []
+        if check_ids:
+            owned.append(Check.id.in_(set(check_ids)))
+        if agent_id is not None:
+            owned.append(Check.agent_id == agent_id)
+        if not owned:
+            return False
+        found = await db.scalar(
+            select(Check.id)
+            .where(
+                or_(*owned),
+                Check.check_type == CheckType.SYNTHETIC,
+                Check.assignment_mode != AssignmentMode.MANUAL,
+            )
+            .limit(1)
+        )
+        return found is not None
 
     @staticmethod
     async def hold_dependency(db: AsyncSession, check_ids: Collection[UUID]) -> bool:
