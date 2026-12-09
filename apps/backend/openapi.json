@@ -7952,8 +7952,7 @@
           "queued",
           "running",
           "done",
-          "failed",
-          "cancelled"
+          "failed"
         ],
         "title": "MaintenanceJobStatus",
         "type": "string"

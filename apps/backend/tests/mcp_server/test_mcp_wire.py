@@ -621,14 +621,18 @@ async def test_cancel_maintenance_job_cancels_a_queued_job_for_its_owner(
     assert _result(refused)["isError"] is True
     assert _result(started)["isError"] is True
     assert "already started" in _result(started)["content"][0]["text"]
-    assert _payload(cancelled)["status"] == "cancelled"
+    payload = _payload(cancelled)
+    assert (payload["status"], payload["error"]) == (
+        "failed",
+        "Cancelled before it ran",
+    )
     db.expire_all()
     stored = await db.scalars(
         select(MaintenanceJob.status).where(
             MaintenanceJob.id.in_([queued_id, running_id])
         )
     )
-    assert sorted(stored) == ["cancelled", "running"]
+    assert sorted(stored) == ["failed", "running"]
 
 
 async def test_cancel_maintenance_job_needs_an_editor_with_jobs_write(

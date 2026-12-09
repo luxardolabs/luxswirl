@@ -123,8 +123,10 @@ class MaintenanceJobCRUD:
         )
 
     @staticmethod
-    async def cancel_queued(db: AsyncSession, job_id: UUID) -> MaintenanceJob | None:
-        """Cancel the job if it is still queued: the cancelled row, else None.
+    async def cancel_queued(
+        db: AsyncSession, job_id: UUID, error: str
+    ) -> MaintenanceJob | None:
+        """Fail the job with `error` if it is still queued: the row, else None.
 
         One conditional UPDATE (`WHERE status = 'queued'`). A claim holding the
         row (`claim_next`'s FOR UPDATE) makes it wait, and once the claim commits
@@ -139,7 +141,8 @@ class MaintenanceJobCRUD:
                 MaintenanceJob.status == MaintenanceJobStatus.QUEUED.value,
             )
             .values(
-                status=MaintenanceJobStatus.CANCELLED.value,
+                status=MaintenanceJobStatus.FAILED.value,
+                error=error,
                 completed_at=utc_now(),
             )
             .returning(MaintenanceJob)
@@ -206,7 +209,6 @@ class MaintenanceJobCRUD:
                     or_(
                         MaintenanceJob.status == MaintenanceJobStatus.DONE.value,
                         MaintenanceJob.status == MaintenanceJobStatus.FAILED.value,
-                        MaintenanceJob.status == MaintenanceJobStatus.CANCELLED.value,
                     ),
                     MaintenanceJob.completed_at < cutoff,
                 )

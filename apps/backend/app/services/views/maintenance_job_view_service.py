@@ -44,6 +44,6 @@ class MaintenanceJobViewService:
         current_user: AuthedUser,
         job_id: UUID,
     ) -> dict[str, Any]:
-        """Cancel the queued job, then the partial's context for it, cancelled."""
+        """Cancel the queued job, then the partial's context for it, failed as cancelled."""
         job = await MaintenanceJobCoreService.cancel(db, job_id, current_user.id)
         return build_job_status_context(request, current_user, job)

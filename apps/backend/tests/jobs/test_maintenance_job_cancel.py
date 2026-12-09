@@ -1,5 +1,8 @@
 """A maintenance job is cancelled only while it is queued.
 
+A cancelled job is `failed` with the error "Cancelled before it ran": API v1's
+statuses hold it, with no new one.
+
 A running job commits its entries in savepoints, so stopping one would leave it
 half applied: only a queued job is cancelled, and a running or finished one is
 refused with 409. The cancel is one conditional update (`WHERE status =
@@ -30,7 +33,10 @@ from app.models.user_model import User
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
-from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
+from app.services.core.maintenance_job_core_service import (
+    CANCELLED_ERROR,
+    MaintenanceJobCoreService,
+)
 from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
@@ -67,6 +73,17 @@ async def _job(
     return job.id
 
 
+async def _assert_cancelled(db: AsyncSession, job_id: UUID) -> None:
+    db.expire_all()
+    stored = await db.scalar(select(MaintenanceJob).where(MaintenanceJob.id == job_id))
+    assert stored is not None
+    assert (stored.status, stored.error) == (
+        MaintenanceJobStatus.FAILED,
+        CANCELLED_ERROR,
+    )
+    assert stored.completed_at is not None
+
+
 async def _status(db: AsyncSession, job_id: UUID) -> MaintenanceJobStatus:
     db.expire_all()
     status = await db.scalar(
@@ -85,10 +102,9 @@ async def test_the_owner_cancels_a_queued_job(db: AsyncSession) -> None:
 
     job = await MaintenanceJobCoreService.cancel(db, job_id, owner.id)
 
-    assert job.status == MaintenanceJobStatus.CANCELLED
-    assert await _status(db, job_id) == MaintenanceJobStatus.CANCELLED
-    stored = await db.get(MaintenanceJob, job_id)
-    assert stored is not None and stored.completed_at is not None
+    assert CANCELLED_ERROR == "Cancelled before it ran"
+    assert (job.status, job.error) == (MaintenanceJobStatus.FAILED, CANCELLED_ERROR)
+    await _assert_cancelled(db, job_id)
 
 
 @pytest.mark.parametrize(
@@ -97,7 +113,6 @@ async def test_the_owner_cancels_a_queued_job(db: AsyncSession) -> None:
         MaintenanceJobStatus.RUNNING,
         MaintenanceJobStatus.DONE,
         MaintenanceJobStatus.FAILED,
-        MaintenanceJobStatus.CANCELLED,
     ],
 )
 async def test_a_job_no_longer_queued_is_refused(
@@ -124,7 +139,7 @@ async def test_another_editor_is_refused_and_an_admin_is_not(db: AsyncSession) -
     assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
 
     job = await MaintenanceJobCoreService.cancel(db, job_id, admin_id)
-    assert job.status == MaintenanceJobStatus.CANCELLED
+    assert (job.status, job.error) == (MaintenanceJobStatus.FAILED, CANCELLED_ERROR)
 
 
 async def test_an_owner_no_longer_an_active_editor_is_refused(
@@ -188,7 +203,7 @@ async def test_a_cancelled_job_is_never_run(
     assert await process_next_job() is False
     assert ran == []
     async with worker_db() as s:
-        assert await _status(s, job_id) == MaintenanceJobStatus.CANCELLED
+        await _assert_cancelled(s, job_id)
 
 
 async def test_a_cancel_behind_the_claim_loses(
@@ -233,7 +248,7 @@ async def test_a_claim_behind_the_cancel_skips_the_job(
     assert await process_next_job() is False
     assert ran == []
     async with worker_db() as s:
-        assert await _status(s, job_id) == MaintenanceJobStatus.CANCELLED
+        await _assert_cancelled(s, job_id)
 
 
 async def test_a_cancel_racing_the_worker_has_exactly_one_winner(
@@ -257,9 +272,10 @@ async def test_a_cancel_racing_the_worker_has_exactly_one_winner(
         assert cancelled is not claimed
         assert (ran == [job_id]) is claimed
         async with worker_db() as s:
-            assert await _status(s, job_id) == (
-                MaintenanceJobStatus.DONE if claimed else MaintenanceJobStatus.CANCELLED
-            )
+            if claimed:
+                assert await _status(s, job_id) == MaintenanceJobStatus.DONE
+            else:
+                await _assert_cancelled(s, job_id)
 
 
 # ── Admin API ────────────────────────────────────────────────────────────────
@@ -294,8 +310,9 @@ async def test_the_api_cancels_a_queued_job_for_its_owner(
     )
 
     assert resp.status_code == 200, resp.text
-    assert api_body(resp)["status"] == "cancelled"
-    assert await _status(db, job_id) == MaintenanceJobStatus.CANCELLED
+    body = api_body(resp)
+    assert (body["status"], body["error"]) == ("failed", CANCELLED_ERROR)
+    await _assert_cancelled(db, job_id)
 
 
 async def test_the_api_refuses_a_running_job_with_409(
@@ -327,7 +344,8 @@ async def test_the_api_refuses_another_editor_and_allows_an_admin(
     admin = await _token(db, await _user(db, "admin"), ["*"])
     resp = await client.post(f"{JOBS}/{job_id}/cancel", headers=admin)
     assert resp.status_code == 200, resp.text
-    assert api_body(resp)["status"] == "cancelled"
+    body = api_body(resp)
+    assert (body["status"], body["error"]) == ("failed", CANCELLED_ERROR)
 
 
 @pytest.mark.parametrize(
@@ -391,7 +409,9 @@ async def test_the_status_partial_offers_a_cancel_to_the_owner_alone(
     assert cancel_url not in resp.text
 
 
-async def test_the_web_cancel_leaves_the_job_cancelled(db: AsyncSession) -> None:
+async def test_the_web_cancel_leaves_the_job_failed_as_cancelled(
+    db: AsyncSession,
+) -> None:
     owner = await _user(db, "editor")
     job_id = await _job(db, owner.id)
 
@@ -401,9 +421,10 @@ async def test_the_web_cancel_leaves_the_job_cancelled(db: AsyncSession) -> None
         )
 
     assert resp.status_code == 200, resp.text
-    assert "Cancelled" in resp.text
+    assert CANCELLED_ERROR in resp.text
+    assert "hx-trigger" not in resp.text, "a cancelled job is terminal"
     assert f"/maintenance/{job_id}/cancel" not in resp.text
-    assert await _status(db, job_id) == MaintenanceJobStatus.CANCELLED
+    await _assert_cancelled(db, job_id)
 
 
 async def test_the_web_refuses_a_running_job_and_another_editor(

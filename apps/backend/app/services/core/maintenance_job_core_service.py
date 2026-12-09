@@ -33,6 +33,10 @@ logger = get_logger("luxswirl.services.maintenance_job")
 # synthetic check (`MaintenanceJobCoreService.enqueue`'s `actor_is_admin`).
 ACTOR_IS_ADMIN = "actor_is_admin"
 
+# The error a cancelled job is failed with: a cancel is a failure before the
+# job ran, so API v1's statuses (queued, running, done, failed) hold it.
+CANCELLED_ERROR = "Cancelled before it ran"
+
 # Where a SQLAlchemy error's text starts its statement and parameters.
 _SQL_DETAIL = re.compile(r"\[SQL: |\[parameters: ")
 
@@ -129,7 +133,9 @@ class MaintenanceJobCoreService:
     ) -> MaintenanceJobResponse:
         """Cancel a queued job, for its owner or an admin.
 
-        Only a queued job is cancelled: a running one commits its entries as it
+        A cancelled job is `failed` with the error `CANCELLED_ERROR`, so it
+        reads as every other job that ended without running. Only a queued job
+        is cancelled: a running one commits its entries as it
         goes, so stopping it would leave it half applied. The cancel is one
         conditional update, so it and the worker's claim never both win (see
         `MaintenanceJobCRUD.cancel_queued`). The actor is judged as they are
@@ -153,7 +159,7 @@ class MaintenanceJobCoreService:
             raise AuthorizationException(
                 "Only the job's owner or an admin can cancel it"
             )
-        cancelled = await MaintenanceJobCRUD.cancel_queued(db, job_id)
+        cancelled = await MaintenanceJobCRUD.cancel_queued(db, job_id, CANCELLED_ERROR)
         if cancelled is None:
             raise MaintenanceJobStartedException(job_id)
         logger.info(

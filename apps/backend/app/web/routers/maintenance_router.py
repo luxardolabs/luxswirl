@@ -67,7 +67,7 @@ async def maintenance_job_cancel(
     current_user: EditorUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
-    """Cancel a queued job (its owner's, or any for an admin): the partial, cancelled."""
+    """Cancel a queued job (its owner's, or any for an admin): the partial, failed as cancelled."""
     context = await MaintenanceJobViewService.cancel_and_build_status_context(
         db, request, current_user, job_id
     )

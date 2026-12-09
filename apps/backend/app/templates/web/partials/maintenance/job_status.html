@@ -7,7 +7,8 @@
 
     While the job is queued, its owner (an editor or admin) or an admin is
     offered Cancel (`can_cancel`): it posts to `job_cancel_url`, which answers
-    this partial for the cancelled job. A running job is never cancelled.
+    this partial for the job, failed with "Cancelled before it ran". A running
+    job is never cancelled.
 
     On `done` we emit an `hx-on::load` that fires the `maintenanceJobDone`
     custom event with the job kind + target_id so the originating page can
@@ -15,7 +16,7 @@
     refresh the page, etc.).
 #}
 {%- from 'macros/buttons.html' import icon_cancel -%}
-{%- set is_terminal = job.status in ['done', 'failed', 'cancelled'] -%}
+{%- set is_terminal = job.status in ['done', 'failed'] -%}
 <div id="maintenance-{{ job.id }}"
      class="rounded-lg border p-3 text-sm
             {% if job.status == 'done' %}border-green-600/30 bg-green-500/10 text-green-300
@@ -61,10 +62,6 @@
         {% elif job.status == 'failed' %}
         <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
         <span class="font-mono">{{ job.error or 'Failed.' }}</span>
-
-        {% elif job.status == 'cancelled' %}
-        <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-circle.svg" %}</span>
-        <span>Cancelled.</span>
         {% endif %}
     </div>
 </div>
