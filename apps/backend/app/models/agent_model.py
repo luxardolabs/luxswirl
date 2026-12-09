@@ -196,12 +196,12 @@ class Agent(UUIDBaseModel):
     clock_ahead_seconds: Mapped[int | None] = mapped_column(
         BigInteger,
         nullable=True,
-        comment="Seconds the agent's clock was ahead of the server's at its last report",
+        comment="Seconds the agent's clock was ahead when its clock state last changed",
     )
 
     clock_ahead_at: Mapped[datetime | None] = mapped_column(
         nullable=True,
-        comment="When that clock lead was recorded",
+        comment="When the agent's clock state last changed",
     )
 
     # Resource monitoring: detect subprocess/FD leaks

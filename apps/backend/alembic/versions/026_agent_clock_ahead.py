@@ -1,12 +1,13 @@
 """agent_clock_ahead — how far ahead of the server's an agent's clock is.
 
-Each report carries the agent's clock as it sent it. When that is more than a
-minute ahead of the server's clock, the agent row keeps the lead in seconds
-and when it was recorded, so the agents page can warn that the agent's clock
-is fast before (and while) its results are refused as in the future; a report
-from a clock within a minute clears both.
+Each report carries the agent's clock as it sent it; its lead over the
+server's clock (or that of a result refused as in the future) puts the agent
+in a clock state: OK, FAST or REFUSING (`app/core/clock_lead.py`). The agent
+row keeps the lead in seconds and the time of the last change of state, so the
+agents page can warn that the agent's clock is fast, and whether its results
+may be lost; the state is read back from the lead.
 
-NULL while the agent's clock is right.
+NULL while the agent's clock is OK.
 
 Revision ID: 4d9a7739e450
 Revises: 5c1e9a7b2d40
@@ -31,7 +32,7 @@ def upgrade() -> None:
             # A report may be stamped as late as the year 9999.
             sa.BigInteger(),
             nullable=True,
-            comment="Seconds the agent's clock was ahead of the server's at its last report",
+            comment="Seconds the agent's clock was ahead when its clock state last changed",
         ),
     )
     op.add_column(
@@ -40,7 +41,7 @@ def upgrade() -> None:
             "clock_ahead_at",
             sa.DateTime(timezone=True),
             nullable=True,
-            comment="When that clock lead was recorded",
+            comment="When the agent's clock state last changed",
         ),
     )
 

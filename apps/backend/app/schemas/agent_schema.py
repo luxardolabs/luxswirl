@@ -228,8 +228,8 @@ class AgentInDB(AgentBase, TimestampSchema):
     stored_reports_count: int | None = None
     stored_reports_oldest_timestamp: float | None = None
     dead_letter_count: int | None = None
-    # How far ahead of the server's the agent's clock was at its last report,
-    # past a minute, and when that was recorded; both null while it is right.
+    # The agent's clock lead when its clock state (FAST or REFUSING,
+    # app/core/clock_lead.py) last changed, and when; both null while OK.
     clock_ahead_seconds: int | None = None
     clock_ahead_at: datetime | None = None
     status_reason: str | None = None

@@ -17,7 +17,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -589,7 +589,7 @@ async def test_right_clocks_up_to_a_minute_fast_run_no_extra_statement(
     none = await _statements(
         db, _report(agent.id, _result(check_id, utc_now()), ahead=None)
     )
-    for seconds in (-2.0, 0.0, 29.9, 30.9, 45.0, 59.9):
+    for seconds in (-3600.0, -2.0, -0.4, 0.0, 29.9, 30.9, 45.0, 59.9, 60.0):
         right = await _statements(
             db,
             _report(
@@ -765,6 +765,57 @@ async def test_a_clock_goes_from_refusing_straight_to_ok(
     assert await _lead(db, agent.id) is None
 
 
+_BASE = datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC)
+_STARTS: list[int | None] = [None, 31, 45, 61, 120, 270, 290, 300, 301, 400, 4000]
+
+
+def _move(stored: int | None, lead_tenths: int) -> tuple[ClockState, int | None]:
+    """One report, `lead_tenths` tenths of a second ahead and refusing no
+    result, applied to a row holding `stored`: the state and lead after."""
+    agent = make_agent(clock_ahead_seconds=stored)
+    sent = _BASE + timedelta(microseconds=lead_tenths * 100_000)
+    change = CheckResultCoreService._clock_lead_change(
+        agent, sent, _BASE, newest_refused=None
+    )
+    after = stored if change is None else change.seconds
+    return clock_state(after), after
+
+
+def test_every_fractional_lead_follows_the_lines_from_every_state() -> None:
+    """Every 0.1 s from -10 to 400 s from every start: the stored lead reads
+    back as the state, each line holds for the real lead, and the state is a
+    function of the start and the lead rounded up alone."""
+    for stored in _STARTS:
+        start = clock_state(stored)
+        for tenths in range(-100, 4001):
+            real = tenths / 10
+            state, after = _move(stored, tenths)
+            if after is not None:
+                assert clock_refusing(after) == (state is ClockState.REFUSING)
+            if real > RESULT_CLOCK_TOLERANCE.total_seconds():
+                assert state is ClockState.REFUSING, (stored, real)
+            if start is ClockState.OK:
+                assert (state is not ClockState.OK) == (real > 60), (stored, real)
+            if start is ClockState.FAST:
+                assert (state is ClockState.OK) == (real <= 30), (stored, real)
+            if start is ClockState.REFUSING:
+                assert (state is ClockState.REFUSING) == (real > 270), (stored, real)
+                assert (state is ClockState.OK) == (real <= 30), (stored, real)
+            assert state is next_clock_state(start, -(-tenths // 10)), (stored, real)
+
+
+def test_each_line_at_its_exact_value() -> None:
+    assert _move(None, 600)[0] is ClockState.OK
+    assert _move(None, 601) == (ClockState.FAST, 61)
+    assert _move(120, 300)[0] is ClockState.OK
+    assert _move(120, 301)[0] is ClockState.FAST
+    assert _move(None, 3000) == (ClockState.FAST, 300)
+    assert _move(None, 3001) == (ClockState.REFUSING, 301)
+    assert _move(400, 2700) == (ClockState.FAST, 270)
+    assert _move(400, 2701)[0] is ClockState.REFUSING
+    assert _move(400, -5) == (ClockState.OK, None)
+
+
 def test_every_stored_lead_reads_back_as_its_state() -> None:
     """Every move from every state, for every whole-second lead, stores a
     lead that `clock_state` reads back as the state moved to: the reason the
@@ -846,6 +897,228 @@ async def test_the_admin_api_shows_the_lead(db: AsyncSession) -> None:
 
     assert shown.clock_ahead_seconds == 420
     assert shown.clock_ahead_at is not None
+
+
+# -- A refused result moves the agent to REFUSING -----------------------------
+
+
+async def test_a_fast_agent_whose_results_are_refused_turns_refusing(
+    db: AsyncSession,
+) -> None:
+    """A FAST agent (120 s) replays a backlog stamped while its clock ran
+    400 s ahead: the results are refused, so the agent is REFUSING with the
+    larger lead, though the report's own clock is 120 s ahead."""
+    agent, check_id = await _agent_with_check(
+        db, approval_status="active", clock_ahead_seconds=120, clock_ahead_at=utc_now()
+    )
+
+    out = await _send(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now() + timedelta(seconds=400)),
+            ahead=timedelta(seconds=120),
+        ),
+    )
+
+    assert out["results_failed"] == 1
+    lead = await _lead(db, agent.id)
+    assert lead is not None and 399 <= lead <= 400 and clock_refusing(lead)
+
+
+async def test_refused_results_from_a_clock_now_slow_still_show(
+    db: AsyncSession,
+) -> None:
+    """The clock ran more than 5 minutes fast while no report arrived, then
+    was stepped back to 60 s slow: its replayed backlog is refused, and the
+    agent is REFUSING by the refused results' lead."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    out = await _send(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now() + timedelta(seconds=600)),
+            ahead=timedelta(seconds=-60),
+        ),
+    )
+
+    assert out["results_failed"] == 1
+    lead = await _lead(db, agent.id)
+    assert lead is not None and 599 <= lead <= 600 and clock_refusing(lead)
+
+
+async def test_refused_results_in_a_report_without_a_clock_still_show(
+    db: AsyncSession,
+) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    await _send(
+        db,
+        _report(agent.id, _result(check_id, utc_now() + FAST), ahead=None),
+    )
+
+    assert clock_refusing(await _lead(db, agent.id))
+
+
+async def test_a_refusing_agent_refusing_again_writes_nothing(
+    db: AsyncSession,
+) -> None:
+    agent, check_id = await _agent_with_check(
+        db, approval_status="active", clock_ahead_seconds=400, clock_ahead_at=utc_now()
+    )
+
+    statements = await _statements(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now() + timedelta(seconds=900)),
+            ahead=timedelta(seconds=120),
+        ),
+    )
+
+    assert _agent_writes(statements) == 0
+    assert await _lead(db, agent.id) == 400
+
+
+async def test_a_fast_agent_whose_results_are_stored_stays_fast(
+    db: AsyncSession,
+) -> None:
+    """Control: a FAST agent's results within the tolerance are stored, and
+    amber means "stored"."""
+    agent, check_id = await _agent_with_check(
+        db, approval_status="active", clock_ahead_seconds=120, clock_ahead_at=utc_now()
+    )
+
+    out = await _send(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now() + timedelta(seconds=120)),
+            ahead=timedelta(seconds=120),
+        ),
+    )
+
+    assert (out["results_processed"], out["results_failed"]) == (1, 0)
+    assert await _lead(db, agent.id) == 120
+
+
+async def test_a_refusing_clock_back_to_45_seconds_shows_amber_1_minute(
+    db: AsyncSession,
+) -> None:
+    """Amber is entered past a minute but held down to 30 s: a REFUSING
+    clock back at 45 s is FAST with a stored 45 s, shown "clock 1 min fast"."""
+    agent, check_id = await _agent_with_check(
+        db, approval_status="active", clock_ahead_seconds=400, clock_ahead_at=utc_now()
+    )
+
+    await _send(
+        db,
+        _report(
+            agent.id,
+            _result(check_id, utc_now() + timedelta(seconds=44)),
+            ahead=timedelta(seconds=45),
+        ),
+    )
+
+    lead = await _lead(db, agent.id)
+    assert lead is not None and 44 <= lead <= 45
+    assert clock_state(lead) is ClockState.FAST and shown_minutes(lead) == 1
+
+
+def test_the_lead_column_is_described_as_of_the_last_change_of_state() -> None:
+    comment = Agent.__table__.c.clock_ahead_seconds.comment or ""
+
+    assert "last report" not in comment
+    assert "state" in comment
+
+
+def test_the_report_docstring_names_the_badges_as_shown() -> None:
+    doc = CheckResultCoreService.process_agent_report.__doc__ or ""
+
+    assert '"results refused"' not in doc
+    assert "results may be lost" in doc
+
+
+# -- The report's timestamp on the wire ----------------------------------------
+
+
+async def _post_report(
+    client: AsyncClient, db: AsyncSession, stamp: Any, result_at: datetime
+) -> tuple[Any, UUID]:
+    agent = make_agent(approval_status="pending")
+    db.add(agent)
+    await db.flush()
+    _, key = await AgentCoreService.approve_agent(db, agent.id, actor_is_admin=True)
+    check = make_check(agent_id=agent.id, interval_seconds=60)
+    db.add(check)
+    await db.flush()
+    resp = await client.post(
+        "/api/v1/agent/reports",
+        json={
+            "agent_id": str(agent.id),
+            "timestamp": stamp,
+            "checks": [
+                {
+                    "timestamp": result_at.isoformat(),
+                    "success": True,
+                    "latency_ms": 5.0,
+                    "check_id": str(check.id),
+                    "display_name": "probe",
+                    "check_type": "ping",
+                    "target": "192.0.2.10",
+                }
+            ],
+        },
+        headers={"Authorization": f"Bearer {key}"},
+    )
+    return resp, agent.id
+
+
+async def test_a_numeric_report_stamp_is_unix_seconds_past_2e10_too(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """An older agent sends `time.time()`. A number is seconds however large:
+    a clock set to the year 2700 is REFUSING, not read as milliseconds into
+    1970 and judged right while every result is refused."""
+    far = utc_now().replace(year=2700)
+
+    resp, agent_id = await _post_report(client, db, far.timestamp(), far)
+
+    assert resp.status_code == 202, resp.text
+    assert clock_refusing(await _lead(db, agent_id))
+
+
+async def test_a_numeric_report_stamp_two_minutes_ahead_is_fast(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    resp, agent_id = await _post_report(
+        client, db, (utc_now() + timedelta(minutes=2)).timestamp(), utc_now()
+    )
+
+    assert resp.status_code == 202, resp.text
+    lead = await _lead(db, agent_id)
+    assert lead is not None and 118 <= lead <= 120
+
+
+async def test_an_iso_report_stamp_from_the_year_2700_is_refusing(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Control: the form the agent sends now."""
+    far = utc_now().replace(year=2700)
+
+    resp, agent_id = await _post_report(client, db, far.isoformat(), far)
+
+    assert resp.status_code == 202, resp.text
+    assert clock_refusing(await _lead(db, agent_id))
+
+
+async def test_a_numeric_report_stamp_no_time_can_hold_is_refused(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    resp, _ = await _post_report(client, db, 1e300, utc_now())
+
+    assert resp.status_code == 422, resp.text
 
 
 # -- Hostile report stamps over the wire --------------------------------------

@@ -24,6 +24,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -413,7 +414,11 @@ def _sized(name: str) -> dict[str, Any]:
 
 
 def _one_result_body() -> int:
-    payload = {"agent_id": "a1", "timestamp": time.time(), "checks": [_sized("c0")]}
+    payload = {
+        "agent_id": "a1",
+        "timestamp": datetime.now(UTC).isoformat(),
+        "checks": [_sized("c0")],
+    }
     return len(json.dumps(payload))
 
 
@@ -754,3 +759,27 @@ async def test_a_part_dead_lettered_in_a_replay_split_keeps_its_created_at(
     [(created_at,)] = _rows(tmp_path, "SELECT created_at FROM dead_letters")
     assert _pending(tmp_path) == 0
     assert abs(created_at - stored_at) < 1
+
+
+async def test_a_batch_carries_the_agents_clock_as_an_iso_utc_string(
+    tmp_path: Path,
+) -> None:
+    """The server judges the agent's clock by the report's `timestamp`. A
+    number over 2e10 would be read as milliseconds; an ISO-8601 UTC string,
+    as the results carry, is read as it is."""
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"data": {}})
+
+    reporter = await _reporter(tmp_path, handler)
+    before = datetime.now(UTC)
+
+    assert await reporter.send_batch([_result("c0")]) is True
+
+    stamp = bodies[0]["timestamp"]
+    assert isinstance(stamp, str)
+    sent = datetime.fromisoformat(stamp)
+    assert sent.utcoffset() == timedelta(0)
+    assert before - timedelta(seconds=1) <= sent <= datetime.now(UTC)

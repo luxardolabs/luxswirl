@@ -3,11 +3,11 @@ Pydantic schemas for CheckResult domain.
 """
 
 import json
-from datetime import datetime
-from typing import Any, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import BeforeValidator, Field, field_validator
 
 from app.models.enum_model import CheckErrorType, CheckType
 from app.schemas.base_schema import BaseSchema, StorableJson, StorableText
@@ -21,6 +21,25 @@ def metrics_json(metrics: dict[str, Any]) -> str:
     """`metrics` as the result row stores it: compact JSON, characters as they are
     (an escaped emoji would take 12 characters), so the limit measures the row."""
     return json.dumps(metrics, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def _report_clock_seconds(value: object) -> object:
+    """A number for a report's timestamp is the agent's clock in Unix seconds,
+    as an agent from before ISO-8601 report stamps sends it (`time.time()`).
+    Pydantic would read a number past 2e10 as milliseconds, so a clock set
+    centuries ahead would be judged a 1970 clock; read as seconds, it is far
+    ahead, as it is. A number no time can hold (inf, NaN, 1e300) is refused."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        try:
+            return datetime.fromtimestamp(value, UTC)
+        except (OverflowError, ValueError, OSError) as exc:
+            raise ValueError("timestamp is not a time in Unix seconds") from exc
+    return value
+
+
+# A report's own timestamp: the agent's clock as it sent the report, an
+# ISO-8601 string, or a number of Unix seconds from an older agent.
+ReportTimestamp = Annotated[datetime | None, BeforeValidator(_report_clock_seconds)]
 
 
 def metrics_size(metrics: dict[str, Any]) -> int:
@@ -153,7 +172,7 @@ class AgentReportRequest(BaseSchema):
     agent_run_id: StorableText | None = Field(
         None, max_length=128, description="Agent run ID"
     )
-    timestamp: datetime | None = Field(None, description="Report timestamp")
+    timestamp: ReportTimestamp = Field(None, description="Report timestamp")
     # Cap the batch — report_batch_size defaults to 5000, so 10k is generous headroom
     # while bounding an unbounded-write DoS from a malicious/compromised agent.
     checks: list[CheckResultCreate] = Field(
@@ -193,7 +212,7 @@ class AgentReportSubmission(BaseSchema):
     agent_run_id: StorableText | None = Field(
         None, max_length=128, description="Agent run ID"
     )
-    timestamp: datetime | None = Field(None, description="Report timestamp")
+    timestamp: ReportTimestamp = Field(None, description="Report timestamp")
     # Cap the batch: report_batch_size defaults to 5000, so 10k is generous
     # headroom while bounding an unbounded-write DoS from a hostile agent.
     checks: list[dict[str, Any]] = Field(

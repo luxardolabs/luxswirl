@@ -15,6 +15,7 @@ import logging
 import sqlite3
 import time
 from collections import deque
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -610,7 +611,10 @@ class Reporter:
         agent_id = self.config.get("agent_id", "unknown")
         payload = {
             "agent_id": str(agent_id) if agent_id != "unknown" else "unknown",
-            "timestamp": time.time(),
+            # The agent's clock as it sends, as an ISO-8601 UTC string, as the
+            # results carry theirs: the server judges the clock by it, and reads
+            # a number past 2e10 as milliseconds.
+            "timestamp": datetime.now(UTC).isoformat(),
             "checks": batch,
         }
 
