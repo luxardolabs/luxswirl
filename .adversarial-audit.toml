@@ -62,6 +62,7 @@ history = [
   "MCP: unbounded queued calls and lost audit rows (LUXSWIRL-502); open: wrong-token burst past the limit, body read before the in-flight check, IPv6 not folded to /64, unbounded audit row (LUXSWIRL-544..547)",
   "agent-protocol adversarial pass, 8 breaks fixed (LUXSWIRL-294)",
 ]
+scale = { users = 10, concurrent_writers = 2 }  # self-hosted, one organisation (SECURITY.md): a handful of operators, rarely two editing the same records at once
 
 [profile.surface]   # copied verbatim from the sweep's `surface:` line (backend target; the agent target is all zero)
 routes = 248
@@ -75,18 +76,18 @@ jobs = 37
 tools = 23
 
 [slices."apps/backend/app:api/v1/routers/agent_router"]
-fingerprint = "5659fcfd13dac091d9f5cda0ddb50862c974f20a341fd0bb127e7a28f7773dff"
-commit = "154f58e3"
-date = "2026-11-14"
+fingerprint = "9af5bba9daefaf411f815125fb23e3ef791747fd2ba067b6921a9868892a0ca6"
+commit = "573aaee3"
+date = "2026-12-09"
 epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-568", "LUXSWIRL-574", "LUXSWIRL-575", "LUXSWIRL-569", "LUXSWIRL-587"]
+findings = ["5e6ad3f1"]
 
 [slices."apps/backend/app:main"]
-fingerprint = "9cdec3a286a6991fba1ae1eb27c1c374318076c504f165d45da67eec154f6829"
-commit = "154f58e3"
-date = "2026-11-14"
+fingerprint = "8a72708ae4acc876e046731e44389a7469c2e492387964b2d900217e840b3186"
+commit = "573aaee3"
+date = "2026-12-09"
 epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-585", "LUXSWIRL-586", "LUXSWIRL-587"]
+findings = ["5e6ad3f1"]
 
 [slices."apps/backend/app:mcp/tools/alerts"]
 fingerprint = "95efa58a304ea0051623bf662524bd6b1bb21f6bf25ea7ad6487a682dcfa05b1"
@@ -110,11 +111,11 @@ epic = "LUXSWIRL-566"
 findings = ["LUXSWIRL-572", "LUXSWIRL-573", "LUXSWIRL-583", "LUXSWIRL-584", "LUXSWIRL-587"]
 
 [slices."apps/backend/app:web/routers/auth_router"]
-fingerprint = "4e6403c5c677e78c69036aa61ca67b1caede00b89d318595117a45cfd5e3009b"
-commit = "154f58e3"
-date = "2026-11-14"
+fingerprint = "9e7b4c95d95aadaf567660cf04515ae790b51d225556714cc93b40d70cb58fe9"
+commit = "573aaee3"
+date = "2026-12-09"
 epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-569", "LUXSWIRL-577", "LUXSWIRL-578"]
+findings = ["5e6ad3f1"]
 
 [slices."apps/backend/app:web/routers/agents_router#setup"]
 fingerprint = "8e7c288d318c71ed71bf80d7fc7d3409bc47ae97f9bc4874118355e219fd6a8b"
@@ -129,3 +130,38 @@ commit = "154f58e3"
 date = "2026-11-14"
 epic = "LUXSWIRL-566"
 findings = ["LUXSWIRL-571", "LUXSWIRL-576", "LUXSWIRL-587"]
+
+[slices."apps/backend/app:api/v1/routers/admin_agent_router#admin"]
+fingerprint = "8ad4ed525a69209a9e15b2e254f8e3ede641404ca8f3bf42bf92048d628d0a53"
+commit = "573aaee3"
+date = "2026-12-09"
+epic = "LUXSWIRL-566"
+findings = ["5e6ad3f1"]
+
+[slices."apps/backend/app:api/v1/routers/admin_user_router"]
+fingerprint = "d75fc7a1a53f4fb28dbea0c9dec6092a51fdad7c0a3e53f8251b8f471e840376"
+commit = "573aaee3"
+date = "2026-12-09"
+epic = "LUXSWIRL-566"
+findings = ["5e6ad3f1"]
+
+[slices."apps/backend/app:web/routers/agents_router#agents"]
+fingerprint = "bafdbdcf72316387a628351a1bb5920ee399ebc46ab8c7d9e7fc1a4717bca209"
+commit = "573aaee3"
+date = "2026-12-09"
+epic = "LUXSWIRL-566"
+findings = ["5e6ad3f1"]
+
+[slices."apps/backend/app:web/routers/profile_router"]
+fingerprint = "6b3f378976f6a6626190535220f84f777e4edb6791f524ead5f93578bb2b23e0"
+commit = "573aaee3"
+date = "2026-12-09"
+epic = "LUXSWIRL-566"
+findings = []
+
+[slices."apps/backend/app:web/routers/users_router"]
+fingerprint = "acf7a0c29ea530fb3c65ab8e9a50c86462819e79463c2d31b45c2513bfe18442"
+commit = "573aaee3"
+date = "2026-12-09"
+epic = "LUXSWIRL-566"
+findings = ["5e6ad3f1"]
