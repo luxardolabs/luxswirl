@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
@@ -45,5 +46,10 @@ class MaintenanceJobViewService:
         job_id: UUID,
     ) -> dict[str, Any]:
         """Cancel the queued job, then the partial's context for it, failed as cancelled."""
-        job = await MaintenanceJobCoreService.cancel(db, job_id, current_user.id)
+        job = await MaintenanceJobCoreService.cancel(
+            db,
+            job_id,
+            current_user.id,
+            actor_is_admin=current_user.role == UserRole.ADMIN,
+        )
         return build_job_status_context(request, current_user, job)

@@ -129,7 +129,7 @@ class MaintenanceJobCoreService:
 
     @staticmethod
     async def cancel(
-        db: AsyncSession, job_id: UUID, actor_id: UUID
+        db: AsyncSession, job_id: UUID, actor_id: UUID, *, actor_is_admin: bool
     ) -> MaintenanceJobResponse:
         """Cancel a queued job, for its owner or an admin.
 
@@ -139,12 +139,17 @@ class MaintenanceJobCoreService:
         goes, so stopping it would leave it half applied. The cancel is one
         conditional update, so it and the worker's claim never both win (see
         `MaintenanceJobCRUD.cancel_queued`). The actor is judged as they are
-        now: an active editor who owns the job, or an active admin.
+        now: an active editor who owns the job, or, for another user's job, an
+        admin's request (`actor_is_admin`: the web's role, the token's
+        `checks:admin` by the API and MCP, as every admin write takes it) by a
+        user who is still an active admin. An admin's "Read and write" token is
+        refused another user's job, as an editor is.
 
         Raises:
             NotFoundException: There is no such job.
             AuthorizationException: The actor is neither the job's owner (an
-                active editor or admin) nor an active admin.
+                active editor or admin) nor an active admin whose request may
+                act as one (`actor_is_admin`).
             MaintenanceJobStartedException: The job is running or finished.
         """
         job = await MaintenanceJobCRUD.get_by_id(db, job_id)
@@ -153,7 +158,7 @@ class MaintenanceJobCoreService:
         may_cancel = (
             await UserCoreService.is_active_editor(db, actor_id)
             if job.owner_id == actor_id
-            else await UserCoreService.is_active_admin(db, actor_id)
+            else actor_is_admin and await UserCoreService.is_active_admin(db, actor_id)
         )
         if not may_cancel:
             raise AuthorizationException(

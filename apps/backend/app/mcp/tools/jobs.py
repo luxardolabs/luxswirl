@@ -89,7 +89,8 @@ TOOLS: list[Tool] = [
         name="cancel_maintenance_job",
         description=(
             "Cancel a background job while it is still queued: your own, or any "
-            "job for an admin. A running or finished job is refused."
+            "job for an admin whose token grants checks:admin. A running or "
+            "finished job is refused."
         ),
         inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
     ),
@@ -156,6 +157,7 @@ async def handle_cancel_maintenance_job(
             get_db(),
             validate_uuid(arguments.get("job_id"), "job_id"),
             principal().user.id,
+            actor_is_admin=principal().actor_is_admin,
         )
     )
 

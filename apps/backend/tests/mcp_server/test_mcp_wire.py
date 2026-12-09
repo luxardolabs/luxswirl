@@ -647,3 +647,72 @@ async def test_cancel_maintenance_job_needs_an_editor_with_jobs_write(
     assert "cancel_maintenance_job" not in await _tool_names(
         await _token(db, "viewer", ["*"])
     )
+
+
+async def _job_owned_by(db: AsyncSession, role: str, kind: MaintenanceJobKind) -> UUID:
+    owner = make_user(role=role)
+    db.add(owner)
+    await db.flush()
+    job = MaintenanceJob(
+        id=uuid4(),
+        kind=kind,
+        target_id=uuid4(),
+        params={"check_ids": []},
+        status=MaintenanceJobStatus.QUEUED,
+        owner_id=owner.id,
+    )
+    db.add(job)
+    await db.flush()
+    return job.id
+
+
+async def _queued(db: AsyncSession, job_id: UUID) -> bool:
+    db.expire_all()
+    status = await db.scalar(
+        select(MaintenanceJob.status).where(MaintenanceJob.id == job_id)
+    )
+    return status == MaintenanceJobStatus.QUEUED
+
+
+@pytest.mark.parametrize(
+    ("role", "scopes", "kind"),
+    [
+        # An admin's "Read and write" token: another admin's import, which it
+        # could not have queued (import needs `checks:admin`).
+        ("admin", ["*:read", "*:write"], MaintenanceJobKind.BULK_CHECK_IMPORT),
+        # An editor: another user's agent delete.
+        ("editor", ["*"], MaintenanceJobKind.AGENT_DELETE),
+    ],
+)
+async def test_cancel_maintenance_job_refuses_another_users_job_without_checks_admin(
+    db: AsyncSession, role: str, scopes: list[str], kind: MaintenanceJobKind
+) -> None:
+    job_id = await _job_owned_by(db, "admin", kind)
+    token = await _token(db, role, scopes)
+
+    async with wire_client() as client:
+        response = await client.post(
+            "/mcp/",
+            headers=_headers(token),
+            json=_call("cancel_maintenance_job", {"job_id": str(job_id)}),
+        )
+
+    assert _result(response)["isError"] is True
+    assert await _queued(db, job_id)
+
+
+async def test_cancel_maintenance_job_lets_an_admin_token_granting_checks_admin(
+    db: AsyncSession,
+) -> None:
+    job_id = await _job_owned_by(db, "admin", MaintenanceJobKind.BULK_CHECK_IMPORT)
+    token = await _token(db, "admin", ["*"])
+
+    async with wire_client() as client:
+        response = await client.post(
+            "/mcp/",
+            headers=_headers(token),
+            json=_call("cancel_maintenance_job", {"job_id": str(job_id)}),
+        )
+
+    assert _payload(response)["status"] == "failed"
+    assert not await _queued(db, job_id)

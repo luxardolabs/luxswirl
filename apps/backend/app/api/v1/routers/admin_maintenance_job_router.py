@@ -59,11 +59,14 @@ async def admin_cancel_maintenance_job(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[MaintenanceJobResponse]:
-    """Cancel a queued job: its owner's, or any job for an admin.
+    """Cancel a queued job: its owner's, or any job for an admin whose token
+    grants `checks:admin`.
 
     A running or finished job is a 409 (`JOB_STARTED`): a running job commits
     its entries as it goes, so it is never stopped half way.
     """
     return DataResponse(
-        data=await MaintenanceJobCoreService.cancel(db, job_id, principal.user.id)
+        data=await MaintenanceJobCoreService.cancel(
+            db, job_id, principal.user.id, actor_is_admin=principal.actor_is_admin
+        )
     )

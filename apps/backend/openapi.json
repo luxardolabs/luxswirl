@@ -13568,7 +13568,7 @@
     },
     "/api/v1/admin/maintenance-jobs/{job_id}/cancel": {
       "post": {
-        "description": "Cancel a queued job: its owner's, or any job for an admin.\n\nA running or finished job is a 409 (`JOB_STARTED`): a running job commits\nits entries as it goes, so it is never stopped half way.",
+        "description": "Cancel a queued job: its owner's, or any job for an admin whose token\ngrants `checks:admin`.\n\nA running or finished job is a 409 (`JOB_STARTED`): a running job commits\nits entries as it goes, so it is never stopped half way.",
         "operationId": "admin_cancel_maintenance_job_api_v1_admin_maintenance_jobs__job_id__cancel_post",
         "parameters": [
           {

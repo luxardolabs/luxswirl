@@ -39,7 +39,10 @@
         <span class="w-4 h-4 animate-pulse inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
         <span>Queued…</span>
         {% if can_cancel %}
-        {{ icon_cancel(title='Cancel job', hx_post=job_cancel_url, hx_target='#maintenance-' ~ job.id, hx_swap='outerHTML', extra_classes='ml-auto') }}
+        {#- hx-sync: the cancel's request takes over the polling div's queue, replacing a
+            poll in flight, so a poll answer read while the job was queued never lands
+            after the cancel's terminal answer and brings this button back. -#}
+        {{ icon_cancel(title='Cancel job', hx_post=job_cancel_url, hx_target='#maintenance-' ~ job.id, hx_swap='outerHTML', extra_classes='ml-auto', attrs={'hx-sync': '#maintenance-' ~ job.id ~ ':replace'}) }}
         {% endif %}
 
         {% elif job.status == 'running' %}

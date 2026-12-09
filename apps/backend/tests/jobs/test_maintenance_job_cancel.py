@@ -7,18 +7,22 @@ A running job commits its entries in savepoints, so stopping one would leave it
 half applied: only a queued job is cancelled, and a running or finished one is
 refused with 409. The cancel is one conditional update (`WHERE status =
 'queued'`), so it and the worker's claim (FOR UPDATE SKIP LOCKED) never both
-win. The job's owner cancels it, or an admin; another editor is refused.
+win. The job's owner cancels it, or an admin whose request may act as one (the
+web's role; by the API and MCP, a token granting `checks:admin`); another
+editor, and an admin's token scoped short of that, are refused.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
 from app.background.maintenance_worker import HANDLERS, process_next_job
+from app.core.authorization.scopes import scope_grants
 from app.core.config import settings
 from app.core.exceptions import (
     AuthorizationException,
@@ -38,7 +42,7 @@ from app.services.core.maintenance_job_core_service import (
     MaintenanceJobCoreService,
 )
 from fixtures.envelope import api_body
-from fixtures.factories import make_user
+from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = pytest.mark.integration
 
 JOBS = "/api/v1/admin/maintenance-jobs"
+READ_WRITE = ["*:read", "*:write"]  # the web form's "Read and write" token
 
 
 async def _user(db: AsyncSession, role: str) -> User:
@@ -59,10 +64,11 @@ async def _job(
     db: AsyncSession,
     owner_id: UUID | None,
     status: MaintenanceJobStatus = MaintenanceJobStatus.QUEUED,
+    kind: MaintenanceJobKind = MaintenanceJobKind.BULK_CHECK_DELETE,
 ) -> UUID:
     job = MaintenanceJob(
         id=uuid4(),
-        kind=MaintenanceJobKind.BULK_CHECK_DELETE,
+        kind=kind,
         target_id=uuid4(),
         params={"check_ids": []},
         status=status,
@@ -100,7 +106,9 @@ async def test_the_owner_cancels_a_queued_job(db: AsyncSession) -> None:
     owner = await _user(db, "editor")
     job_id = await _job(db, owner.id)
 
-    job = await MaintenanceJobCoreService.cancel(db, job_id, owner.id)
+    job = await MaintenanceJobCoreService.cancel(
+        db, job_id, owner.id, actor_is_admin=False
+    )
 
     assert CANCELLED_ERROR == "Cancelled before it ran"
     assert (job.status, job.error) == (MaintenanceJobStatus.FAILED, CANCELLED_ERROR)
@@ -122,7 +130,9 @@ async def test_a_job_no_longer_queued_is_refused(
     job_id = await _job(db, owner.id, status)
 
     with pytest.raises(MaintenanceJobStartedException) as refused:
-        await MaintenanceJobCoreService.cancel(db, job_id, owner.id)
+        await MaintenanceJobCoreService.cancel(
+            db, job_id, owner.id, actor_is_admin=False
+        )
 
     assert refused.value.status_code == 409
     assert await _status(db, job_id) == status
@@ -135,11 +145,45 @@ async def test_another_editor_is_refused_and_an_admin_is_not(db: AsyncSession) -
     job_id = await _job(db, owner_id)
 
     with pytest.raises(AuthorizationException):
-        await MaintenanceJobCoreService.cancel(db, job_id, other_id)
+        await MaintenanceJobCoreService.cancel(
+            db, job_id, other_id, actor_is_admin=False
+        )
     assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
 
-    job = await MaintenanceJobCoreService.cancel(db, job_id, admin_id)
+    job = await MaintenanceJobCoreService.cancel(
+        db, job_id, admin_id, actor_is_admin=True
+    )
     assert (job.status, job.error) == (MaintenanceJobStatus.FAILED, CANCELLED_ERROR)
+
+
+async def test_an_admin_whose_request_cannot_act_as_one_is_refused_another_users_job(
+    db: AsyncSession,
+) -> None:
+    """An admin's request scoped short of `checks:admin` is an editor's."""
+    owner_id = (await _user(db, "admin")).id
+    admin_id = (await _user(db, "admin")).id
+    job_id = await _job(db, owner_id, kind=MaintenanceJobKind.BULK_CHECK_IMPORT)
+
+    with pytest.raises(AuthorizationException):
+        await MaintenanceJobCoreService.cancel(
+            db, job_id, admin_id, actor_is_admin=False
+        )
+    assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
+
+
+async def test_a_request_marked_admin_by_a_user_no_longer_admin_is_refused(
+    db: AsyncSession,
+) -> None:
+    """`actor_is_admin` is the request's; the user is still re-read as an admin."""
+    owner_id = (await _user(db, "editor")).id
+    demoted_id = (await _user(db, "editor")).id
+    job_id = await _job(db, owner_id)
+
+    with pytest.raises(AuthorizationException):
+        await MaintenanceJobCoreService.cancel(
+            db, job_id, demoted_id, actor_is_admin=True
+        )
+    assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
 
 
 async def test_an_owner_no_longer_an_active_editor_is_refused(
@@ -149,7 +193,9 @@ async def test_an_owner_no_longer_an_active_editor_is_refused(
     for owner_id in owner_ids:
         job_id = await _job(db, owner_id)
         with pytest.raises(AuthorizationException):
-            await MaintenanceJobCoreService.cancel(db, job_id, owner_id)
+            await MaintenanceJobCoreService.cancel(
+                db, job_id, owner_id, actor_is_admin=False
+            )
         assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
 
 
@@ -163,7 +209,9 @@ async def _inactive_editor(db: AsyncSession) -> User:
 async def test_an_unknown_job_is_not_found(db: AsyncSession) -> None:
     admin = await _user(db, "admin")
     with pytest.raises(NotFoundException):
-        await MaintenanceJobCoreService.cancel(db, uuid4(), admin.id)
+        await MaintenanceJobCoreService.cancel(
+            db, uuid4(), admin.id, actor_is_admin=True
+        )
 
 
 # ── Against the worker (really committed) ────────────────────────────────────
@@ -197,7 +245,9 @@ async def test_a_cancelled_job_is_never_run(
     owner_id, job_id = await _seed(worker_db)
 
     async with worker_db() as s:
-        await MaintenanceJobCoreService.cancel(s, job_id, owner_id)
+        await MaintenanceJobCoreService.cancel(
+            s, job_id, owner_id, actor_is_admin=False
+        )
         await s.commit()
 
     assert await process_next_job() is False
@@ -217,7 +267,9 @@ async def test_a_cancel_behind_the_claim_loses(
 
         async def cancel() -> None:
             async with worker_db() as s:
-                await MaintenanceJobCoreService.cancel(s, job_id, owner_id)
+                await MaintenanceJobCoreService.cancel(
+                    s, job_id, owner_id, actor_is_admin=False
+                )
                 await s.commit()
 
         cancelling = asyncio.create_task(cancel())
@@ -241,7 +293,9 @@ async def test_a_claim_behind_the_cancel_skips_the_job(
     owner_id, job_id = await _seed(worker_db)
 
     async with worker_db() as cancel:
-        await MaintenanceJobCoreService.cancel(cancel, job_id, owner_id)
+        await MaintenanceJobCoreService.cancel(
+            cancel, job_id, owner_id, actor_is_admin=False
+        )
         assert await process_next_job() is False
         await cancel.commit()
 
@@ -261,7 +315,9 @@ async def test_a_cancel_racing_the_worker_has_exactly_one_winner(
         async def cancel(owner_id: UUID = owner_id, job_id: UUID = job_id) -> bool:
             async with worker_db() as s:
                 try:
-                    await MaintenanceJobCoreService.cancel(s, job_id, owner_id)
+                    await MaintenanceJobCoreService.cancel(
+                        s, job_id, owner_id, actor_is_admin=False
+                    )
                 except MaintenanceJobStartedException:
                     return False
                 await s.commit()
@@ -366,6 +422,83 @@ async def test_the_api_cancel_needs_an_editor_with_jobs_write(
     assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
 
 
+async def test_an_admins_read_write_token_cannot_queue_an_import(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """The rule the cancel follows: a "Read and write" token is no admin's."""
+    admin = await _user(db, "admin")
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    assert not scope_grants(tuple(READ_WRITE), "checks:admin")
+    resp = await client.post(
+        f"/api/v1/admin/agents/{agent.id}/checks/import",
+        headers=await _token(db, admin, READ_WRITE),
+        json={"checks": [], "mode": "skip"},
+    )
+    assert resp.status_code == 403, resp.text
+
+
+async def test_an_admins_read_write_token_cannot_cancel_another_admins_import(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    owner = await _user(db, "admin")
+    job_id = await _job(db, owner.id, kind=MaintenanceJobKind.BULK_CHECK_IMPORT)
+    other_admin = await _user(db, "admin")
+
+    resp = await client.post(
+        f"{JOBS}/{job_id}/cancel", headers=await _token(db, other_admin, READ_WRITE)
+    )
+
+    assert resp.status_code == 403, resp.text
+    assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
+
+
+async def test_an_admins_jobs_write_token_cannot_cancel_an_editors_bulk_delete(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    owner = await _user(db, "editor")
+    job_id = await _job(db, owner.id)
+    admin = await _user(db, "admin")
+
+    resp = await client.post(
+        f"{JOBS}/{job_id}/cancel", headers=await _token(db, admin, ["jobs:write"])
+    )
+
+    assert resp.status_code == 403, resp.text
+    assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
+
+
+async def test_an_admins_full_token_cancels_another_admins_import(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    owner = await _user(db, "admin")
+    job_id = await _job(db, owner.id, kind=MaintenanceJobKind.BULK_CHECK_IMPORT)
+    admin = await _user(db, "admin")
+
+    resp = await client.post(
+        f"{JOBS}/{job_id}/cancel", headers=await _token(db, admin, ["*"])
+    )
+
+    assert resp.status_code == 200, resp.text
+    await _assert_cancelled(db, job_id)
+
+
+async def test_an_admins_read_write_token_cancels_its_own_job(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """The owner's branch needs no admin scope: one's own job is one's own."""
+    owner = await _user(db, "admin")
+    job_id = await _job(db, owner.id)
+
+    resp = await client.post(
+        f"{JOBS}/{job_id}/cancel", headers=await _token(db, owner, READ_WRITE)
+    )
+
+    assert resp.status_code == 200, resp.text
+    await _assert_cancelled(db, job_id)
+
+
 async def test_the_api_cancel_of_an_unknown_job_is_404(
     db: AsyncSession, client: AsyncClient
 ) -> None:
@@ -447,3 +580,128 @@ async def test_the_web_refuses_a_running_job_and_another_editor(
         )
     assert resp.status_code == 403, resp.text
     assert await _status(db, queued) == MaintenanceJobStatus.QUEUED
+
+
+async def test_the_web_refuses_an_editor_another_users_agent_delete(
+    db: AsyncSession,
+) -> None:
+    owner = await _user(db, "admin")
+    job_id = await _job(db, owner.id, kind=MaintenanceJobKind.AGENT_DELETE)
+    editor = await _user(db, "editor")
+
+    async with await _web(db, editor) as c:
+        resp = await c.post(
+            f"/maintenance/{job_id}/cancel", headers={"HX-Request": "true"}
+        )
+
+    assert resp.status_code == 403, resp.text
+    assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
+
+
+async def test_the_web_admin_cancels_another_users_job(db: AsyncSession) -> None:
+    owner = await _user(db, "editor")
+    job_id = await _job(db, owner.id)
+
+    async with await _web(db, await _user(db, "admin")) as c:
+        resp = await c.post(
+            f"/maintenance/{job_id}/cancel", headers={"HX-Request": "true"}
+        )
+
+    assert resp.status_code == 200, resp.text
+    await _assert_cancelled(db, job_id)
+
+
+async def test_a_cross_site_web_cancel_is_refused(db: AsyncSession) -> None:
+    owner = await _user(db, "editor")
+    job_id = await _job(db, owner.id)
+    async with await _web(db, owner) as c:
+        resp = await c.post(
+            f"/maintenance/{job_id}/cancel",
+            headers={
+                "HX-Request": "true",
+                "Origin": "https://evil.example",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        )
+    assert resp.status_code == 403, resp.text
+    assert await _status(db, job_id) == MaintenanceJobStatus.QUEUED
+
+
+async def test_a_refused_web_cancel_leaves_the_polling_div_alone(
+    db: AsyncSession,
+) -> None:
+    """A 409 to the partial's Cancel is a toast with `HX-Reswap: none`, so the
+    polling div is not replaced and the poll goes on."""
+    owner = await _user(db, "editor")
+    job_id = await _job(db, owner.id, MaintenanceJobStatus.RUNNING)
+    async with await _web(db, owner) as c:
+        resp = await c.post(
+            f"/maintenance/{job_id}/cancel", headers={"HX-Request": "true"}
+        )
+    assert resp.status_code == 409
+    assert resp.headers.get("hx-reswap") == "none"
+    assert "showToast" in json.loads(resp.headers["hx-trigger"])
+    assert "HX-Error-Swap" not in resp.headers
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        MaintenanceJobStatus.RUNNING,
+        MaintenanceJobStatus.DONE,
+        MaintenanceJobStatus.FAILED,
+    ],
+)
+async def test_the_poll_answer_for_a_job_no_longer_queued_has_no_cancel(
+    db: AsyncSession, status: MaintenanceJobStatus
+) -> None:
+    """Only a queued job's poll answer offers Cancel, so a later poll never
+    brings the button back once the job is cancelled or picked up."""
+    owner = await _user(db, "admin")
+    job_id = await _job(db, owner.id, status)
+    async with await _web(db, owner) as c:
+        resp = await c.get(
+            f"/maintenance/{job_id}/status", headers={"HX-Request": "true"}
+        )
+    assert resp.status_code == 200, resp.text
+    assert f"/maintenance/{job_id}/cancel" not in resp.text
+
+
+async def test_the_cancel_button_takes_over_the_polls_request(
+    db: AsyncSession,
+) -> None:
+    """The button's request syncs on the polling div and replaces a poll in
+    flight, so an answer the poll had read as queued never lands after the
+    cancel's and brings the button back."""
+    owner = await _user(db, "editor")
+    job_id = await _job(db, owner.id)
+    async with await _web(db, owner) as c:
+        resp = await c.get(
+            f"/maintenance/{job_id}/status", headers={"HX-Request": "true"}
+        )
+    assert f'hx-sync="#maintenance-{job_id}:replace"' in resp.text
+
+
+# ── Queueing again ───────────────────────────────────────────────────────────
+
+
+async def test_a_repeat_after_a_cancel_is_a_new_queued_job(db: AsyncSession) -> None:
+    owner = await _user(db, "editor")
+    target = uuid4()
+    first = await MaintenanceJobCoreService.enqueue(
+        db,
+        kind=MaintenanceJobKind.AGENT_DELETE,
+        target_id=target,
+        owner_id=owner.id,
+        actor_is_admin=False,
+    )
+    await MaintenanceJobCoreService.cancel(db, first.id, owner.id, actor_is_admin=False)
+    again = await MaintenanceJobCoreService.enqueue(
+        db,
+        kind=MaintenanceJobKind.AGENT_DELETE,
+        target_id=target,
+        owner_id=owner.id,
+        actor_is_admin=True,
+    )
+    assert again.id != first.id
+    assert again.status == MaintenanceJobStatus.QUEUED
