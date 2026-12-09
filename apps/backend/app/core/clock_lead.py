@@ -5,7 +5,7 @@ over the server's clock as the report arrives puts the agent in one state:
 
 - OK: no lead recorded, or the clock back within `CLOCK_CLEAR_MARGIN`.
 - FAST: past `CLOCK_FIXED_MARGIN`; its results are still stored.
-- REFUSING: past `RESULT_CLOCK_TOLERANCE`; its results are refused.
+- REFUSING: past `RESULT_CLOCK_TOLERANCE`; its newest results may be refused.
 
 Each state is left only past a dead band (FAST to OK at `CLOCK_CLEAR_MARGIN`,
 REFUSING to FAST at `CLOCK_REFUSING_CLEAR_MARGIN`), so a clock hovering on a
@@ -76,5 +76,7 @@ def shown_minutes(seconds: int) -> int:
 
 
 def clock_refusing(stored_seconds: int | None) -> bool:
-    """Whether a stored lead is REFUSING: the badge reads "results refused"."""
+    """Whether a stored lead is REFUSING: the red badge, "results may be
+    lost" (the state holds down to 270 s, where results are stored again,
+    and refusal is per result, so it never says they are refused)."""
     return clock_state(stored_seconds) is ClockState.REFUSING

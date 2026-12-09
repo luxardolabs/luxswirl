@@ -183,7 +183,7 @@ async def test_a_fast_clock_shows_as_an_amber_badge_on_the_card(
     assert resp.status_code == 200, resp.text[:500]
     assert resp.text.count("min fast") == 1
     assert "clock 3 min fast" in resp.text
-    assert "results refused" not in resp.text
+    assert "may be lost" not in resp.text
     badge = resp.text[: resp.text.index("clock 3 min fast")]
     assert "bg-yellow-600/20" in badge[badge.rindex("<span") :]
 
@@ -191,9 +191,11 @@ async def test_a_fast_clock_shows_as_an_amber_badge_on_the_card(
 async def test_a_refusing_clock_shows_as_a_red_badge_on_the_card(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    """Past the tolerance the agent's results are refused, and the badge
-    says so, in red: 310 s and 290 s both round to 5 minutes, but do not read
-    alike."""
+    """Past the tolerance the agent's newest results may be refused, and the
+    badge says so, in red: 310 s and 290 s both round to 5 minutes, but do not
+    read alike. It says "may be lost", never "refused": the state holds down
+    to 270 s, where results are stored again, and a report's older results
+    can be stored while its newest are refused."""
     db.add_all(
         [
             make_agent(
@@ -213,10 +215,13 @@ async def test_a_refusing_clock_shows_as_a_red_badge_on_the_card(
     resp = await client.get("/agents")
 
     assert resp.status_code == 200, resp.text[:500]
-    assert resp.text.count("clock 5 min fast: results refused") == 1
+    assert resp.text.count("clock 5 min fast: results may be lost") == 1
     assert resp.text.count("min fast") == 2
-    badge = resp.text[: resp.text.index("clock 5 min fast: results refused")]
+    assert "results refused" not in resp.text
+    badge = resp.text[: resp.text.index("clock 5 min fast: results may be lost")]
     assert "bg-red-600/20" in badge[badge.rindex("<span") :]
+    tooltip = badge[badge.rindex("<span title=") :]
+    assert "passed that line" in tooltip
 
 
 async def test_a_cards_version_executed_count_and_last_seen_sit_in_its_header(

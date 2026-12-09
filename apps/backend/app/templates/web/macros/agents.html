@@ -22,7 +22,11 @@
                     {% endif %}
                     {% if item.agent.clock_ahead_seconds is not none %}
                     {% set clock_refused = item.agent.clock_ahead_seconds|clock_refusing %}
-                    <span title="The agent's clock was {{ item.agent.clock_ahead_seconds }} s ahead of the server's when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then. Results stamped more than 5 minutes ahead are refused and not stored">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast' ~ (': results refused' if clock_refused else ''), 'danger' if clock_refused else 'warning') }}</span>
+                    {% if clock_refused %}
+                    <span title="Results stamped more than 5 minutes ahead of the server's clock are refused and not stored. This clock passed that line: it was {{ item.agent.clock_ahead_seconds }} s ahead when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast: results may be lost', 'danger') }}</span>
+                    {% else %}
+                    <span title="The agent's clock was {{ item.agent.clock_ahead_seconds }} s ahead of the server's when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then. Results stamped more than 5 minutes ahead are refused and not stored">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast', 'warning') }}</span>
+                    {% endif %}
                     {% endif %}
                     {% if item.agent.tags %}
                         {% for tag in item.agent.tags %}

@@ -24,7 +24,13 @@ from uuid import UUID, uuid4
 import app.services.core.check_result_core_service as check_result_module
 import pytest
 import pytest_asyncio
-from app.core.clock_lead import RESULT_CLOCK_TOLERANCE, shown_minutes
+from app.core.clock_lead import (
+    RESULT_CLOCK_TOLERANCE,
+    clock_refusing,
+    clock_state,
+    next_clock_state,
+    shown_minutes,
+)
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AuthenticationException, AuthorizationException
@@ -32,6 +38,7 @@ from app.core.rate_limit import limiter
 from app.crud.agent_crud import AgentCRUD
 from app.main import app
 from app.models.agent_model import Agent
+from app.models.enum_model import ClockState
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
 from app.services.core.admin_agent_core_service import AdminAgentCoreService
 from app.services.core.agent_core_service import AgentCoreService
@@ -269,9 +276,9 @@ async def test_a_clock_hovering_at_5_minutes_writes_nothing_after_entry(
 async def test_a_clock_jittering_across_5_minutes_writes_once(
     db: AsyncSession,
 ) -> None:
-    """From OK: entering FAST at 300 s, then REFUSING at 301 s; the jitter
-    after that is inside the refusing dead band."""
-    lead, writes = await _lead_after(db, None, 300.4, 301.6, 300.4, 301.6, 300.4)
+    """From OK: entering FAST just under 300 s, then REFUSING past it; the
+    jitter after that is inside the refusing dead band."""
+    lead, writes = await _lead_after(db, None, 299.6, 300.4, 301.6, 300.4, 301.6)
 
     assert writes == 2
     assert lead is not None and lead > 300
@@ -617,6 +624,160 @@ async def test_a_steady_fast_clock_runs_no_extra_statement(db: AsyncSession) -> 
     )
 
     assert not [s for s in again if s.startswith("UPDATE agents")]
+
+
+# -- Exact leads, the server's clock held still --------------------------------
+
+
+async def _send_at(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    agent_id: UUID,
+    check_id: UUID,
+    lead: float,
+    result_leads: tuple[float, ...] | None = None,
+) -> dict[str, Any]:
+    """A report sent `lead` seconds ahead of a server clock held still, so
+    the lead is exact; its results stamped `result_leads` ahead (by default
+    at the report's own instant)."""
+    now = utc_now()
+    with monkeypatch.context() as held:
+        held.setattr(check_result_module, "utc_now", lambda: now)
+        leads = (lead,) if result_leads is None else result_leads
+        return await _send(
+            db,
+            AgentReportRequest(
+                agent_id=agent_id,
+                timestamp=now + timedelta(seconds=lead),
+                checks=[_result(check_id, now + timedelta(seconds=r)) for r in leads],
+            ),
+        )
+
+
+async def test_a_lead_just_past_5_minutes_reads_refusing(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """300.5 s is past the tolerance (its result is refused) and is stored
+    rounded up, 301, so it reads REFUSING, not FAST."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    out = await _send_at(db, monkeypatch, agent.id, check_id, 300.5)
+
+    assert out["results_failed"] == 1
+    assert await _lead(db, agent.id) == 301
+    assert clock_refusing(await _lead(db, agent.id))
+
+
+async def test_a_fast_clock_settling_just_past_5_minutes_reads_refusing(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent, check_id = await _agent_with_check(
+        db, approval_status="active", clock_ahead_seconds=120, clock_ahead_at=utc_now()
+    )
+
+    for _ in range(3):
+        out = await _send_at(db, monkeypatch, agent.id, check_id, 300.9)
+        assert out["results_failed"] == 1
+
+    assert clock_refusing(await _lead(db, agent.id))
+
+
+async def test_a_lead_of_exactly_5_minutes_is_fast_and_stored(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Control: the refusal is strictly past the tolerance, and so is
+    REFUSING."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    out = await _send_at(db, monkeypatch, agent.id, check_id, 300.0)
+
+    assert (out["results_processed"], out["results_failed"]) == (1, 0)
+    assert await _lead(db, agent.id) == 300
+    assert not clock_refusing(await _lead(db, agent.id))
+
+
+async def test_a_refusing_clock_back_to_290_seconds_stays_refusing(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dead band: at 290 s its results are stored again, yet the state
+    stays REFUSING until 270 s, which is why the red badge says results "may
+    be lost", not that they are refused."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    first = await _send_at(db, monkeypatch, agent.id, check_id, 301)
+    assert first["results_failed"] == 1
+
+    out = await _send_at(db, monkeypatch, agent.id, check_id, 290)
+
+    assert (out["results_processed"], out["results_failed"]) == (1, 0)
+    assert clock_refusing(await _lead(db, agent.id))
+
+
+async def test_a_refusing_report_can_store_its_older_results(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refusal is per result, the state per report: a clock 305 s fast sends
+    a batch stamped over the seconds before, and those within the tolerance
+    are stored. The red badge's "may be lost" holds for both."""
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    out = await _send_at(
+        db, monkeypatch, agent.id, check_id, 305, result_leads=(305, 303, 299, 297, 295)
+    )
+
+    assert (out["results_processed"], out["results_failed"]) == (3, 2)
+    assert clock_refusing(await _lead(db, agent.id))
+
+
+async def test_a_clock_at_301_seconds_is_refusing_and_refused(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    out = await _send_at(db, monkeypatch, agent.id, check_id, 301)
+
+    assert out["results_failed"] == 1
+    assert clock_refusing(await _lead(db, agent.id))
+
+
+async def test_a_clock_at_290_seconds_from_ok_is_fast_and_stored(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+
+    out = await _send_at(db, monkeypatch, agent.id, check_id, 290)
+
+    assert (out["results_processed"], out["results_failed"]) == (1, 0)
+    lead = await _lead(db, agent.id)
+    assert lead == 290 and not clock_refusing(lead)
+
+
+async def test_a_clock_goes_from_refusing_straight_to_ok(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent, check_id = await _agent_with_check(db, approval_status="active")
+    await _send_at(db, monkeypatch, agent.id, check_id, 3600)
+    assert await _lead(db, agent.id) == 3600
+
+    await _send_at(db, monkeypatch, agent.id, check_id, 30)
+    assert await _lead(db, agent.id) is None
+
+    await _send_at(db, monkeypatch, agent.id, check_id, 30.9)
+    assert await _lead(db, agent.id) is None
+
+
+def test_every_stored_lead_reads_back_as_its_state() -> None:
+    """Every move from every state, for every whole-second lead, stores a
+    lead that `clock_state` reads back as the state moved to: the reason the
+    state needs no column of its own."""
+    stored_for = {ClockState.OK: None, ClockState.FAST: 120, ClockState.REFUSING: 400}
+    for current, stored in stored_for.items():
+        assert clock_state(stored) is current
+        for lead in range(-400, 4000):
+            moved = next_clock_state(current, lead)
+            if moved is current:
+                continue
+            written = None if moved is ClockState.OK else lead
+            assert clock_state(written) is moved, (current, lead, moved)
 
 
 # -- Judged on the agent's row before it is written ---------------------------

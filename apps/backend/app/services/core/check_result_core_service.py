@@ -2,6 +2,7 @@
 CheckResult service - business logic for check result operations and analytics.
 """
 
+import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
@@ -503,7 +504,10 @@ class CheckResultCoreService:
         """
         if sent_at is None:
             return None
-        lead = int((_in_utc(sent_at) - received_at).total_seconds())
+        # Rounded up, so a lead past a line by a fraction of a second (300.5 s,
+        # whose results the tolerance's strict `>` refuses) is stored past it
+        # (301) and read back on that side; exactly 300.0 stays 300.
+        lead = math.ceil((_in_utc(sent_at) - received_at).total_seconds())
         current = clock_state(agent.clock_ahead_seconds)
         moved_to = next_clock_state(current, lead)
         if moved_to is current:
