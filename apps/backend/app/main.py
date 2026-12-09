@@ -58,7 +58,7 @@ from app.core.security_headers import SecurityHeadersMiddleware, apply_security_
 from app.core.synthetic_security import SyntheticSecurityError
 from app.core.trusted_host import AllowedHostsMiddleware
 from app.db import worker_session
-from app.db.database import AsyncSessionLocal, close_db, init_db
+from app.db.database import AsyncSessionLocal, close_db, init_db, worker_session
 from app.db.db_wait import database_ready, wait_for_database
 from app.db.scheduler_init import init_scheduler_defaults
 from app.mcp.server import create_mcp_app, mcp_session_manager
@@ -127,7 +127,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await wait_for_database(AsyncSessionLocal)
     # Migrations run at deploy, never here: a database not at this build's head
     # stops the start, naming the command that migrates it.
-    async with AsyncSessionLocal() as session:
+    async with worker_session() as session:
         await SchemaRevisionCoreService.require_current(session)
     logger = get_logger("luxswirl.server")
 

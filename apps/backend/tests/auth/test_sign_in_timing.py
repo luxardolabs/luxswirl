@@ -12,7 +12,6 @@ from __future__ import annotations
 import time
 
 import pytest
-from app.services.core import admin_bootstrap_core_service as bootstrap
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from fixtures.factories import make_user
@@ -31,7 +30,6 @@ async def _timed(db: AsyncSession, username: str) -> float:
 async def test_wrong_guess_timing_does_not_tell_real_usernames(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(bootstrap, "_sign_in_failures", {})
     real = await SettingsCoreService.get_security_settings(db)
     lifted = {**real, "max_failed_attempts": 10}  # the setting's allowed max
 

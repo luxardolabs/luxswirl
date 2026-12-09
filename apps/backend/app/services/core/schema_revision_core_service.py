@@ -10,7 +10,6 @@ migrating: it starts, with a warning.
 
 from pathlib import Path
 
-from alembic.config import Config
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,8 +19,9 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.schema_revision")
 
-# alembic.ini sits beside the app package: apps/backend/ in the repo, /app in the image.
-ALEMBIC_INI = Path(__file__).resolve().parents[3] / "alembic.ini"
+# The migrations sit beside the app package: apps/backend/alembic in the repo,
+# /app/alembic in the image.
+MIGRATIONS = Path(__file__).resolve().parents[3] / "alembic"
 
 MIGRATE_COMMAND = (
     "docker compose --env-file <your env file> run --rm luxswirl_server "
@@ -38,9 +38,7 @@ class SchemaRevisionCoreService:
 
     @staticmethod
     def _scripts() -> ScriptDirectory:
-        config = Config(str(ALEMBIC_INI))
-        config.set_main_option("script_location", str(ALEMBIC_INI.parent / "alembic"))
-        return ScriptDirectory.from_config(config)
+        return ScriptDirectory(str(MIGRATIONS))
 
     @staticmethod
     def code_heads() -> set[str]:

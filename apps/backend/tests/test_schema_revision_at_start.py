@@ -67,15 +67,14 @@ async def test_a_role_that_cannot_read_the_table_is_not_told_no_migration_ran(
 
 def _older_release_alembic(tmp_path: Path) -> Path:
     """An older release's migrations: this build's, less its newest revision."""
-    scripts = revision_service.ALEMBIC_INI.parent / "alembic"
+    scripts = revision_service.MIGRATIONS
     newest = sorted((scripts / "versions").glob("[0-9]*.py"))[-1].name
-    shutil.copy(revision_service.ALEMBIC_INI, tmp_path / "alembic.ini")
     shutil.copytree(
         scripts,
         tmp_path / "alembic",
         ignore=shutil.ignore_patterns("__pycache__", newest),
     )
-    return tmp_path / "alembic.ini"
+    return tmp_path / "alembic"
 
 
 async def test_a_rollback_starts_on_the_newer_database(
@@ -85,7 +84,7 @@ async def test_a_rollback_starts_on_the_newer_database(
     an older image on a database a newer release migrated starts."""
     stored = await SchemaRevisionCRUD.current_revisions(db)
     monkeypatch.setattr(
-        revision_service, "ALEMBIC_INI", _older_release_alembic(tmp_path)
+        revision_service, "MIGRATIONS", _older_release_alembic(tmp_path)
     )
     assert SchemaRevisionCoreService.code_heads() != stored  # really the older code
 
