@@ -664,16 +664,20 @@ class CheckCRUD:
 
     @staticmethod
     async def list_assignment_candidates(
-        db: AsyncSession, agent_id: UUID
+        db: AsyncSession, agent_id: UUID, *, as_stored: bool = False
     ) -> list[Check]:
         """The checks that could run on `agent_id`: its own manual checks, and
         every replicate/distribute check (their selectors are matched in core).
+        `as_stored` reads each as committed now, even one the session already
+        holds (a judgement made under a lock reads what the lock waited for).
 
         Another agent's manual check can never be assigned here, so it is not
         read: this runs on every agent's check sync.
         """
         result = await db.execute(
-            select(Check).where(
+            select(Check)
+            .execution_options(populate_existing=as_stored)
+            .where(
                 or_(
                     and_(
                         Check.assignment_mode == AssignmentMode.MANUAL,

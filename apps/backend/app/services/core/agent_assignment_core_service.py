@@ -5,7 +5,7 @@ Implements REPLICATE and DISTRIBUTE modes for checks.
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -13,9 +13,9 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import AgentNotFoundException
+from app.core.exceptions import AgentNotFoundException, CheckBusyException
 from app.core.liveness import handed_off, handed_off_at
-from app.core.synthetic_guard import SYNTHETIC
+from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.models.agent_model import Agent
@@ -201,14 +201,90 @@ class AgentAssignmentCoreService:
 
     @staticmethod
     async def synthetic_checks_reaching(db: AsyncSession, agent: Agent) -> set[UUID]:
-        """The synthetic checks `agent` is placed to run, as it stands now.
+        """The synthetic checks `agent` is placed to run, as it stands now:
+        the checks read as committed, not as the session last loaded them.
 
         Its own manual ones, and every replicate or distribute one whose selector
         it matches (a distribute check's turn moves within its pool, so the whole
         pool is reached). A synthetic check runs arbitrary code, so changing this
         set is an admin's, as changing the check itself is.
         """
-        candidates = await CheckCRUD.list_assignment_candidates(db, agent.id)
+        return AgentAssignmentCoreService.synthetic_checks_among(
+            agent, await AgentAssignmentCoreService.placement_candidates(db, agent)
+        )
+
+    @staticmethod
+    def _renames_or_retags(agent: Agent, update_data: Mapping[str, Any]) -> bool:
+        """Whether `update_data` gives the agent a name or tags other than the
+        ones it holds: what can move a synthetic check placed by selector."""
+        return any(
+            field in update_data and update_data[field] != getattr(agent, field)
+            for field in ("agent_name", "tags")
+        )
+
+    @staticmethod
+    async def apply_agent_change(
+        db: AsyncSession,
+        agent: Agent,
+        update_data: Mapping[str, Any],
+        *,
+        actor_is_admin: bool,
+    ) -> Agent:
+        """Set `update_data` on `agent`; the agent as changed.
+
+        A new name or new tags can put the agent in (or take it out of) a
+        synthetic check's selector: that change of where code runs is an
+        admin's. A non-admin's is judged under the placement lock, then the
+        agent's row (the order an approval takes them), on the agent and the
+        checks as committed: a write placing a synthetic check by a selector
+        (whose owner's guard this does not take), and a change of the agent
+        itself, are waited for and seen. A name and tags sent as stored move
+        nothing and take neither.
+
+        Raises:
+            CheckBusyException: a request's wait for the lock ran out.
+            AuthorizationException: a non-admin's change moves a synthetic check.
+        """
+        judged = not actor_is_admin and AgentAssignmentCoreService._renames_or_retags(
+            agent, update_data
+        )
+        if judged:
+            if not await CheckCRUD.hold_placement(db):
+                raise CheckBusyException()
+            await AgentCRUD.lock(db, agent.id)
+            stored = await AgentCRUD.get_by_id_with_checks(db, agent.id)
+            if stored is None:
+                raise AgentNotFoundException(str(agent.id))
+            agent = stored
+            judged = AgentAssignmentCoreService._renames_or_retags(agent, update_data)
+        # The checks are read once, as committed, before the agent changes
+        # (the read reloads what it touches), and judged before and after.
+        candidates = (
+            await AgentAssignmentCoreService.placement_candidates(db, agent)
+            if judged
+            else []
+        )
+        before = AgentAssignmentCoreService.synthetic_checks_among(agent, candidates)
+        for field, value in update_data.items():
+            setattr(agent, field, value)
+        if judged and before != AgentAssignmentCoreService.synthetic_checks_among(
+            agent, candidates
+        ):
+            require_admin_actor(actor_is_admin=actor_is_admin)
+        return agent
+
+    @staticmethod
+    async def placement_candidates(db: AsyncSession, agent: Agent) -> list[Check]:
+        """The checks that could run on `agent`, each read as committed now
+        (reloaded over what the session holds, the agents they load with too):
+        read it before changing the agent, whose unwritten changes the reload
+        would drop."""
+        return await CheckCRUD.list_assignment_candidates(db, agent.id, as_stored=True)
+
+    @staticmethod
+    def synthetic_checks_among(agent: Agent, candidates: Sequence[Check]) -> set[UUID]:
+        """Of `candidates` (`placement_candidates`), the synthetic checks
+        `agent`, as it stands in the session, is placed to run."""
         return {
             check.id
             for check in candidates

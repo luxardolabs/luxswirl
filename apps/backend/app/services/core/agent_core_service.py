@@ -549,27 +549,11 @@ class AgentCoreService:
                 raise DuplicateResourceException(
                     f"Agent with name '{new_name}' already exists"
                 )
-        # A new name or new tags can put the agent in (or take it out of) a
-        # synthetic check's selector: that change of where code runs is an admin's.
-        placement_changes = not actor_is_admin and bool(
-            {"agent_name", "tags"} & update_data.keys()
+        # A new name or new tags can move a synthetic check placed by
+        # selector: judged and applied under the placement lock.
+        agent = await AgentAssignmentCoreService.apply_agent_change(
+            db, agent, update_data, actor_is_admin=actor_is_admin
         )
-        # Judged under the placement lock: a write placing a synthetic check by
-        # a selector the new name or tags match (its owner is another agent,
-        # whose synthetic guard this does not take) is waited for and seen.
-        if placement_changes and not await CheckCRUD.hold_placement(db):
-            raise CheckBusyException()
-        before = (
-            await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent)
-            if placement_changes
-            else set()
-        )
-        for field, value in update_data.items():
-            setattr(agent, field, value)
-        if placement_changes and before != (
-            await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent)
-        ):
-            require_admin_actor(actor_is_admin=actor_is_admin)
 
         agent.updated_at = utc_now()
 
