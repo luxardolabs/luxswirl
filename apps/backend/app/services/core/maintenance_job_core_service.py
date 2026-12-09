@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.credential_mask import mask_credentials
 from app.core.exceptions import (
     AuthorizationException,
+    DatabaseException,
     DuplicateResourceException,
     MaintenanceJobQueuedException,
     MaintenanceJobStartedException,
@@ -140,7 +141,18 @@ class MaintenanceJobCoreService:
                 existing.id,
             )
         if actor_is_admin is not None:
-            queued = await MaintenanceJobCRUD.get_params(db, existing.id) or {}
+            try:
+                queued = await MaintenanceJobCRUD.get_params(db, existing.id) or {}
+            except DatabaseException as unreadable:
+                # The rights it was queued with sit in its params, which the
+                # configured key cannot read: refused, as a job with other
+                # rights is, rather than a 500.
+                raise DuplicateResourceException(
+                    f"This is already queued (job {existing.id}), and that job "
+                    "cannot be read with the configured key; an admin can "
+                    "cancel it",
+                    details={"job_id": str(existing.id)},
+                ) from unreadable
             if queued.get(ACTOR_IS_ADMIN) is not actor_is_admin:
                 raise DuplicateResourceException(
                     "This is already queued by a request with other rights over "
@@ -193,9 +205,11 @@ class MaintenanceJobCoreService:
             raise AuthorizationException(
                 "Only the job's owner or an admin can cancel it"
             )
-        cancelled = await MaintenanceJobCRUD.cancel_queued(db, job_id, CANCELLED_ERROR)
-        if cancelled is None:
+        if not await MaintenanceJobCRUD.cancel_queued(db, job_id, CANCELLED_ERROR):
             raise MaintenanceJobStartedException(job_id)
+        cancelled = await MaintenanceJobCRUD.get_by_id(db, job_id)
+        if cancelled is None:
+            raise NotFoundException(f"Maintenance job {job_id} not found")
         logger.info(
             "Maintenance job cancelled",
             extra={

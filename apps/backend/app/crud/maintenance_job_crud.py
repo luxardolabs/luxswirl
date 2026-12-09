@@ -17,11 +17,16 @@ from app.models.maintenance_job_model import MaintenanceJob
 class MaintenanceJobCRUD:
     @staticmethod
     async def get_by_id(db: AsyncSession, job_id: UUID) -> MaintenanceJob | None:
-        """The job without its params, so its status reads under any key."""
+        """The job without its params, so its status reads under any key.
+
+        Read as stored (`populate_existing`), never from this session's earlier
+        copy: a cancel reads the job, changes it, then reads it again to answer.
+        """
         result = await db.execute(
             select(MaintenanceJob)
             .options(defer(MaintenanceJob.params))
             .where(MaintenanceJob.id == job_id)
+            .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()
 
@@ -123,18 +128,20 @@ class MaintenanceJobCRUD:
         )
 
     @staticmethod
-    async def cancel_queued(
-        db: AsyncSession, job_id: UUID, error: str
-    ) -> MaintenanceJob | None:
-        """Fail the job with `error` if it is still queued: the row, else None.
+    async def cancel_queued(db: AsyncSession, job_id: UUID, error: str) -> bool:
+        """Fail the job with `error` if it is still queued; whether it was.
 
         One conditional UPDATE (`WHERE status = 'queued'`). A claim holding the
         row (`claim_next`'s FOR UPDATE) makes it wait, and once the claim commits
         the row reads running and is left alone; a cancel holding the row makes
         the claim skip it, and once the cancel commits it is never queued again.
         So the cancel and the claim never both win.
+
+        Only the id is returned: the row's params are never read, so a job
+        whose params the configured key cannot decrypt (the one that stops the
+        queue) is cancelled all the same.
         """
-        return await db.scalar(
+        cancelled = await db.scalar(
             update(MaintenanceJob)
             .where(
                 MaintenanceJob.id == job_id,
@@ -145,9 +152,9 @@ class MaintenanceJobCRUD:
                 error=error,
                 completed_at=utc_now(),
             )
-            .returning(MaintenanceJob)
-            .execution_options(populate_existing=True)
+            .returning(MaintenanceJob.id)
         )
+        return cancelled is not None
 
     @staticmethod
     async def mark_done(db: AsyncSession, job_id: UUID) -> None:
