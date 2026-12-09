@@ -614,7 +614,7 @@ volumes:
 ```
 
 - Always mount read-only
-- Consider rootless Docker
+- Consider rootless Docker; the shipped `compose.yml` then needs the override in installation.md, "Rootless Docker and Podman"
 - Audit container access
 
 ### 7. Keep the Registration Key out of the Image

@@ -362,6 +362,18 @@ networks:
 - TimescaleDB and the server use `expose:` (internal-only); only nginx publishes a host port. The agent talks to the server over the internal Docker network.
 - Reverse proxy (next step) handles public HTTPS.
 
+**Rootless Docker and Podman.** `compose.yml` gives each long-running service (`timescaledb`, `luxswirl_server`, `luxswirl_agent`, `luxswirl_agent_standalone`, `nginx`, `chronocollector`) `oom_score_adj: -500`, so under memory pressure the kernel kills a test or build container before the stack. Lowering a process's OOM score below its parent's needs `CAP_SYS_RESOURCE` in the host's namespace: a container without it is refused the same write (`echo -500 > /proc/self/oom_score_adj` gives `Permission denied`). Rootful Docker sets the value itself. A rootless Docker or Podman daemon runs without that capability, so it can refuse to start those containers or leave the value unset. On a rootless runtime, put a `compose.override.yml` beside `compose.yml` that sets the value back to the default:
+
+```yaml
+services:
+  timescaledb: { oom_score_adj: 0 }
+  luxswirl_server: { oom_score_adj: 0 }
+  luxswirl_agent: { oom_score_adj: 0 }
+  nginx: { oom_score_adj: 0 }
+```
+
+Add the other services the same way if you run them. The stack then runs without the OOM ranking: give the host enough memory that nothing else on it competes with the database.
+
 ### Step 5: Start Services
 
 Bring up the server first, then add the agent once you have a registration key (the agent service refuses to start without `LUXSWIRL_AUTH_KEY`):
