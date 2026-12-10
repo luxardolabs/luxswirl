@@ -111,7 +111,9 @@ async def test_a_job_the_worker_failed_with_the_cancel_text_is_still_started(
 
     assert await process_next_job() is True
     async with worker_db() as s:
-        stored = await s.scalar(select(MaintenanceJob).where(MaintenanceJob.id == job_id))
+        stored = await s.scalar(
+            select(MaintenanceJob).where(MaintenanceJob.id == job_id)
+        )
         assert stored is not None
         assert (stored.status, stored.error) == ("failed", CANCELLED_ERROR)
         assert stored.started_at is not None
@@ -229,7 +231,9 @@ async def test_a_cancel_racing_the_prune_is_not_found(
     original = MaintenanceJobCRUD.cancel_queued
 
     async def pruned_first(session: AsyncSession, jid: UUID, error: str) -> bool:
-        await MaintenanceJobCRUD.delete_old_terminal(session, utc_now().replace(year=3000))
+        await MaintenanceJobCRUD.delete_old_terminal(
+            session, utc_now().replace(year=3000)
+        )
         return await original(session, jid, error)
 
     monkeypatch.setattr(MaintenanceJobCRUD, "cancel_queued", staticmethod(pruned_first))
