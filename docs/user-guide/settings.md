@@ -197,7 +197,6 @@ Configure the `/metrics` endpoint for Prometheus scraping.
 
 - **Metrics Endpoint** — enable/disable `/metrics` (`metrics.enabled`, default **enabled**)
 - **Require Authentication** — require a Bearer token (`metrics.auth_required`, default **off / public**)
-- **Agent Timeout** — seconds before an agent is marked down in metrics (`metrics.agent_timeout_seconds`, default **300**, range 30–3600)
 - **Bearer Token** — the token a scraper sends when authentication is required (`metrics.bearer_token`, empty by default). It is the only credential `/metrics` accepts; with authentication on and no token set, every scrape is refused.
 
 ### Enabling/Disabling the Metrics Endpoint
@@ -219,14 +218,9 @@ Configure the `/metrics` endpoint for Prometheus scraping.
 
 Generating a new token invalidates the previous one — update all scrapers.
 
-### Updating Agent Timeout
+### When an agent counts as up
 
-**Default:** 300 seconds. **Range:** 30–3600 seconds.
-
-1. Enter the new timeout (seconds)
-1. Click **Update**
-
-This drives the `luxswirl_agent_up` metric (0 if no report within the timeout, 1 otherwise).
+`luxswirl_agent_up` is 1 while the agent's last heartbeat is within three of its heartbeat intervals plus a minute, 0 after: the rule the agents page's online dot and stale highlight, the silence alerts and the admin API's `is_online` use. There is no separate timeout to set.
 
 ### Prometheus Scrape Configuration
 
@@ -402,7 +396,6 @@ These rules hold every password set by any path: the first admin at `/setup` (wh
 - **Default Page Size** (`general.default_page_size`, int) — one of 10, 25, 50, 100, 200. Default **50**.
 - **Dashboard Auto-Refresh Interval (seconds)** (`general.dashboard_refresh_interval`, int) — Default **10**, range 5–300.
 - **Default Chart Time Range** (`general.default_chart_time_range`, enum) — 1h/4h/8h/12h/24h/3d/7d. Default **4h**.
-- **Agent Stale Threshold (seconds)** (`general.agent_stale_threshold_seconds`, int) — Default **300**, range 60–3600.
 
 ### Metrics Settings
 
@@ -411,7 +404,6 @@ These rules hold every password set by any path: the first admin at `/setup` (wh
 - **Enable Metrics Endpoint** (`metrics.enabled`, bool) — Default **true**.
 - **Require Authentication** (`metrics.auth_required`, bool) — Default **false**.
 - **Bearer Token** (`metrics.bearer_token`, string) — empty by default. It is generated (**Generate New Token**), never typed in; a reset clears it.
-- **Agent Timeout (seconds)** (`metrics.agent_timeout_seconds`, int) — Default **300**, range 30–3600.
 
 ______________________________________________________________________
 

@@ -136,7 +136,7 @@ async def _seed(session_maker) -> dict[str, Any]:
             "key_id": str(key.id),
             "status_page_id": str(status_page.id),
             "slug": status_page.slug,
-            "key": "metrics.agent_timeout_seconds",
+            "key": "check.default_interval",
             "item_index": "0",
             "session_id": str(uuid4()),
         }

@@ -190,7 +190,6 @@ class MetricsCardUrls:
 
     toggle_enabled: str
     toggle_auth: str
-    update_timeout: str
     generate_token: str
 
 

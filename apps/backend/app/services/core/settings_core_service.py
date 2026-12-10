@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.config import settings
-from app.core.default_settings import DEFAULT_SETTINGS
+from app.core.default_settings import DEFAULT_SETTINGS, RETIRED_SETTING_KEYS
 from app.core.display_settings import update_display_settings
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.rate_limit import current_rate_limits, update_rate_limits
@@ -180,6 +180,19 @@ def _fits_type(value: SettingScalar, value_type: SettingValueType) -> bool:
     return False
 
 
+def _in_force(setting: Setting) -> bool:
+    """Whether `setting` is one the server still reads (not retired)."""
+    return setting.key not in RETIRED_SETTING_KEYS
+
+
+async def _current(db: AsyncSession, key: str) -> Setting | None:
+    """The stored setting `key`, or None when there is none or it is retired:
+    a retired key's row stays in the table, read by nothing."""
+    if key in RETIRED_SETTING_KEYS:
+        return None
+    return await SettingCRUD.get_by_key(db, key)
+
+
 def _response(setting: Setting) -> SettingResponse:
     """The setting as it is read, marked not applied when the server ignores
     its stored value.
@@ -238,7 +251,7 @@ class SettingsCoreService:
             is an `int` to mypy. Typing this `Any` instead blinded every caller — it hid
             `timedelta(days=<a dict>)` and `compare_digest(<a list>)` shaped bugs.
         """
-        setting = await SettingCRUD.get_by_key(db, key)
+        setting = await _current(db, key)
 
         if not setting:
             logger.debug(
@@ -265,7 +278,7 @@ class SettingsCoreService:
         Returns:
             The setting, or None if not found
         """
-        setting = await SettingCRUD.get_by_key(db, key)
+        setting = await _current(db, key)
         return None if setting is None else _response(setting)
 
     @staticmethod
@@ -278,7 +291,7 @@ class SettingsCoreService:
             if category is None
             else await SettingCRUD.list_by_category(db, category)
         )
-        return [_response(setting) for setting in rows]
+        return [_response(setting) for setting in rows if _in_force(setting)]
 
     @staticmethod
     async def get_settings_by_category(
@@ -298,6 +311,7 @@ class SettingsCoreService:
         return [
             _response(setting)
             for setting in await SettingCRUD.list_by_category(db, category)
+            if _in_force(setting)
         ]
 
     @staticmethod
@@ -320,7 +334,7 @@ class SettingsCoreService:
         Raises:
             NotFoundException: If setting not found
         """
-        setting = await SettingCRUD.get_by_key(db, key)
+        setting = await _current(db, key)
 
         if not setting:
             raise NotFoundException(f"Setting with key '{key}' not found")
@@ -350,7 +364,7 @@ class SettingsCoreService:
             NotFoundException: No setting has the key.
             ValidationException: The value does not fit the setting.
         """
-        setting = await SettingCRUD.get_by_key(db, key)
+        setting = await _current(db, key)
         if not setting:
             raise NotFoundException(f"Setting with key '{key}' not found")
         if key in GENERATED_KEYS:
@@ -410,7 +424,7 @@ class SettingsCoreService:
         Raises:
             NotFoundException: If setting not found
         """
-        setting = await SettingCRUD.get_by_key(db, key)
+        setting = await _current(db, key)
 
         if not setting:
             raise NotFoundException(f"Setting with key '{key}' not found")
@@ -672,7 +686,7 @@ class SettingsCoreService:
         environment's in effect.
         """
         for key, limit in _RATE_LIMIT_KEYS.items():
-            setting = await SettingCRUD.get_by_key(db, key)
+            setting = await _current(db, key)
             if setting is None:
                 continue
             configured: str = getattr(settings.security, f"{limit}_rate_limit")
@@ -753,9 +767,6 @@ class SettingsCoreService:
             "default_chart_time_range": await SettingsCoreService.get_setting(
                 db, "general.default_chart_time_range", "4h"
             ),
-            "agent_stale_threshold_seconds": await SettingsCoreService.get_setting(
-                db, "general.agent_stale_threshold_seconds", 300
-            ),
         }
 
     @staticmethod
@@ -775,9 +786,6 @@ class SettingsCoreService:
             ),
             "bearer_token": await SettingsCoreService.get_setting(
                 db, "metrics.bearer_token", ""
-            ),
-            "agent_timeout_seconds": await SettingsCoreService.get_setting(
-                db, "metrics.agent_timeout_seconds", 300
             ),
         }
 

@@ -19,11 +19,10 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, generate_latest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.liveness import agent_live
+from app.core.liveness import agent_live, seen_live
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_result_crud import CheckResultCRUD
-from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
 # Server start time (set when this module is imported during lifespan startup).
@@ -457,21 +456,15 @@ class MetricsCollectorCoreService:
         Args:
             db: Database session
         """
-
-        # Get configurable timeout threshold (default 300 seconds = 5 minutes)
-        timeout_seconds = await SettingsCoreService.get_setting(
-            db, "metrics.agent_timeout_seconds", 300
-        )
-
         # Quick query - only get what we need
         agents = await AgentCRUD.get_liveness_rows(db)
 
-        # Update agent_up metric for each agent based on current time
+        # Up by the one liveness rule every page reads: last seen within its
+        # silence threshold for its own heartbeat interval.
+        now = utc_now()
         labels: set[str] = set()
-        for agent_id, agent_name, last_seen in agents:
-            # Online when last_seen is within the configured threshold
-            elapsed = (utc_now() - last_seen).total_seconds()
-            is_up = elapsed < timeout_seconds
+        for agent_id, agent_name, last_seen, interval in agents:
+            is_up = seen_live(last_seen, interval, now)
             label = agent_label(agent_name, agent_id)
             labels.add(label)
             agent_up.labels(agent=label).set(1 if is_up else 0)

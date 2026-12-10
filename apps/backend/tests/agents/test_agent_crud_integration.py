@@ -212,20 +212,25 @@ class TestListFilteredPaginated:
 
 
 class TestGetLivenessRows:
-    async def test_returns_id_name_and_lastseen(self, db: AsyncSession):
+    async def test_returns_id_name_lastseen_and_interval(self, db: AsyncSession):
         now = utc_now()
-        one = make_agent(agent_name="a-one", last_seen=now)
-        two = make_agent(agent_name="a-two", last_seen=now - timedelta(hours=1))
+        one = make_agent(agent_name="a-one", last_seen=now, heartbeat_interval=30)
+        two = make_agent(
+            agent_name="a-two",
+            last_seen=now - timedelta(hours=1),
+            heartbeat_interval=None,
+        )
         db.add_all([one, two])
         await db.flush()
 
         rows = {
-            agent_id: (name, ts)
-            for agent_id, name, ts in await AgentCRUD.get_liveness_rows(db)
+            agent_id: (name, ts, interval)
+            for agent_id, name, ts, interval in await AgentCRUD.get_liveness_rows(db)
         }
 
-        assert rows[one.id] == ("a-one", now)
+        assert rows[one.id] == ("a-one", now, 30)
         assert rows[two.id][0] == "a-two"
+        assert rows[two.id][2] is None
 
     async def test_an_unnamed_agent_is_still_returned_with_its_id(
         self, db: AsyncSession
@@ -236,7 +241,7 @@ class TestGetLivenessRows:
 
         rows = {
             agent_id: name
-            for agent_id, name, _ in await AgentCRUD.get_liveness_rows(db)
+            for agent_id, name, _, _ in await AgentCRUD.get_liveness_rows(db)
         }
 
         assert rows[unnamed.id] is None

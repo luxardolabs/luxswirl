@@ -517,16 +517,6 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "description": "Default time range for performance charts",
         "validation": {"enum": ["1h", "4h", "8h", "12h", "24h", "3d", "7d"]},
     },
-    {
-        "key": "general.agent_stale_threshold_seconds",
-        "category": "general",
-        "subcategory": None,
-        "value": 300,
-        "type": "int",
-        "display_name": "Agent Stale Threshold (seconds)",
-        "description": "Highlight agents in yellow if not seen for this many seconds",
-        "validation": {"min": 60, "max": 3600},
-    },
     # ------------------------------------------------------------------
     # metrics  (source: settings_core_service.ensure_metrics_defaults)
     # ------------------------------------------------------------------
@@ -560,14 +550,17 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "description": "Bearer token for Prometheus scraping (required when authentication is on)",
         "validation": None,
     },
-    {
-        "key": "metrics.agent_timeout_seconds",
-        "category": "metrics",
-        "subcategory": None,
-        "value": 300,
-        "type": "int",
-        "display_name": "Agent Timeout (seconds)",
-        "description": "Seconds without heartbeat before agent is marked as down in luxswirl_agent_up metric",
-        "validation": {"min": 30, "max": 3600},
-    },
 ]
+
+
+# Keys that were settings once and are no longer read. An install that stored
+# one keeps its row; no reader uses it, and it is neither listed, served nor
+# set (`SettingsCoreService`), so it cannot pass for a setting that governs
+# anything. Both read an agent's being online apart from the one liveness rule
+# (`app.core.liveness`), which every reader now uses.
+RETIRED_SETTING_KEYS = frozenset(
+    {
+        "general.agent_stale_threshold_seconds",
+        "metrics.agent_timeout_seconds",
+    }
+)

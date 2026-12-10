@@ -110,7 +110,7 @@
 {% if agent_data %}
 <div class="space-y-4">
     {% for item in agent_data %}
-        {{ agent_row(item, now_timestamp, agent_stale_threshold) }}
+        {{ agent_row(item, now_timestamp) }}
     {% endfor %}
 </div>
 {% else %}

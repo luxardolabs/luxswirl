@@ -15,7 +15,6 @@ from app.services.views.settings_view_service import SettingsViewService
 from app.shared.logger import get_logger
 from app.web.deps import AdminUserWeb
 from app.web.hx_responses import hx_empty_with_toast, hx_toast_trigger
-from app.web.render import settings_error_partial
 from app.web.templates import templates
 
 logger = get_logger("luxswirl.web.settings")
@@ -263,35 +262,6 @@ async def toggle_metrics_auth(
 ) -> HTMLResponse:
     """Toggle Prometheus metrics authentication on/off."""
     metrics_settings = await SettingsViewService.toggle_metrics_auth(db)
-    return templates.TemplateResponse(
-        request,
-        "partials/settings/metrics_card.html",
-        SettingsViewService.build_metrics_card_context(
-            request, current_user, metrics_settings
-        ),
-    )
-
-
-# route-smoke: requested by the route-table sweep (tests/route_smoke)
-@router.post(
-    "/settings/metrics/update-timeout",
-    response_class=HTMLResponse,
-    name="metrics_settings.update_timeout",
-)
-async def update_metrics_timeout(
-    request: Request,
-    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    current_user: AdminUserWeb,
-) -> Response:
-    """Update agent timeout threshold."""
-    form_data = await request.form()
-    timeout_str = str(form_data.get("timeout") or "")
-    try:
-        metrics_settings = await SettingsViewService.update_metrics_timeout(
-            db, timeout_str
-        )
-    except ValueError as e:
-        return settings_error_partial(request, current_user, value_error_message(e))
     return templates.TemplateResponse(
         request,
         "partials/settings/metrics_card.html",

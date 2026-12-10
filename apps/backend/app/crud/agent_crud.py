@@ -351,15 +351,19 @@ class AgentCRUD:
     @staticmethod
     async def get_liveness_rows(
         db: AsyncSession,
-    ) -> list[tuple[UUID, str | None, datetime]]:
-        """(id, agent_name, last_seen) for every agent not archived; the name may be unset."""
-        # unbounded-reads: one agent_up gauge per agent: the whole fleet, three narrow columns
+    ) -> list[tuple[UUID, str | None, datetime, int | None]]:
+        """(id, agent_name, last_seen, heartbeat_interval) for every agent not
+        archived; the name and the interval may be unset."""
+        # unbounded-reads: one agent_up gauge per agent: the whole fleet, four narrow columns
         result = await db.execute(
-            select(Agent.id, Agent.agent_name, Agent.last_seen).where(
-                Agent.approval_status != AgentApprovalStatus.ARCHIVED
-            )
+            select(
+                Agent.id, Agent.agent_name, Agent.last_seen, Agent.heartbeat_interval
+            ).where(Agent.approval_status != AgentApprovalStatus.ARCHIVED)
         )
-        return [(agent_id, name, last_seen) for agent_id, name, last_seen in result]
+        return [
+            (agent_id, name, last_seen, interval)
+            for agent_id, name, last_seen, interval in result
+        ]
 
     @staticmethod
     async def count_seen_since(db: AsyncSession, cutoff: datetime) -> int:

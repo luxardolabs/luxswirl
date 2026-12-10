@@ -57,7 +57,6 @@ def build_metrics_card_urls(request: Request) -> MetricsCardUrls:
     return MetricsCardUrls(
         toggle_enabled=u("metrics_settings.toggle_enabled"),
         toggle_auth=u("metrics_settings.toggle_auth"),
-        update_timeout=u("metrics_settings.update_timeout"),
         generate_token=u("metrics_settings.generate_token"),
     )
 
@@ -177,41 +176,6 @@ class SettingsViewService:
             ),
             f"Setting '{setting.display_name}' reset to default",
         )
-
-    @staticmethod
-    async def update_metrics_timeout(
-        db: AsyncSession,
-        timeout: str,
-    ) -> dict[str, Any]:
-        """
-        Validate and update the metrics agent timeout setting.
-
-        Args:
-            db: Database session
-            timeout: Timeout value as string from form
-
-        Returns:
-            The metrics settings after the update.
-
-        Raises:
-            ValueError: If the value is missing, not a number, or outside
-                30-3600 seconds; the message is the form error to show.
-        """
-        if not timeout:
-            raise ValueError("Timeout value required")
-
-        try:
-            timeout_int = int(timeout)
-        except ValueError:
-            raise ValueError("Invalid timeout value") from None
-
-        if timeout_int < 30 or timeout_int > 3600:
-            raise ValueError("Timeout must be between 30 and 3600 seconds")
-
-        await SettingsCoreService.update_setting(
-            db, "metrics.agent_timeout_seconds", timeout_int
-        )
-        return await SettingsCoreService.get_metrics_settings(db)
 
     # ------------------------------------------------------------------
     # Page-context builders.

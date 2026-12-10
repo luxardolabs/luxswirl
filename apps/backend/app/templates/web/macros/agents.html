@@ -1,8 +1,9 @@
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/buttons.html' import btn_refresh, btn_edit_text, text_btn, link_btn, confirm_action_btn %}
-{% macro agent_row(item, now_timestamp, agent_stale_threshold=300) %}
-{% set seconds_since_last_seen = (now_timestamp - item.agent.last_seen.timestamp()) if item.agent.last_seen else 999999 %}
-{% set is_stale = seconds_since_last_seen > agent_stale_threshold %}
+{% macro agent_row(item, now_timestamp) %}
+{# Stale: offline by the one liveness rule (`is_online`, app.core.liveness),
+   so a card is never online and stale at once. #}
+{% set is_stale = not item.agent.is_online %}
 <div class="card p-6 {% if is_stale %}border-yellow-500/30 bg-yellow-500/5{% endif %}">
     <!-- Header -->
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-6">

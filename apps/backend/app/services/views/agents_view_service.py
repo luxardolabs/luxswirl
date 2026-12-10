@@ -562,9 +562,6 @@ class AgentsViewService:
             per_page = await SettingsCoreService.get_setting(
                 db, "general.default_page_size", 50
             )
-        agent_stale_threshold = await SettingsCoreService.get_setting(
-            db, "general.agent_stale_threshold_seconds", 300
-        )
         offset = (page - 1) * per_page
 
         pending_agents = await AgentCoreService.get_pending_agents(db)
@@ -610,7 +607,6 @@ class AgentsViewService:
             "default_heartbeat": settings.server.default_heartbeat_interval,
             "default_check_sync": settings.server.default_check_sync_interval,
             "now_timestamp": utc_now().timestamp(),
-            "agent_stale_threshold": agent_stale_threshold,
         }
 
     @staticmethod
