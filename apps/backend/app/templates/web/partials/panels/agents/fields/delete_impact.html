@@ -1,7 +1,29 @@
-{# What deleting the agent removes. Vars: check_count, result_count. #}
+{% from 'macros/buttons.html' import confirm_action_btn, btn_delete_text %}
+{# What deleting the agent removes. Vars: agent_id, check_count, result_count,
+   live, last_seen, reject_url.
+   An agent still running (`live`: last seen within its silence threshold)
+   registers again as pending once deleted: the warning says so, and fills the
+   form's button slots (actions.html) out of band with Reject (`reject_url`,
+   only where Reject applies) and "Delete anyway". #}
+{%- set ICO_X %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
+{% if live %}
+<p class="text-sm text-amber-300 mb-2">
+    This agent is still running (last seen {{ last_seen | timeago('long') }}).
+    Deleting it removes its row and checks, but the agent will register again as pending.
+    {% if reject_url %}
+    To keep it out, Reject it instead, or stop its container first.
+    {% else %}
+    To keep it out, stop its container first, or Reject it once it registers again.
+    {% endif %}
+</p>
+{% endif %}
 <p class="text-sm text-red-300">
     This deletes the agent,
     <strong>{{ check_count or 0 }} check{{ 's' if (check_count or 0) != 1 }}</strong>
     and <strong>{{ "{:,}".format(result_count) }} stored result{{ 's' if result_count != 1 }}</strong>.
     It cannot be undone.
 </p>
+{% if live %}
+<span id="agent-delete-reject-{{ agent_id }}" hx-swap-oob="true">{% if reject_url %}{{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red', hx_post=reject_url, after='reload', title='Reject agent: it stays out') }}{% endif %}</span>
+<span id="agent-delete-submit-{{ agent_id }}" hx-swap-oob="true">{{ btn_delete_text(label='Delete anyway', size='sm') }}</span>
+{% endif %}

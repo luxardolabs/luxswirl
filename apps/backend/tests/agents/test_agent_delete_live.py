@@ -1,0 +1,161 @@
+"""Deleting an agent that is still running: it registers again as pending.
+
+The server answers a deleted agent's heartbeat that it has no such agent, and
+the agent registers again. So the delete confirmation of an agent last seen
+within its silence threshold (`app.core.liveness`) says so, and offers Reject
+(only where Reject applies: a pending agent) beside "Delete anyway". A silent
+agent's confirmation is unchanged.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from uuid import UUID
+
+import pytest
+import pytest_asyncio
+from app.core.config import settings
+from app.core.datetime_utils import utc_now
+from app.main import app
+from app.models.maintenance_job_model import MaintenanceJob
+from app.services.core.auth_core_service import AuthCoreService
+from fixtures.factories import make_agent, make_user
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+pytestmark = pytest.mark.integration
+
+LIVE_WARNING = "This agent is still running"
+
+
+@pytest_asyncio.fixture
+async def client(db: AsyncSession) -> AsyncIterator[AsyncClient]:
+    admin = make_user(role="admin")
+    db.add(admin)
+    await db.flush()
+    _, token = await AuthCoreService().create_session(db, admin.id)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="https://test"
+    ) as c:
+        c.cookies.set(settings.security.session_cookie_name, token)
+        yield c
+
+
+async def _jobs(db: AsyncSession, agent_id: UUID) -> list[MaintenanceJob]:
+    result = await db.execute(
+        select(MaintenanceJob).where(MaintenanceJob.target_id == agent_id)
+    )
+    return list(result.scalars().all())
+
+
+async def test_a_live_pending_agents_confirmation_warns_and_offers_reject(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(agent_name="edge-07", approval_status="pending")
+    db.add(agent)
+    await db.flush()
+
+    resp = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    assert resp.status_code == 200, resp.text
+    assert LIVE_WARNING in resp.text
+    assert "last seen" in resp.text
+    assert "will register again as pending" in resp.text
+    assert (
+        "To keep it out, Reject it instead, or stop its container first." in resp.text
+    )
+    assert f"/agents/{agent.id}/reject-web" in resp.text
+    assert "Delete anyway" in resp.text
+
+
+async def test_a_live_active_agents_confirmation_warns_without_a_reject_it_refuses(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Reject takes only a pending agent, so an active one is not offered it:
+    the warning says to stop its container, or reject it once it is back."""
+    agent = make_agent(agent_name="edge-07")
+    db.add(agent)
+    await db.flush()
+
+    resp = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    assert resp.status_code == 200, resp.text
+    assert LIVE_WARNING in resp.text
+    assert "will register again as pending" in resp.text
+    assert f"/agents/{agent.id}/reject-web" not in resp.text
+    assert "Delete anyway" in resp.text
+
+
+@pytest.mark.parametrize("approval_status", ["pending", "active"])
+async def test_a_silent_agents_confirmation_is_unchanged(
+    client: AsyncClient, db: AsyncSession, approval_status: str
+) -> None:
+    agent = make_agent(
+        agent_name="edge-07",
+        approval_status=approval_status,
+        last_seen=utc_now() - timedelta(hours=1),
+        heartbeat_interval=60,
+    )
+    db.add(agent)
+    await db.flush()
+
+    resp = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    assert resp.status_code == 200, resp.text
+    assert "It cannot be undone." in resp.text
+    assert LIVE_WARNING not in resp.text
+    assert "reject-web" not in resp.text
+    assert "Delete anyway" not in resp.text
+
+
+async def test_the_panel_holds_the_slots_the_warning_fills(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(agent_name="edge-07", approval_status="pending")
+    db.add(agent)
+    await db.flush()
+
+    panel = await client.get(f"/agents/{agent.id}/edit-form")
+    dialog = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    for slot in (f"agent-delete-reject-{agent.id}", f"agent-delete-submit-{agent.id}"):
+        assert f'id="{slot}"' in panel.text
+        assert f'id="{slot}"' in dialog.text
+    assert dialog.text.count('hx-swap-oob="true"') == 2
+
+
+async def test_reject_from_the_live_warning_rejects_the_agent(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(agent_name="edge-07", approval_status="pending")
+    db.add(agent)
+    await db.flush()
+    dialog = await client.get(f"/agents/{agent.id}/delete-impact")
+    reject_url = f"/agents/{agent.id}/reject-web"
+    assert reject_url in dialog.text
+
+    resp = await client.post(reject_url)
+
+    assert resp.status_code == 200, resp.text
+    await db.refresh(agent)
+    assert agent.approval_status == "rejected"
+    assert await _jobs(db, agent.id) == []
+
+
+async def test_delete_anyway_still_queues_the_delete(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(agent_name="edge-07", approval_status="pending")
+    db.add(agent)
+    await db.flush()
+    dialog = await client.get(f"/agents/{agent.id}/delete-impact")
+    assert "Delete anyway" in dialog.text
+
+    resp = await client.request(
+        "DELETE", f"/agents/{agent.id}", data={"confirm_name": "edge-07"}
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert len(await _jobs(db, agent.id)) == 1

@@ -314,8 +314,9 @@ class AgentRegistration:
         new registration (`register_with_server` saves the new ones in their
         place, or holds them in memory when the disk refuses them); a
         registration that fails (a 429, the server unreachable) keeps them,
-        and the next marked 404 tries again. The heartbeat and the checks
-        fetch call this at each marked 404, so the retry needs no timer.
+        and is tried again at the first marked 404 once the backoff wait
+        below has passed. The heartbeat and the checks fetch call this at
+        each marked 404, so the retry needs no timer of its own.
 
         The first is answered at once. A repeat waits: a server that marked
         every 404 would otherwise make the agent register, meet the 404 and

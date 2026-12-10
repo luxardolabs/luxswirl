@@ -88,7 +88,11 @@
                     <div class="flex items-center justify-end gap-2">
                         {{ text_btn(ICO_X, 'Cancel', style='secondary', size='sm', type='button',
                             extra_attrs='@click="open = false"') }}
-                        {{ btn_delete_text(label='Delete agent', size='sm') }}
+                        {# Slots the confirmation of a live agent fills
+                           (delete_impact.html, out of band): Reject, and
+                           "Delete anyway" in place of "Delete agent". #}
+                        <span id="agent-delete-reject-{{ agent.id }}"></span>
+                        <span id="agent-delete-submit-{{ agent.id }}">{{ btn_delete_text(label='Delete agent', size='sm') }}</span>
                     </div>
                 </form>
             </div>

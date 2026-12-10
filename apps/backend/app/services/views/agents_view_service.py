@@ -21,7 +21,8 @@ from app.core.exceptions import (
     DuplicateResourceException,
     ValidationException,
 )
-from app.models.enum_model import MaintenanceJobKind, UserRole
+from app.core.liveness import seen_live
+from app.models.enum_model import AgentApprovalStatus, MaintenanceJobKind, UserRole
 from app.schemas.agent_schema import (
     AgentOption,
     AgentResponse,
@@ -295,13 +296,28 @@ class AgentsViewService:
     async def build_delete_impact_context(
         db: AsyncSession, request: Request, agent_id: UUID
     ) -> dict[str, Any]:
-        """What deleting the agent removes, for its delete confirmation."""
+        """What deleting the agent removes, for its delete confirmation.
+
+        An agent still running (last seen within its silence threshold,
+        `seen_live`) registers again as pending once deleted, so its
+        confirmation says so and offers Reject where Reject applies (a pending
+        agent), beside "Delete anyway".
+        """
         agent = await AgentCoreService.get_agent(db, agent_id)
+        live = seen_live(agent.last_seen, agent.heartbeat_interval, utc_now())
         return {
             "request": request,
+            "agent_id": agent_id,
             "check_count": agent.check_count,
             "result_count": await CheckResultCoreService.count_deleted_with_agent(
                 db, agent_id
+            ),
+            "live": live,
+            "last_seen": agent.last_seen,
+            "reject_url": (
+                build_agent_urls(request, agent_id).reject
+                if live and agent.approval_status == AgentApprovalStatus.PENDING
+                else None
             ),
         }
 

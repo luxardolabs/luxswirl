@@ -36,9 +36,26 @@ def silent_after(
     return timedelta(seconds=interval * missed_intervals + GRACE_SECONDS)
 
 
+def heartbeat_seconds(interval_seconds: int | None) -> int:
+    """An agent's heartbeat interval: its own, or the server default."""
+    return interval_seconds or settings.server.default_heartbeat_interval
+
+
 def heartbeat_interval(agent: Agent) -> int:
     """The interval `agent` heartbeats at: its own, or the server default."""
-    return agent.heartbeat_interval or settings.server.default_heartbeat_interval
+    return heartbeat_seconds(agent.heartbeat_interval)
+
+
+def seen_live(
+    last_seen: datetime | None, interval_seconds: int | None, now: datetime
+) -> bool:
+    """Whether an agent last seen at `last_seen`, heartbeating every
+    `interval_seconds`, is still running by `now`: its newest heartbeat is
+    within its silence threshold (`silent_after`), the rule `agent_offline`
+    applies. An agent never seen is not."""
+    if last_seen is None:
+        return False
+    return now <= last_seen + silent_after(heartbeat_seconds(interval_seconds))
 
 
 def offline_at(
