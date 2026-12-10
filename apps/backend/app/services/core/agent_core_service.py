@@ -127,6 +127,7 @@ class AgentCoreService:
             clock_ahead_seconds=agent.clock_ahead_seconds,
             clock_ahead_at=agent.clock_ahead_at,
             future_refused_count=agent.future_refused_count,
+            future_refused_since=agent.future_refused_since,
             last_future_refusal_at=agent.last_future_refusal_at,
             status_reason=agent.status_reason,
             api_key_last_used=agent.api_key_last_used,

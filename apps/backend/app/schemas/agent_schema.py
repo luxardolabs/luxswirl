@@ -232,9 +232,11 @@ class AgentInDB(AgentBase, TimestampSchema):
     # app/core/clock_lead.py) last changed, and when; both null while OK.
     clock_ahead_seconds: int | None = None
     clock_ahead_at: datetime | None = None
-    # Results refused as stamped more than 5 minutes ahead of the server, and
-    # when the last was: lost whatever the clock says now.
+    # Results refused as stamped more than 5 minutes ahead of the server, each
+    # once, in the episode since `future_refused_since` (a refusal more than a
+    # day after the last starts a new one), and when the last was.
     future_refused_count: int = 0
+    future_refused_since: datetime | None = None
     last_future_refusal_at: datetime | None = None
     status_reason: str | None = None
     api_key_last_used: datetime | None = None

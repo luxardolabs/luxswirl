@@ -4602,6 +4602,18 @@
             "title": "Future Refused Count",
             "type": "integer"
           },
+          "future_refused_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Future Refused Since"
+          },
           "has_api_key": {
             "default": false,
             "title": "Has Api Key",

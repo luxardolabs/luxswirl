@@ -11,7 +11,9 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.main import app
 from app.models.agent_metric_model import AgentMetric
+from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.check_result_core_service import CheckResultCoreService
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -237,6 +239,7 @@ async def test_results_lost_to_a_fast_stamp_show_as_a_red_badge_for_a_day(
                 agent_name="lost-recently",
                 future_refused_count=3,
                 last_future_refusal_at=utc_now() - timedelta(hours=2),
+                future_refused_since=utc_now() - timedelta(hours=6),
             ),
             make_agent(
                 agent_name="lost-long-ago",
@@ -258,6 +261,79 @@ async def test_results_lost_to_a_fast_stamp_show_as_a_red_badge_for_a_day(
     assert "bg-red-600/20" in badge[badge.rindex("<span") :]
     tooltip = badge[badge.rindex("<span title=") :]
     assert "more than 5 minutes ahead" in tooltip
+    shown = resp.text[resp.text.index("3 results lost (stamped ahead)") :]
+    assert (
+        shown.split("<", 1)[0]
+        .strip()
+        .startswith("3 results lost (stamped ahead) since ")
+    )
+
+
+async def test_one_loss_today_after_a_quiet_spell_reads_as_one(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """10,000 lost 90 days ago, one today: the badge reads the day's one
+    loss, since today, not the lifetime total."""
+    agent = make_agent(
+        agent_name="edge-lost",
+        approval_status="active",
+        last_seen=utc_now(),
+        future_refused_count=10_000,
+        last_future_refusal_at=utc_now() - timedelta(days=90),
+        future_refused_since=utc_now() - timedelta(days=91),
+    )
+    db.add(agent)
+    await db.flush()
+    check = make_check(agent_id=agent.id, interval_seconds=60)
+    db.add(check)
+    await db.flush()
+    await CheckResultCoreService.process_agent_report(
+        db,
+        AgentReportRequest(
+            agent_id=agent.id,
+            timestamp=utc_now(),
+            checks=[
+                CheckResultCreate(
+                    timestamp=utc_now() + timedelta(minutes=10),
+                    success=True,
+                    latency_ms=5.0,
+                    check_id=str(check.id),
+                    display_name="probe",
+                    check_type="ping",
+                    target="192.0.2.10",
+                )
+            ],
+        ),
+        verified_key_hash=None,
+    )
+
+    resp = await client.get("/agents")
+
+    assert resp.status_code == 200, resp.text[:500]
+    assert "1 results lost (stamped ahead) since" in resp.text
+    assert "10001 results lost" not in resp.text
+
+
+async def test_a_loss_long_past_shows_no_badge(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Control: 10,000 lost 90 days ago, none since: no badge."""
+    db.add(
+        make_agent(
+            agent_name="edge-lost-long-ago",
+            approval_status="active",
+            future_refused_count=10_000,
+            last_future_refusal_at=utc_now() - timedelta(days=90),
+            future_refused_since=utc_now() - timedelta(days=91),
+        )
+    )
+    await db.flush()
+
+    resp = await client.get("/agents")
+
+    assert resp.status_code == 200
+    assert "edge-lost-long-ago" in resp.text
+    assert "results lost (stamped ahead)" not in resp.text
 
 
 async def test_a_cards_version_executed_count_and_last_seen_sit_in_its_header(

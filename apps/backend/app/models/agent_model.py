@@ -211,6 +211,11 @@ class Agent(UUIDBaseModel):
         comment="Results refused as stamped more than 5 minutes ahead of the server",
     )
 
+    future_refused_since: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When the agent's current episode of refusals began",
+    )
+
     last_future_refusal_at: Mapped[datetime | None] = mapped_column(
         nullable=True,
         comment="When a result was last refused as stamped ahead",

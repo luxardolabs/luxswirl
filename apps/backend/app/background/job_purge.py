@@ -1,8 +1,9 @@
 """
 Job purge background task.
 
-Periodically removes expired jobs, and MCP tool calls and admin API calls past
-the audit retention, from the database.
+Periodically removes expired jobs, MCP tool calls and admin API calls past the
+audit retention, and the ids of results refused as stamped ahead past the
+lost-results window, from the database.
 """
 
 import asyncio
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db import worker_session
 from app.services.core.api_audit_core_service import ApiAuditCoreService
+from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.mcp_audit_core_service import MCPAuditCoreService
 from app.shared.logger import get_logger
@@ -24,8 +26,9 @@ _purge_task: asyncio.Task[None] | None = None
 
 
 async def purge_expired_once(db: AsyncSession) -> None:
-    """One purge pass on `db`: expired jobs, and MCP tool calls and admin API
-    calls past the audit retention. The caller owns the transaction."""
+    """One purge pass on `db`: expired jobs, MCP tool calls and admin API
+    calls past the audit retention, and the ids of results refused as stamped
+    ahead past the lost-results window. The caller owns the transaction."""
     deleted_count = await JobCoreService.purge_expired_jobs(db)
     if deleted_count > 0:
         logger.info(
@@ -43,6 +46,12 @@ async def purge_expired_once(db: AsyncSession) -> None:
         logger.info(
             "Purged admin API calls past retention",
             extra={"deleted_count": api_count},
+        )
+    refusal_count = await CheckResultCoreService.purge_expired_future_refusals(db)
+    if refusal_count > 0:
+        logger.info(
+            "Purged refused future result ids past the lost-results window",
+            extra={"deleted_count": refusal_count},
         )
 
 

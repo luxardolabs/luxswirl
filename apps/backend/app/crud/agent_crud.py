@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, selectinload
@@ -113,20 +113,42 @@ class AgentCRUD:
 
     @staticmethod
     async def add_future_refusals(
-        db: AsyncSession, agent_id: UUID, refused: int, refused_at: datetime
+        db: AsyncSession,
+        agent_id: UUID,
+        refused: int,
+        refused_at: datetime,
+        *,
+        new_episode_before: datetime,
     ) -> None:
         """Count `refused` results refused as stamped ahead at `refused_at`.
+
+        Per episode: when the agent's last refusal is older than
+        `new_episode_before` (or it has none), the count starts again at
+        `refused` and the episode at `refused_at`; otherwise it adds. Judged
+        in the statement, on the row as it stands, so concurrent reports add
+        up exactly.
 
         A plain update, never skipped: it waits for a heartbeat holding the
         row. The caller holds the row FOR KEY SHARE already (the report's
         admission), so it waits on the heartbeat alone, never behind an
         operator's FOR UPDATE queued after it (PostgreSQL lets a locker of
         the row past the tuple lock), and cannot deadlock with one."""
+        new_episode = or_(
+            Agent.last_future_refusal_at.is_(None),
+            Agent.last_future_refusal_at < new_episode_before,
+        )
         await db.execute(
             update(Agent)
             .where(Agent.id == agent_id)
             .values(
-                future_refused_count=Agent.future_refused_count + refused,
+                future_refused_count=case(
+                    (new_episode, refused),
+                    else_=Agent.future_refused_count + refused,
+                ),
+                future_refused_since=case(
+                    (new_episode, refused_at),
+                    else_=func.coalesce(Agent.future_refused_since, refused_at),
+                ),
                 last_future_refusal_at=refused_at,
             )
             .execution_options(synchronize_session=False)

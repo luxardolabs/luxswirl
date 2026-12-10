@@ -6,7 +6,7 @@ import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import ValidationError
 from sqlalchemy import Row
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_extensions import uuid7
 
 from app.core.clock_lead import (
+    FUTURE_REFUSAL_SHOWN_FOR,
     RESULT_CLOCK_TOLERANCE,
     clock_state,
     next_clock_state,
@@ -29,6 +30,7 @@ from app.crud.check_result_crud import (
     ResultCounts,
     UptimeCounts,
 )
+from app.crud.refused_future_result_crud import RefusedFutureResultCRUD
 from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import ClockState
@@ -57,6 +59,18 @@ class _ClockLead(NamedTuple):
     """A change to the agent row's clock lead: its seconds, None to clear."""
 
     seconds: int | None
+
+
+def _refusal_key(check_id: UUID, result_id: str | None, stamped_at: datetime) -> UUID:
+    """The id a refused result is counted once by: its own id as the agent
+    sent it, or, with none (or one that is no UUID), one derived from its
+    check and timestamp, the key its stored result would have."""
+    if result_id:
+        try:
+            return UUID(result_id)
+        except ValueError:
+            pass
+    return uuid5(NAMESPACE_URL, f"luxswirl:refused:{check_id}:{stamped_at.isoformat()}")
 
 
 def _in_utc(when: datetime) -> datetime:
@@ -185,10 +199,13 @@ class CheckResultCoreService:
         "clock N min fast: results may be lost"); `clock_ahead_seconds` and
         `clock_ahead_at` are written only when the state changes
         (`_clock_lead_change`), skipped on a busy row. Every result refused as
-        in the future is counted on its own (`future_refused_count`,
+        in the future is counted on its own, once by its id
+        (`refused_future_results`) and per episode (`future_refused_count`
+        since `future_refused_since`, restarting after a day with none, and
         `last_future_refusal_at`, shown as a red
-        "N results lost (stamped ahead)" for a day), in a plain write that is
-        never skipped, so a loss shows whatever the clock says now. A report
+        "N results lost (stamped ahead) since ..." for a day), in a plain
+        write that is never skipped, so a loss shows whatever the clock says
+        now. A report
         that writes either is judged again on the agent's row first, even
         with nothing to store.
 
@@ -224,8 +241,9 @@ class CheckResultCoreService:
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         if not agent:
             raise AgentNotFoundException(str(agent_id))
-        # How many results were refused as stamped in the future.
-        future_refused = 0
+        # The results refused as stamped in the future, each by the id it is
+        # counted once by.
+        future_refused: list[UUID] = []
 
         logger.info(
             "Processing report from agent",
@@ -314,7 +332,9 @@ class CheckResultCoreService:
                         },
                     )
                     results_failed += 1
-                    future_refused += 1
+                    future_refused.append(
+                        _refusal_key(check.id, check_data.result_id, check_timestamp)
+                    )
                     continue
 
                 # Process SSL cert info if present in metrics
@@ -477,8 +497,9 @@ class CheckResultCoreService:
         # The agent row is written last, so a report holds no write lock on
         # it through its inserts. The clock lead skips a row another
         # transaction holds, never waited for: the agent's next report writes
-        # it. The refusal count is never skipped (a lost result is counted
-        # once, by the report that lost it): it waits for a heartbeat holding
+        # it. The refusal count is never skipped: each refused result's id is
+        # kept first (a report sent again adds none, and counts nothing), and
+        # the count grows by the ids added; it waits for a heartbeat holding
         # the row, briefly, and as a locker of the row already (the admission
         # above) never behind an operator's FOR UPDATE queued meanwhile.
         if clock_lead is not None:
@@ -489,9 +510,17 @@ class CheckResultCoreService:
                 received_at if clock_lead.seconds is not None else None,
             )
         if future_refused:
-            await AgentCRUD.add_future_refusals(
+            newly_refused = await RefusedFutureResultCRUD.add(
                 db, agent.id, future_refused, received_at
             )
+            if newly_refused:
+                await AgentCRUD.add_future_refusals(
+                    db,
+                    agent.id,
+                    newly_refused,
+                    received_at,
+                    new_episode_before=received_at - FUTURE_REFUSAL_SHOWN_FOR,
+                )
 
         return {
             "status": "ok",
@@ -536,6 +565,15 @@ class CheckResultCoreService:
         if moved_to is current:
             return None
         return _ClockLead(None if moved_to is ClockState.OK else lead)
+
+    @staticmethod
+    async def purge_expired_future_refusals(db: AsyncSession) -> int:
+        """Forget the ids of results refused longer ago than the lost-results
+        window (`FUTURE_REFUSAL_SHOWN_FOR`); how many were forgotten. A report
+        sent again later than that starts a new episode anyway."""
+        return await RefusedFutureResultCRUD.purge_before(
+            db, utc_now() - FUTURE_REFUSAL_SHOWN_FOR
+        )
 
     # ------------------------------------------------------------------
     # CRUD delegation methods (used by view services)

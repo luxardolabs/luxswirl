@@ -40,6 +40,7 @@ from app.models.maintenance_job_model import MaintenanceJob
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
+from app.models.refused_future_result_model import RefusedFutureResult
 from app.models.registration_key_model import RegistrationKey
 from app.models.scheduler_model import JobConfiguration, JobExecution
 from app.models.session_model import Session
@@ -64,6 +65,7 @@ __all__ = [
     "AlertCheckMapping",
     "AlertDecisionCursor",
     "AlertDecisionQueue",
+    "RefusedFutureResult",
     "NotificationLog",
     "Job",
     "MaintenanceJob",
