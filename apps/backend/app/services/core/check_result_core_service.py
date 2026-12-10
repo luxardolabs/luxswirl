@@ -177,15 +177,20 @@ class CheckResultCoreService:
         A result timestamped later than the server's clock plus
         `RESULT_CLOCK_TOLERANCE` is counted in `results_failed` and not stored.
 
-        The report's own timestamp is the agent's clock as it sent the report,
-        and its lead over the server's clock moves the agent between the clock
-        states of `app/core/clock_lead.py`: OK, FAST (an amber "clock N min
-        fast" on the agents page) and REFUSING (a red "clock N min fast:
-        results may be lost"). A report that refuses any result as in the
-        future moves the agent to REFUSING whatever its own lead. The agent
-        row (`clock_ahead_seconds`, `clock_ahead_at`) is written only when the
-        state changes (`_clock_lead_change`), and a report that writes it is
-        judged again on the agent's row first, even with nothing to store.
+        Two signals reach the agent row, apart. The report's own timestamp
+        is the agent's clock as it sent the report, and its lead over the
+        server's clock alone moves the agent between the clock states of
+        `app/core/clock_lead.py`: OK, FAST (an amber "clock N min fast" on the
+        agents page) and REFUSING (a red
+        "clock N min fast: results may be lost"); `clock_ahead_seconds` and
+        `clock_ahead_at` are written only when the state changes
+        (`_clock_lead_change`), skipped on a busy row. Every result refused as
+        in the future is counted on its own (`future_refused_count`,
+        `last_future_refusal_at`, shown as a red
+        "N results lost (stamped ahead)" for a day), in a plain write that is
+        never skipped, so a loss shows whatever the clock says now. A report
+        that writes either is judged again on the agent's row first, even
+        with nothing to store.
 
         Args:
             db: Database session
@@ -219,8 +224,8 @@ class CheckResultCoreService:
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         if not agent:
             raise AgentNotFoundException(str(agent_id))
-        # The newest result refused as stamped in the future, if any.
-        newest_refused: datetime | None = None
+        # How many results were refused as stamped in the future.
+        future_refused = 0
 
         logger.info(
             "Processing report from agent",
@@ -309,8 +314,7 @@ class CheckResultCoreService:
                         },
                     )
                     results_failed += 1
-                    if newest_refused is None or check_timestamp > newest_refused:
-                        newest_refused = check_timestamp
+                    future_refused += 1
                     continue
 
                 # Process SSL cert info if present in metrics
@@ -403,11 +407,13 @@ class CheckResultCoreService:
             db, [row["check_id"] for row in rows_to_insert]
         )
         clock_lead = CheckResultCoreService._clock_lead_change(
-            agent, report.timestamp, received_at, newest_refused=newest_refused
+            agent, report.timestamp, received_at
         )
         # A report that writes nothing of the agent's (no result to store, no
-        # clock lead to change) is not judged again: it changes nothing.
-        if rows_to_insert or clock_lead is not None:
+        # clock lead to change, no refusal to count) is not judged again: it
+        # changes nothing. The admission read also holds the agent row FOR
+        # KEY SHARE, which the refusal count below relies on.
+        if rows_to_insert or clock_lead is not None or future_refused:
             await AgentCoreService.require_still_admitted(
                 db, agent.id, verified_key_hash
             )
@@ -469,14 +475,22 @@ class CheckResultCoreService:
         )
 
         # The agent row is written last, so a report holds no write lock on
-        # it through its inserts; a row another transaction holds is skipped,
-        # never waited for, and the agent's next report writes it.
+        # it through its inserts. The clock lead skips a row another
+        # transaction holds, never waited for: the agent's next report writes
+        # it. The refusal count is never skipped (a lost result is counted
+        # once, by the report that lost it): it waits for a heartbeat holding
+        # the row, briefly, and as a locker of the row already (the admission
+        # above) never behind an operator's FOR UPDATE queued meanwhile.
         if clock_lead is not None:
             await AgentCRUD.set_clock_ahead(
                 db,
                 agent.id,
                 clock_lead.seconds,
                 received_at if clock_lead.seconds is not None else None,
+            )
+        if future_refused:
+            await AgentCRUD.add_future_refusals(
+                db, agent.id, future_refused, received_at
             )
 
         return {
@@ -490,11 +504,7 @@ class CheckResultCoreService:
 
     @staticmethod
     def _clock_lead_change(
-        agent: Agent,
-        sent_at: datetime | None,
-        received_at: datetime,
-        *,
-        newest_refused: datetime | None,
+        agent: Agent, sent_at: datetime | None, received_at: datetime
     ) -> _ClockLead | None:
         """How the agent row's clock lead changes with this report, or None.
 
@@ -506,37 +516,23 @@ class CheckResultCoreService:
         `app/core/clock_lead.py` (OK, FAST, REFUSING), each left only past a
         dead band.
 
-        A report that refused a result as in the future (`newest_refused`,
-        the newest such) moves the agent to REFUSING whatever its own lead,
-        storing the larger of the two: a FAST clock replaying a backlog
-        stamped while it ran further ahead, or a clock stepped back to slow
-        after it ran fast, loses those results, and the badge says so. Only
-        refused results count, so a backlog's past stamps never move the
-        state.
+        The results' own stamps never move it: a result refused as in the
+        future is counted apart (`future_refused_count`).
 
         The row is written only when the state changes, with the lead at that
         moment (None for OK). It is judged against the row loaded at the
         report's start (`clock_state` of its stored lead), so a steady or
         hovering clock, at any line, changes nothing and runs no statement. A
-        report with no timestamp and no refused result says nothing about the
-        clock.
+        report with no timestamp says nothing about the clock.
         """
-        leads = [
-            (_in_utc(stamp) - received_at).total_seconds()
-            for stamp in (sent_at, newest_refused)
-            if stamp is not None
-        ]
-        if not leads:
+        if sent_at is None:
             return None
         # Rounded up, so a lead past a line by a fraction of a second (300.5 s,
         # whose results the tolerance's strict `>` refuses) is stored past it
         # (301) and read back on that side; exactly 300.0 stays 300.
-        lead = math.ceil(max(leads))
+        lead = math.ceil((_in_utc(sent_at) - received_at).total_seconds())
         current = clock_state(agent.clock_ahead_seconds)
-        if newest_refused is not None:
-            moved_to = ClockState.REFUSING
-        else:
-            moved_to = next_clock_state(current, lead)
+        moved_to = next_clock_state(current, lead)
         if moved_to is current:
             return None
         return _ClockLead(None if moved_to is ClockState.OK else lead)

@@ -4597,6 +4597,11 @@
             "title": "First Seen",
             "type": "string"
           },
+          "future_refused_count": {
+            "default": 0,
+            "title": "Future Refused Count",
+            "type": "integer"
+          },
           "has_api_key": {
             "default": false,
             "title": "Has Api Key",
@@ -4649,6 +4654,18 @@
             "description": "Whether agent is currently online",
             "title": "Is Online",
             "type": "boolean"
+          },
+          "last_future_refusal_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Future Refusal At"
           },
           "last_seen": {
             "description": "When agent last reported",

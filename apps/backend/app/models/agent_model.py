@@ -204,6 +204,18 @@ class Agent(UUIDBaseModel):
         comment="When the agent's clock state last changed",
     )
 
+    future_refused_count: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        server_default="0",
+        comment="Results refused as stamped more than 5 minutes ahead of the server",
+    )
+
+    last_future_refusal_at: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When a result was last refused as stamped ahead",
+    )
+
     # Resource monitoring: detect subprocess/FD leaks
     open_file_descriptors: Mapped[int | None] = mapped_column(
         Integer,

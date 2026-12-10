@@ -13,7 +13,7 @@ from jinja2 import Environment, Undefined, pass_eval_context
 from jinja2.filters import do_xmlattr
 from jinja2.nodes import EvalContext
 
-from app.core.clock_lead import clock_refusing, shown_minutes
+from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.display_settings import current_display_settings
 from app.core.target_origin import shown_target
 from app.models.enum_model import UserRole
@@ -358,6 +358,8 @@ def register_filters(jinja_env: Environment) -> None:
     # REFUSING (`app/core/clock_lead.py`): `{{ seconds|clock_minutes }}`.
     jinja_env.filters["clock_minutes"] = shown_minutes
     jinja_env.filters["clock_refusing"] = clock_refusing
+    # Whether an agent's results lost to a fast stamp are still shown.
+    jinja_env.filters["future_refusal_recent"] = future_refusal_recent
     jinja_env.globals["static_version"] = _compute_static_version()
     # paginated_url is universal (every paginated page uses the same URL
     # construction); registering as a global avoids per-template imports.

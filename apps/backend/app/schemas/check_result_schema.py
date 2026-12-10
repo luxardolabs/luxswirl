@@ -3,6 +3,7 @@ Pydantic schemas for CheckResult domain.
 """
 
 import json
+import math
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -28,7 +29,16 @@ def _report_clock_seconds(value: object) -> object:
     as an agent from before ISO-8601 report stamps sends it (`time.time()`).
     Pydantic would read a number past 2e10 as milliseconds, so a clock set
     centuries ahead would be judged a 1970 clock; read as seconds, it is far
-    ahead, as it is. A number no time can hold (inf, NaN, 1e300) is refused."""
+    ahead, as it is. A string that reads as a finite number ("26000000000") is
+    that number. A number no time can hold (inf, NaN, 1e300) is refused."""
+    if isinstance(value, str):
+        try:
+            number = float(value)
+        except ValueError:
+            return value
+        if not math.isfinite(number):
+            return value
+        value = number
     if isinstance(value, int | float) and not isinstance(value, bool):
         try:
             return datetime.fromtimestamp(value, UTC)

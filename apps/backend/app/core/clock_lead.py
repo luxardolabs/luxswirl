@@ -14,8 +14,9 @@ of state (`clock_ahead_seconds`); the state is read back from it, since every
 change stores a lead on its own side of the lines (`clock_state`).
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
+from app.core.datetime_utils import utc_now
 from app.models.enum_model import ClockState
 
 # How far past the server's clock a result's timestamp may be. A result's
@@ -36,6 +37,10 @@ CLOCK_CLEAR_MARGIN = timedelta(seconds=30)
 # How far a REFUSING clock must come back before it is only FAST: a clock
 # jittering around five minutes stays REFUSING rather than flip every report.
 CLOCK_REFUSING_CLEAR_MARGIN = timedelta(seconds=270)
+
+# How long after the last result refused as stamped ahead the agents page shows
+# the agent's lost results ("N results lost (stamped ahead)").
+FUTURE_REFUSAL_SHOWN_FOR = timedelta(hours=24)
 
 
 def clock_state(stored_seconds: int | None) -> ClockState:
@@ -80,3 +85,12 @@ def clock_refusing(stored_seconds: int | None) -> bool:
     lost" (the state holds down to 270 s, where results are stored again,
     and refusal is per result, so it never says they are refused)."""
     return clock_state(stored_seconds) is ClockState.REFUSING
+
+
+def future_refusal_recent(last_refusal_at: datetime | None) -> bool:
+    """Whether results lost to a fast stamp are still shown: the last was
+    refused within `FUTURE_REFUSAL_SHOWN_FOR`."""
+    return (
+        last_refusal_at is not None
+        and utc_now() - last_refusal_at < FUTURE_REFUSAL_SHOWN_FOR
+    )

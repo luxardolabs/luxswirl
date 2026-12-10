@@ -112,6 +112,27 @@ class AgentCRUD:
         return written is not None
 
     @staticmethod
+    async def add_future_refusals(
+        db: AsyncSession, agent_id: UUID, refused: int, refused_at: datetime
+    ) -> None:
+        """Count `refused` results refused as stamped ahead at `refused_at`.
+
+        A plain update, never skipped: it waits for a heartbeat holding the
+        row. The caller holds the row FOR KEY SHARE already (the report's
+        admission), so it waits on the heartbeat alone, never behind an
+        operator's FOR UPDATE queued after it (PostgreSQL lets a locker of
+        the row past the tuple lock), and cannot deadlock with one."""
+        await db.execute(
+            update(Agent)
+            .where(Agent.id == agent_id)
+            .values(
+                future_refused_count=Agent.future_refused_count + refused,
+                last_future_refusal_at=refused_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
     async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
         """Delete agents with last_seen older than cutoff; the number deleted.
 

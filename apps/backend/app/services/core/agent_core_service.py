@@ -126,6 +126,8 @@ class AgentCoreService:
             dead_letter_count=agent.dead_letter_count,
             clock_ahead_seconds=agent.clock_ahead_seconds,
             clock_ahead_at=agent.clock_ahead_at,
+            future_refused_count=agent.future_refused_count,
+            last_future_refusal_at=agent.last_future_refusal_at,
             status_reason=agent.status_reason,
             api_key_last_used=agent.api_key_last_used,
             success_rate=agent.success_rate,

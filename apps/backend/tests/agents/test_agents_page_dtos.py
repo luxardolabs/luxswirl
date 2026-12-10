@@ -224,6 +224,42 @@ async def test_a_refusing_clock_shows_as_a_red_badge_on_the_card(
     assert "passed that line" in tooltip
 
 
+async def test_results_lost_to_a_fast_stamp_show_as_a_red_badge_for_a_day(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Results refused as stamped ahead show as a red count beside the
+    dead-letter badge while the last refusal is within 24 hours; an older
+    one, or none, shows nothing. The clock badge is apart: a right clock
+    shows none."""
+    db.add_all(
+        [
+            make_agent(
+                agent_name="lost-recently",
+                future_refused_count=3,
+                last_future_refusal_at=utc_now() - timedelta(hours=2),
+            ),
+            make_agent(
+                agent_name="lost-long-ago",
+                future_refused_count=9,
+                last_future_refusal_at=utc_now() - timedelta(hours=25),
+            ),
+            make_agent(agent_name="never-lost"),
+        ]
+    )
+    await db.flush()
+
+    resp = await client.get("/agents")
+
+    assert resp.status_code == 200, resp.text[:500]
+    assert resp.text.count("results lost (stamped ahead)") == 1
+    assert "3 results lost (stamped ahead)" in resp.text
+    assert "min fast" not in resp.text
+    badge = resp.text[: resp.text.index("3 results lost (stamped ahead)")]
+    assert "bg-red-600/20" in badge[badge.rindex("<span") :]
+    tooltip = badge[badge.rindex("<span title=") :]
+    assert "more than 5 minutes ahead" in tooltip
+
+
 async def test_a_cards_version_executed_count_and_last_seen_sit_in_its_header(
     client: AsyncClient, db: AsyncSession
 ) -> None:
