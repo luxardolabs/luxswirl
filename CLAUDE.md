@@ -257,7 +257,6 @@ The agent includes several reliability features in `agent/core.py`:
 - **Watchdog**: Monitors result processing and forces flush if stalled
 - **Graceful shutdown**: Handles SIGTERM/SIGINT, processes remaining results before exit
 - **Per-check intervals**: Each check can have its own interval, independent of global setting
-- **A deleted agent registers again, bounded** (`AgentRegistration.register_again_when_forgotten`): the server answers 404 on an agent's own request only when it has no row for it (deleted, or its database reset), so the agent's first 404 on fetching its checks drops its credentials and registers again at once, as a new pending agent. A repeat waits `_REGISTER_AGAIN_WAIT` (300 s) after the last, doubling to `_FORGOTTEN_WAIT_CAP` (1 h), and only one runs at a time, so something answering 404 to everything (a proxy, a wrong route) cannot make it register without end; a 404 two hours after the last re-registration is answered at once again
 - **Target lookups on their own pool** (`apps/agent/app/checks/_lookups.py`): every check's name lookup, and the http check's certificate probe, runs on threads only checks use, never on the event loop or its default executor (where the heartbeat and reporter resolve the server). Each is bounded to `LOOKUP_SECONDS` (10 s; past it, the check's failed result), and a lookup in flight for a host is shared, so a site whose DNS goes slow never stalls the rest of the agent
 
 ## Common Commands

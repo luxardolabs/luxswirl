@@ -276,9 +276,16 @@ class CheckManager:
                     "Agent not found in server (orphaned - likely database reset)",
                     extra={"agent_id": str(agent_id)},
                 )
-                # Re-registration (which clears the credentials first) runs
-                # at most once per backoff interval; past that, this fetch
-                # fails and the agent runs from its cache.
+                self.logger.info(
+                    "Clearing invalid credentials and attempting re-registration"
+                )
+
+                # Clear invalid credentials
+                if not self.credentials.clear():
+                    self.logger.exception("Failed to clear invalid credentials")
+                    raise Exception("Cannot recover from orphaned state") from e
+
+                # Call callback for re-registration
                 if self.on_orphaned_agent:
                     if await self.on_orphaned_agent():
                         self.logger.info(
@@ -288,9 +295,7 @@ class CheckManager:
                         # Retry fetching checks with new credentials
                         return await self.fetch_checks_from_server()
                     else:
-                        self.logger.exception(
-                            "Re-registration not done - cannot recover"
-                        )
+                        self.logger.exception("Re-registration failed - cannot recover")
                         raise Exception("Cannot recover from orphaned state") from e
                 else:
                     raise Exception("Cannot recover from orphaned state") from e
