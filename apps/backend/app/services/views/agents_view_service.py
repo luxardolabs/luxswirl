@@ -46,6 +46,16 @@ logger = get_logger("luxswirl.web.services.agents")
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
+# Statuses that keep an agent out while its row stays: deleting the row lets a
+# still-running agent register again as pending.
+_HELD_STATUSES = frozenset(
+    {
+        AgentApprovalStatus.PAUSED,
+        AgentApprovalStatus.DISABLED,
+        AgentApprovalStatus.REJECTED,
+    }
+)
+
 
 def _confirm_key(text: str) -> str:
     """`text` as a browser's text field can send it back: control characters
@@ -303,10 +313,18 @@ class AgentsViewService:
         confirmation says so and offers what keeps it out instead, where that
         action applies (Reject for a pending agent, Disable for an active one:
         a disabled agent is refused, so it never registers again and runs
-        nothing), beside "Delete anyway".
+        nothing), beside "Delete anyway". A paused, disabled or rejected agent
+        (`held`) always warns, whatever `last_seen` says, and keeps the usual
+        button.
         """
         agent = await AgentCoreService.get_agent(db, agent_id)
-        live = seen_live(agent.last_seen, agent.heartbeat_interval, utc_now())
+        # A paused, disabled or rejected agent: its heartbeats are refused (or,
+        # rejected, answered with its status), so `last_seen` says nothing
+        # about whether it still runs. Its confirmation always warns.
+        held = agent.approval_status in _HELD_STATUSES
+        live = not held and seen_live(
+            agent.last_seen, agent.heartbeat_interval, utc_now()
+        )
         urls = build_agent_urls(request, agent_id)
         return {
             "request": request,
@@ -316,6 +334,7 @@ class AgentsViewService:
                 db, agent_id
             ),
             "live": live,
+            "held": held,
             "last_seen": agent.last_seen,
             # What keeps it out without deleting it, where that action
             # applies: Reject for a pending agent, Disable for an active one.

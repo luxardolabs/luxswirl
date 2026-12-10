@@ -1,6 +1,9 @@
 {% from 'macros/buttons.html' import confirm_action_btn, btn_delete_text %}
 {# What deleting the agent removes. Vars: agent_id, check_count, result_count,
-   live, last_seen, reject_url, disable_url.
+   live, held, last_seen, reject_url, disable_url.
+   A paused, disabled or rejected agent (`held`) always warns: its refused
+   heartbeats do not move `last_seen`, and deleting it lets a still-running
+   agent back in. It keeps the usual button.
    An agent still running (`live`: last seen within its silence threshold)
    registers again as pending once deleted: the warning says so, and fills the
    form's button slots (actions.html) out of band with what keeps it out
@@ -19,6 +22,11 @@
     {% else %}
     To keep it out, stop its container first.
     {% endif %}
+</p>
+{% elif held %}
+<p class="text-sm text-amber-300 mb-2">
+    If its process still runs, deleting it lets it register again as pending.
+    To keep it out, leave it disabled (or rejected), or stop its container.
 </p>
 {% endif %}
 <p class="text-sm text-red-300">

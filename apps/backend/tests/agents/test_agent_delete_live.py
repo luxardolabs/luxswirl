@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.core.liveness import agent_live
 from app.main import app
 from app.models.maintenance_job_model import MaintenanceJob
 from app.services.core.auth_core_service import AuthCoreService
@@ -237,3 +238,25 @@ async def test_delete_anyway_still_queues_the_delete(
 
     assert resp.status_code == 200, resp.text
     assert len(await _jobs(db, agent.id)) == 1
+
+
+def test_an_agent_on_the_server_default_interval_reads_offline_after_75_seconds() -> (
+    None
+):
+    """An agent with no interval of its own heartbeats at the server default
+    (5 s): online for three intervals plus a minute, 75 s, as the user guide
+    says."""
+    assert settings.server.default_heartbeat_interval == 5
+    now = utc_now()
+    within = make_agent(heartbeat_interval=None, last_seen=now - timedelta(seconds=70))
+    past = make_agent(heartbeat_interval=None, last_seen=now - timedelta(seconds=80))
+
+    assert agent_live(within, now)
+    assert not agent_live(past, now)
+
+
+def test_an_agent_on_a_60_second_interval_is_online_at_two_minutes() -> None:
+    now = utc_now()
+    agent = make_agent(heartbeat_interval=60, last_seen=now - timedelta(minutes=2))
+
+    assert agent_live(agent, now)
