@@ -6,12 +6,8 @@
     <meta name="description" content="LuxSwirl - High-performance monitoring and observability platform">
     <title>{% block title %}{{ page_title }}{% endblock %}</title>
 
-    <!-- Tailwind CSS -->
+    <!-- Tailwind CSS: the one stylesheet (the Inter font, the spinner and every page's own rules are in input.css) -->
     <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
-    <link rel="stylesheet" href="/static/css/spinner.css?v={{ static_version }}">
-
-    <!-- Fonts - Self-hosted -->
-    <link rel="stylesheet" href="/static/fonts/inter.css?v={{ static_version }}">
 
     <!-- HTMX - Self-hosted. Its indicator rules are in app.css, since the CSP refuses the style block it would add -->
     <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
@@ -55,6 +51,9 @@
 
     <!-- Toast Container -->
     <div id="toast-container" class="fixed top-4 right-4 z-50 space-y-2"></div>
+
+    <!-- The error card of an htmx request that swaps nothing (hx-swap="none"): htmx-error-swap.js shows it here -->
+    <div id="htmx-error-region" role="alert" hidden class="fixed bottom-4 right-4 z-50 max-w-md"></div>
 
     {% block scripts %}{% endblock %}
 </body>

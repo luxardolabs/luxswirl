@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
+# luxarch:admin-bootstrap asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
 """How the first admin comes to exist, and how a locked-out owner gets back in.
 
 `luxarch --emit admin-bootstrap`. Drop this in at `app/services/core/admin_bootstrap_core_service.py`.
@@ -94,6 +94,15 @@ v11: the sign-in is the asset's (`sign_in`). Each app wrote its own, and one tha
 on an unlocked read kept its session through a recovery reset. The crud's unlocked read is renamed
 `get_by_login_unlocked_not_for_sign_in`, so no sign-in path is left to pick but this one.
 
+v13: the sign-in throttle gives each account one schedule. v12 pulled every slot in to
+`SIGN_IN_MAX_DELAY_SECONDS` ahead, so concurrent guesses were all checked within it; an attempt
+whose slot lands past that horizon is now refused unchecked (`sign_in` returns None). Its delay
+doubled without bound and overflowed after about a thousand attempts on one key (every sign-in for
+that account then raised); the doubling stops at the cap. A cancelled attempt gave the key's next
+slot back, so a reserved-and-abandoned decoy let the next guess through at once; it keeps its slot.
+The right password clears its key before the locked re-read, so no EDIT THIS code runs between the
+lock and the caller's issue.
+
 What is deliberately absent: an environment password applied on every boot. Once a user exists the
 database is authoritative. Re-applying the environment silently reverts the owner's own change.
 """
@@ -186,22 +195,32 @@ async def current_password_verified(db: AsyncSession, login: str, stored: str) -
     _change_checks.pop(stored, None)
 
 
-# --- EDIT THIS: the sign-in throttle (v11), its own counter, separate from the change's: failed
+# --- EDIT THIS: the sign-in throttle (v13), its own counter, separate from the change's: failed
 # sign-ins never refuse a signed-in owner's change. It never locks an account. Each attempt RESERVES
 # a slot for its key before its password is checked: the first SIGN_IN_FREE_ATTEMPTS in
 # SIGN_IN_WINDOW_SECONDS go at once, and each one after waits SIGN_IN_DELAY_SECONDS more than the
-# one before it (doubling, at most SIGN_IN_MAX_DELAY_SECONDS), and no attempt is ever scheduled more
-# than SIGN_IN_MAX_DELAY_SECONDS ahead, so a burst of concurrent guesses gets
-# no more checks than the same guesses sent one by one. The right password then still signs in, and
-# a success clears the key. The key (`sign_in_reserve`'s `key`) is the account's id and the first
+# one before it (doubling, at most SIGN_IN_MAX_DELAY_SECONDS). The key has one schedule, whoever
+# sends: an attempt whose slot would land more than SIGN_IN_MAX_DELAY_SECONDS ahead is refused
+# unchecked and books nothing, so no attempt waits longer than that, and a burst of concurrent
+# guesses gets no more checks than the same guesses sent one by one. The budget per account: the
+# free attempts, then about one check per SIGN_IN_MAX_DELAY_SECONDS (with the defaults, about 39
+# checks in the first 15 minutes, then 2 a minute). A guesser who keeps the schedule full keeps the
+# account's other attempts refused while they keep guessing (each refusal answers as a wrong password
+# does); the right password signs in once the schedule is back within the horizon, at most twice
+# SIGN_IN_MAX_DELAY_SECONDS after the guessing stops, and the right password clears the key (before the row is locked, so a shared store's clear
+# runs outside the lock the caller's issue relies on). The key (`sign_in_reserve`'s `key`) is the account's id and the first
 # characters of its stored hash's SHA-256 for a known login, the login as the crud's `login_key`
 # reads it (as the lookup compares it) for an unknown one, and one
 # shared bucket for a login too long for the login policy or one the database cannot bind: a recovery
 # reset (a new hash) gives the account a new key in every process, the CLI's included. The default
 # store is this process's memory, bounded (expired keys are swept on each reservation, and past
-# SIGN_IN_MAX_KEYS the oldest go), and an attempt whose client goes away while it waits gives its
-# slot back (`sign_in_released`); point `sign_in_reserve`, `sign_in_released` and `sign_in_cleared`
-# at a store every worker shares (the database, a cache) to throttle across workers.
+# SIGN_IN_MAX_KEYS the oldest unknown logins' keys go: an account's key (`user:`) is never pushed out
+# for room, so a flood of other logins cannot reset its schedule; there is one per account and stored
+# hash, and its window sweeps it). An attempt whose client goes away while it waits keeps its slot
+# (`sign_in_released`): giving it back let a reserved-and-abandoned decoy pull the next guess in. Point
+# `sign_in_reserve`, `sign_in_released` and `sign_in_cleared` at a store every worker shares (the
+# database, a cache) to throttle across workers; a shared `sign_in_reserve` returns a wait above
+# SIGN_IN_MAX_DELAY_SECONDS, booking nothing, for an attempt it refuses.
 # LuxSwirl: no attempt is ever delayed. Its guesses are limited by the account
 # lockout (AuthCoreService, security.max_failed_attempts), which refuses an
 # unknown, a locked and a wrong login alike. The throttle here is keyed on a
@@ -219,8 +238,9 @@ def _sign_in_gap(count: float) -> float:
     over = count - SIGN_IN_FREE_ATTEMPTS
     if over <= 0:
         return 0.0
+    # the doubling stops long before a float's range ends: `2.0 ** 1024` raises OverflowError
     gap: float = min(
-        SIGN_IN_DELAY_SECONDS * 2.0 ** (over - 1), SIGN_IN_MAX_DELAY_SECONDS
+        SIGN_IN_DELAY_SECONDS * 2.0 ** min(over - 1, 1000), SIGN_IN_MAX_DELAY_SECONDS
     )
     return gap
 
@@ -230,7 +250,8 @@ def _sign_in_gap(count: float) -> float:
 _sign_in_failures: dict[str, list[float]] = {}
 
 
-# --- EDIT THIS: reserve this attempt's slot for `key` and return the seconds to wait for it.
+# --- EDIT THIS: reserve this attempt's slot for `key` and return the seconds to wait for it; past
+# SIGN_IN_MAX_DELAY_SECONDS ahead, book nothing and return the wait, which refuses the attempt.
 async def sign_in_reserve(db: AsyncSession, key: str) -> float:
     now = time.monotonic()
     while (
@@ -241,25 +262,29 @@ async def sign_in_reserve(db: AsyncSession, key: str) -> float:
             break
         del _sign_in_failures[oldest]
     count, next_free, _last = _sign_in_failures.pop(key, [0.0, now, now])
+    slot = max(now, next_free)
+    if slot - now > SIGN_IN_MAX_DELAY_SECONDS:
+        # past the horizon: refused, and it books nothing, so guesses never queue the owner further
+        _sign_in_failures[key] = [count, next_free, now]
+        return slot - now
     count += 1
-    # never more than the cap ahead: guesses that hung up must not queue the owner behind them
-    cap = now + SIGN_IN_MAX_DELAY_SECONDS
-    slot = min(max(now, next_free), cap)
-    _sign_in_failures[key] = [count, min(slot + _sign_in_gap(count), cap), now]
-    while len(_sign_in_failures) > SIGN_IN_MAX_KEYS:
-        del _sign_in_failures[next(iter(_sign_in_failures))]
+    _sign_in_failures[key] = [count, slot + _sign_in_gap(count), now]
+    excess = len(_sign_in_failures) - SIGN_IN_MAX_KEYS
+    if (
+        excess > 0
+    ):  # room comes only from unknown logins' keys, oldest first, never this one's
+        spare = [k for k in _sign_in_failures if k != key and not k.startswith("user:")]
+        for k in spare[:excess]:
+            del _sign_in_failures[k]
     return slot - now
 
 
-# --- EDIT THIS: an attempt for `key` gave up while it waited (its client went away): give its slot
-# back, so it holds no later attempt up.
+# --- EDIT THIS: an attempt for `key` gave up while it waited (its client went away). It keeps its
+# slot: the schedule cannot tell which booking was this one's, and moving the key's next slot back let
+# a reserved-and-abandoned decoy send the next guess through with no wait. The horizon already keeps
+# abandoned slots from queueing the owner.
 async def sign_in_released(db: AsyncSession, key: str) -> None:
-    entry = _sign_in_failures.get(key)
-    if entry is None:
-        return
-    now = time.monotonic()
-    entry[1] = max(now, entry[1] - _sign_in_gap(int(entry[0])))
-    entry[0] = max(entry[0] - 1, 0.0)
+    return None
 
 
 # --- EDIT THIS: `key` signed in: clear its count.
@@ -733,7 +758,8 @@ class AdminBootstrapCoreService:
         its cut-off ends the session the caller issues here.
 
         Each attempt first reserves a slot in the sign-in throttle (its EDIT THIS) and waits for
-        it; while it waits it holds no connection when it began the request's transaction itself
+        it, or is refused unchecked (None) when the account's schedule is full past the throttle's
+        horizon; while it waits it holds no connection when it began the request's transaction itself
         (it ends that transaction, which holds only its own read). An unknown login is checked
         against a decoy hash made at import, by the current hasher, so it costs what a wrong
         password costs; the answer's timing is uniform once every stored hash is at the current
@@ -765,6 +791,12 @@ class AdminBootstrapCoreService:
                 else "none"
             )
         wait = await sign_in_reserve(db, key)
+        if wait > SIGN_IN_MAX_DELAY_SECONDS:
+            # the key's schedule is full past the horizon: refused unchecked, as a wrong password
+            logger.warning(
+                "sign_in_refused_throttled", extra={"delay_seconds": round(wait, 3)}
+            )
+            return None
         if wait > 0:
             logger.warning("sign_in_throttled", extra={"delay_seconds": round(wait, 3)})
             if began and db.in_transaction():
@@ -773,9 +805,7 @@ class AdminBootstrapCoreService:
             try:
                 await asyncio.sleep(wait)
             except asyncio.CancelledError:
-                await sign_in_released(
-                    db, key
-                )  # the client went away: its slot goes back
+                await sign_in_released(db, key)  # the client went away
                 raise
         real = isinstance(stored, str) and bool(stored)
         matched = await _verified(
@@ -783,6 +813,9 @@ class AdminBootstrapCoreService:
         )
         if user is None or not typed or not real or not matched:
             return None
+        # the right password clears its key BEFORE the lock: no EDIT THIS code (a shared store's
+        # clear) runs between the locked re-read and the caller's issue, where a commit would end it
+        await sign_in_cleared(db, key)
         locked = await admin_bootstrap_crud.get_by_login_for_update(db, login)
         if (
             locked is None
@@ -793,7 +826,6 @@ class AdminBootstrapCoreService:
             return None
         if password_needs_rehash(stored):
             await admin_bootstrap_crud.rehash(db, locked, await _hash(password))
-        await sign_in_cleared(db, key)
         return locked
 
     async def needs_password_change(self, db: AsyncSession, login: str) -> bool:

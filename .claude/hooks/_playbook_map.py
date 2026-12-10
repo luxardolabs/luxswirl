@@ -122,6 +122,7 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "fw.urls_from_route_names": ("url-in-view",),
     "fw.view_pagination": ("pagination",),
     "fw.views_dont_import_models": ("view-seam",),
+    "fw.web_routers_single_surface": ("api-contract",),
     "fw.worker_sessions_commit": ("db-mutations",),
     "library.file_size": ("file-size",),
     "poller.file_size": ("file-size",),

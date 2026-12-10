@@ -1,4 +1,4 @@
-# luxarch:exception-handler asset v9 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
+# luxarch:exception-handler asset v10 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
 # luxarch:exception-handler example v1 - emitted asset, re-emit to update; do not hand-edit.
 """Canonical fleet exception handler — ONE content-negotiating handler for UNEXPECTED errors.
 
@@ -29,9 +29,15 @@ exists for. ``fw.route_no_broad_except`` reds that shape.
 Instead an unexpected exception PROPAGATES to this single handler, which decides the body by request
 type, always at status 500:
 
-  * an ``/api`` or ``/api/…`` path -> JSON (a machine client)
+  * an ``/api`` or ``/api/…`` path, or a JSON client anywhere -> JSON (a machine client)
   * an ``HX-Request`` header -> an HTML error PARTIAL + ``HX-Error-Swap: true`` (the client swaps it)
   * otherwise                -> a full HTML error page
+
+A JSON client is a request whose ``Accept`` names ``application/json`` or a ``+json`` type, does not
+name ``text/html``, and is not HTMX's: an MCP server mounted at ``/mcp`` (the Streamable HTTP
+transport requires its client to send ``Accept: application/json, text/event-stream``) gets the
+JSON error body like the API does. A browser, an HTMX request and a client that accepts anything
+(``*/*``) keep the page. Everything said below of an API path holds for a JSON client too.
 
 A request that FAILS VALIDATION (``RequestValidationError``) is not unexpected, so it has its own handler,
 ``validation_exception_handler`` (``install_error_handlers`` wires it). It answers 422 by the same negotiation (JSON ``{"error": "VALIDATION_ERROR", "errors": [{"loc", "type"}]}``
@@ -304,6 +310,43 @@ def _is_api(request: Request) -> bool:
     return path == "/api" or path.startswith("/api/")
 
 
+def _accepted(accept: str) -> set[str]:
+    """The media types an ``Accept`` header names with a non-zero ``q``, lowercased."""
+    out: set[str] = set()
+    for item in accept.split(","):
+        kind, *params = (part.strip() for part in item.split(";"))
+        q = 1.0
+        for param in params:
+            name, _, value = param.partition("=")
+            if name.strip().lower() == "q":
+                try:
+                    q = float(value)
+                except ValueError:
+                    q = 0.0
+        if kind and q > 0:
+            out.add(kind.lower())
+    return out
+
+
+def _json_client(request: Request) -> bool:
+    """A request that asks for JSON and not for a page: an ``Accept`` that names ``application/json``
+    or a ``+json`` type and does not name ``text/html``, on a request that is not HTMX's. An MCP
+    client (Streamable HTTP must send ``application/json, text/event-stream``) is one; a browser
+    (``text/html``), an HTMX request and a client that accepts anything (``*/*``) are not."""
+    if _is_htmx(request):
+        return False
+    kinds = _accepted(request.headers.get("accept", ""))
+    if "text/html" in kinds:
+        return False
+    return any(k == "application/json" or k.endswith("+json") for k in kinds)
+
+
+def _answers_json(request: Request) -> bool:
+    """The error is answered with the one JSON error body: an API path, or a JSON client anywhere
+    (an MCP server mounted beside the API, a probe's JSON caller)."""
+    return _is_api(request) or _json_client(request)
+
+
 # A request id the app minted is an opaque token. One a middleware copied from a client header
 # (`X-Request-ID`) can hold anything, an email included: only an id shape is logged and echoed.
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
@@ -430,7 +473,7 @@ async def general_exception_handler(request: Request, exc: Exception) -> Respons
             extra={"route": _route_template(request), "request_id": request_id},
         )
 
-    if _is_api(request):
+    if _answers_json(request):
         return _error_answer(request, _error_json(request_id))
 
     context = {"request_id": request_id}
@@ -685,7 +728,7 @@ async def validation_exception_handler(request: Request, exc: Exception) -> Resp
     )
     _record_on_span(errors)
 
-    if _is_api(request):
+    if _answers_json(request):
         return _with_app_headers(request, _validation_json(errors, request_id))
 
     context = {"request_id": request_id, "errors": errors}
@@ -777,7 +820,7 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
         raise exc
     if not _has_body(exc.status_code):
         return _with_app_headers(request, await fastapi_http_handler(request, exc))
-    if _is_api(request):
+    if _answers_json(request):
         return _with_app_headers(request, _http_error_json(request, exc))
     custom = web_error(request, exc, exc.status_code)
     if custom is not None:
@@ -807,8 +850,8 @@ def rate_limit_exceeded_handler(request: Request, exc: Exception) -> Response:
     if found is None or not isinstance(exc, found[0]):
         raise exc
     response: Response
-    custom = None if _is_api(request) else web_error(request, exc, 429)
-    if _is_api(request):
+    custom = None if _answers_json(request) else web_error(request, exc, 429)
+    if _answers_json(request):
         response = _http_error_json(request, typing.cast(StarletteHTTPException, exc))
     elif custom is not None:
         response = custom

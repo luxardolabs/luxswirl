@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap-crud asset v10 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
+# luxarch:admin-bootstrap-crud asset v11 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
 """The user-table half of the admin bootstrap. `luxarch --emit admin-bootstrap-crud`.
 
 Drop this in at `app/crud/admin_bootstrap_crud.py`. It is the ONLY module of the bootstrap that
@@ -14,7 +14,9 @@ regions onto a newer version. The model-import region also imports the clock the
 `count_users` is deliberately NOT editable. "There are no users" is the fact the whole standard
 turns on: the seed applies only then, `/setup` exists only then. A count with a filter on it (no
 ADMIN users, no user with THIS id) is a different fact. With it, an install whose admins were all
-removed would re-create one from an environment password that is still set.
+removed would re-create one from an environment password that is still set. It counts soft-deleted
+rows too (v11): through the soft-delete asset's session filter v10 counted live users only, so an
+install whose users were all soft-deleted read as a first boot, re-seeded and reopened `/setup`.
 
 v3: every password set (a recovery reset, a change) ends the user's other sessions through
 `_end_sessions` (FLEET-AUTH-SESSION-STANDARD §2.5): an owner resets because someone else got in, and
@@ -173,8 +175,12 @@ async def lock_first_boot(db: AsyncSession) -> None:
 
 
 async def count_users(db: AsyncSession) -> int:
-    """Every row of the user table, unfiltered. Zero means a first boot."""
-    return (await db.scalar(select(func.count()).select_from(User))) or 0
+    """Every row of the user table, unfiltered: a soft-deleted one too (`include_deleted`, the soft-delete
+    asset's opt-out of its session filter, which no other session reads). Zero means a first boot."""
+    statement = (
+        select(func.count()).select_from(User).execution_options(include_deleted=True)
+    )
+    return (await db.scalar(statement)) or 0
 
 
 async def get_by_login_unlocked_not_for_sign_in(

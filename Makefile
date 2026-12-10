@@ -48,17 +48,17 @@ PROD_FILES            := nginx/nginx.conf
 # Makefile.local (gitignored): copy Makefile.local.example -> Makefile.local and set it.
 # Contributors don't need it — lint/test and the import-linter contracts run without it.
 LUXARCH_REGISTRY ?=
-LUXARCH_VERSION := 0.386.2
+LUXARCH_VERSION := 0.387.0
 LUXARCH_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxarch:$(LUXARCH_VERSION)
 # Dependency-CVE guard (luxaudit) — same private registry as luxarch, mount-only.
 # Scans the pinned poetry.locks against the live advisory feed (see .luxaudit.toml).
-LUXAUDIT_VERSION := 0.22.1
+LUXAUDIT_VERSION := 0.22.2
 LUXAUDIT_IMAGE   ?= $(LUXARCH_REGISTRY)/luxardolabs/luxaudit:$(LUXAUDIT_VERSION)
 # Lint/type/test-standard guard (luxlint) — same private registry. Owns the fleet
 # ruff/mypy config byte-identical (see .luxlint.toml); ruff runs mount-only, mypy
 # runs as an in-repo tail (needs a current mypy for PEP 758 excepts — the baked
 # lint image freezes an older one, so the tail installs a fresh mypy).
-LUXLINT_VERSION := 0.85.2
+LUXLINT_VERSION := 0.86.0
 LUXLINT_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxlint:$(LUXLINT_VERSION)
 # The gitleaks asset reads the luxlint ref as $(LUXLINT).
 LUXLINT          = $(LUXLINT_IMAGE)
@@ -282,7 +282,7 @@ override sq = $(if $(findstring $(IB_NL),$(1)),$(error REFUSING: a value a block
 override sqw = $(foreach w,$(1),$(call sq,$(w)))
 # luxarch:build-core end - DO NOT edit this marker line: the image block's runtime guard reads its range.
 
-# luxarch:image-block asset v33 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit image-block`.
+# luxarch:image-block asset v34 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit image-block`.
 # ── Images: ONE naming scheme, and the NAME declares what the image IS ──────────────────────────
 # Emitted by `luxarch --emit image-block`. Two axes, both readable from the name alone:
 #
@@ -728,7 +728,7 @@ if [ -z "$$ref" ]; then echo "REFUSING: set LUXAUDIT_IMAGE to the pinned luxaudi
 T=$$(mktemp); trap 'trap "" HUP INT TERM; rm -f "$$T"; [ -z "$${ctxdir:-}" ] || rm -rf "$$ctxdir"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
 docker save $(call sq,$(1)) -o "$$T"; chmod 644 "$$T"; \
 docker run --rm -v $(call sq,$(CURDIR)):/repo -v luxaudit-cache:/root/.cache/trivy -v "$$T":/candidate.tar:ro \
-  "$$ref" --image-archive /candidate.tar --image-label $(call sq,$(1))
+  "$$ref" --image-archive /candidate.tar --image-label $(call sq,$(1)) $${ib_ck_deps:+--with-dependencies}
 endef
 
 # v14: promote a PUSHED image by the digest that was scanned, never by its tag. A tag can move
@@ -752,7 +752,7 @@ if [ -z "$$ref" ]; then echo "REFUSING: set LUXAUDIT_IMAGE to the pinned luxaudi
 $(or $(3),h)=$$(docker buildx imagetools inspect $(call sq,$(1)) --format '{{.Manifest.Digest.Encoded}}'); \
 case "$$$(or $(3),h)" in ''|*[!0-9a-f]*) echo "REFUSING: could not read the digest of "$(call sq,$(1))"; nothing is promoted"; exit 1 ;; esac; \
 pr=$(call sq,$(2)); T=$$(mktemp); trap 'trap "" HUP INT TERM; rm -f "$$T"; [ -z "$${ctxdir:-}" ] || rm -rf "$$ctxdir"; ( trap - HUP INT TERM; exec docker image rm "$$pr@sha256:$$$(or $(3),h)" ) >/dev/null 2>&1 || true' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
-$(foreach p,$(or $(PLATFORM_LIST),host),docker image rm $(call sq,$(2))@sha256:$$$(or $(3),h) >/dev/null 2>&1 || true; docker pull -q $(if $(filter-out host,$(p)),--platform $(call sq,$(p)) )$(call sq,$(2))@sha256:$$$(or $(3),h); docker save $(if $(filter-out host,$(p)),--platform $(call sq,$(p)) )$(call sq,$(2))@sha256:$$$(or $(3),h) -o "$$T"; chmod 644 "$$T"; docker run --rm -v $(call sq,$(CURDIR)):/repo -v luxaudit-cache:/root/.cache/trivy -v "$$T":/candidate.tar:ro "$$ref" --image-archive /candidate.tar --image-label $(call sq,$(1) ($(p))); )$(if $(3),rm -f "$$T"; docker image rm $(call sq,$(2))@sha256:$$$(3) >/dev/null 2>&1 || true; )
+$(foreach p,$(or $(PLATFORM_LIST),host),docker image rm $(call sq,$(2))@sha256:$$$(or $(3),h) >/dev/null 2>&1 || true; docker pull -q $(if $(filter-out host,$(p)),--platform $(call sq,$(p)) )$(call sq,$(2))@sha256:$$$(or $(3),h); docker save $(if $(filter-out host,$(p)),--platform $(call sq,$(p)) )$(call sq,$(2))@sha256:$$$(or $(3),h) -o "$$T"; chmod 644 "$$T"; docker run --rm -v $(call sq,$(CURDIR)):/repo -v luxaudit-cache:/root/.cache/trivy -v "$$T":/candidate.tar:ro "$$ref" --image-archive /candidate.tar --image-label $(call sq,$(1) ($(p))) $${ib_ck_deps:+--with-dependencies}; )$(if $(3),rm -f "$$T"; docker image rm $(call sq,$(2))@sha256:$$$(3) >/dev/null 2>&1 || true; )
 endef
 
 override define promote_create
@@ -964,20 +964,30 @@ endef
 # project the committed .luxpm-receipt names). The check is per leg, the gate's own verdict: a rule's
 # count cannot rise on the main line (the land check refuses it), and the release still scans every
 # image it builds. Any other red refuses.
+# v34: the `audit` leg is judged as §0 judges it. Its image scan reads what the registry already
+# holds, so a red there never holds the release that fixes it and is no known red to record. A red
+# `audit` leg not recorded under `## Known reds` does not refuse: every image this release builds is
+# scanned with luxaudit's dependency leg as well (`--with-dependencies`, which `ib_ck_deps` turns on in
+# scan_candidate and promote_pin_scan), so the dependency leg and every ignore row are judged on what
+# ships, and a finding refuses the push. A recorded `audit` leg releases as any recorded leg does.
+# The gate's output files are removed on every exit, an interrupt included.
 # It runs as make itself (MAKE_COMMAND, as make sets it), on this makefile, never `$(MAKE)`: a recipe
 # line naming that runs even under `make -n`, which would release.
 override define release_check
 $(if $(filter-out default,$(origin MAKE_COMMAND)),$(error REFUSING: MAKE_COMMAND is set by the $(origin MAKE_COMMAND), so the gate make release runs first would not be make))echo "make check on v"$(call sq,$(VERSION))"'s commit before it is built (the whole gate: a red is not released)"; \
-ib_ck_f=$$(mktemp); { ib_ck_r=0; $(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null 2>&1 || ib_ck_r=$$?; echo "$$ib_ck_r" > "$$ib_ck_f.rc"; } | tee "$$ib_ck_f"; ib_ck_rc=$$(cat "$$ib_ck_f.rc" 2>/dev/null || echo 1); \
+ib_ck_deps=; ib_ck_f=$$(mktemp); trap 'trap "" HUP INT TERM; rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; { ib_ck_r=0; $(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null 2>&1 || ib_ck_r=$$?; echo "$$ib_ck_r" > "$$ib_ck_f.rc"; } | tee "$$ib_ck_f"; ib_ck_rc=$$(cat "$$ib_ck_f.rc" 2>/dev/null || echo 1); \
 if [ "$$ib_ck_rc" != 0 ]; then \
   ib_ck_kr=$$(git ls-tree -r --name-only HEAD | awk -v n="change_logs/"$(call sq,$(VERSION))".md" '$$0 == n || substr($$0, length($$0) - length(n)) == "/" n'); \
-  [ -n "$$ib_ck_kr" ] && [ "$$(printf '%s\n' "$$ib_ck_kr" | wc -l)" -eq 1 ] || { rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and HEAD commits not exactly one change_logs/"$(call sq,$(VERSION))".md to record its red legs under ## Known reds, so nothing is built or pushed: fix the red, or record each red leg with its escalation (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
   ib_ck_pj=$$(git show HEAD:.luxpm-receipt 2>/dev/null | tr -d '\r' | sed -n 's/^project: *\([A-Z][A-Z0-9]*\) *$$/\1/p' | head -n 1); \
-  [ -n "$$ib_ck_pj" ] || { rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and no committed .luxpm-receipt names this repo's LuxPM project, so no escalation key can be read, and nothing is built or pushed: fix the red, or commit the receipt (luxpm_issue_sync_receipt)"; exit 1; }; \
-  git show "HEAD:$$ib_ck_kr" > "$$ib_ck_f.kr"; ib_ck_miss=$$(awk -v kr="$$ib_ck_f.kr" -v pj="$$ib_ck_pj" 'function flush(   x, k, p, q, e) { x = item; item = ""; k = 0; while (match(substr(x, k + 1), /[A-Z][A-Z0-9]*-[0-9]+/)) { p = k + RSTART; e = p + RLENGTH; q = substr(x, p, RLENGTH); sub(/-.*/, "", q); if (pj != "" && q == pj && (p == 1 || substr(x, p - 1, 1) !~ /[A-Za-z0-9_.\/-]/) && substr(x, e, 1) !~ /[-A-Za-z0-9_]/) break; k = p + RLENGTH - 1; p = 0 } if (!p) return; x = substr(x, 1, p - 1); while (match(x, /`[^`]+`/)) { ok[substr(x, RSTART + 1, RLENGTH - 2)] = 1; x = substr(x, RSTART + RLENGTH) } } BEGIN { s = 0; fc = ""; fl = 0; cm = 0; item = ""; while ((getline l < kr) > 0) { sub(/\r$$/, "", l); t = l; sub(/^ ? ? ?/, "", t); if (fl) { u = t; sub(/[ \t]+$$/, "", u); if (substr(u, 1, 1) == fc && u ~ /^(`+|~+)$$/ && length(u) >= fl) fl = 0; continue } if (t ~ /^(```+|~~~+)/) { match(t, /^(`+|~+)/); fc = substr(t, 1, 1); fl = RLENGTH; flush(); continue } if (cm) { if (index(l, "-->")) cm = 0; continue } if (index(l, "<!--")) { if (!index(substr(l, index(l, "<!--") + 4), "-->")) cm = 1; flush(); continue } if (t ~ /^#+([ \t]|$$)/ || t ~ /^(=+|-+|\*\*\*+|___+)[ \t]*$$/) { flush(); s = (l ~ /^## Known reds( \([^)]*\))?[ \t]*$$/); continue } if (!s) continue; if (l ~ /^[ \t]*$$/) { flush(); continue } if (l ~ /^([-*+]|[0-9]+[.)]) /) { flush(); item = l; continue } if (item != "" && l ~ /^[ \t]/) item = item " " l; else flush() } flush() } /^✗ make check FAILED:/ { f = $$0; sub(/^✗ make check FAILED:/, "", f); sub(/ \(every leg ran.*$$/, "", f) } END { if (f == "") { print "(no leg: the gate printed no FAILED line)"; exit } n = split(f, L, " "); for (i = 1; i <= n; i++) if (!(L[i] in ok)) printf "%s ", L[i] }' "$$ib_ck_f"); rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; \
-  [ -z "$$ib_ck_miss" ] || { echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and $$ib_ck_kr at HEAD does not record the red leg(s) $$ib_ck_miss under ## Known reds (each leg in backticks in a list item, before its escalation's key in this repo's LuxPM project, $$ib_ck_pj-<n>), so nothing is built or pushed: fix the red, or record it (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
-  echo "make check is red on v"$(call sq,$(VERSION))"'s commit, and every red leg is recorded under ## Known reds in $$ib_ck_kr with its escalation: going on, as FLEET-RELEASE-PROCESS §0 allows"; \
-else rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; fi
+  : > "$$ib_ck_f.kr"; if [ -n "$$ib_ck_kr" ] && [ "$$(printf '%s\n' "$$ib_ck_kr" | wc -l)" -eq 1 ]; then git show "HEAD:$$ib_ck_kr" > "$$ib_ck_f.kr"; else ib_ck_kr=; fi; \
+  ib_ck_red=$$(sed -n 's/^✗ make check FAILED: *\(.*\) (every leg ran.*$$/\1/p' "$$ib_ck_f" | tail -n 1); ib_ck_miss=$$(awk -v kr="$$ib_ck_f.kr" -v pj="$$ib_ck_pj" 'function flush(   x, k, p, q, e) { x = item; item = ""; k = 0; while (match(substr(x, k + 1), /[A-Z][A-Z0-9]*-[0-9]+/)) { p = k + RSTART; e = p + RLENGTH; q = substr(x, p, RLENGTH); sub(/-.*/, "", q); if (pj != "" && q == pj && (p == 1 || substr(x, p - 1, 1) !~ /[A-Za-z0-9_.\/-]/) && substr(x, e, 1) !~ /[-A-Za-z0-9_]/) break; k = p + RLENGTH - 1; p = 0 } if (!p) return; x = substr(x, 1, p - 1); while (match(x, /`[^`]+`/)) { ok[substr(x, RSTART + 1, RLENGTH - 2)] = 1; x = substr(x, RSTART + RLENGTH) } } BEGIN { s = 0; fc = ""; fl = 0; cm = 0; item = ""; while ((getline l < kr) > 0) { sub(/\r$$/, "", l); t = l; sub(/^ ? ? ?/, "", t); if (fl) { u = t; sub(/[ \t]+$$/, "", u); if (substr(u, 1, 1) == fc && u ~ /^(`+|~+)$$/ && length(u) >= fl) fl = 0; continue } if (t ~ /^(```+|~~~+)/) { match(t, /^(`+|~+)/); fc = substr(t, 1, 1); fl = RLENGTH; flush(); continue } if (cm) { if (index(l, "-->")) cm = 0; continue } if (index(l, "<!--")) { if (!index(substr(l, index(l, "<!--") + 4), "-->")) cm = 1; flush(); continue } if (t ~ /^#+([ \t]|$$)/ || t ~ /^(=+|-+|\*\*\*+|___+)[ \t]*$$/) { flush(); s = (l ~ /^## Known reds( \([^)]*\))?[ \t]*$$/); continue } if (!s) continue; if (l ~ /^[ \t]*$$/) { flush(); continue } if (l ~ /^([-*+]|[0-9]+[.)]) /) { flush(); item = l; continue } if (item != "" && l ~ /^[ \t]/) item = item " " l; else flush() } flush() } /^✗ make check FAILED:/ { f = $$0; sub(/^✗ make check FAILED:/, "", f); sub(/ \(every leg ran.*$$/, "", f) } END { if (f == "") { print "(no leg: the gate printed no FAILED line)"; exit } n = split(f, L, " "); for (i = 1; i <= n; i++) if (!(L[i] in ok)) printf "%s ", L[i] }' "$$ib_ck_f"); \
+  ib_ck_miss=" $$ib_ck_miss "; case "$$ib_ck_miss" in *" audit "*) ib_ck_deps=1; ib_ck_miss=$$(printf '%s' "$$ib_ck_miss" | sed 's/ audit / /g') ;; esac; ib_ck_miss=$$(printf '%s' "$$ib_ck_miss" | sed 's/^ *//; s/ *$$//'); \
+  [ -z "$$ib_ck_miss" ] || { if [ -z "$$ib_ck_kr" ]; then echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and HEAD commits not exactly one change_logs/"$(call sq,$(VERSION))".md to record its red legs under ## Known reds, so nothing is built or pushed: fix the red, or record each red leg with its escalation (FLEET-RELEASE-PROCESS §0)"; elif [ -z "$$ib_ck_pj" ]; then echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and no committed .luxpm-receipt names this repo's LuxPM project, so no escalation key can be read, and nothing is built or pushed: fix the red, or commit the receipt (luxpm_issue_sync_receipt)"; else echo "REFUSING: make check is red on v"$(call sq,$(VERSION))"'s commit (its legs above), and $$ib_ck_kr at HEAD does not record the red leg(s) $$ib_ck_miss under ## Known reds (each leg in backticks in a list item, before its escalation's key in this repo's LuxPM project, $$ib_ck_pj-<n>), so nothing is built or pushed: fix the red, or record it (FLEET-RELEASE-PROCESS §0)"; fi; exit 1; }; \
+  [ -z "$$ib_ck_deps" ] || echo "make check's audit leg is red and not recorded under ## Known reds: FLEET-RELEASE-PROCESS §0 holds no release on it, so each image this release builds is scanned with luxaudit's dependency leg as well (--with-dependencies), and a finding in either refuses its push"; \
+  ib_ck_oth=$$(printf ' %s ' "$$ib_ck_red" | sed 's/ audit / /g; s/^ *//; s/ *$$//'); \
+  if [ -z "$$ib_ck_deps" ]; then echo "make check is red on v"$(call sq,$(VERSION))"'s commit, and every red leg is recorded under ## Known reds in $$ib_ck_kr with its escalation: going on, as FLEET-RELEASE-PROCESS §0 allows"; \
+  elif [ -n "$$ib_ck_oth" ]; then echo "make check is red on v"$(call sq,$(VERSION))"'s commit, and every red leg but audit ($$ib_ck_oth) is recorded under ## Known reds in $$ib_ck_kr with its escalation: going on, as FLEET-RELEASE-PROCESS §0 allows"; fi; \
+fi; rm -f "$$ib_ck_f" "$$ib_ck_f.rc" "$$ib_ck_f.kr"; trap - EXIT; trap - HUP INT TERM
 endef
 
 # v23: and, with PUBLIC_REGISTRY set, a version already public there: a new private `:$(VERSION)` would
@@ -1296,6 +1306,16 @@ DEV_PROFILES ?=
 # (`dev-deploy`'s sub-makes inherit the command line, and smoke reads the same file by default).
 DEV_ENV_FILE ?= .env.dev
 
+# v34: the repo's own preconditions for a dev deploy, as make targets (`DEV_DEPLOY_CHECKS :=
+# dev-front-pinned`): each a .PHONY target with a recipe of its own, declared in a makefile. dev-pin
+# runs them inside its one `set -e` shell, after the main-checkout check and before anything is
+# pinned, migrated or restarted; dev-deploy runs them first too, before it builds. A failed one
+# refuses. A prerequisite (`dev-pin: dev-front-pinned`) is not one: under `make -i` (MAKEFLAGS=i,
+# .IGNORE) make enters the recipe after a failed prerequisite. Under -i (or a bare .IGNORE), or with a
+# check listed under .IGNORE, which would read a failed check as passed, it refuses: dev-deploy before
+# it builds or pushes. Set from the shell or the command line, it refuses.
+DEV_DEPLOY_CHECKS ?=
+
 # v12: `dev-pin` waits for the stack: running, and healthy where a service has a healthcheck, so `smoke`
 # never probes a proxy whose app is not listening yet. Seconds to wait before failing the deploy:
 DEV_WAIT_TIMEOUT ?= 120
@@ -1503,6 +1523,26 @@ endef
 # checkout is a submodule of: a submodule checked out inside a linked worktree is in that worktree.
 # A makefile is trusted code: a recipe of its own that runs
 # `$(MAKE) dev-pin DEV_DEPLOY_FROM_WORKTREE=1` passes the value as a command line.
+# v34: DEV_DEPLOY_CHECKS, run as dev-pin's and dev-deploy's first step after require_main_checkout.
+override define dev_deploy_checks
+$(if $(filter-out file override,$(origin DEV_DEPLOY_CHECKS)),$(dev_deploy_checks_origin),$(if $(strip $(DEV_DEPLOY_CHECKS)),$(dev_deploy_checks_run),:))
+endef
+override define dev_deploy_checks_origin
+echo "REFUSING: DEV_DEPLOY_CHECKS comes from the shell or the command line. The repo's preconditions for a dev deploy are declared in a makefile (DEV_DEPLOY_CHECKS := <targets>), never emptied for one run"; exit 1
+endef
+override define dev_deploy_checks_run
+ib_ck_db=$$($(call sq,$(MAKE_COMMAND)) --no-print-directory -pq .luxarch-dev-deploy-checks-db 2>/dev/null) || :; \
+case $(call sq,$(firstword -$(MAKEFLAGS))) in *i*) echo "REFUSING: make runs with -i, which reads a failed DEV_DEPLOY_CHECKS target as passed: deploy without -i"; exit 1;; esac; \
+for ib_ck in $(foreach t,$(DEV_DEPLOY_CHECKS),$(call sq,$(t))); do \
+  printf '%s\n' "$$ib_ck_db" | awk -v t="$$ib_ck" 'substr($$0, 1, length(t) + 1) == t ":" && substr($$0, length(t) + 2, 1) != "=" { b = 1; next } b && /^$$/ { b = 0 } b && /^#  *Phony target/ { p = 1 } b && /^#  *recipe to execute/ { r = 1 } END { exit !(p && r) }' || { \
+    echo "REFUSING: DEV_DEPLOY_CHECKS names $$ib_ck, which is not a .PHONY target with a recipe of its own: declare it .PHONY (a file or directory named $$ib_ck reads as up to date, and the check never runs)"; exit 1; }; \
+  ! printf '%s\n' "$$ib_ck_db" | awk -v t="$$ib_ck" '$$1 == ".IGNORE:" { for (i = 2; i <= NF; i++) if ($$i == t) f = 1 } END { exit !f }' || { \
+    echo "REFUSING: the makefile lists $$ib_ck under .IGNORE, which reads a failed DEV_DEPLOY_CHECKS target as passed"; exit 1; }; \
+  $(call sq,$(MAKE_COMMAND)) --no-print-directory "$$ib_ck" || { \
+    echo "REFUSING: $$ib_ck (DEV_DEPLOY_CHECKS), the repo's own precondition for a dev deploy, failed: nothing was pinned, migrated or restarted"; exit 1; }; \
+done
+endef
+
 override define require_main_checkout
 case $(call sq,$(origin DEV_DEPLOY_FROM_WORKTREE)) in \
   undefined) \
@@ -1532,9 +1572,9 @@ endef
 # subshell: what they export never reaches the build, even under .ONESHELL. v30: every check of the pin
 # too (ib_pin_dry), so a deploy dev-pin would refuse pushes nothing.
 dev-deploy: ## Build+push THIS commit (:sha-…, never the version), pin $(DEV_ENV_FILE) to it, restart the dev stack, smoke it
-	@$(if $(filter none,$(DEV_DEPLOY)),:,$(require_main_checkout))
+	@$(if $(filter none,$(DEV_DEPLOY)),:,set -e; $(require_main_checkout); $(dev_deploy_checks))
 	@$(if $(filter compose,$(DEV_DEPLOY)),$(if $(value dev_up),,$(error REFUSING: the image block (v31) runs the compose dev lane with the dev-lane block (dev_compose and dev_up and dev_recreate), which this makefile does not define. Paste `luxarch --emit dev-lane` below the image block)))$(if $(filter compose,$(DEV_DEPLOY)),( set -e; set -f; $(if $(filter-out local,$(IB_DEV_HOST)),DOCKER_HOST=ssh://$(call sq,$(IB_DEV_HOST)); export DOCKER_HOST; )ib_dm=; for m in GNUmakefile makefile Makefile; do if [ -f "$$m" ]; then ib_dm=$$m; break; fi; done; [ -n "$$ib_dm" ] || { echo "REFUSING: this directory has no default makefile"; exit 1; }; $(require_dev_env_file); $(require_dev_host); $(dev_host_same_files); TAG=sha-$(call sq,$(COMMIT)); export TAG; $(require_dev_compose_file); $(call pin_env_tag,$(DEV_ENV_FILE),sha-$(COMMIT),$(dev_compose_words),$(call image_block_each,img_base,),,ib_pin_dry) ) || exit 1,:)
-	@$(if $(and $(value sq),$(value sqw),$(value img_dockerfile)),,$(error REFUSING: the image block (v18) builds with the build core's quoting and image helpers (sq, sqw, img_*), which this makefile does not define. Paste `luxarch --emit build-core` directly above the image block))$(if $(filter none,$(DEV_DEPLOY)),echo "REFUSING: "$(call sq,$(IB_NO_STACK)); exit 1,$(MAKE) --no-print-directory publish-sha)
+	@$(if $(and $(value sq),$(value sqw),$(value img_dockerfile)),,$(error REFUSING: the image block (v18) builds with the build core's quoting and image helpers (sq, sqw, img_*), which this makefile does not define. Paste `luxarch --emit build-core` directly above the image block))$(if $(filter none,$(DEV_DEPLOY)),echo "REFUSING: "$(call sq,$(IB_NO_STACK)); exit 1,$(if $(and $(strip $(DEV_DEPLOY_CHECKS)),$(findstring i,$(firstword -$(MAKEFLAGS)))),echo "REFUSING: make runs with -i (or a bare .IGNORE) and reads a failed DEV_DEPLOY_CHECKS target as passed: nothing is built or pushed. Deploy without -i"; exit 1,$(MAKE) --no-print-directory publish-sha))
 	@$(if $(filter none,$(DEV_DEPLOY)),:,$(MAKE) --no-print-directory dev-pin TAG=sha-$(call sq,$(COMMIT)) DEV_PIN_MIGRATE=1)
 	@$(if $(filter none,$(DEV_DEPLOY)),:,$(MAKE) --no-print-directory smoke)
 
@@ -1708,7 +1748,7 @@ dev-pin: ## Point the dev stack (compose, or the kustomize dev overlay) at an AL
 	ib_nm=$$(awk -v m="$$ib_m" -v e="$$ib_e" -v cm="$$ib_cm" -v ce="$$ib_ce" -v gm="$$ib_gm" -v ge="$$ib_ge" -v dm="$$ib_dm" -v de="$$ib_de" '(NR >= m && NR <= e || NR >= cm && NR <= ce || NR >= gm && NR <= ge || NR >= dm && NR <= de) && /^override / { s = $$0; sub(/^override +(define +)?/, "", s); sub(/[ \t:=+!?].*/, "", s); printf " %s", s } END { print " " }' "$$ib_bf"); \
 	ib_bad=$$(printf '%s\n' "$$ib_db" | awk -v F="$$ib_bf" -v m="$$ib_m" -v e="$$ib_e" -v cm="$$ib_cm" -v ce="$$ib_ce" -v gm="$$ib_gm" -v ge="$$ib_ge" -v dm="$$ib_dm" -v de="$$ib_de" -v names="$$ib_nm" -v tg='$(subst ','\'',release publish-sha release-public publish-mirror dev-deploy dev-pin gh-release $@ $(MAKECMDGOALS))' 'function bad(n, w, f, l) { if (index(names, " " n " ") && (w != "" || f != F || (l + 0 < m || l + 0 > e) && (l + 0 < cm || l + 0 > ce) && (l + 0 < gm || l + 0 > ge) && (l + 0 < dm || l + 0 > de))) printf "%s%s at %s:%s; ", n, (w != "" ? " (" w "-specific)" : ""), f, l; else if (w != "" && index(" REGISTRY RELEASE_REGISTRY PUBLIC_REGISTRY PRIVATE_REGISTRY LUXAUDIT_IMAGE LUXAUDIT IMAGE_NAME PLATFORMS ", " " n " ") && reaches(sc)) printf "%s (%s-specific, %s) at %s:%s; ", n, w, sc, f, l } function reaches(p,   i, k, T, a, b) { k = split(tg, T, " "); i = index(p, "%"); for (a = 1; a <= k; a++) { if (i == 0 && T[a] == p) return 1; if (i > 0 && index(T[a], substr(p, 1, i - 1)) == 1 && length(T[a]) >= length(p) - 1 && substr(T[a], length(T[a]) - (length(p) - i) + 1) == substr(p, i + 1)) return 1 } return 0 } /^# Pattern-specific Variable Values/ { pat = 1 } /^# (Directories|Implicit Rules|Files)/ { pat = 0 } pat && /^[^#].* :$$/ { ph = $$0; sub(/ :$$/, "", ph) } /^# (makefile|\047override\047 directive|environment|environment under -e|command line|default|automatic)( \(from \047.*\047, line [0-9]+\))?$$/ { o = 1; f = ""; l = 0; if (match($$0, /\(from \047.*\047, line [0-9]+\)$$/)) { s = substr($$0, RSTART + 7, RLENGTH - 8); f = s; sub(/\047, line [0-9]+$$/, "", f); l = s; sub(/^.*\047, line /, "", l) } next } o && pat && /^# [A-Za-z_.][A-Za-z0-9_.]* (::?:?=|=|\+=|\?=|!=)/ { sc = ph; bad($$2, "pattern", f, l); o = 0; next } o && /^[^#\t ][^:]*: [A-Za-z_.][A-Za-z0-9_.]* (::?:?=|=|\+=|\?=|!=)/ { x = $$0; sc = x; sub(/:.*/, "", sc); sub(/^[^:]*: /, "", x); split(x, X, " "); bad(X[1], "target", f, l); o = 0; next } o && /^define [A-Za-z_]/ { bad($$2, "", f, l); o = 0; next } o && /^[A-Za-z_.][A-Za-z0-9_.]* (::?:?=|=|\+=|\?=|!=)/ { bad($$1, "", f, l); o = 0; next } { o = 0 }'); \
 	[ -z "$$ib_bad" ] || { echo "REFUSING: make's own database (a clean evaluation with these goals) defines what the image block defines from outside the block: $${ib_bad%; }. The block's names are set inside it only."; exit 1; }; \
-	$(require_main_checkout); $(require_registry); $(require_images)$(require_dev_deploy); $(require_dev_env_file); $(require_dev_host); $(require_pin_tag); \
+	$(require_main_checkout); $(dev_deploy_checks); $(require_registry); $(require_images)$(require_dev_deploy); $(require_dev_env_file); $(require_dev_host); $(require_pin_tag); \
 	$(call image_block_each,dev_pin_check,;); \
 	$(if $(filter none,$(DEV_DEPLOY)),:,$(if $(filter kustomize,$(DEV_DEPLOY)),$(dev_kustomize),$(require_dev_compose_file); $(dev_host_same_files); $(call pin_env_tag,$(DEV_ENV_FILE),$(TAG),$(dev_compose_words),$(call image_block_each,img_base,),,$(if $(filter 1,$(DEV_PIN_MIGRATE)),dev_migrate)); $(dev_up)))$(ib_unchanged)
 
@@ -2149,7 +2189,7 @@ SMOKE_ENTRY_MODULES := app.main
 # No bearer-token GET is served by default: /metrics takes one only when the
 # stack requires it, so the authenticated probe is set per stack (Makefile.local).
 
-# luxarch:smoke asset v19 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit smoke`.
+# luxarch:smoke asset v20 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit smoke`.
 # ── Smoke: probe the DEPLOYED stack from outside, after every dev deploy ──────────────────────────
 # Emitted by `luxarch --emit smoke`; paste below the image block. `make test` runs the app in-process
 # against its test stack, so it cannot see the proxy, the server, the production image or an entry
@@ -2200,11 +2240,18 @@ SMOKE_IMPORT_ROOT ?= .
 # (`app.portal_main`); list them yourself for any other place (v3) ---------------------------
 SMOKE_ENTRY_MODULES ?= $(basename $(subst /,.,$(patsubst $(SMOKE_IMPORT_ROOT)/%,%,$(wildcard $(SMOKE_IMPORT_ROOT)/app/*_main.py))))
 # Setting: the env file the dev stack runs with; each entry point is imported with it, because a
-# module that builds the app's settings needs the config the deployed container has (v2). Its
-# `TAG=` line names the build the deploy pinned, and that is the build every probe expects (v6).
-# v9: by default the image block's DEV_ENV_FILE, the file `dev-pin` wrote, so a second dev stack
-# deployed with `DEV_ENV_FILE=…` is probed against its own pin, not `.env.dev`'s -------------------
+# module that builds the app's settings needs the config the deployed container has (v2). By
+# default the image block's DEV_ENV_FILE (v9). Set it to the app's own settings file where the
+# compose env file holds only interpolation values (`SMOKE_ENV_FILE := apps/backend/.env`).
+# v20: the build every probe expects is the one the deploy pinned, read from the `TAG=` line of the
+# file `dev-pin` writes it to, the image block's DEV_ENV_FILE (`.env.dev` without the block), never
+# from SMOKE_ENV_FILE: v6-v19 read both from SMOKE_ENV_FILE, so a repo whose app settings live in
+# another file probed `:sha-<HEAD>` on a stack pinned to a release, or imported without its settings.
+# A second dev stack deployed with `DEV_ENV_FILE=…` is probed against its own pin -------------------
 SMOKE_ENV_FILE ?= $(or $(DEV_ENV_FILE),.env.dev)
+# No pin file where the image block deploys no compose stack (DEV_DEPLOY kustomize: dev-pin writes the
+# overlay, never an env file; none: nothing is deployed), so a leftover `.env.dev` is never the pin.
+override SMOKE_PIN_FILE = $(if $(filter kustomize none,$(DEV_DEPLOY)),,$(or $(DEV_ENV_FILE),.env.dev))
 # Setting: extra `docker run` options for the entry-point imports (e.g. -e NAME=value) ----------
 SMOKE_RUN_OPTS ?=
 # Setting: extra curl options (e.g. --cacert <file> for a private CA) -------------------------
@@ -2296,7 +2343,7 @@ SMOKE_CHECKS ?=
 # v5 said the defence was off and nothing said what it is, so each repo invented its own.
 # v6: one healthy sample was enough, so a container that crashed and restarted right after it PASSed.
 # A container now passes only when it is still healthy SMOKE_HEALTH_SETTLE seconds later (at least
-# one interval of its HEALTHCHECK) with the same start time and restart count. The build expected is the one SMOKE_ENV_FILE's `TAG=` pins: v5
+# one interval of its HEALTHCHECK) with the same start time and restart count. The build expected is the one DEV_ENV_FILE's `TAG=` pins (v20; SMOKE_ENV_FILE's up to v19): v5
 # compared against HEAD only, so a `make dev-pin TAG=<release>` rollback could never be verified.
 # A forged-Host 502 behind a front proxy names its likely cause; a refusal is only credited when the
 # same URL answers the real Host (a stack that answers nothing does not refuse anything).
@@ -2315,8 +2362,14 @@ SMOKE_CHECKS ?=
 # and v18 named it on the SMOKE_CHECKS line: a dry run of `dev-deploy` ran make's database query and
 # printed `PASS  <check>`, and luxlint's dry run of `dev-deploy` (test.pytest_config_wired) failed on a
 # repo that set SMOKE_CHECKS. Now `make -n smoke` prints the line, naming each check, and runs none.
+# v20: no check runs under `make -i` (MAKEFLAGS=i, or a bare `.IGNORE:`), nor one `.IGNORE:` names. v19 ran each check with
+# make's own flags, and -i ignores a failed recipe line and exits 0: `make -i smoke` (or `make -i
+# dev-deploy`) printed PASS for a check that failed. Now the checks FAIL, unrun, and name the flag.
 define smoke_checks
-ck=0; db=$$($(1) --no-print-directory -pq .luxarch-smoke-checks-db 2>/dev/null); for t in $(SMOKE_CHECKS); do \
+ck=0; db=$$($(1) --no-print-directory -pq .luxarch-smoke-checks-db 2>/dev/null); \
+case "$(firstword -$(MAKEFLAGS))" in *i*) echo "FAIL  SMOKE_CHECKS not run: make runs with -i, which reads a failed check as passed"; exit 1;; esac; for t in $(SMOKE_CHECKS); do \
+  ! printf '%s\n' "$$db" | awk -v t="$$t" '$$1 == ".IGNORE:" { for (i = 2; i <= NF; i++) if ($$i == t) f = 1 } END { exit !f }' || { \
+    echo "FAIL  $$t (SMOKE_CHECKS) not run: the makefile lists it under .IGNORE, which reads a failed check as passed"; ck=1; continue; }; \
   printf '%s\n' "$$db" | awk -v t="$$t" 'substr($$0, 1, length(t) + 1) == t ":" && substr($$0, length(t) + 2, 1) != "=" { b = 1; next } b && /^$$/ { b = 0 } b && /^#  *Phony target/ { p = 1 } b && /^#  *recipe to execute/ { r = 1 } END { exit !(p && r) }' || { \
     echo "REFUSING: SMOKE_CHECKS names $$t, which is not a .PHONY target with a recipe of its own: declare it .PHONY (a file or directory named $$t reads as up to date, and the check never runs)"; exit 2; }; \
   if $(1) --no-print-directory "$$t"; then echo "PASS  $$t (SMOKE_CHECKS)"; else echo "FAIL  $$t (SMOKE_CHECKS): the repo's own check of what the deployed stack depends on outside its containers failed"; ck=1; fi; done; \
@@ -2330,14 +2383,14 @@ smoke: ## Probe the deployed dev stack: build commit, static asset, forged Host 
 	probe() { curl -sS --max-time 15 $(SMOKE_CURL_OPTS) -o "$$B" -w '%{http_code} %{content_type}' "$$@" 2>/dev/null || echo "000 -"; }; \
 	B=$$(mktemp); E=; trap 'trap "" HUP INT TERM; rm -f "$$B" $${E:+"$$E"}' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
 	sha=$$(git rev-parse --short=7 HEAD) || sha=; \
-	pin=; if [ -n "$(SMOKE_ENV_FILE)" ] && [ -f "$(SMOKE_ENV_FILE)" ]; then pin=$$(awk 'NR == 1 && index($$0, "\357\273\277") == 1 { $$0 = substr($$0, length("\357\273\277") + 1) } /^[[:space:]]*(export[[:space:]]+)?TAG[[:space:]]*[=:]/ { v = $$0; sub(/^[[:space:]]*(export[[:space:]]+)?TAG[[:space:]]*[=:][[:space:]]*/, "", v); sub(/\r$$/, "", v); q = substr(v, 1, 1); if (q == "\"" || q == "\047") { v = substr(v, 2); i = index(v, q); if (i) v = substr(v, 1, i - 1) } else { sub(/[[:space:]]+#.*$$/, "", v); sub(/[[:space:]]+$$/, "", v) } p = v } END { print p }' "$(SMOKE_ENV_FILE)"); fi; \
+	pin=; if [ -n "$(SMOKE_PIN_FILE)" ] && [ -f "$(SMOKE_PIN_FILE)" ]; then pin=$$(awk 'NR == 1 && index($$0, "\357\273\277") == 1 { $$0 = substr($$0, length("\357\273\277") + 1) } /^[[:space:]]*(export[[:space:]]+)?TAG[[:space:]]*[=:]/ { v = $$0; sub(/^[[:space:]]*(export[[:space:]]+)?TAG[[:space:]]*[=:][[:space:]]*/, "", v); sub(/\r$$/, "", v); q = substr(v, 1, 1); if (q == "\"" || q == "\047") { v = substr(v, 2); i = index(v, q); if (i) v = substr(v, 1, i - 1) } else { sub(/[[:space:]]+#.*$$/, "", v); sub(/[[:space:]]+$$/, "", v) } p = v } END { print p }' "$(SMOKE_PIN_FILE)"); fi; \
 	want=$$sha; what="this commit"; img="$(SHA_IMAGE)"; \
 	if [ -n "$$pin" ] && { [ -z "$$sha" ] || case "$$pin" in sha-"$$sha"*) false;; *) true;; esac; }; then \
 	  img="$(IMAGE):$$pin"; what="the pinned TAG=$$pin"; want=; \
-	  if ! docker image inspect "$$img" >/dev/null 2>&1 && ! docker pull -q "$$img" >/dev/null 2>&1; then echo "FAIL  $(SMOKE_ENV_FILE) pins TAG=$$pin, and $$img is neither here nor pullable, so the build the stack should run cannot be named"; fail=1; \
+	  if ! docker image inspect "$$img" >/dev/null 2>&1 && ! docker pull -q "$$img" >/dev/null 2>&1; then echo "FAIL  $(SMOKE_PIN_FILE) pins TAG=$$pin, and $$img is neither here nor pullable, so the build the stack should run cannot be named"; fail=1; \
 	  else want=$$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$$img" 2>/dev/null | cut -c1-7); \
 	    if [ -z "$$want" ]; then echo "FAIL  $$img carries no org.opencontainers.image.revision label, so the build the stack should run cannot be named"; fail=1; \
-	    else echo "NOTE  $(SMOKE_ENV_FILE) pins TAG=$$pin (revision $$want), not this checkout ($${sha:-unknown}): probing the pinned build"; fi; fi; \
+	    else echo "NOTE  $(SMOKE_PIN_FILE) pins TAG=$$pin (revision $$want), not this checkout ($${sha:-unknown}): probing the pinned build"; fi; fi; \
 	elif [ -z "$$sha" ]; then echo "FAIL  cannot read this checkout's commit (git's error is above; a checkout owned by another user needs git config --global --add safe.directory $(CURDIR)), so the deployed build cannot be checked"; fail=1; fi; \
 	if [ -z "$(SMOKE_URL)" ]; then echo "NOT RUN  HTTP probes (health, static asset, forged Host, auth): SMOKE_URL is empty, so the stack is probed only through SMOKE_CONTAINERS (right only for a stack that serves no HTTP)"; \
 	else \
@@ -2522,7 +2575,7 @@ dev-agent-shell: ## Bash into the dev agent container
 
 ##@ Prod stack (compose.yml + .env.prod on the prod node; hosts in Makefile.local)
 
-# luxarch:prod-deploy asset v9 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit prod-deploy`.
+# luxarch:prod-deploy asset v10 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit prod-deploy`.
 # ── Prod: deploy a RELEASED version to the prod node over SSH, then prove it is live ──────────────
 # Emitted by `luxarch --emit prod-deploy`; paste below the image block (it uses VERSION, RELEASE_IMAGE,
 # sq and pin_env_tag from there). `prod-sync` and `prod-deploy` are the fleet's target names
@@ -2776,12 +2829,13 @@ endef
 # v9: a red gate deploys as FLEET-RELEASE-PROCESS §0 allows, as image block v33 releases one: every
 # red leg is recorded under `## Known reds` in the committed change_logs/<VERSION>.md, before the key
 # of its escalation in this repo's LuxPM project.
+# v10: the gate's output files are removed on every exit, an interrupt included.
 define prod_check_line
 $(if $(filter-out default,$(origin MAKE_COMMAND)),$(error REFUSING: MAKE_COMMAND is set by the $(origin MAKE_COMMAND), so the gate prod-deploy runs first would not be make))pv_tag=$$(git rev-parse -q --verify "refs/tags/v"$(call sq,$(VERSION))"^{commit}" 2>/dev/null) || pv_tag=; \
 pv_ib=$$(sed -n 's/^# luxarch:image-block asset v\([0-9][0-9]*\) .*/\1/p' $(call sqw,$(MAKEFILE_LIST)) 2>/dev/null | head -n 1); case "$$pv_ib" in ''|*[!0-9]*) pv_ib=0 ;; esac; \
 if [ -n "$$pv_match" ] && [ -n "$$pv_tag" ] && [ "$$pv_tag" = "$$pv_head" ] && [ "$$pv_ib" -ge 32 ]; then echo "make check not run again: HEAD is the release tag v"$(call sq,$(VERSION))" and the image was built from it (make release ran make check on this commit)"; \
 else echo "make check on this checkout before the deploy (the whole gate: a red is not deployed)"; \
-pv_ck_f=$$(mktemp); { pv_ck_r=0; $(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null 2>&1 || pv_ck_r=$$?; echo "$$pv_ck_r" > "$$pv_ck_f.rc"; } | tee "$$pv_ck_f"; pv_ck_rc=$$(cat "$$pv_ck_f.rc" 2>/dev/null || echo 1); \
+pv_ck_f=$$(mktemp); trap 'trap "" HUP INT TERM; rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; { pv_ck_r=0; $(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null 2>&1 || pv_ck_r=$$?; echo "$$pv_ck_r" > "$$pv_ck_f.rc"; } | tee "$$pv_ck_f"; pv_ck_rc=$$(cat "$$pv_ck_f.rc" 2>/dev/null || echo 1); \
 if [ "$$pv_ck_rc" != 0 ]; then \
   pv_ck_kr=$$(git ls-tree -r --name-only HEAD | awk -v n="change_logs/"$(call sq,$(VERSION))".md" '$$0 == n || substr($$0, length($$0) - length(n)) == "/" n'); \
   [ -n "$$pv_ck_kr" ] && [ "$$(printf '%s\n' "$$pv_ck_kr" | wc -l)" -eq 1 ] || { rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; echo "REFUSING: make check is red on this checkout (its legs above), and HEAD commits not exactly one change_logs/"$(call sq,$(VERSION))".md to record its red legs under ## Known reds, so nothing is deployed: fix the red, or record each red leg with its escalation (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
@@ -2790,7 +2844,7 @@ if [ "$$pv_ck_rc" != 0 ]; then \
   git show "HEAD:$$pv_ck_kr" > "$$pv_ck_f.kr"; pv_ck_miss=$$(awk -v kr="$$pv_ck_f.kr" -v pj="$$pv_ck_pj" 'function flush(   x, k, p, q, e) { x = item; item = ""; k = 0; while (match(substr(x, k + 1), /[A-Z][A-Z0-9]*-[0-9]+/)) { p = k + RSTART; e = p + RLENGTH; q = substr(x, p, RLENGTH); sub(/-.*/, "", q); if (pj != "" && q == pj && (p == 1 || substr(x, p - 1, 1) !~ /[A-Za-z0-9_.\/-]/) && substr(x, e, 1) !~ /[-A-Za-z0-9_]/) break; k = p + RLENGTH - 1; p = 0 } if (!p) return; x = substr(x, 1, p - 1); while (match(x, /`[^`]+`/)) { ok[substr(x, RSTART + 1, RLENGTH - 2)] = 1; x = substr(x, RSTART + RLENGTH) } } BEGIN { s = 0; fc = ""; fl = 0; cm = 0; item = ""; while ((getline l < kr) > 0) { sub(/\r$$/, "", l); t = l; sub(/^ ? ? ?/, "", t); if (fl) { u = t; sub(/[ \t]+$$/, "", u); if (substr(u, 1, 1) == fc && u ~ /^(`+|~+)$$/ && length(u) >= fl) fl = 0; continue } if (t ~ /^(```+|~~~+)/) { match(t, /^(`+|~+)/); fc = substr(t, 1, 1); fl = RLENGTH; flush(); continue } if (cm) { if (index(l, "-->")) cm = 0; continue } if (index(l, "<!--")) { if (!index(substr(l, index(l, "<!--") + 4), "-->")) cm = 1; flush(); continue } if (t ~ /^#+([ \t]|$$)/ || t ~ /^(=+|-+|\*\*\*+|___+)[ \t]*$$/) { flush(); s = (l ~ /^## Known reds( \([^)]*\))?[ \t]*$$/); continue } if (!s) continue; if (l ~ /^[ \t]*$$/) { flush(); continue } if (l ~ /^([-*+]|[0-9]+[.)]) /) { flush(); item = l; continue } if (item != "" && l ~ /^[ \t]/) item = item " " l; else flush() } flush() } /^✗ make check FAILED:/ { f = $$0; sub(/^✗ make check FAILED:/, "", f); sub(/ \(every leg ran.*$$/, "", f) } END { if (f == "") { print "(no leg: the gate printed no FAILED line)"; exit } n = split(f, L, " "); for (i = 1; i <= n; i++) if (!(L[i] in ok)) printf "%s ", L[i] }' "$$pv_ck_f"); rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; \
   [ -z "$$pv_ck_miss" ] || { echo "REFUSING: make check is red on this checkout (its legs above), and $$pv_ck_kr at HEAD does not record the red leg(s) $$pv_ck_miss under ## Known reds (each leg in backticks in a list item, before its escalation's key in this repo's LuxPM project, $$pv_ck_pj-<n>), so nothing is deployed: fix the red, or record it (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
   echo "make check is red on this checkout, and every red leg is recorded under ## Known reds in $$pv_ck_kr with its escalation: going on, as FLEET-RELEASE-PROCESS §0 allows"; \
-else rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; fi; fi
+else rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; fi; trap - EXIT; trap - HUP INT TERM; fi
 endef
 
 # v8: the image deployed is the commit `make check` judged: each image of :$(VERSION) (each platform's,
@@ -6028,7 +6082,7 @@ clean: ## Remove stopped containers + orphans (dev stack)
 clean-all: ## Remove containers + volumes (DESTRUCTIVE — drops the DB)
 	$(DC_DEV) down -v --remove-orphans
 
-# luxarch:api-contract asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit api-contract`.
+# luxarch:api-contract asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit api-contract`.
 # ── The JSON API's contract: a committed OpenAPI spec the code generates, and no break within a version ──
 # Emitted by `luxarch --emit api-contract`; paste it below the build core (`luxarch --emit build-core`,
 # whose `img_context`, `img_dockerfile` and `sq` it uses) and the guard-run block, and add
@@ -6054,7 +6108,9 @@ clean-all: ## Remove containers + volumes (DESTRUCTIVE — drops the DB)
 #                      writes the version's baseline from the code once the code breaks nothing in
 #                      it: run it when the version is first published, and when a release adds to it,
 #                      so what was added is held too. It refuses while `breaking` finds an error, and
-#                      it never writes a new baseline where the repo's history holds one.
+#                      it never writes a new baseline over one a consumer can have read: one the
+#                      default branch's history or a tag holds. A baseline only an unlanded branch
+#                      ever held is not published, and is written anew.
 # The iOS contract stage reads the committed spec: `OPENAPI=<path to openapi.json>` in its facts.
 #
 # Settings, above the block:
@@ -6099,12 +6155,16 @@ override api_clean = trap 'trap "" HUP INT TERM; for i in $$imgs; do docker imag
 #                              default branch's merge base when this is a branch; on the default branch,
 #                              as HEAD holds it when the working tree changed it, else as it was before
 #                              the last commit that changed it.
+#   published PATH             the newest commit of the default branch (origin's HEAD, main, master:
+#                              each that exists) or of a tag that holds PATH: what a consumer can
+#                              have read. Every ref's history only when no default branch resolves.
 override api_tools = git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
 	  || { echo "REFUSING: the breaking check reads each baseline as the repo's history holds it: run it in a git checkout"; exit 2; }; \
 	printf 'response-optional-property-removed err\nrequest-property-removed err\n' > "$$D/levels.txt"; \
 	od() { docker run --rm --network none $(if $(value guard_caps),$(guard_caps)) -v "$$D":/run:ro -v "$$(cd "$$(dirname "$$1")" && pwd -P)":/base:ro -v "$$(cd "$$(dirname "$$2")" && pwd -P)":/rev:ro $(OASDIFF_IMAGE) breaking "/base/$$(basename "$$1")" "/rev/$$(basename "$$2")" --match-path "^/api/$$3/" --severity-levels /run/levels.txt --fail-on ERR; }; \
-	head=$$(git rev-parse -q --verify HEAD || true); base=; \
-	for c in $$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true) main master; do git rev-parse -q --verify "$$c^{commit}" >/dev/null || continue; base=$$(git merge-base HEAD "$$c" || true); break; done; \
+	head=$$(git rev-parse -q --verify HEAD || true); base=; pubrefs=; \
+	for c in $$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true) main master; do git rev-parse -q --verify "$$c^{commit}" >/dev/null || continue; pubrefs="$$pubrefs $$c"; [ -n "$$base" ] || base=$$(git merge-base HEAD "$$c" || true); done; \
+	published() { if [ -n "$$pubrefs" ]; then git log -1 --format=%H $$pubrefs --tags -- "$$1" 2>/dev/null; else git log --all -1 --format=%H -- "$$1" 2>/dev/null; fi; }; \
 	prev() { if [ -n "$$base" ] && [ "$$base" != "$$head" ]; then git show "$$base:./$$1" 2>/dev/null; elif ! git diff --quiet HEAD -- "$$1" 2>/dev/null; then git show "HEAD:./$$1" 2>/dev/null; else c=$$(git log -1 --format=%H -- "$$1" 2>/dev/null); [ -n "$$c" ] && git show "$$c^:./$$1" 2>/dev/null; fi; };
 # Fails (sets `fail`) when API $(1)'s generated spec breaks a baseline (as committed now, and as the
 # history held it before this change), when a baseline was rewritten over a break or removed, and
@@ -6149,7 +6209,7 @@ api-baseline: ## write API version V's baseline (openapi/$(V).json) from the cod
 	$(foreach a,$(API_IMAGES),$(call api_gen,$(a)) \
 	  b=$(call sq,$(call api_dir,$(a))/openapi/$(V).json); rb=$${b#./}; \
 	  if ! grep -q "^    \"/api/$(V)/" "$$D/$(a)/openapi.json"; then echo "REFUSING: the code of API $(a) serves no /api/$(V)/ path"; exit 2; fi; \
-	  if [ ! -f "$$b" ] && [ -n "$$(git log --all -1 --format=%H -- "./$$rb" 2>/dev/null)" ]; then echo "REFUSING: $$b is in the repo's history: restore it (git checkout <rev> -- $$b) rather than write a new one over what consumers read"; exit 2; fi; \
+	  if [ ! -f "$$b" ] && [ -n "$$(published "./$$rb")" ]; then echo "REFUSING: $$b is in the default branch's history or a tag's: restore it (git checkout <rev> -- $$b) rather than write a new one over what consumers read"; exit 2; fi; \
 	  if [ -f "$$b" ]; then od "$$b" "$$D/$(a)/openapi.json" $(V) \
 	    || { echo "REFUSING: the code breaks $(V) (above); a baseline is never rewritten over a break"; exit 1; }; fi; \
 	  if prev "$$rb" > "$$D/prev.json" && [ -s "$$D/prev.json" ]; then od "$$D/prev.json" "$$D/$(a)/openapi.json" $(V) \

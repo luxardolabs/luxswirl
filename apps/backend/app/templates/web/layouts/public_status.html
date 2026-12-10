@@ -6,16 +6,8 @@
     <meta name="description" content="{% block description %}Real-time system status and uptime monitoring{% endblock %}">
     <title>{% block title %}{{ page_title }}{% endblock %}</title>
 
-    <!-- Tailwind CSS -->
+    <!-- Tailwind CSS: the one stylesheet (the Inter font, the spinner and every page's own rules are in input.css) -->
     <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
-
-    <!-- Public Status Page Custom Styles -->
-    <link rel="stylesheet" href="/static/css/status-public.css?v={{ static_version }}">
-
-    <!-- Fonts -->
-
-
-    <link rel="stylesheet" href="/static/fonts/inter.css?v={{ static_version }}">
 
     <!-- HTMX: its indicator rules are in app.css, since the CSP refuses the style block it would add -->
     <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>

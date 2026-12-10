@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.386.2",
+  "guard_version": "0.387.0",
   "repo": "/repo",
   "targets": [
     {
@@ -735,7 +735,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:244 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
+          "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:245 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
           "fix": "",
           "example": ""
         },
@@ -1929,14 +1929,14 @@
         },
         {
           "rule": "fw.single_use_claim_atomic",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.287.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Claim it in one statement that only matches an available row: `update(Model).where(Model.token_hash == h, Model.used_at.is_(None), Model.expires_at > now).values(used_at=now).returning(Model)`, and refuse when it returns no row. When a side effect (a payment call) must sit between the check and the write, serialize the claimers first: load the row with `.with_for_update()` (a crud method that always locks counts), or take `pg_advisory_xact_lock(<key>)` before the load, the lock to use where the app also writes that row from a separate session (a row lock deadlocks there). A password set (a verify against the stored hash, then a new hash written) reads the row locked, with `populate_existing=True`, and verifies the password against the locked read: a lock taken after the verify leaves it checking a stale hash. A sign-in reads it the same way and issues the session after that verify, in the same transaction. See --doc FLEET-AUTH-SESSION-STANDARD \u00a71.2.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2348,6 +2348,18 @@
           "example": ""
         },
         {
+          "rule": "fw.stylesheet_built_by_tailwind",
+          "status": "PASS",
+          "since": "0.387.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": false,
+          "inert_reason": "",
+          "fix": "",
+          "example": ""
+        },
+        {
           "rule": "obs.method_span",
           "status": "INERT",
           "since": "0.10.0",
@@ -2505,8 +2517,8 @@
         }
       ],
       "summary": {
-        "PASS": 179,
-        "FAIL": 1,
+        "PASS": 181,
+        "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 28
@@ -3714,12 +3726,12 @@
     }
   },
   "summary": {
-    "PASS": 269,
-    "FAIL": 3,
+    "PASS": 271,
+    "FAIL": 2,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 34
   },
-  "commit": "e2916df31ea697c07adb00a04aa798c9f90befd4",
-  "generated_at": "2026-12-09T14:11:40Z"
+  "commit": "ae7fbc69aef78288e791d401cc80478232cef0f8",
+  "generated_at": "2026-12-10T13:20:11Z"
 }
