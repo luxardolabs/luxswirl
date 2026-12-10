@@ -1,10 +1,12 @@
 {% from 'macros/buttons.html' import confirm_action_btn, btn_delete_text %}
 {# What deleting the agent removes. Vars: agent_id, check_count, result_count,
-   live, last_seen, reject_url.
+   live, last_seen, reject_url, disable_url.
    An agent still running (`live`: last seen within its silence threshold)
    registers again as pending once deleted: the warning says so, and fills the
-   form's button slots (actions.html) out of band with Reject (`reject_url`,
-   only where Reject applies) and "Delete anyway". #}
+   form's button slots (actions.html) out of band with what keeps it out
+   instead, where that action applies (Reject for a pending agent, Disable
+   for an active one), and "Delete anyway". #}
+{%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
 {%- set ICO_X %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
 {% if live %}
 <p class="text-sm text-amber-300 mb-2">
@@ -12,8 +14,10 @@
     Deleting it removes its row and checks, but the agent will register again as pending.
     {% if reject_url %}
     To keep it out, Reject it instead, or stop its container first.
+    {% elif disable_url %}
+    To keep it out, Disable it instead, or stop its container first.
     {% else %}
-    To keep it out, stop its container first, or Reject it once it registers again.
+    To keep it out, stop its container first.
     {% endif %}
 </p>
 {% endif %}
@@ -24,6 +28,6 @@
     It cannot be undone.
 </p>
 {% if live %}
-<span id="agent-delete-reject-{{ agent_id }}" hx-swap-oob="true">{% if reject_url %}{{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red', hx_post=reject_url, after='reload', title='Reject agent: it stays out') }}{% endif %}</span>
+<span id="agent-delete-reject-{{ agent_id }}" hx-swap-oob="true">{% if reject_url %}{{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red', hx_post=reject_url, after='reload', title='Reject agent: it stays out') }}{% elif disable_url %}{{ confirm_action_btn(icon_svg=ICO_BAN, label='Disable', color='gray', hx_post=disable_url, after='reload', title='Disable agent: it stays out, its row kept') }}{% endif %}</span>
 <span id="agent-delete-submit-{{ agent_id }}" hx-swap-oob="true">{{ btn_delete_text(label='Delete anyway', size='sm') }}</span>
 {% endif %}

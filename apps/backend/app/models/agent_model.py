@@ -426,22 +426,6 @@ class Agent(UUIDBaseModel):
     )
 
     @property
-    def is_online(self, threshold_seconds: int = 300) -> bool:
-        """
-        Check if agent is currently online.
-
-        Args:
-            threshold_seconds: Seconds without report before considered offline
-
-        Returns:
-            True if agent is online
-        """
-        if not self.last_seen:
-            return False
-        elapsed = (utc_now() - self.last_seen).total_seconds()
-        return elapsed < threshold_seconds
-
-    @property
     def calculated_uptime_seconds(self) -> float:
         """Calculate agent uptime based on first_seen (alternative to reported uptime)."""
         if not self.first_seen:

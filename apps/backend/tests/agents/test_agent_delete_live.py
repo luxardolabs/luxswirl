@@ -70,11 +70,11 @@ async def test_a_live_pending_agents_confirmation_warns_and_offers_reject(
     assert "Delete anyway" in resp.text
 
 
-async def test_a_live_active_agents_confirmation_warns_without_a_reject_it_refuses(
+async def test_a_live_active_agents_confirmation_warns_and_offers_disable(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    """Reject takes only a pending agent, so an active one is not offered it:
-    the warning says to stop its container, or reject it once it is back."""
+    """Reject takes only a pending agent; an active one is kept out, row and
+    all, by Disable (refused, it never registers again and runs nothing)."""
     agent = make_agent(agent_name="edge-07")
     db.add(agent)
     await db.flush()
@@ -84,8 +84,86 @@ async def test_a_live_active_agents_confirmation_warns_without_a_reject_it_refus
     assert resp.status_code == 200, resp.text
     assert LIVE_WARNING in resp.text
     assert "will register again as pending" in resp.text
+    assert (
+        "To keep it out, Disable it instead, or stop its container first." in resp.text
+    )
+    assert f"/agents/{agent.id}/disable-web" in resp.text
     assert f"/agents/{agent.id}/reject-web" not in resp.text
     assert "Delete anyway" in resp.text
+
+
+async def test_a_live_pending_agent_is_not_offered_disable(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(agent_name="edge-07", approval_status="pending")
+    db.add(agent)
+    await db.flush()
+
+    resp = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    assert f"/agents/{agent.id}/disable-web" not in resp.text
+
+
+async def test_disable_from_the_live_warning_disables_the_agent(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(agent_name="edge-07")
+    db.add(agent)
+    await db.flush()
+    dialog = await client.get(f"/agents/{agent.id}/delete-impact")
+    disable_url = f"/agents/{agent.id}/disable-web"
+    assert disable_url in dialog.text
+
+    resp = await client.post(disable_url)
+
+    assert resp.status_code == 200, resp.text
+    await db.refresh(agent)
+    assert agent.approval_status == "disabled"
+    assert await _jobs(db, agent.id) == []
+
+
+async def test_an_agent_with_a_long_interval_reads_live_on_the_page_and_the_warning(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Heartbeating every ten minutes, last seen seven minutes ago: within
+    its silence threshold. The agents page's dot and the delete warning read
+    it by the same rule (`app.core.liveness`)."""
+    agent = make_agent(
+        agent_name="slow-01",
+        heartbeat_interval=600,
+        last_seen=utc_now() - timedelta(minutes=7),
+    )
+    db.add(agent)
+    await db.flush()
+
+    page = await client.get("/agents")
+    dialog = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    assert page.status_code == 200, page.text
+    assert "slow-01" in page.text
+    assert "bg-status-success animate-pulse" in page.text
+    assert "bg-status-error" not in page.text
+    assert LIVE_WARNING in dialog.text
+
+
+async def test_an_agent_past_its_threshold_reads_silent_on_both(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(
+        agent_name="slow-02",
+        heartbeat_interval=60,
+        last_seen=utc_now() - timedelta(minutes=10),
+    )
+    db.add(agent)
+    await db.flush()
+
+    page = await client.get("/agents")
+    dialog = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    assert "slow-02" in page.text
+    assert "bg-status-error" in page.text
+    assert "bg-status-success animate-pulse" not in page.text
+    assert LIVE_WARNING not in dialog.text
 
 
 @pytest.mark.parametrize("approval_status", ["pending", "active"])

@@ -38,7 +38,7 @@ Two distinct keys are involved:
 
 ### Online / offline status
 
-An agent is considered **online** if it has sent a heartbeat within the configured threshold (default 5 minutes). A pulsing green dot means online; a red dot means offline. The heartbeat mechanism:
+An agent is considered **online** while its last heartbeat is within three of its heartbeat intervals plus a minute (four minutes at the default 60-second interval), the same rule the silence alerts use. A pulsing green dot means online; a red dot means offline. The heartbeat mechanism:
 
 - Agents send periodic heartbeat messages to the server.
 - Each heartbeat includes agent metadata (CPU, memory, queue depth, etc.).
@@ -266,7 +266,7 @@ A 401 or 403 without the header, whatever its body, comes from something between
 
 One 404 carries the header too: `agent-unknown`, when the server has no record of the agent a heartbeat, check list, report or artifact names (an admin deleted it, pending or approved, or the database was reset). The agent then registers again as a new pending agent for an admin to approve, and keeps its old credentials until the server has taken that registration: one refused (the per-address registration limit, behind a shared NAT) is tried again at a later heartbeat, five minutes on, the wait doubling to an hour. A 404 without the header (a proxy's page, a wrong route, a job or check the server does not know) never makes it register again.
 
-So deleting an agent whose process still runs does not keep it out: it comes back as a new pending agent at its next heartbeat. To keep an install out for good, **Reject** it, or stop its container. Deleting an agent last seen within its silence threshold shows that warning first, with **Reject** beside **Delete anyway** when the agent is pending (Reject applies only to a pending agent; an active one that comes back can be rejected then). The admin API and MCP delete without it.
+So deleting an agent whose process still runs does not keep it out: it comes back as a new pending agent at its next heartbeat. To keep an install out for good, **Reject** it (a pending agent) or **Disable** it (an active one: its record stays, the server refuses it, and it runs no checks and never registers again), or stop its container. Deleting an agent last seen within its silence threshold (three of its heartbeat intervals plus a minute, the same rule as the green dot on the agents page) shows that warning first, with **Reject** or **Disable** beside **Delete anyway**. The admin API and MCP delete without it.
 
 An agent therefore needs a server from the same release or later: a server from before the header marks nothing, so an agent pointed at one never recovers or replaces a refused key by itself, and never registers again after it is deleted (delete its credentials file and restart it). Upgrade the server first.
 

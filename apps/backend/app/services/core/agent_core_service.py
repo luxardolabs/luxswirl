@@ -23,6 +23,7 @@ from app.core.exceptions import (
     RecoverySecretRefusedException,
     ValidationException,
 )
+from app.core.liveness import agent_live
 from app.core.rate_limit import CredentialAttempt
 from app.core.recovery_secret import recovery_secret_digest, recovery_secret_matches
 from app.core.synthetic_guard import require_admin_actor
@@ -134,7 +135,7 @@ class AgentCoreService:
             success_rate=agent.success_rate,
             created_at=agent.created_at,
             updated_at=agent.updated_at,
-            is_online=agent.is_online,
+            is_online=agent_live(agent, utc_now()),
             uptime_seconds=agent.uptime_seconds,
             check_count=check_count,
         )

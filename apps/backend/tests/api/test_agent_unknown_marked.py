@@ -31,7 +31,7 @@ from app.main import app
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
-from app.shared.agent_protocol import AGENT_UNKNOWN, REFUSAL_HEADER
+from app.shared.agent_protocol import AGENT_UNKNOWN, REFUSAL_HEADER, REFUSED
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fixtures.envelope import api_body
@@ -239,3 +239,39 @@ async def test_only_an_agent_not_found_raised_in_a_route_is_marked() -> None:
     assert agent_gone_resp.headers.get(REFUSAL_HEADER) == AGENT_UNKNOWN
     assert REFUSAL_HEADER not in check_gone_resp.headers
     assert REFUSAL_HEADER not in http_resp.headers
+
+
+async def test_a_disabled_agent_is_refused_never_unknown(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Disable keeps an agent out without deleting it: its heartbeat and its
+    check list are refused 403, marked, never the agent-unknown 404 an agent
+    registers again on, so it neither registers again nor runs a check."""
+    agent_id, key = await _approved_agent(client, db)
+    await AgentCoreService.disable_agent(db, agent_id, reason="tests")
+    own_key = {"Authorization": f"Bearer {key}"}
+
+    limiter.reset()
+    beat = await client.post(
+        f"{AGENT_PREFIX}/heartbeat",
+        json={
+            "agent_id": str(agent_id),
+            "timestamp": utc_now().isoformat(),
+            "status": "online",
+        },
+        headers=own_key,
+    )
+    limiter.reset()
+    checks = await client.get(
+        f"{AGENT_PREFIX}/checks", params={"agent_id": str(agent_id)}, headers=own_key
+    )
+
+    if not settings.security.auth_enabled:
+        # Authentication off judges no key and no status: nothing is refused.
+        assert beat.headers.get(REFUSAL_HEADER) != AGENT_UNKNOWN
+        assert checks.headers.get(REFUSAL_HEADER) != AGENT_UNKNOWN
+        return
+    assert beat.status_code == 403, beat.text
+    assert beat.headers.get(REFUSAL_HEADER) == REFUSED
+    assert checks.status_code == 403, checks.text
+    assert checks.headers.get(REFUSAL_HEADER) == REFUSED

@@ -58,6 +58,13 @@ def seen_live(
     return now <= last_seen + silent_after(heartbeat_seconds(interval_seconds))
 
 
+def agent_live(agent: Agent, now: datetime) -> bool:
+    """Whether `agent` is still running by `now` (`seen_live`): the one rule
+    every page, the metrics and the delete warning read an agent's being
+    online by."""
+    return seen_live(agent.last_seen, agent.heartbeat_interval, now)
+
+
 def offline_at(
     agent: Agent, missed_intervals: int = DEFAULT_MISSED_INTERVALS
 ) -> datetime:

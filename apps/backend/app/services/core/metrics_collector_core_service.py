@@ -19,6 +19,7 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, generate_latest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.liveness import agent_live
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -392,8 +393,9 @@ class MetricsCollectorCoreService:
         """
         labels = {"agent": agent_label(agent.agent_name, agent.id)}
 
-        # Calculate if agent is online based on last_seen (5 minute threshold)
-        is_up = agent.is_online
+        # Online by the one liveness rule: last seen within its silence
+        # threshold for its own heartbeat interval.
+        is_up = agent_live(agent, utc_now())
         agent_up.labels(**labels).set(1 if is_up else 0)
 
         if agent.last_seen:

@@ -300,11 +300,14 @@ class AgentsViewService:
 
         An agent still running (last seen within its silence threshold,
         `seen_live`) registers again as pending once deleted, so its
-        confirmation says so and offers Reject where Reject applies (a pending
-        agent), beside "Delete anyway".
+        confirmation says so and offers what keeps it out instead, where that
+        action applies (Reject for a pending agent, Disable for an active one:
+        a disabled agent is refused, so it never registers again and runs
+        nothing), beside "Delete anyway".
         """
         agent = await AgentCoreService.get_agent(db, agent_id)
         live = seen_live(agent.last_seen, agent.heartbeat_interval, utc_now())
+        urls = build_agent_urls(request, agent_id)
         return {
             "request": request,
             "agent_id": agent_id,
@@ -314,11 +317,14 @@ class AgentsViewService:
             ),
             "live": live,
             "last_seen": agent.last_seen,
-            "reject_url": (
-                build_agent_urls(request, agent_id).reject
-                if live and agent.approval_status == AgentApprovalStatus.PENDING
-                else None
-            ),
+            # What keeps it out without deleting it, where that action
+            # applies: Reject for a pending agent, Disable for an active one.
+            "reject_url": urls.reject
+            if live and agent.approval_status == AgentApprovalStatus.PENDING
+            else None,
+            "disable_url": urls.disable
+            if live and agent.approval_status == AgentApprovalStatus.ACTIVE
+            else None,
         }
 
     @staticmethod
