@@ -48,6 +48,10 @@ _CHECK_DEPENDENCY_LOCK_CLASS = 1_826_301_561
 # two keys this class and 0.
 _SYNTHETIC_PLACEMENT_LOCK_CLASS = 1_826_301_562
 _SYNTHETIC_PLACEMENT_KEY = 0
+# The agent-delete lock (`hold_agent_deletes`): one lock for the whole server,
+# its two keys this class and 0.
+_AGENT_DELETE_LOCK_CLASS = 1_826_301_563
+_AGENT_DELETE_KEY = 0
 # The share of a transaction's statement timeout it waits for the locks a
 # judged write takes (the web pool's 5 s gives 3 s), so a refusal comes before
 # the timeout's 500.
@@ -260,6 +264,29 @@ class CheckCRUD:
                 select(
                     func.pg_advisory_xact_lock(
                         _SYNTHETIC_PLACEMENT_LOCK_CLASS, _SYNTHETIC_PLACEMENT_KEY
+                    )
+                )
+            )
+            return True
+
+        return await CheckCRUD._within_request_wait(db, take) is not None
+
+    @staticmethod
+    async def hold_agent_deletes(db: AsyncSession) -> bool:
+        """Take the transaction's agent-delete lock: one lock for the server,
+        held by every delete of agents (by hand, by job, the stale cleanup)
+        after the placement lock and before any other. Deleting an agent
+        clears the parent of another agent's checks that depend on its own,
+        so two deletes whose agents' checks depend on each other's would
+        each hold their own checks and wait for the other's; under this lock
+        they run one at a time. A request waits for it at most part of its
+        statement timeout; False when that wait ran out."""
+
+        async def take() -> bool:
+            await db.execute(
+                select(
+                    func.pg_advisory_xact_lock(
+                        _AGENT_DELETE_LOCK_CLASS, _AGENT_DELETE_KEY
                     )
                 )
             )

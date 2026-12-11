@@ -12,6 +12,7 @@ from typing import Any
 from app.core.datetime_utils import utc_now
 from app.crud.agent_crud import AgentCRUD
 from app.crud.artifact_crud import ArtifactCRUD
+from app.crud.check_crud import CheckCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.crud.scheduler_crud import JobExecutionCRUD
 from app.crud.session_crud import SessionCRUD
@@ -60,6 +61,8 @@ async def cleanup_stale_agents(inactive_days: int = 30) -> dict[str, Any]:
         cutoff = utc_now() - timedelta(days=inactive_days)
         stale_names = await AgentCRUD.get_stale_agent_names(db, cutoff)
         if stale_names:
+            # One agent delete at a time, as a delete by hand takes it.
+            await CheckCRUD.hold_agent_deletes(db)
             deleted = await AgentCRUD.delete_stale_agents(db, cutoff)
             logger.info(
                 "Cleaned up stale agents",

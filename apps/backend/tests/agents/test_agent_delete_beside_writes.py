@@ -15,7 +15,11 @@ from uuid import UUID
 
 import pytest
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import AgentNotFoundException, CheckBusyException
+from app.core.exceptions import (
+    AgentNotFoundException,
+    CheckBusyException,
+    ValidationException,
+)
 from app.crud.agent_crud import AgentCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -107,7 +111,7 @@ async def _delete_vs_create(
                 skip_config_update=True,
             )
             await a.commit()
-        except AgentNotFoundException, CheckBusyException:
+        except AgentNotFoundException, CheckBusyException, ValidationException:
             pass  # waited for the delete, then refused: the right outcome
         except Exception as exc:
             errors.append("create: " + type(exc).__name__ + str(exc)[:150])

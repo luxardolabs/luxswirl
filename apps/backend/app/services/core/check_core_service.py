@@ -294,16 +294,8 @@ class CheckCoreService:
                 and not await CheckCRUD.hold_placement(db)
             ):
                 raise CheckBusyException()
-        # Made under the agent's check-names hold, before any row is held: a
-        # delete of the agent (which takes the hold first, then its checks,
-        # then its row) waits for it, or it for the delete, never across it,
-        # since the new row's keys share the agent's row and a parent check's.
-        # An import already holds it for its run; taken again, it is free.
-        if not await CheckCRUD.hold_names(db, agent_id):
-            raise CheckBusyException()
-        if data.check_type == SYNTHETIC:
-            # Made under the agent's synthetic guard too, before any row is
-            # held: a delete of the agent judging its checks waits for it.
+            # Made under the agent's synthetic guard, before any row is held:
+            # a delete of the agent judging its checks waits for it.
             if not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
                 raise CheckBusyException()
         agent = await CheckCoreService.get_admitted_agent(db, agent_id)
@@ -315,6 +307,12 @@ class CheckCoreService:
             db, {parent_id}
         ):
             raise CheckBusyException()
+        if parent_id is not None:
+            # The parent's row held FOR KEY SHARE before the insert touches the
+            # agent's: a delete of the parent's agent (its checks, then its
+            # row) waits for this create, or this create for it, never across
+            # it; a parent deleted meanwhile is then refused as not found.
+            await CheckCRUD.key_share_existing(db, [parent_id])
         await CheckDependencyCoreService.validate_dependency(
             db, parent_id, own_check_id=None
         )
