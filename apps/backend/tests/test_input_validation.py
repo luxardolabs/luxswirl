@@ -9,6 +9,7 @@ response schemas read stored rows and accept what is already there.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -442,6 +443,9 @@ def _beat(agent_id: object, **fields: object) -> dict[str, object]:
     }
 
 
+# A pending agent proves its heartbeat with the recovery secret it was issued.
+_PENDING_SECRET = "luxswirl_rs_pending-tags-secret"
+
 _OVER_LIMIT_TAGS = pytest.mark.parametrize(
     "tags",
     [[f"t{i}" for i in range(101)], ["x" * 101], ["prod\nweb"]],
@@ -478,7 +482,11 @@ async def test_a_pending_agents_over_limit_tags_are_not_stored(
     caplog: pytest.LogCaptureFixture,
     tags,
 ) -> None:
-    agent = make_agent(approval_status="pending", tags=["suggested"])
+    agent = make_agent(
+        approval_status="pending",
+        tags=["suggested"],
+        recovery_secret_hash=hashlib.sha256(_PENDING_SECRET.encode()).hexdigest(),
+    )
     db.add(agent)
     await db.flush()
 
@@ -486,7 +494,10 @@ async def test_a_pending_agents_over_limit_tags_are_not_stored(
         resp = await agent_client.post(
             "/api/v1/agent/heartbeat",
             json=_beat(agent.id, tags=tags),
-            headers={"Authorization": f"Bearer {reg_key}"},
+            headers={
+                "Authorization": f"Bearer {reg_key}",
+                "X-Agent-Recovery-Secret": _PENDING_SECRET,
+            },
         )
 
     assert resp.status_code == 200, resp.text
@@ -499,14 +510,21 @@ async def test_a_pending_agents_over_limit_tags_are_not_stored(
 async def test_a_pending_agents_tags_within_the_limits_are_stored(
     agent_client: AsyncClient, reg_key: str, db: AsyncSession
 ) -> None:
-    agent = make_agent(approval_status="pending", tags=["suggested"])
+    agent = make_agent(
+        approval_status="pending",
+        tags=["suggested"],
+        recovery_secret_hash=hashlib.sha256(_PENDING_SECRET.encode()).hexdigest(),
+    )
     db.add(agent)
     await db.flush()
 
     resp = await agent_client.post(
         "/api/v1/agent/heartbeat",
         json=_beat(agent.id, tags=["prod", "web"]),
-        headers={"Authorization": f"Bearer {reg_key}"},
+        headers={
+            "Authorization": f"Bearer {reg_key}",
+            "X-Agent-Recovery-Secret": _PENDING_SECRET,
+        },
     )
 
     assert resp.status_code == 200, resp.text

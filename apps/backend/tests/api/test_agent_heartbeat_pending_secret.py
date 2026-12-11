@@ -96,7 +96,9 @@ async def test_regenerate_round_trip_recovers_and_spends_no_budget(
     # The agent keeps sending the old key alone until it reads the mark; many
     # of those must never spend the pending budget.
     alone = [
-        await client.post(HB, json=_beat(agent_id), headers={"Authorization": f"Bearer {key}"})
+        await client.post(
+            HB, json=_beat(agent_id), headers={"Authorization": f"Bearer {key}"}
+        )
         for _ in range(allowed + 2)
     ]
     assert {a.status_code for a in alone} == {401}
@@ -136,7 +138,9 @@ async def test_revoke_round_trip_reregisters_and_new_agent_heartbeats(
     await AgentCoreService.revoke_agent_key(db, UUID(agent_id))
     await db.flush()
 
-    alone = await client.post(HB, json=_beat(agent_id), headers={"Authorization": f"Bearer {key}"})
+    alone = await client.post(
+        HB, json=_beat(agent_id), headers={"Authorization": f"Bearer {key}"}
+    )
     assert alone.status_code == 401
     assert alone.headers[REFUSAL_HEADER] == AGENT_KEY_REFUSED
 
@@ -157,7 +161,10 @@ async def test_revoke_round_trip_reregisters_and_new_agent_heartbeats(
     pending = await client.post(
         HB,
         json=_beat(new_id),
-        headers={"Authorization": f"Bearer {reg}", "X-Agent-Recovery-Secret": new_secret},
+        headers={
+            "Authorization": f"Bearer {reg}",
+            "X-Agent-Recovery-Secret": new_secret,
+        },
     )
     assert pending.status_code == 200, pending.text
     assert api_body(pending)["approval_status"] == "pending"
@@ -167,7 +174,10 @@ async def test_revoke_round_trip_reregisters_and_new_agent_heartbeats(
     told = await client.post(
         HB,
         json=_beat(new_id),
-        headers={"Authorization": f"Bearer {reg}", "X-Agent-Recovery-Secret": new_secret},
+        headers={
+            "Authorization": f"Bearer {reg}",
+            "X-Agent-Recovery-Secret": new_secret,
+        },
     )
     assert told.status_code == 200, told.text
     assert "recover-key" in (api_body(told)["message"] or "")
@@ -246,9 +256,7 @@ async def test_no_authorization_shape_drives_a_pending_agent(
         headers = {}
         if auth is not None:
             headers["Authorization"] = auth.replace("REG", reg)
-        r = await client.post(
-            HB, json=_beat(aid, hostname="hijacked"), headers=headers
-        )
+        r = await client.post(HB, json=_beat(aid, hostname="hijacked"), headers=headers)
         agent = await db.get(Agent, UUID(aid))
         assert agent is not None
         await db.refresh(agent)
@@ -269,7 +277,9 @@ async def test_agent_key_format_refusals_do_not_lock_out_the_pending_agent(
             HB, json=_beat(aid), headers={"Authorization": "Bearer luxswirl_ak_nope"}
         )
         assert r.status_code == 401 and r.headers[REFUSAL_HEADER] == AGENT_KEY_REFUSED
-    ok = await client.post(HB, json=_beat(aid), headers={"X-Agent-Recovery-Secret": secret})
+    ok = await client.post(
+        HB, json=_beat(aid), headers={"X-Agent-Recovery-Secret": secret}
+    )
     assert ok.status_code == 200, ok.text
 
 
