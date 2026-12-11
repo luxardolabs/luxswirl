@@ -44,6 +44,10 @@ if TYPE_CHECKING:
 
 logger = get_logger("luxswirl.agent.heartbeat")
 
+# The statuses the server answers a heartbeat with while it holds the agent
+# out: such an agent runs no checks.
+_KEPT_OUT_STATUSES = frozenset({"paused", "disabled", "archived", "rejected"})
+
 # Liveness stamp read by the Docker HEALTHCHECK (scripts/healthcheck.py alive). Written only on a
 # heartbeat the server ACCEPTED, so a wedged agent stops stamping and reads unhealthy even
 # though its process is still alive.
@@ -360,12 +364,23 @@ class HeartbeatSender:
                             # The SSRF policy every check enforces
                             apply_server_policy(response_data)
 
-                            # Recover the agent's key first if it needs one,
-                            # so the checks below are fetched with it.
-                            await self._handle_agent_approval(response_data)
+                            if (
+                                response_data.get("approval_status")
+                                in _KEPT_OUT_STATUSES
+                            ):
+                                # Answered, through the recovery secret, as
+                                # an agent the server holds out (its key was
+                                # regenerated, so the key's check never
+                                # reached its status): it runs no checks.
+                                self._kept_out()
+                            else:
+                                # Recover the agent's key first if it needs
+                                # one, so the checks below are fetched with it.
+                                await self._handle_agent_approval(response_data)
 
-                            # Re-fetch the checks if their version changed or a sync is due
-                            await self._sync_checks(response_data)
+                                # Re-fetch the checks if their version changed
+                                # or a sync is due
+                                await self._sync_checks(response_data)
 
                             # Process incoming jobs
                             jobs = response_data.get("jobs", [])

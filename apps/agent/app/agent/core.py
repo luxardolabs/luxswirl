@@ -284,10 +284,10 @@ class LuxSwirlAgent:
         """Run no checks and keep none cached: the server refuses this agent,
         has no such agent, or it registered again as a new one. The checks
         come back only from the server, once it serves them to the agent."""
-        self.check_manager.drop_checks_cache()
         self.checks = []
         self.heartbeat_sender.checks = self.checks
         self.health_monitor.checks = self.checks
+        self.check_manager.drop_checks_cache()
 
     async def _move_clients_to_auth_key(self) -> None:
         """Rebuild the reporter's and job processor's clients on config's auth_key."""

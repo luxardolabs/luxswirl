@@ -171,9 +171,20 @@ class CheckManager:
         return plaintext, True
 
     def drop_checks_cache(self) -> None:
-        """Delete the check cache, so no restart runs the checks it held."""
-        self.cache_file.unlink(missing_ok=True)
+        """Delete the check cache, so no restart runs the checks it held.
+
+        A cache the agent cannot delete (its data directory turned read-only)
+        is logged as an error: the checks already stop in memory, and the
+        next drop tries the file again.
+        """
         self.config_version = None
+        try:
+            self.cache_file.unlink(missing_ok=True)
+        except OSError:
+            self.logger.exception(
+                "Cannot delete the checks cache: a restart would run its checks",
+                extra={"cache_file": str(self.cache_file)},
+            )
 
     def load_checks_cache(self) -> tuple[list[dict[str, Any]], str | None]:
         """
