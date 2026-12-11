@@ -125,7 +125,7 @@ A synthetic check runs a script on the agent's host, so an agent change that mov
 - it leaves the agent list, the agent pickers and the dashboard filters, and the dashboard no longer shows the checks pinned to it (a replicate or distribute check stays, since it runs on its other agents);
 - the agent, its checks and their stored results are kept.
 
-The stale-agent cleanup never deletes an archived agent, and `/metrics` stops exporting it. Tick **Archived** above the agent list to see the archived agents. **Restore** is the only way out of Archived: it makes the agent **Disabled**, so it runs nothing until you **Enable** it.
+The stale-agent cleanup never deletes an archived agent (nor a paused, disabled or rejected one: the server refuses each, so its silence says nothing of whether it still runs), and `/metrics` stops exporting it. Tick **Archived** above the agent list to see the archived agents. **Restore** is the only way out of Archived: it makes the agent **Disabled**, so it runs nothing until you **Enable** it.
 
 Each action applies only from the states it is offered in: Approve a pending or rejected agent, Reject a pending one, Pause an active one, Resume a paused one, Disable an active or paused one, Enable a disabled one.
 

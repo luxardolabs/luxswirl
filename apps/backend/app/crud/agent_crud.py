@@ -19,6 +19,16 @@ from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import AgentApprovalStatus
 
+# Statuses the stale-agent cleanup never deletes: the server refuses such an
+# agent, so its last_seen stops moving whether or not it still runs, and a
+# delete would let a running install register again as pending.
+_KEPT_WHEN_STALE = (
+    AgentApprovalStatus.PAUSED,
+    AgentApprovalStatus.DISABLED,
+    AgentApprovalStatus.REJECTED,
+    AgentApprovalStatus.ARCHIVED,
+)
+
 
 class AgentCRUD:
     """Database queries for agents."""
@@ -58,13 +68,15 @@ class AgentCRUD:
     async def get_stale_agent_names(db: AsyncSession, cutoff: datetime) -> list[str]:
         """Return names of agents whose last_seen is older than cutoff.
 
-        An archived agent is kept whatever its age: it is refused heartbeats,
-        so its last_seen only grows older.
+        A held agent (paused, disabled, rejected, archived) is kept whatever
+        its age: the server refuses it, so its last_seen only grows older and
+        says nothing of whether it still runs; deleting it would let a running
+        install register again (`_KEPT_WHEN_STALE`).
         """
         result = await db.execute(
             select(Agent.agent_name).where(
                 Agent.last_seen < cutoff,
-                Agent.approval_status != AgentApprovalStatus.ARCHIVED,
+                Agent.approval_status.not_in(_KEPT_WHEN_STALE),
             )
         )
         return [name for name in result.scalars().all() if name]
@@ -160,14 +172,14 @@ class AgentCRUD:
         """Delete agents with last_seen older than cutoff; the number deleted.
         Their open jobs are failed (`JobCRUD.fail_open_for_agents`).
 
-        An archived agent is kept, as in `get_stale_agent_names`. The checks the
+        A held agent is kept, as in `get_stale_agent_names`. The checks the
         cascade removes are locked in id order first (it removes them agent by
         agent), as a report locks the checks its results reference: the two never
         wait on each other in a cycle.
         """
         stale = (
             Agent.last_seen < cutoff,
-            Agent.approval_status != AgentApprovalStatus.ARCHIVED,
+            Agent.approval_status.not_in(_KEPT_WHEN_STALE),
         )
         await db.execute(
             select(Check.id)

@@ -67,13 +67,25 @@ async def _status(db: AsyncSession, agent_id: UUID) -> str:
 # --- the stale-agent cleanup keeps an archived agent and its history --------
 
 
-async def test_stale_cleanup_deletes_a_stale_disabled_agent(
+async def test_stale_cleanup_deletes_a_stale_active_agent(
     db: AsyncSession,
 ) -> None:
-    stale_id = (await _agent(db, approval_status="disabled", last_seen=_OLD)).id
+    stale_id = (await _agent(db, approval_status="active", last_seen=_OLD)).id
     await AgentCRUD.delete_stale_agents(db, utc_now() - timedelta(days=30))
     db.expire_all()
     assert (await db.execute(select(Agent).where(Agent.id == stale_id))).first() is None
+
+
+@pytest.mark.parametrize("status", ["paused", "disabled", "rejected"])
+async def test_stale_cleanup_keeps_a_held_agent(db: AsyncSession, status: str) -> None:
+    """Refused, a held agent's last_seen stops moving whether it runs or not;
+    deleting it would let a running install register again as pending."""
+    held_id = (await _agent(db, approval_status=status, last_seen=_OLD)).id
+    await AgentCRUD.delete_stale_agents(db, utc_now() - timedelta(days=30))
+    db.expire_all()
+    assert (
+        await db.execute(select(Agent).where(Agent.id == held_id))
+    ).first() is not None
 
 
 async def test_stale_cleanup_keeps_an_archived_agent(db: AsyncSession) -> None:
