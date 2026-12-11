@@ -197,6 +197,7 @@ class LuxSwirlAgent:
             self._handle_recovery_secret_refused
         )
         self.heartbeat_sender.on_agent_unknown = self._handle_orphaned_agent
+        self.heartbeat_sender.on_kept_out = self._drop_checks
         self.heartbeat_sender.hostname = self.hostname
         self.heartbeat_sender.ip_address = self.ip_address
         self.heartbeat_sender.checks = self.checks
@@ -238,6 +239,9 @@ class LuxSwirlAgent:
         agent-unknown): register again, at most once per backoff interval
         (callback for check_manager and heartbeat_sender). Every HTTP client
         moves to the registration key a new registration leaves in config."""
+        # The server's own word that it has no such agent: none of its
+        # checks run any more, registered again or not.
+        self._drop_checks()
         before = self.config.get("auth_key")
         registered = await self.registration.register_again_when_forgotten()
         if self.config.get("auth_key") != before:
@@ -271,7 +275,19 @@ class LuxSwirlAgent:
         registered = await self.registration.register_again_after_revoke()
         if self.config.get("auth_key") != before:
             await self._move_clients_to_auth_key()
+        if registered:
+            # A new pending agent: the revoked install's checks run no more.
+            self._drop_checks()
         return registered
+
+    def _drop_checks(self) -> None:
+        """Run no checks and keep none cached: the server refuses this agent,
+        has no such agent, or it registered again as a new one. The checks
+        come back only from the server, once it serves them to the agent."""
+        self.check_manager.drop_checks_cache()
+        self.checks = []
+        self.heartbeat_sender.checks = self.checks
+        self.health_monitor.checks = self.checks
 
     async def _move_clients_to_auth_key(self) -> None:
         """Rebuild the reporter's and job processor's clients on config's auth_key."""

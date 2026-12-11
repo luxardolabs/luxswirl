@@ -26,6 +26,7 @@ from app.agent import server_api
 from app.agent.http_client import (
     is_marked_refusal,
     names_agent_unknown,
+    refuses_agent,
     refuses_agent_key,
     refuses_recovery_secret,
     refuses_registration_key,
@@ -145,6 +146,10 @@ class HeartbeatSender:
         # reset): set by the agent, which registers again under its backoff
         # and keeps its credentials until the server takes the registration.
         self.on_agent_unknown: Callable[[], Awaitable[bool]] | None = None
+        # Called at each heartbeat the server refuses the agent itself (its
+        # 403 marked `refused`: paused, disabled, rejected, archived): set by
+        # the agent, which then runs no checks and keeps none cached.
+        self.on_kept_out: Callable[[], None] | None = None
 
         # Agent state (updated by parent)
         self.hostname: str | None = None
@@ -394,6 +399,8 @@ class HeartbeatSender:
                             },
                         )
                         self._read_refusal(response, headers)
+                        if refuses_agent(response):
+                            self._kept_out()
                         if names_agent_unknown(response):
                             await self._register_again_when_unknown()
 
@@ -726,11 +733,21 @@ class HeartbeatSender:
             self._secret_refused = False
             self.key_refused = False
 
+    def _kept_out(self) -> None:
+        """The server refuses the agent itself: drop its checks, and fetch
+        them again at the first heartbeat the server answers 200."""
+        self.last_check_sync = float("-inf")
+        if self.on_kept_out:
+            self.on_kept_out()
+
     async def _register_again_when_unknown(self) -> None:
         """The server has no such agent (its marked 404): ask the agent to
         register again. It holds its own backoff, and keeps the credentials
         until the server takes the registration, so a failed one is tried
         again at a later heartbeat. A 404 without the mark never comes here."""
+        # Its checks are dropped (the agent's callback), and fetched again
+        # at the first heartbeat the server answers 200.
+        self.last_check_sync = float("-inf")
         if not self.on_agent_unknown:
             return
         if await self.on_agent_unknown():

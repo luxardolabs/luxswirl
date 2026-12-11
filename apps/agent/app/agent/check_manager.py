@@ -24,7 +24,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from app.agent import server_api
 from app.agent.credentials import AgentCredentials
-from app.agent.http_client import names_agent_unknown, server_client
+from app.agent.http_client import names_agent_unknown, refuses_agent, server_client
 from app.agent.install_key import legacy_key
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck
@@ -32,6 +32,11 @@ from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.check_manager")
+
+
+class AgentKeptOut(Exception):
+    """The server's own word that this agent may run no checks: its marked
+    403 (the agent is not active) or its marked agent-unknown 404."""
 
 
 class CheckManager:
@@ -165,6 +170,11 @@ class CheckManager:
             return None
         return plaintext, True
 
+    def drop_checks_cache(self) -> None:
+        """Delete the check cache, so no restart runs the checks it held."""
+        self.cache_file.unlink(missing_ok=True)
+        self.config_version = None
+
     def load_checks_cache(self) -> tuple[list[dict[str, Any]], str | None]:
         """
         Load checks from encrypted cache file (with auto-migration from plaintext).
@@ -289,8 +299,14 @@ class CheckManager:
                     )
                     # Retry fetching checks with new credentials
                     return await self.fetch_checks_from_server()
-                self.logger.warning("Re-registration not done: running from cache")
-                raise Exception("Cannot recover from orphaned state") from e
+                self.logger.warning("Re-registration not done: running no checks")
+                raise AgentKeptOut("The server has no such agent") from e
+            if refuses_agent(e.response):
+                self.logger.warning(
+                    "The server refuses this agent (not active): running no checks",
+                    extra={"agent_id": str(agent_id)},
+                )
+                raise AgentKeptOut("The server refuses this agent") from e
             self.logger.exception(
                 "Failed to fetch checks from server",
                 extra={"status_code": e.response.status_code},
@@ -303,6 +319,10 @@ class CheckManager:
     async def load_checks(self) -> list[BaseCheck]:
         """
         Load checks from server API (or fallback to cache/local config).
+
+        A temporary failure (the server unreachable, an unmarked 4xx or 5xx)
+        runs the cached checks. The server's own refusal of the agent
+        (`AgentKeptOut`) deletes the cache and loads none.
 
         Returns:
             List of instantiated check objects
@@ -320,6 +340,11 @@ class CheckManager:
             )
             # Save to cache for offline capability
             self.save_checks_cache(check_configs, self.config_version)
+        except AgentKeptOut:
+            # The server's own word: nothing runs, now or after a restart,
+            # until it hands this agent checks as an active agent.
+            self.drop_checks_cache()
+            check_configs = []
         except Exception:
             # Fallback to cache if server unavailable
             self.logger.warning("Could not fetch from server", exc_info=True)

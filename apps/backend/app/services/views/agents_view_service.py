@@ -53,6 +53,7 @@ _HELD_STATUSES = frozenset(
         AgentApprovalStatus.PAUSED,
         AgentApprovalStatus.DISABLED,
         AgentApprovalStatus.REJECTED,
+        AgentApprovalStatus.ARCHIVED,
     }
 )
 
@@ -313,12 +314,12 @@ class AgentsViewService:
         confirmation says so and offers what keeps it out instead, where that
         action applies (Reject for a pending agent, Disable for an active one:
         a disabled agent is refused, so it never registers again and runs
-        nothing), beside "Delete anyway". A paused, disabled or rejected agent
+        nothing), beside "Delete anyway". A paused, disabled, rejected or archived agent
         (`held`) always warns, whatever `last_seen` says, and keeps the usual
         button.
         """
         agent = await AgentCoreService.get_agent(db, agent_id)
-        # A paused, disabled or rejected agent: its heartbeats are refused (or,
+        # A paused, disabled, rejected or archived agent: its heartbeats are refused (or,
         # rejected, answered with its status), so `last_seen` says nothing
         # about whether it still runs. Its confirmation always warns.
         held = agent.approval_status in _HELD_STATUSES

@@ -1,9 +1,9 @@
-"""Deleting an agent held out (paused, disabled or rejected) lets it back in.
+"""Deleting an agent held out (paused, disabled, rejected or archived) lets it back in.
 
 A held agent's heartbeats are refused, and a refused heartbeat does not move
 `last_seen`, so one whose process still runs reads silent. Once deleted, the
 same heartbeat is answered agent-unknown and the agent registers again as
-pending. So the delete confirmation of a paused, disabled or rejected agent
+pending. So the delete confirmation of a paused, disabled, rejected or archived agent
 always warns, whatever `last_seen` says, and keeps its usual button.
 """
 
@@ -93,6 +93,8 @@ async def _held(api: AsyncClient, db: AsyncSession, hold: str) -> tuple[UUID, di
     _, key = await AgentCoreService.approve_agent(db, agent_id, actor_is_admin=True)
     if hold == "disable":
         await AgentCoreService.disable_agent(db, agent_id, reason="keep out")
+    elif hold == "archive":
+        await AgentCoreService.archive_agent(db, agent_id)
     else:
         await AgentCoreService.pause_agent(db, agent_id, reason="hold")
     return agent_id, {"Authorization": f"Bearer {key}"}
@@ -119,11 +121,11 @@ async def _seen_minutes_ago(db: AsyncSession, agent_id: UUID, minutes: int) -> N
     await db.flush()
 
 
-HOLDS = ["disable", "pause", "reject"]
+HOLDS = ["disable", "pause", "reject", "archive"]
 
 
-@pytest.mark.parametrize("hold", ["disable", "pause"])
-async def test_a_running_paused_or_disabled_agent_is_refused_and_not_seen(
+@pytest.mark.parametrize("hold", ["disable", "pause", "archive"])
+async def test_a_running_paused_disabled_or_archived_agent_is_refused_and_not_seen(
     api: AsyncClient, db: AsyncSession, hold: str
 ) -> None:
     """Its process heartbeats, is refused, and `last_seen` does not move:
@@ -177,7 +179,7 @@ async def test_a_held_agents_delete_confirmation_always_warns(
 ) -> None:
     agent_id, headers = await _held(api, db, hold)
     await _seen_minutes_ago(db, agent_id, 10)
-    # Refused (paused, disabled) or answered (rejected): either way it runs.
+    # Refused (paused, disabled, archived) or answered (rejected): either way it runs.
     assert (await _beat(api, agent_id, headers)).status_code in (200, 401, 403)
 
     dialog = await web.get(f"/agents/{agent_id}/delete-impact")

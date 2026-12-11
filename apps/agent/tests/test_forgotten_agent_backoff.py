@@ -22,6 +22,7 @@ import pytest_asyncio
 from app.agent import core as core_module
 from app.agent import http_client
 from app.agent import registration as registration_module
+from app.agent.check_manager import AgentKeptOut
 from app.agent.core import LuxSwirlAgent
 from app.agent.credentials import AgentCredentials
 from app.shared.agent_protocol import AGENT_UNKNOWN, REFUSAL_HEADER
@@ -108,7 +109,7 @@ def _agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> LuxSwirlAgent:
 
 
 async def _fetch(agent: LuxSwirlAgent) -> None:
-    with pytest.raises(Exception, match="orphaned"):
+    with pytest.raises(AgentKeptOut, match="no such agent"):
         await agent.check_manager.fetch_checks_from_server()
 
 

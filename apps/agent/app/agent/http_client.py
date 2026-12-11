@@ -29,6 +29,7 @@ from app.shared.agent_protocol import (
     AGENT_UNKNOWN_STATUS,
     RECOVERY_SECRET_REFUSED,
     REFUSAL_HEADER,
+    REFUSED,
     REFUSAL_STATUSES,
     REGISTRATION_KEY_REFUSED,
 )
@@ -82,6 +83,13 @@ def refuses_registration_key(response: httpx.Response) -> bool:
     """Whether the server refused the shared registration key: the agent
     cannot recover a key or register until LUXSWIRL_AUTH_KEY is changed."""
     return _refusal_mark(response) == REGISTRATION_KEY_REFUSED
+
+
+def refuses_agent(response: httpx.Response) -> bool:
+    """Whether the server refused this agent itself: its 403 marked
+    `refused`, for an agent that is not active (paused, disabled, rejected,
+    archived). The agent runs no checks while it is refused."""
+    return response.status_code == 403 and _refusal_mark(response) == REFUSED
 
 
 def names_agent_unknown(response: httpx.Response) -> bool:
