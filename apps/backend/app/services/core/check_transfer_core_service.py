@@ -345,16 +345,24 @@ class CheckTransferCoreService:
         # guard from its start, before any entry's row is written.
         if makes_synthetic and not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
             raise CheckBusyException()
-        # The parents its entries name by id held FOR KEY SHARE from its start,
-        # before any entry's row is written: a delete of their agent (their
-        # rows, then the dependents it clears) waits for this import, or this
-        # import for it, never across it.
-        await CheckCRUD.key_share_existing(
-            db, CheckTransferCoreService._parent_ids(checks)
-        )
-
         existing = await CheckCoreService.list_checks_for_agent(db, agent_id)
         existing_map = {c.display_name: c for c in existing}
+        # Before any row: the dependency lock on every existing check it links
+        # and every parent it names, in one sorted take, as a bulk delete
+        # takes it on what it removes; then the parents it names
+        # by id held FOR KEY SHARE, so a delete of their agent (their rows,
+        # then the dependents it clears) waits for this import, or this import
+        # for it, never across it.
+        parent_ids = CheckTransferCoreService._parent_ids(checks)
+        if not await CheckCRUD.hold_dependency(
+            db,
+            {
+                *parent_ids,
+                *CheckTransferCoreService._existing_ids_linked(checks, existing_map),
+            },
+        ):
+            raise CheckBusyException()
+        await CheckCRUD.key_share_existing(db, parent_ids)
         # Entries that name a parent, linked once every entry is made.
         to_link: list[CheckExport] = []
 
@@ -458,6 +466,29 @@ class CheckTransferCoreService:
             actor_is_admin=actor_is_admin,
         )
         return "created"
+
+    @staticmethod
+    def _existing_ids_linked(
+        checks: list[dict[str, Any]], existing_map: dict[str, Check]
+    ) -> set[UUID]:
+        """The ids of the agent's checks an import links: each existing entry
+        that names a parent, and each parent named by name. An entry that
+        names none is not linked, so a write pointing another check at it is
+        never held up by the import."""
+        linking = [
+            raw
+            for raw in checks
+            if raw.get("depends_on") is not None
+            or raw.get("depends_on_check_id") is not None
+        ]
+        names = {raw.get("name") for raw in linking} | {
+            raw.get("depends_on") for raw in linking
+        }
+        return {
+            existing_map[name].id
+            for name in names
+            if isinstance(name, str) and name in existing_map
+        }
 
     @staticmethod
     def _parent_ids(checks: list[dict[str, Any]]) -> list[UUID]:

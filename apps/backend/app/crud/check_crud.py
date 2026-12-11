@@ -275,7 +275,8 @@ class CheckCRUD:
     async def hold_agent_deletes(db: AsyncSession) -> bool:
         """Take the transaction's agent-delete lock: one lock for the server,
         held by every delete of agents (by hand, by job, the stale cleanup)
-        after the placement lock and before any other. Deleting an agent
+        and every bulk delete of checks, after the placement lock and before
+        any other. Deleting an agent
         clears the parent of another agent's checks that depend on its own,
         so two deletes whose agents' checks depend on each other's would
         each hold their own checks and wait for the other's; under this lock
