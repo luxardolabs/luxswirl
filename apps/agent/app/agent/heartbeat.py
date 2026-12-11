@@ -76,7 +76,7 @@ class HeartbeatSender:
         credentials: AgentCredentials,
         process: psutil.Process,
         # Callbacks to agent methods
-        on_config_reload: Callable[[], Awaitable[None]] | None,
+        on_config_reload: Callable[[], Awaitable[bool]] | None,
         on_agent_approved: Callable[[], Awaitable[bool]] | None,
     ) -> None:
         """
@@ -89,7 +89,8 @@ class HeartbeatSender:
             job_processor: JobProcessor instance for job stats
             credentials: AgentCredentials instance
             process: psutil.Process for system metrics
-            on_config_reload: Callback to reload checks when config changes
+            on_config_reload: Callback to reload checks when config changes;
+                True when the server served them
             on_agent_approved: Callback when agent gets approved (to update HTTP clients)
         """
         self.config = config
@@ -673,7 +674,10 @@ class HeartbeatSender:
 
         if reason is None or self.on_config_reload is None:
             return
-        await self.on_config_reload()
+        if not await self.on_config_reload():
+            # Not served (the cache, or nothing): fetch again at the next
+            # heartbeat, not a whole sync interval later.
+            return
         self.last_check_sync = time.monotonic()
         self.logger.info(
             "Reloaded checks from server",

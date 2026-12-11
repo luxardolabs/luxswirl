@@ -230,6 +230,14 @@ class JobProcessor:
                     self.active_jobs[job_id] = job_task
                     try:
                         await asyncio.wait({job_task})
+                    except asyncio.CancelledError:
+                        # The worker is stopped: its job goes with it.
+                        job_task.cancel()
+                        # swallowed-exceptions: the job was cancelled here, with
+                        # its stopped worker, on purpose; that cancel is no failure.
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await job_task
+                        raise
                     finally:
                         self.active_jobs.pop(job_id, None)
                     if not job_task.cancelled() and job_task.exception():

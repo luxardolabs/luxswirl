@@ -71,6 +71,8 @@ class CheckManager:
         self.credentials = credentials
         self.on_orphaned_agent = on_orphaned_agent
         self.admission = admission if admission is not None else Admission()
+        # Whether the last load_checks got its checks from the server.
+        self.served = False
         self.logger = logger
 
         # Check type registry
@@ -351,11 +353,13 @@ class CheckManager:
         check_configs = []
 
         # Try to fetch from server first
+        self.served = False
         try:
             server_checks = await self.fetch_checks_from_server()
             check_configs = server_checks
             # The server serves checks only to an agent it admits.
             self.admission.admit()
+            self.served = True
             self.logger.info(
                 "Loaded checks from server",
                 extra={"check_count": len(check_configs)},

@@ -19,8 +19,9 @@ VERSION = "a" * 32
 
 
 def _sender(reloads: list[int]) -> HeartbeatSender:
-    async def reload() -> None:
+    async def reload() -> bool:
         reloads.append(1)
+        return True
 
     return HeartbeatSender(
         config={

@@ -20,8 +20,9 @@ pytestmark = pytest.mark.unit
 async def _reloads(versions: list[str | None]) -> int:
     reloads: list[int] = []
 
-    async def reload() -> None:
+    async def reload() -> bool:
         reloads.append(1)
+        return True
 
     sender = HeartbeatSender(
         config={

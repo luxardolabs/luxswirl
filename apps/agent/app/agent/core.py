@@ -256,12 +256,14 @@ class LuxSwirlAgent:
             await self._move_clients_to_auth_key()
         return registered
 
-    async def _reload_checks(self) -> None:
-        """Reload checks from server (callback for heartbeat_sender)."""
+    async def _reload_checks(self) -> bool:
+        """Reload checks from server (callback for heartbeat_sender); True
+        when the server served them."""
         self.checks = await self.check_manager.load_checks()
         # Update references in other modules
         self.heartbeat_sender.checks = self.checks
         self.health_monitor.checks = self.checks
+        return self.check_manager.served
 
     async def _handle_agent_approved(self) -> bool:
         """Handle agent approval and key recovery (callback for heartbeat_sender)."""
@@ -289,8 +291,12 @@ class LuxSwirlAgent:
         return registered
 
     def _drop_checks(self) -> None:
-        """Run no checks and keep none cached, at each hold (`Admission`).
-        The checks come back only from the server, once it admits the agent."""
+        """Run no checks and keep none cached, at each hold (`Admission`):
+        every check run in flight (waiting for a slot, between retries) is
+        cancelled. The checks come back only from the server, once it admits
+        the agent."""
+        for task in list(self._check_tasks):
+            task.cancel()
         self.checks = []
         self.heartbeat_sender.checks = self.checks
         self.health_monitor.checks = self.checks
