@@ -6,13 +6,16 @@ direct database access in this service. Artifacts and notification logs are
 kept for as long as their retention settings say; nothing else deletes them.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.crud.agent_crud import AgentCRUD
 from app.crud.artifact_crud import ArtifactCRUD
 from app.crud.check_crud import CheckCRUD
+from app.crud.job_crud import JobCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.crud.scheduler_crud import JobExecutionCRUD
 from app.crud.session_crud import SessionCRUD
@@ -55,15 +58,25 @@ async def cleanup_notification_logs() -> dict[str, Any]:
         return {"deleted": deleted, "days_to_keep": days_to_keep}
 
 
+async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
+    """Delete the agents silent since `cutoff`, held ones kept
+    (`AgentCRUD.lock_stale_agents`); the number deleted. One agent delete at a
+    time (`CheckCRUD.hold_agent_deletes`), as a delete by hand; the agents are
+    locked before their jobs, which are failed, pending ones too, since nothing
+    will run them."""
+    await CheckCRUD.hold_agent_deletes(db)
+    stale_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
+    await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
+    return await AgentCRUD.delete_by_ids(db, stale_ids)
+
+
 async def cleanup_stale_agents(inactive_days: int = 30) -> dict[str, Any]:
     """Remove agents that haven't reported in N days (cascades to checks/results)."""
     async with worker_session() as db:
         cutoff = utc_now() - timedelta(days=inactive_days)
         stale_names = await AgentCRUD.get_stale_agent_names(db, cutoff)
         if stale_names:
-            # One agent delete at a time, as a delete by hand takes it.
-            await CheckCRUD.hold_agent_deletes(db)
-            deleted = await AgentCRUD.delete_stale_agents(db, cutoff)
+            deleted = await delete_stale_agents(db, cutoff)
             logger.info(
                 "Cleaned up stale agents",
                 extra={

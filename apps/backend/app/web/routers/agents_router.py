@@ -167,7 +167,7 @@ async def agent_delete_impact(
     """What deleting the agent removes, shown in its delete confirmation."""
     try:
         context = await AgentsViewService.build_delete_impact_context(
-            db, request, agent_id
+            db, request, agent_id, current_user
         )
     except AgentNotFoundException:
         raise HTTPException(

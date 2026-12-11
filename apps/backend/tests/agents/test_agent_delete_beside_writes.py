@@ -28,6 +28,7 @@ from app.models.job_model import Job
 from app.schemas.check_schema import CheckCreate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.cleanup_core_service import delete_stale_agents
 from fixtures.factories import make_agent, make_check
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -144,7 +145,7 @@ async def test_stale_cleanup_keeps_a_disabled_agent(worker_db: Any) -> None:
         worker_db, approval_status="disabled", last_seen=utc_now() - OLD
     )
     async with worker_db() as s:
-        await AgentCRUD.delete_stale_agents(s, utc_now() - CUTOFF)
+        await delete_stale_agents(s, utc_now() - CUTOFF)
         await s.commit()
     async with worker_db() as s:
         assert await s.get(Agent, agent_id) is not None
@@ -155,7 +156,7 @@ async def test_stale_cleanup_keeps_archived(worker_db: Any) -> None:
         worker_db, approval_status="archived", last_seen=utc_now() - OLD
     )
     async with worker_db() as s:
-        await AgentCRUD.delete_stale_agents(s, utc_now() - CUTOFF)
+        await delete_stale_agents(s, utc_now() - CUTOFF)
         await s.commit()
     async with worker_db() as s:
         assert await s.get(Agent, agent_id) is not None
@@ -178,9 +179,7 @@ async def test_cleanup_spares_agent_that_heartbeats_meanwhile(worker_db: Any) ->
 
         async def cleanup() -> None:
             async with worker_db() as b:
-                deleted.append(
-                    await AgentCRUD.delete_stale_agents(b, utc_now() - CUTOFF)
-                )
+                deleted.append(await delete_stale_agents(b, utc_now() - CUTOFF))
                 await b.commit()
 
         task = asyncio.create_task(cleanup())
@@ -227,7 +226,7 @@ async def test_revoke_then_new_key_keeps_new_jobs(worker_db: Any) -> None:
 
 
 async def test_cleanup_with_no_stale_agents(db: AsyncSession) -> None:
-    assert await AgentCRUD.delete_stale_agents(db, utc_now() - CUTOFF) == 0
+    assert await delete_stale_agents(db, utc_now() - CUTOFF) == 0
 
 
 async def test_cleanup_many_stale_agents(db: AsyncSession) -> None:
@@ -247,7 +246,7 @@ async def test_cleanup_many_stale_agents(db: AsyncSession) -> None:
         )
         ids.append(a.id)
     await db.flush()
-    assert await AgentCRUD.delete_stale_agents(db, utc_now() - CUTOFF) == 25
+    assert await delete_stale_agents(db, utc_now() - CUTOFF) == 25
     left = (await db.execute(select(Check).where(Check.agent_id.in_(ids)))).all()
     assert not left
     open_jobs = (

@@ -62,6 +62,25 @@ class JobCoreService:
     """Service for job operations."""
 
     @staticmethod
+    async def fail_jobs_of_held_agent(
+        db: AsyncSession, agent_id: UUID, *, pending_too: bool = False
+    ) -> None:
+        """Fail the jobs `agent_id` was handed or runs (and with `pending_too`
+        those waiting for it), in the transaction that holds it out: an agent
+        held out runs none of them (`app/agent/admission.py`), and only the
+        server can close them, since it hears nothing more from the agent. The
+        caller holds the agent's row first, as a result, a start or a dispatch
+        does."""
+        failed = await JobCRUD.fail_open_for_agents(
+            db, [agent_id], pending_too=pending_too
+        )
+        if failed:
+            logger.info(
+                "Failed the jobs of an agent held out",
+                extra={"agent_id": str(agent_id), "job_count": failed},
+            )
+
+    @staticmethod
     def resolve_runner_filter(token: str | None) -> tuple[UUID | None, bool]:
         """Resolve a runner filter token (uuid | "server" | none) into
         ``(agent_id, server_only)`` — the single interpretation of the UI token.

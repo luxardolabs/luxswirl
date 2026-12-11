@@ -20,6 +20,7 @@ from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.job_schema import JobCreate, JobResultSubmit
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.cleanup_core_service import delete_stale_agents
 from app.services.core.job_core_service import JobCoreService
 from fixtures.factories import make_agent
 from sqlalchemy import select
@@ -68,7 +69,7 @@ async def test_stale_cleanup_fails_the_deleted_agents_open_jobs(
     old = utc_now() - timedelta(days=40)
     agent_id, ids = await _agent_with_open_jobs(db, last_seen=old)
 
-    assert await AgentCRUD.delete_stale_agents(db, utc_now() - timedelta(days=30)) == 1
+    assert await delete_stale_agents(db, utc_now() - timedelta(days=30)) == 1
 
     # The agent is gone (Job.agent_id has no foreign key): its jobs stay
     # pending/assigned/running forever, never dispatched, never closed.

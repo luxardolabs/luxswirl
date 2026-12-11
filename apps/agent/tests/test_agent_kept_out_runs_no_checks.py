@@ -10,17 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-import pytest_asyncio
 from app.agent import core as core_module
 from app.agent import http_client
-from app.agent import registration as registration_module
 from app.agent.core import LuxSwirlAgent
 from app.agent.credentials import AgentCredentials
 from app.checks.tcp import TCPCheck
@@ -90,9 +87,7 @@ class Server:
         if agent_id in self.registered:  # the new pending agent
             if path.endswith("/checks"):
                 return self._refused()
-            return httpx.Response(
-                200, json={"data": {"approval_status": "pending"}}
-            )
+            return httpx.Response(200, json={"data": {"approval_status": "pending"}})
         if self.state == "deleted":
             return self._unknown()
         if self.state == "disabled":
@@ -107,20 +102,9 @@ class Server:
         )
 
 
-@pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    now = [1000.0]
-    monkeypatch.setattr(registration_module, "_monotonic", lambda: now[0])
-    return now
-
-
-@pytest_asyncio.fixture
-async def closing() -> AsyncIterator[None]:
-    yield
-    await http_client.aclose_all()
-
-
-def _agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, agent_id: UUID) -> LuxSwirlAgent:
+def _agent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, agent_id: UUID
+) -> LuxSwirlAgent:
     creds_path = tmp_path / "agent_credentials.json"
     if not creds_path.exists():
         AgentCredentials(str(creds_path)).save(agent_id, AGENT_KEY, SECRET)

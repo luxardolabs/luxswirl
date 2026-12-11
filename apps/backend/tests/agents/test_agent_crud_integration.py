@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from app.core.datetime_utils import utc_now
 from app.crud.agent_crud import AgentCRUD
+from app.services.core.cleanup_core_service import delete_stale_agents
 from fixtures.factories import make_agent, make_check
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -156,7 +157,7 @@ class TestStaleAgents:
             db.add(a)
         await db.flush()
 
-        count = await AgentCRUD.delete_stale_agents(db, now - timedelta(days=1))
+        count = await delete_stale_agents(db, now - timedelta(days=1))
         assert count == 2
 
         remaining = await AgentCRUD.list_active(db)

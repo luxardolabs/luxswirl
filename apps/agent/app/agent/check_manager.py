@@ -23,8 +23,8 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.agent import server_api
-from app.agent.credentials import AgentCredentials
 from app.agent.admission import Admission
+from app.agent.credentials import AgentCredentials
 from app.agent.http_client import names_agent_unknown, server_client, server_refused
 from app.agent.install_key import legacy_key
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks

@@ -22,13 +22,11 @@ from app.agent.check_executor import CheckExecutor
 from app.agent.job_processor import JobProcessor
 from app.shared.agent_protocol import REFUSAL_HEADER, REFUSED
 from app.shared.jobs.base import BaseJob
-from test_agent_kept_out_held_regenerated import (  # noqa: F401 -- clock and closing are pytest fixtures used by name
+from test_agent_kept_out_held_regenerated import (
     Server,
     _agent,
     _beat,
     _names,
-    clock,
-    closing,
 )
 
 pytestmark = pytest.mark.unit

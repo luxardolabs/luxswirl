@@ -19,15 +19,13 @@ from app.agent import http_client
 from app.agent.job_processor import JobProcessor
 from app.shared.agent_protocol import REFUSAL_HEADER, REFUSED
 from app.shared.jobs.base import BaseJob
-from test_agent_kept_out_held_regenerated import (  # noqa: F401 -- clock and closing are pytest fixtures used by name
+from test_agent_kept_out_held_regenerated import (
     CHECK,
     RegeneratedServer,
     Server,
     _agent,
     _beat,
     _names,
-    clock,
-    closing,
 )
 
 pytestmark = pytest.mark.unit
@@ -73,9 +71,7 @@ async def test_a_running_job_is_cancelled_by_the_hold(
     await agent.load_checks()
     agent.job_processor.register_job_type(_Blocking)
     agent.job_processor.client = httpx.AsyncClient(
-        transport=httpx.MockTransport(
-            lambda r: httpx.Response(200, json={"data": {}})
-        )
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": {}}))
     )
     job = asyncio.create_task(
         agent.job_processor._execute_job(

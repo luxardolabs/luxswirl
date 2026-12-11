@@ -37,5 +37,7 @@
 </p>
 {% if live %}
 <span id="agent-delete-reject-{{ agent_id }}" hx-swap-oob="true">{% if reject_url %}{{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red', hx_post=reject_url, after='reload', title='Reject agent: it stays out') }}{% elif disable_url %}{{ confirm_action_btn(icon_svg=ICO_BAN, label='Disable', color='gray', hx_post=disable_url, after='reload', title='Disable agent: it stays out, its row kept') }}{% endif %}</span>
+{% if current_user.role in ('admin', 'editor') %}
 <span id="agent-delete-submit-{{ agent_id }}" hx-swap-oob="true">{{ btn_delete_text(label='Delete anyway', size='sm') }}</span>
+{% endif %}
 {% endif %}

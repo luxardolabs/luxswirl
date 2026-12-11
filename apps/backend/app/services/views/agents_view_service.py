@@ -305,7 +305,7 @@ class AgentsViewService:
 
     @staticmethod
     async def build_delete_impact_context(
-        db: AsyncSession, request: Request, agent_id: UUID
+        db: AsyncSession, request: Request, agent_id: UUID, current_user: AuthedUser
     ) -> dict[str, Any]:
         """What deleting the agent removes, for its delete confirmation.
 
@@ -329,6 +329,7 @@ class AgentsViewService:
         urls = build_agent_urls(request, agent_id)
         return {
             "request": request,
+            "current_user": current_user,
             "agent_id": agent_id,
             "check_count": agent.check_count,
             "result_count": await CheckResultCoreService.count_deleted_with_agent(

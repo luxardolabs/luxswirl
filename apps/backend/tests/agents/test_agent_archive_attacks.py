@@ -34,6 +34,7 @@ from app.models.agent_model import Agent
 from app.models.base_model import str_enum
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.cleanup_core_service import delete_stale_agents
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
     agent_label,
@@ -71,7 +72,7 @@ async def test_stale_cleanup_deletes_a_stale_active_agent(
     db: AsyncSession,
 ) -> None:
     stale_id = (await _agent(db, approval_status="active", last_seen=_OLD)).id
-    await AgentCRUD.delete_stale_agents(db, utc_now() - timedelta(days=30))
+    await delete_stale_agents(db, utc_now() - timedelta(days=30))
     db.expire_all()
     assert (await db.execute(select(Agent).where(Agent.id == stale_id))).first() is None
 
@@ -81,7 +82,7 @@ async def test_stale_cleanup_keeps_a_held_agent(db: AsyncSession, status: str) -
     """Refused, a held agent's last_seen stops moving whether it runs or not;
     deleting it would let a running install register again as pending."""
     held_id = (await _agent(db, approval_status=status, last_seen=_OLD)).id
-    await AgentCRUD.delete_stale_agents(db, utc_now() - timedelta(days=30))
+    await delete_stale_agents(db, utc_now() - timedelta(days=30))
     db.expire_all()
     assert (
         await db.execute(select(Agent).where(Agent.id == held_id))
@@ -93,7 +94,7 @@ async def test_stale_cleanup_keeps_an_archived_agent(db: AsyncSession) -> None:
     cleanup_stale_agents job must not delete it (and its checks and results)."""
     archived_id = (await _agent(db, approval_status="archived", last_seen=_OLD)).id
     names = await AgentCRUD.get_stale_agent_names(db, utc_now() - timedelta(days=30))
-    await AgentCRUD.delete_stale_agents(db, utc_now() - timedelta(days=30))
+    await delete_stale_agents(db, utc_now() - timedelta(days=30))
     db.expire_all()
     assert (
         await db.execute(select(Agent).where(Agent.id == archived_id))

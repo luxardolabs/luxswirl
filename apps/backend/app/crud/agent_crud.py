@@ -13,7 +13,6 @@ from sqlalchemy.orm import lazyload, selectinload
 
 from app.core.datetime_utils import utc_now
 from app.crud._like import LIKE_ESCAPE, contains_pattern
-from app.crud.job_crud import JobCRUD
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -168,14 +167,16 @@ class AgentCRUD:
         )
 
     @staticmethod
-    async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
-        """Delete agents with last_seen older than cutoff; the number deleted.
-        Their open jobs are failed (`JobCRUD.fail_open_for_agents`).
+    async def lock_stale_agents(db: AsyncSession, cutoff: datetime) -> list[UUID]:
+        """Lock the agents with last_seen older than cutoff, and their checks;
+        their ids, for the caller to fail their jobs and delete them
+        (`cleanup_core_service.delete_stale_agents`).
 
         A held agent is kept, as in `get_stale_agent_names`. The checks the
-        cascade removes are locked in id order first (it removes them agent by
-        agent), as a report locks the checks its results reference: the two never
-        wait on each other in a cycle.
+        cascade will remove are locked in id order first (it removes them agent
+        by agent), as a report locks the checks its results reference: the two
+        never wait on each other in a cycle. Then the agents, in id order,
+        before their jobs, as a result, a start or a dispatch take them.
         """
         stale = (
             Agent.last_seen < cutoff,
@@ -187,10 +188,7 @@ class AgentCRUD:
             .order_by(Check.id)
             .with_for_update()
         )
-        # Then the agents, in id order, before their jobs, as a result, a start
-        # or a dispatch take them; their open jobs are failed, pending ones
-        # too, since nothing will run them.
-        stale_ids = list(
+        return list(
             (
                 await db.execute(
                     select(Agent.id).where(*stale).order_by(Agent.id).with_for_update()
@@ -199,9 +197,14 @@ class AgentCRUD:
             .scalars()
             .all()
         )
-        await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
+
+    @staticmethod
+    async def delete_by_ids(db: AsyncSession, agent_ids: list[UUID]) -> int:
+        """Delete the agents `agent_ids`; the number deleted."""
+        if not agent_ids:
+            return 0
         result = await db.execute(
-            delete(Agent).where(Agent.id.in_(stale_ids)).returning(Agent.id)
+            delete(Agent).where(Agent.id.in_(agent_ids)).returning(Agent.id)
         )
         return len(result.all())
 
