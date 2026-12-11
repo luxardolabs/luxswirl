@@ -250,7 +250,7 @@ services:
   # The throwaway suite topology. Driven by `make test` / `make migration-check`,
   # which name these services explicitly so the app stack above stays down:
   #   make test        -> a fresh project per run, the suite in the test image
-  #   make db-verify   -> docker compose -p luxswirl-test --profile test run --rm tests …
+  #   make db-verify   -> docker compose -p luxswirl-test-<checkout> --profile test run --rm tests …
   timescaledb-test:
     logging: *logging
     profiles: ["test"]

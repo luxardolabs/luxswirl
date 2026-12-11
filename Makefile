@@ -103,7 +103,9 @@ DC_DEV  := docker compose -f compose.yml --env-file .env.dev
 # The test topology is a PROFILE in the one compose.yml, not a second file.
 # .env.test is committed (it holds no secrets) because compose interpolates
 # every service in the file, active profile or not.
-DC_TEST := docker compose -p luxswirl-test --env-file .env.test --profile test
+# A project per checkout, so the gates of two worktrees never share (or tear
+# down) each other's test database.
+DC_TEST := docker compose -p luxswirl-test-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-') --env-file .env.test --profile test
 # Sandbox: own project name (isolates network/containers) + own env-file (isolates
 # interpolation: POSTGRES_PASSWORD, LUXSWIRL_AUTH_KEY, secrets) + the sandbox overlay.
 # The sandbox is an ENVIRONMENT, not an overlay: .env.sandbox supplies the
