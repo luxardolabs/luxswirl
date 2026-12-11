@@ -1009,6 +1009,12 @@ class CheckCoreService:
                     and not await CheckCRUD.hold_placement(db)
                 ):
                     raise CheckBusyException()
+                # The dependency lock on every check it removes, before any
+                # row: a write pointing one of them at another (which takes
+                # the same lock on both, then the parent, then the child) runs
+                # before this delete or after it, never across it.
+                if not await CheckCRUD.hold_dependency(db, check_ids):
+                    raise CheckBusyException()
                 check_ids, refused = await CheckCoreService._bulk_permitted(
                     db, check_ids, actor_is_admin=actor_is_admin, for_delete=True
                 )
