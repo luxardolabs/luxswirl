@@ -7,7 +7,7 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete
+from sqlalchemy import delete, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,11 +52,23 @@ class RefusedFutureResultCRUD:
         return added
 
     @staticmethod
-    async def purge_before(db: AsyncSession, cutoff: datetime) -> int:
-        """Delete the ids refused before `cutoff`; how many were deleted."""
+    async def purge_batch_before(db: AsyncSession, cutoff: datetime, limit: int) -> int:
+        """Delete at most `limit` of the ids refused before `cutoff`, oldest
+        first; how many were deleted. Bounded, so each batch finishes well
+        inside the statement timeout however many ids are waiting."""
+        # By row address (ctid): the batch is found on the refused_at index
+        # and deleted by a TID scan, never a pass over the whole table.
+        row_address = literal_column("ctid")
+        doomed = (
+            select(row_address)
+            .select_from(RefusedFutureResult)
+            .where(RefusedFutureResult.refused_at < cutoff)
+            .order_by(RefusedFutureResult.refused_at)
+            .limit(limit)
+        )
         result = await db.execute(
             delete(RefusedFutureResult)
-            .where(RefusedFutureResult.refused_at < cutoff)
+            .where(row_address.in_(doomed))
             .returning(RefusedFutureResult.result_id)
         )
         return len(result.all())

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_extensions import uuid7
 
 from app.core.clock_lead import (
+    FUTURE_REFUSAL_PURGE_BATCH,
     FUTURE_REFUSAL_SHOWN_FOR,
     RESULT_CLOCK_TOLERANCE,
     clock_state,
@@ -568,11 +569,13 @@ class CheckResultCoreService:
 
     @staticmethod
     async def purge_expired_future_refusals(db: AsyncSession) -> int:
-        """Forget the ids of results refused longer ago than the lost-results
-        window (`FUTURE_REFUSAL_SHOWN_FOR`); how many were forgotten. A report
-        sent again later than that starts a new episode anyway."""
-        return await RefusedFutureResultCRUD.purge_before(
-            db, utc_now() - FUTURE_REFUSAL_SHOWN_FOR
+        """Forget at most `FUTURE_REFUSAL_PURGE_BATCH` ids of results refused
+        longer ago than the lost-results window (`FUTURE_REFUSAL_SHOWN_FOR`);
+        how many were forgotten. A report sent again later than that starts a
+        new episode anyway. The caller runs batches, each in its own
+        transaction, until one forgets fewer than a full batch."""
+        return await RefusedFutureResultCRUD.purge_batch_before(
+            db, utc_now() - FUTURE_REFUSAL_SHOWN_FOR, FUTURE_REFUSAL_PURGE_BATCH
         )
 
     # ------------------------------------------------------------------

@@ -42,6 +42,11 @@ CLOCK_REFUSING_CLEAR_MARGIN = timedelta(seconds=270)
 # the agent's lost results ("N results lost (stamped ahead)").
 FUTURE_REFUSAL_SHOWN_FOR = timedelta(hours=24)
 
+# How many refused ids one purge batch forgets: a batch, deleted by its index
+# in a transaction of its own, ends well inside the statement timeout however
+# many ids one agent's reports left waiting.
+FUTURE_REFUSAL_PURGE_BATCH = 10_000
+
 
 def clock_state(stored_seconds: int | None) -> ClockState:
     """The state of an agent row's stored lead: none is OK, one past the

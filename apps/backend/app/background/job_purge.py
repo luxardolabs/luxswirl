@@ -11,6 +11,7 @@ import contextlib
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock_lead import FUTURE_REFUSAL_PURGE_BATCH
 from app.core.config import settings
 from app.db import worker_session
 from app.services.core.api_audit_core_service import ApiAuditCoreService
@@ -26,9 +27,8 @@ _purge_task: asyncio.Task[None] | None = None
 
 
 async def purge_expired_once(db: AsyncSession) -> None:
-    """One purge pass on `db`: expired jobs, MCP tool calls and admin API
-    calls past the audit retention, and the ids of results refused as stamped
-    ahead past the lost-results window. The caller owns the transaction."""
+    """Expired jobs, and MCP tool calls and admin API calls past the audit
+    retention, purged on `db`. The caller owns the transaction."""
     deleted_count = await JobCoreService.purge_expired_jobs(db)
     if deleted_count > 0:
         logger.info(
@@ -47,12 +47,44 @@ async def purge_expired_once(db: AsyncSession) -> None:
             "Purged admin API calls past retention",
             extra={"deleted_count": api_count},
         )
-    refusal_count = await CheckResultCoreService.purge_expired_future_refusals(db)
-    if refusal_count > 0:
+
+
+async def purge_expired_future_refusals() -> int:
+    """Forget the ids of results refused as stamped ahead past the lost-results
+    window, a bounded batch per transaction until one comes back short; how
+    many were forgotten. Apart from `purge_expired_once`, so however many ids
+    one agent left, neither purge ever holds the other back."""
+    total = 0
+    while True:
+        async with worker_session() as db:
+            batch = await CheckResultCoreService.purge_expired_future_refusals(db)
+        total += batch
+        if batch < FUTURE_REFUSAL_PURGE_BATCH:
+            break
+    if total > 0:
         logger.info(
             "Purged refused future result ids past the lost-results window",
-            extra={"deleted_count": refusal_count},
+            extra={"deleted_count": total},
         )
+    return total
+
+
+async def purge_pass() -> None:
+    """One whole purge pass: the jobs and audit purge in one transaction, then
+    the refused ids in batches of their own. A failure in one is logged and
+    the other still runs."""
+    try:
+        async with worker_session() as db:
+            await purge_expired_once(db)
+    # swallowed-exceptions: daemon pass — the refused-id purge below must still
+    # run when this one fails; the loop runs both again at the next interval.
+    except Exception:
+        logger.exception("Error purging expired jobs and audit calls")
+    try:
+        await purge_expired_future_refusals()
+    # swallowed-exceptions: daemon pass — logged, retried at the next interval.
+    except Exception:
+        logger.exception("Error purging refused future result ids")
 
 
 async def _job_purge_loop() -> None:
@@ -68,9 +100,7 @@ async def _job_purge_loop() -> None:
             # Wait for interval
             await asyncio.sleep(interval_hours * 3600)  # Convert hours to seconds
 
-            # Purge expired jobs: one transaction, committed by the owner
-            async with worker_session() as db:
-                await purge_expired_once(db)
+            await purge_pass()
 
         except asyncio.CancelledError:
             logger.info("Job purge task cancelled")
