@@ -774,23 +774,20 @@ class AgentCoreService:
         the agent's own key authenticated the heartbeat (checked against
         ``verified_key_hash``, which must still be the agent's), rather than a
         pending credential (its recovery secret, checked against
-        ``verified_secret_hash``, or the shared registration key from an agent
-        build that sends no secret).
+        ``verified_secret_hash``).
 
         What the credential was checked against is judged again once the row
         is locked, since an operator may have changed the agent meanwhile: a
         key changed since is answered as refused (`agent_key_accepted`
         false); an agent no longer active is refused as its key check would
         refuse it now; a recovery secret voided since (a revoke) is refused
-        as the secret check would refuse it now, and so is the registration
-        key once a revoke has voided the agent's secret.
+        as the secret check would refuse it now.
 
         Raises:
             AuthorizationException: The key was checked while the agent was
                 active, and it is not any more.
             RecoverySecretRefusedException: The recovery secret was checked,
-                and a revoke voided it since; or the registration key was,
-                and a revoke has voided the agent's secret.
+                and a revoke voided it since.
 
         The heartbeat is applied (identity, liveness, health, a metric row)
         when the agent's own key sent it, or when the agent is pending and has
@@ -806,15 +803,6 @@ class AgentCoreService:
         # the agent's checks (FOR KEY SHARE on this row) never holds it up.
         await AgentCRUD.lock_without_key(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
-        if (
-            settings.security.auth_enabled
-            and not using_agent_key
-            and verified_secret_hash is None
-            and agent.recovery_secret_voided_at is not None
-        ):
-            # The shared registration key was checked, and a revoke has voided
-            # the agent's secret since: the key never speaks for such an agent.
-            raise RecoverySecretRefusedException("Invalid agent recovery secret")
         if using_agent_key and agent.api_key_hash != verified_key_hash:
             # The key was revoked or regenerated after it was checked: this
             # heartbeat is answered as one whose key is refused.
@@ -1068,8 +1056,7 @@ class AgentCoreService:
         record neither a heartbeat nor recover-key accepts the one it holds
         (or any copy of it), so it must register again for an operator to
         approve. The void is recorded (`recovery_secret_voided_at`): a pending
-        agent revoked this way is spoken for by no credential, never by the
-        shared registration key.
+        agent revoked this way is spoken for by no credential.
 
         Args:
             db: Database session
@@ -1091,8 +1078,7 @@ class AgentCoreService:
         agent.api_key_created_at = None
         agent.api_key_last_used = None
         agent.recovery_secret_hash = None
-        # Recorded, so the row is never taken for one that never had a secret,
-        # which the shared registration key still speaks for while pending.
+        # Recorded: the row shows its secret was voided, not never issued.
         if agent.recovery_secret_voided_at is None:
             agent.recovery_secret_voided_at = utc_now()
 
