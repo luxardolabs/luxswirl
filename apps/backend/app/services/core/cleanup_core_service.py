@@ -58,16 +58,16 @@ async def cleanup_notification_logs() -> dict[str, Any]:
         return {"deleted": deleted, "days_to_keep": days_to_keep}
 
 
-async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
+async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int | None:
     """Delete the agents silent since `cutoff`, held ones kept
     (`AgentCRUD.lock_stale_agents`); the number deleted. One agent delete at a
     time (`CheckCRUD.hold_bulk_check_writes`), as a delete by hand; the agents are
     locked before their jobs, which are failed, pending ones too, since nothing
     will run them. While another such write holds the lock past the wait a
-    transaction is allowed, nothing is deleted (0): the next run tries again."""
+    transaction is allowed, nothing is deleted and the answer is None: the next
+    run tries again."""
     if not await CheckCRUD.hold_bulk_check_writes(db):
-        logger.info("Stale-agent cleanup skipped: a bulk check write is running")
-        return 0
+        return None
     stale_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
     await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
     return await AgentCRUD.delete_by_ids(db, stale_ids)
@@ -79,7 +79,19 @@ async def cleanup_stale_agents(inactive_days: int = 30) -> dict[str, Any]:
         cutoff = utc_now() - timedelta(days=inactive_days)
         stale_names = await AgentCRUD.get_stale_agent_names(db, cutoff)
         if stale_names:
-            deleted = await delete_stale_agents(db, cutoff)
+            outcome = await delete_stale_agents(db, cutoff)
+            if outcome is None:
+                logger.warning(
+                    "Stale-agent cleanup skipped: a bulk check write is running",
+                    extra={"inactive_days": inactive_days},
+                )
+                return {
+                    "deleted": 0,
+                    "inactive_days": inactive_days,
+                    "agents": [],
+                    "errors": ["skipped: a bulk check write is running"],
+                }
+            deleted = outcome
             logger.info(
                 "Cleaned up stale agents",
                 extra={

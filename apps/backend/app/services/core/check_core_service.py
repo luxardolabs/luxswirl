@@ -1017,11 +1017,22 @@ class CheckCoreService:
                 # delete: each clears the parents of the other's dependents.
                 if not await CheckCRUD.hold_bulk_check_writes(db):
                     raise CheckBusyException()
-                # The dependency lock on every check it removes, before any
+                # The dependency lock on every check it may remove, before any
                 # row: a write pointing one of them at another (which takes
                 # the same lock on both, then the parent, then the child) runs
-                # before this delete or after it, never across it.
-                if not await CheckCRUD.hold_dependency(db, check_ids):
+                # before this delete or after it, never across it. A synthetic
+                # check a non-admin's delete refuses is left out, read without
+                # a lock, so its own delete is never held up by this job.
+                removable = check_ids
+                if not actor_is_admin:
+                    removable = [
+                        check.id
+                        for check in await CheckCRUD.get_with_agent_by_ids(
+                            db, check_ids
+                        )
+                        if check.check_type != SYNTHETIC
+                    ]
+                if not await CheckCRUD.hold_dependency(db, removable):
                     raise CheckBusyException()
                 check_ids, refused = await CheckCoreService._bulk_permitted(
                     db, check_ids, actor_is_admin=actor_is_admin, for_delete=True
