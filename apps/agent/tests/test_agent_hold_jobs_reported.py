@@ -1,7 +1,7 @@
 """Jobs and reloads around a hold, as the server sees them.
 
-A job a hold cancels or discards is reported failed once the server admits
-the agent again, so none stays running or assigned on the server; a cancelled
+A job a hold cancels or discards runs no further and reports nothing (the
+server fails it, in the transaction that holds the agent out); a cancelled
 check reports nothing and frees its slot; and a reload the server did not
 serve is tried again at the next heartbeat, at most one fetch a heartbeat.
 """
@@ -103,7 +103,7 @@ async def test_a_finished_job_is_reported() -> None:
     assert server.status[_JOB_ID] == "completed"
 
 
-async def test_a_job_cancelled_by_a_hold_is_reported_failed_once_admitted() -> None:
+async def test_a_job_a_hold_cancels_reports_nothing() -> None:
     _Blocking.release = asyncio.Event()
     _Blocking.ran = []
     server = JobServer()
@@ -126,20 +126,13 @@ async def test_a_job_cancelled_by_a_hold_is_reported_failed_once_admitted() -> N
     await asyncio.wait({task}, timeout=5)
     assert task.cancelled()  # control: the hold did cancel it
     # Operator resumes: the agent is admitted again and runs on.
-    server.active = True
-    admission.admit()
-    # What each heartbeat the server answers active does.
-    await processor.report_dropped()
     await processor.client.aclose()
-    # The backend dispatches only `pending` jobs and reaps no running one:
-    # unless the agent says what became of it, it reads running for ever.
-    assert server.status[_JOB_ID] != "running", (
-        "a job the hold cancelled is never reported: the server shows it "
-        f"running for ever (posts heard: {server.posts})"
-    )
+    # Cancelled, and nothing reported: the server fails the job itself, in
+    # the transaction that held the agent out.
+    assert server.posts == [f"/api/v1/agent/jobs/{_JOB_ID}/start"]
 
 
-async def test_a_job_discarded_from_the_queue_is_reported_failed_once_admitted() -> None:
+async def test_a_job_a_hold_discards_never_starts() -> None:
     server = JobServer()
     admission = Admission()
     admission.admit()
@@ -148,14 +141,9 @@ async def test_a_job_discarded_from_the_queue_is_reported_failed_once_admitted()
     await processor.enqueue_jobs([{"job_id": _JOB_ID, "job_type": "quick"}])
     admission.hold("its heartbeat is answered paused")
     assert processor.job_queue.qsize() == 0  # control: discarded
-    admission.admit()
-    # What each heartbeat the server answers active does.
-    await processor.report_dropped()
     await processor.client.aclose()
-    assert server.status[_JOB_ID] != "assigned", (
-        "a queued job the hold discarded stays assigned for ever: the server "
-        "never dispatches it again and nothing reports it"
-    )
+    # Discarded, never started, nothing reported: the server fails it itself.
+    assert server.posts == []
 
 
 # 2. A cancelled check run reports nothing and leaves the slot free (control)

@@ -81,10 +81,6 @@ class JobProcessor:
         # The server's word on whether the agent may run jobs (set by the
         # agent, shared with the heartbeat and the checks fetch).
         self.admission = Admission()
-        # Jobs the server handed out that a hold kept from running (queued,
-        # running, or handed out while held): each is reported failed once the
-        # server admits the agent again, so none stays assigned or running.
-        self.dropped_jobs: set[str] = set()
 
     def register_job_type(self, job_class: type[BaseJob]) -> None:
         """
@@ -169,15 +165,14 @@ class JobProcessor:
 
     def halt(self) -> None:
         """The server holds the agent out: discard every queued job and
-        cancel the running ones. Each is reported failed once the server
-        admits the agent again (`report_dropped`)."""
+        cancel the running ones. The server fails them itself, in the
+        transaction that holds the agent out."""
         while True:
             try:
-                _priority, _sequence, job_data = self.job_queue.get_nowait()
+                self.job_queue.get_nowait()
             # swallowed-exceptions: an empty queue is the end of the drain.
             except asyncio.QueueEmpty:
                 break
-            self.dropped_jobs.add(str(job_data.get("job_id")))
             self.job_queue.task_done()
         for job_id, task in list(self.active_jobs.items()):
             if not task.done():
@@ -185,29 +180,7 @@ class JobProcessor:
                     "Cancelling a running job: the server holds this agent out",
                     extra={"job_id": job_id},
                 )
-                self.dropped_jobs.add(job_id)
                 task.cancel()
-
-    def drop(self, jobs: list[dict[str, Any]]) -> None:
-        """Jobs handed out while the server holds the agent out: not run,
-        reported failed once it admits the agent again."""
-        for job_data in jobs:
-            self.dropped_jobs.add(str(job_data.get("job_id")))
-
-    async def report_dropped(self) -> None:
-        """Report each job a hold kept from running as failed, now that the
-        server admits the agent. One the server answers is done with; one it
-        could not be reached for is tried again at the next call."""
-        for job_id in sorted(self.dropped_jobs):
-            if await self._submit_result(
-                job_id,
-                {
-                    "status": "failed",
-                    "result": None,
-                    "error": "Not run: the server held this agent out",
-                },
-            ):
-                self.dropped_jobs.discard(job_id)
 
     async def enqueue_jobs(self, jobs: list[dict[str, Any]]) -> None:
         """
@@ -455,17 +428,13 @@ class JobProcessor:
             )
         return True
 
-    async def _submit_result(self, job_id: str, result_data: dict[str, Any]) -> bool:
+    async def _submit_result(self, job_id: str, result_data: dict[str, Any]) -> None:
         """
         Submit job results to server.
 
         Args:
             job_id: Job UUID
             result_data: Result data (status, result, error)
-
-        Returns:
-            Whether the server answered (any status below 500): False when it
-            could not be reached or failed itself.
         """
         result_url = self._job_url(job_id, "results")
 
@@ -489,7 +458,6 @@ class JobProcessor:
                         "status_code": response.status_code,
                     },
                 )
-            return response.status_code < 500
 
         # swallowed-exceptions: one failed job must not end the processor — the failure is reported back with the job
         except Exception:
@@ -497,7 +465,6 @@ class JobProcessor:
                 "Error submitting results for job",
                 extra={"job_id": str(job_id)},
             )
-            return False
 
     def get_stats(self) -> dict[str, Any]:
         """

@@ -102,6 +102,29 @@ class JobCRUD:
         return moved.scalar_one_or_none()
 
     @staticmethod
+    async def fail_open_for_agent(
+        db: AsyncSession, agent_id: UUID, error: str, *, pending_too: bool = False
+    ) -> int:
+        """Fail the agent's jobs it was handed (assigned) or runs, and with
+        `pending_too` those still waiting for it; how many. One statement: a
+        job already finished is never overwritten."""
+        open_statuses = [JobStatus.ASSIGNED, JobStatus.RUNNING]
+        if pending_too:
+            open_statuses.append(JobStatus.PENDING)
+        failed = await db.execute(
+            update(Job)
+            .where(Job.agent_id == agent_id, Job.status.in_(open_statuses))
+            .values(
+                status=JobStatus.FAILED,
+                error=error,
+                completed_at=func.coalesce(Job.completed_at, utc_now()),
+            )
+            .returning(Job.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len(failed.all())
+
+    @staticmethod
     async def get_current(db: AsyncSession, job_id: UUID) -> Job | None:
         """The job as the database holds it now, refreshing any copy the session has."""
         result = await db.execute(

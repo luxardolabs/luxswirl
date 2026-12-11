@@ -386,20 +386,15 @@ class HeartbeatSender:
 
                             # Process incoming jobs: none runs while the
                             # server holds the agent out (a refusal while
-                            # syncing included); each is reported failed
-                            # once it admits the agent again.
+                            # syncing included); the server fails them.
                             jobs: list[dict[str, Any]] = response_data.get("jobs", [])
                             if jobs:
                                 self.logger.info(
                                     "Received jobs from server",
                                     extra={"job_count": len(jobs)},
                                 )
-                                if self.admission.held:
-                                    self.job_processor.drop(jobs)
-                                else:
+                                if not self.admission.held:
                                     await self.job_processor.enqueue_jobs(jobs)
-                            if not self.admission.held:
-                                await self.job_processor.report_dropped()
 
                             self.logger.debug(
                                 "Heartbeat sent successfully",

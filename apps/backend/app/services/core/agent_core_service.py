@@ -29,6 +29,7 @@ from app.core.recovery_secret import recovery_secret_digest, recovery_secret_mat
 from app.core.synthetic_guard import require_admin_actor
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
+from app.crud.job_crud import JobCRUD
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus
@@ -61,6 +62,27 @@ _ARCHIVABLE = (
     AgentApprovalStatus.PAUSED,
     AgentApprovalStatus.DISABLED,
 )
+
+
+# The error a job left open when its agent is held out is failed with.
+HELD_OUT_JOB_ERROR = "Not run: the agent was held out"
+
+
+async def _fail_open_jobs(
+    db: AsyncSession, agent_id: UUID, *, pending_too: bool = False
+) -> None:
+    """Fail the jobs `agent_id` was handed or runs (and with `pending_too`
+    those waiting for it), in the transaction that holds it out: an agent
+    held out runs none of them (`app/agent/admission.py`), and only the
+    server can close them, since it hears nothing more from the agent."""
+    failed = await JobCRUD.fail_open_for_agent(
+        db, agent_id, HELD_OUT_JOB_ERROR, pending_too=pending_too
+    )
+    if failed:
+        logger.info(
+            "Failed the jobs of an agent held out",
+            extra={"agent_id": str(agent_id), "job_count": failed},
+        )
 
 
 def _require_status(
@@ -952,6 +974,7 @@ class AgentCoreService:
             db
         ) and await CheckCRUD.any_placed_by_selector(db, agent_id=agent_id):
             raise CheckBusyException()
+        await _fail_open_jobs(db, agent.id, pending_too=True)
         await AgentCRUD.delete_agent(db, agent)
 
         logger.info(
@@ -1044,6 +1067,7 @@ class AgentCoreService:
         agent.api_key_created_at = utc_now()
         agent.api_key_last_used = None  # Reset last used
 
+        await _fail_open_jobs(db, agent_id)
         await AgentCRUD.save_agent(db, agent)
         logger.info(
             "Regenerated API key for agent",
@@ -1088,6 +1112,7 @@ class AgentCoreService:
         if agent.recovery_secret_voided_at is None:
             agent.recovery_secret_voided_at = utc_now()
 
+        await _fail_open_jobs(db, agent_id)
         await AgentCRUD.save_agent(db, agent)
         logger.info(
             "Revoked API key and recovery secret for agent",
@@ -1186,6 +1211,7 @@ class AgentCoreService:
         agent.status_reason = reason
         agent.status_changed_at = utc_now()
 
+        await _fail_open_jobs(db, agent_id)
         await AgentCRUD.save_agent(db, agent)
         logger.info("Rejected agent", extra={"agent_id": str(agent_id)})
 
@@ -1219,6 +1245,7 @@ class AgentCoreService:
         agent.status_reason = reason
         agent.status_changed_at = utc_now()
 
+        await _fail_open_jobs(db, agent_id)
         await AgentCRUD.save_agent(db, agent)
         logger.info("Paused agent", extra={"agent_id": str(agent_id)})
 
@@ -1278,6 +1305,7 @@ class AgentCoreService:
         agent.status_reason = reason
         agent.status_changed_at = utc_now()
 
+        await _fail_open_jobs(db, agent_id)
         await AgentCRUD.save_agent(db, agent)
         logger.info("Disabled agent", extra={"agent_id": str(agent_id)})
 
@@ -1336,6 +1364,7 @@ class AgentCoreService:
         agent.status_reason = None
         agent.status_changed_at = utc_now()
 
+        await _fail_open_jobs(db, agent_id)
         await AgentCRUD.save_agent(db, agent)
         logger.info("Archived agent", extra={"agent_id": str(agent_id)})
 
