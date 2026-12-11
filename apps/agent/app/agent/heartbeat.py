@@ -366,7 +366,6 @@ class HeartbeatSender:
                             # The server's word on whether the agent may
                             # run anything (a held agent whose key was
                             # regenerated hears it here, through its secret).
-                            jobs: list[dict[str, Any]] = []
                             status = response_data.get("approval_status")
                             if status == "active":
                                 if self.admission.admit():
@@ -385,14 +384,22 @@ class HeartbeatSender:
                                 # or a sync is due
                                 await self._sync_checks(response_data)
 
-                                # Process incoming jobs
-                                jobs = response_data.get("jobs", [])
-                                if jobs:
-                                    self.logger.info(
-                                        "Received jobs from server",
-                                        extra={"job_count": len(jobs)},
-                                    )
+                            # Process incoming jobs: none runs while the
+                            # server holds the agent out (a refusal while
+                            # syncing included); each is reported failed
+                            # once it admits the agent again.
+                            jobs: list[dict[str, Any]] = response_data.get("jobs", [])
+                            if jobs:
+                                self.logger.info(
+                                    "Received jobs from server",
+                                    extra={"job_count": len(jobs)},
+                                )
+                                if self.admission.held:
+                                    self.job_processor.drop(jobs)
+                                else:
                                     await self.job_processor.enqueue_jobs(jobs)
+                            if not self.admission.held:
+                                await self.job_processor.report_dropped()
 
                             self.logger.debug(
                                 "Heartbeat sent successfully",
@@ -677,6 +684,7 @@ class HeartbeatSender:
         if not await self.on_config_reload():
             # Not served (the cache, or nothing): fetch again at the next
             # heartbeat, not a whole sync interval later.
+            self.last_check_sync = float("-inf")
             return
         self.last_check_sync = time.monotonic()
         self.logger.info(
