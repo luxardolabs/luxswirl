@@ -2,7 +2,7 @@
 Job CRUD - database queries for job operations.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -20,6 +20,10 @@ from app.models.enum_model import (
 from app.models.job_model import Job
 
 _FINISHED = (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED)
+
+# The error a job left open is failed with when its agent is held out or gone:
+# a held agent runs none of its jobs and reports nothing more.
+HELD_OUT_JOB_ERROR = "Not run: the agent was held out"
 
 
 class JobCRUD:
@@ -102,21 +106,28 @@ class JobCRUD:
         return moved.scalar_one_or_none()
 
     @staticmethod
-    async def fail_open_for_agent(
-        db: AsyncSession, agent_id: UUID, error: str, *, pending_too: bool = False
+    async def fail_open_for_agents(
+        db: AsyncSession,
+        agent_ids: Collection[UUID],
+        *,
+        pending_too: bool = False,
     ) -> int:
-        """Fail the agent's jobs it was handed (assigned) or runs, and with
-        `pending_too` those still waiting for it; how many. One statement: a
-        job already finished is never overwritten."""
+        """Fail the jobs the agents were handed (assigned) or run, and with
+        `pending_too` those still waiting for them, with `HELD_OUT_JOB_ERROR`;
+        how many. One statement: a job already finished is never overwritten.
+        The caller holds the agents' rows, so a result, a start or a dispatch
+        for them (which hold the row first) never interleaves."""
+        if not agent_ids:
+            return 0
         open_statuses = [JobStatus.ASSIGNED, JobStatus.RUNNING]
         if pending_too:
             open_statuses.append(JobStatus.PENDING)
         failed = await db.execute(
             update(Job)
-            .where(Job.agent_id == agent_id, Job.status.in_(open_statuses))
+            .where(Job.agent_id.in_(list(agent_ids)), Job.status.in_(open_statuses))
             .values(
                 status=JobStatus.FAILED,
-                error=error,
+                error=HELD_OUT_JOB_ERROR,
                 completed_at=func.coalesce(Job.completed_at, utc_now()),
             )
             .returning(Job.id)

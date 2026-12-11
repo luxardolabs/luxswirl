@@ -13,6 +13,7 @@ from sqlalchemy.orm import lazyload, selectinload
 
 from app.core.datetime_utils import utc_now
 from app.crud._like import LIKE_ESCAPE, contains_pattern
+from app.crud.job_crud import JobCRUD
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -157,6 +158,7 @@ class AgentCRUD:
     @staticmethod
     async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
         """Delete agents with last_seen older than cutoff; the number deleted.
+        Their open jobs are failed (`JobCRUD.fail_open_for_agents`).
 
         An archived agent is kept, as in `get_stale_agent_names`. The checks the
         cascade removes are locked in id order first (it removes them agent by
@@ -173,7 +175,22 @@ class AgentCRUD:
             .order_by(Check.id)
             .with_for_update()
         )
-        result = await db.execute(delete(Agent).where(*stale).returning(Agent.id))
+        # Then the agents, in id order, before their jobs, as a result, a start
+        # or a dispatch take them; their open jobs are failed, pending ones
+        # too, since nothing will run them.
+        stale_ids = list(
+            (
+                await db.execute(
+                    select(Agent.id).where(*stale).order_by(Agent.id).with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
+        result = await db.execute(
+            delete(Agent).where(Agent.id.in_(stale_ids)).returning(Agent.id)
+        )
         return len(result.all())
 
     @staticmethod

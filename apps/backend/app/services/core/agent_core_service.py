@@ -64,10 +64,6 @@ _ARCHIVABLE = (
 )
 
 
-# The error a job left open when its agent is held out is failed with.
-HELD_OUT_JOB_ERROR = "Not run: the agent was held out"
-
-
 async def _fail_open_jobs(
     db: AsyncSession, agent_id: UUID, *, pending_too: bool = False
 ) -> None:
@@ -75,9 +71,7 @@ async def _fail_open_jobs(
     those waiting for it), in the transaction that holds it out: an agent
     held out runs none of them (`app/agent/admission.py`), and only the
     server can close them, since it hears nothing more from the agent."""
-    failed = await JobCRUD.fail_open_for_agent(
-        db, agent_id, HELD_OUT_JOB_ERROR, pending_too=pending_too
-    )
+    failed = await JobCRUD.fail_open_for_agents(db, [agent_id], pending_too=pending_too)
     if failed:
         logger.info(
             "Failed the jobs of an agent held out",
@@ -974,6 +968,9 @@ class AgentCoreService:
             db
         ) and await CheckCRUD.any_placed_by_selector(db, agent_id=agent_id):
             raise CheckBusyException()
+        # Its row before its jobs, as a result, a start or a dispatch take
+        # them: the delete never waits on one in a cycle.
+        await AgentCRUD.lock(db, agent.id)
         await _fail_open_jobs(db, agent.id, pending_too=True)
         await AgentCRUD.delete_agent(db, agent)
 
@@ -1112,7 +1109,9 @@ class AgentCoreService:
         if agent.recovery_secret_voided_at is None:
             agent.recovery_secret_voided_at = utc_now()
 
-        await _fail_open_jobs(db, agent_id)
+        # The install registers again as a new agent, so nothing runs this
+        # row's waiting jobs either.
+        await _fail_open_jobs(db, agent_id, pending_too=True)
         await AgentCRUD.save_agent(db, agent)
         logger.info(
             "Revoked API key and recovery secret for agent",
