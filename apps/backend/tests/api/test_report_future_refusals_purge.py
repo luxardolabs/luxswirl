@@ -62,9 +62,7 @@ async def test_one_report_writes_one_row_per_unique_refused_id(
     assert rows == 10_000
 
 
-async def _seed(
-    worker_db: async_sessionmaker[AsyncSession], expired_ids: int
-) -> UUID:
+async def _seed(worker_db: async_sessionmaker[AsyncSession], expired_ids: int) -> UUID:
     """An agent with `expired_ids` refused ids from 25 h ago (as its reports
     would have left them), and one MCP call past the 90-day audit window."""
     async with worker_db() as s:
@@ -106,9 +104,7 @@ async def _purge_and_read(
     except Exception as exc:  # reported in the assertion, not raised past it
         error = type(exc).__name__ + ": " + str(exc).splitlines()[0][:160]
     async with worker_db() as s:
-        ids_left = await s.scalar(
-            select(func.count()).select_from(RefusedFutureResult)
-        )
+        ids_left = await s.scalar(select(func.count()).select_from(RefusedFutureResult))
         calls_left = await s.scalar(
             select(func.count())
             .select_from(MCPToolCall)

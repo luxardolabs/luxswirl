@@ -62,13 +62,14 @@ class _ClockLead(NamedTuple):
     seconds: int | None
 
 
-def _refusal_key(check_id: UUID, result_id: str | None, stamped_at: datetime) -> UUID:
-    """The id a refused result is counted once by: its own id as the agent
-    sent it, or, with none (or one that is no UUID), one derived from its
-    check and timestamp, the key its stored result would have."""
-    if result_id:
+def _refusal_key(check_id: UUID, sent_id: str | None, stamped_at: datetime) -> UUID:
+    """The id a refused result is counted once by: the id the agent sent for
+    it (`sent_id`, text that need not be a UUID), parsed, or, with none or
+    one that is no UUID, one derived from its check and timestamp, the key
+    its stored result would have."""
+    if sent_id:
         try:
-            return UUID(result_id)
+            return UUID(sent_id)
         except ValueError:
             pass
     return uuid5(NAMESPACE_URL, f"luxswirl:refused:{check_id}:{stamped_at.isoformat()}")

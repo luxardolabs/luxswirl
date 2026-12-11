@@ -7,7 +7,7 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, literal_column, select
+from sqlalchemy import String, delete, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,7 +58,7 @@ class RefusedFutureResultCRUD:
         inside the statement timeout however many ids are waiting."""
         # By row address (ctid): the batch is found on the refused_at index
         # and deleted by a TID scan, never a pass over the whole table.
-        row_address = literal_column("ctid")
+        row_address = literal_column("ctid", String())
         doomed = (
             select(row_address)
             .select_from(RefusedFutureResult)

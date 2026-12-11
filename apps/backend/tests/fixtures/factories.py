@@ -54,6 +54,8 @@ def make_agent(**overrides) -> Agent:
         "version": "1.0.0",
         "status": "online",
         "approval_status": "active",
+        # The database's default, which an unflushed row does not carry.
+        "future_refused_count": 0,
         # Numeric stat fields default to 0 so AgentResponse serialization
         # (which requires non-null floats) doesn't choke on freshly-created
         # test agents. Real agents fill these in via the heartbeat path.
