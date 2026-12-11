@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 import psutil
 
+from app.agent.admission import Admission
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_manager import CheckManager
 from app.agent.credentials import AgentCredentials
@@ -125,7 +126,11 @@ class LuxSwirlAgent:
         self.reporter = Reporter(config)
 
         # Create job processor
+        # The server's word on whether this agent may run anything: one gate
+        # the heartbeat, the checks fetch and the job processor all move.
+        self.admission = Admission()
         self.job_processor = JobProcessor(config)
+        self.job_processor.admission = self.admission
 
         # Task references
         self.result_processor_task: asyncio.Task[None] | None = None
@@ -160,6 +165,7 @@ class LuxSwirlAgent:
             cache_file=cache_file,
             credentials=self.credentials,
             on_orphaned_agent=self._handle_orphaned_agent,
+            admission=self.admission,
         )
 
         # Check executor
@@ -197,7 +203,9 @@ class LuxSwirlAgent:
             self._handle_recovery_secret_refused
         )
         self.heartbeat_sender.on_agent_unknown = self._handle_orphaned_agent
-        self.heartbeat_sender.on_kept_out = self._drop_checks
+        self.heartbeat_sender.admission = self.admission
+        self.admission.on_hold(self._drop_checks)
+        self.admission.on_hold(self.job_processor.halt)
         self.heartbeat_sender.hostname = self.hostname
         self.heartbeat_sender.ip_address = self.ip_address
         self.heartbeat_sender.checks = self.checks
@@ -239,9 +247,9 @@ class LuxSwirlAgent:
         agent-unknown): register again, at most once per backoff interval
         (callback for check_manager and heartbeat_sender). Every HTTP client
         moves to the registration key a new registration leaves in config."""
-        # The server's own word that it has no such agent: none of its
-        # checks run any more, registered again or not.
-        self._drop_checks()
+        # The server's own word that it has no such agent: nothing of it
+        # runs any more, registered again or not.
+        self.admission.hold("the server has no such agent")
         before = self.config.get("auth_key")
         registered = await self.registration.register_again_when_forgotten()
         if self.config.get("auth_key") != before:
@@ -277,13 +285,12 @@ class LuxSwirlAgent:
             await self._move_clients_to_auth_key()
         if registered:
             # A new pending agent: the revoked install's checks run no more.
-            self._drop_checks()
+            self.admission.hold("registered again as a new agent")
         return registered
 
     def _drop_checks(self) -> None:
-        """Run no checks and keep none cached: the server refuses this agent,
-        has no such agent, or it registered again as a new one. The checks
-        come back only from the server, once it serves them to the agent."""
+        """Run no checks and keep none cached, at each hold (`Admission`).
+        The checks come back only from the server, once it admits the agent."""
         self.checks = []
         self.heartbeat_sender.checks = self.checks
         self.health_monitor.checks = self.checks
@@ -499,8 +506,9 @@ class LuxSwirlAgent:
             while self.running:
                 now = time.time()
 
-                # Check if any checks need to be run
-                for check in self.checks:
+                # Check if any checks need to be run (none while the server
+                # holds the agent out)
+                for check in [] if self.admission.held else self.checks:
                     interval = check.config.get("interval", self.interval)
                     # Initialize last_run for new checks
                     if check.name not in last_run:

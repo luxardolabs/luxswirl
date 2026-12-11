@@ -13,7 +13,8 @@ from typing import Any
 import httpx
 
 from app.agent import server_api
-from app.agent.http_client import names_agent_unknown, refuses_agent
+from app.agent.admission import Admission
+from app.agent.http_client import server_refused
 from app.shared.jobs.base import BaseJob
 from app.shared.logger import get_logger
 
@@ -76,6 +77,10 @@ class JobProcessor:
 
         # Background worker task
         self.worker_task: asyncio.Task[None] | None = None
+
+        # The server's word on whether the agent may run jobs (set by the
+        # agent, shared with the heartbeat and the checks fetch).
+        self.admission = Admission()
 
     def register_job_type(self, job_class: type[BaseJob]) -> None:
         """
@@ -158,6 +163,24 @@ class JobProcessor:
         """
         return not self.running
 
+    def halt(self) -> None:
+        """The server holds the agent out: discard every queued job and
+        cancel the running ones. Nothing is reported for them."""
+        while True:
+            try:
+                self.job_queue.get_nowait()
+            # swallowed-exceptions: an empty queue is the end of the drain.
+            except asyncio.QueueEmpty:
+                break
+            self.job_queue.task_done()
+        for job_id, task in list(self.active_jobs.items()):
+            if not task.done():
+                self.logger.warning(
+                    "Cancelling a running job: the server holds this agent out",
+                    extra={"job_id": job_id},
+                )
+                task.cancel()
+
     async def enqueue_jobs(self, jobs: list[dict[str, Any]]) -> None:
         """
         Enqueue jobs from heartbeat response.
@@ -201,13 +224,20 @@ class JobProcessor:
                         break
 
                     job_id = str(job_data.get("job_id"))
-                    current = asyncio.current_task()
-                    if current is not None:
-                        self.active_jobs[job_id] = current
+                    # Its own task, so a hold cancels the job and not the
+                    # worker.
+                    job_task = asyncio.create_task(self._execute_job(job_data))
+                    self.active_jobs[job_id] = job_task
                     try:
-                        await self._execute_job(job_data)
+                        await asyncio.wait({job_task})
                     finally:
                         self.active_jobs.pop(job_id, None)
+                    if not job_task.cancelled() and job_task.exception():
+                        self.logger.error(
+                            "Job failed outside its handler",
+                            extra={"job_id": job_id},
+                            exc_info=job_task.exception(),
+                        )
 
                 # Mark task as done
                 self.job_queue.task_done()
@@ -221,6 +251,20 @@ class JobProcessor:
         self.logger.info("Job worker stopped")
 
     async def _execute_job(self, job_data: dict[str, Any]) -> None:
+        """Run one job, registered as running (`active_jobs`) so that a hold
+        (`halt`) or a stop cancels it."""
+        job_id = str(job_data.get("job_id"))
+        current = asyncio.current_task()
+        registered = current is not None and job_id not in self.active_jobs
+        if registered and current is not None:
+            self.active_jobs[job_id] = current
+        try:
+            await self._run_job(job_data)
+        finally:
+            if registered:
+                self.active_jobs.pop(job_id, None)
+
+    async def _run_job(self, job_data: dict[str, Any]) -> None:
         """
         Execute a single job.
 
@@ -228,6 +272,12 @@ class JobProcessor:
             job_data: Job dispatch data from heartbeat
         """
         job_id = str(job_data.get("job_id"))
+        if self.admission.held:
+            self.logger.warning(
+                "Not running a job: the server holds this agent out",
+                extra={"job_id": job_id},
+            )
+            return
         job_type: str | None = job_data.get("job_type")
         params = job_data.get("params", {})
         timeout = job_data.get("timeout_seconds", 300)
@@ -334,9 +384,9 @@ class JobProcessor:
         Best effort: an unreachable or slow notice, or a refusal the server
         did not mark, is logged and the job runs anyway, held back at most
         START_NOTICE_TIMEOUT seconds; its result still reaches the server.
-        The server's own refusal (its 403 marked `refused`: the agent is held
-        out, or the job is not its own; its 404 marked `agent-unknown`) means
-        the job does not run.
+        The server's own refusal (a 401 or 403 it marked, its 404 marked
+        `agent-unknown`) means the job does not run, and holds the agent out
+        (`Admission`).
         """
         if self.client is None:
             self.logger.warning(
@@ -348,11 +398,12 @@ class JobProcessor:
             response = await self.client.post(
                 self._job_url(job_id, "start"), timeout=self.START_NOTICE_TIMEOUT
             )
-            if refuses_agent(response) or names_agent_unknown(response):
+            if server_refused(response):
                 self.logger.warning(
                     "The server refused the job's start: not running it",
                     extra={"job_id": job_id, "status_code": response.status_code},
                 )
+                self.admission.hold(f"a job's start is refused {response.status_code}")
                 return False
             if response.status_code >= 300:
                 self.logger.warning(

@@ -24,7 +24,8 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from app.agent import server_api
 from app.agent.credentials import AgentCredentials
-from app.agent.http_client import names_agent_unknown, refuses_agent, server_client
+from app.agent.admission import Admission
+from app.agent.http_client import names_agent_unknown, server_client, server_refused
 from app.agent.install_key import legacy_key
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck
@@ -35,8 +36,8 @@ logger = get_logger("luxswirl.agent.check_manager")
 
 
 class AgentKeptOut(Exception):
-    """The server's own word that this agent may run no checks: its marked
-    403 (the agent is not active) or its marked agent-unknown 404."""
+    """The server's own word against this agent on a checks fetch: a 401 or
+    403 it marked, or its marked agent-unknown 404 (`server_refused`)."""
 
 
 class CheckManager:
@@ -53,6 +54,7 @@ class CheckManager:
         credentials: AgentCredentials,
         # Callback for re-registration when agent becomes orphaned
         on_orphaned_agent: Callable[[], Awaitable[bool]] | None,
+        admission: Admission | None = None,
     ) -> None:
         """
         Initialize check manager.
@@ -62,11 +64,13 @@ class CheckManager:
             cache_file: Path to checks cache file
             credentials: AgentCredentials instance
             on_orphaned_agent: Callback for re-registration when agent is orphaned
+            admission: The gate the server's answers to a checks fetch move
         """
         self.config = config
         self.cache_file = cache_file
         self.credentials = credentials
         self.on_orphaned_agent = on_orphaned_agent
+        self.admission = admission if admission is not None else Admission()
         self.logger = logger
 
         # Check type registry
@@ -302,7 +306,7 @@ class CheckManager:
                 )
                 # Re-registration runs at most once per backoff interval, and
                 # replaces the credentials only once the server has taken it;
-                # past that, this fetch fails and the agent runs from its cache.
+                # past that, the agent stays held out and runs nothing.
                 if self.on_orphaned_agent and await self.on_orphaned_agent():
                     self.logger.info(
                         "Re-registration successful",
@@ -312,10 +316,13 @@ class CheckManager:
                     return await self.fetch_checks_from_server()
                 self.logger.warning("Re-registration not done: running no checks")
                 raise AgentKeptOut("The server has no such agent") from e
-            if refuses_agent(e.response):
+            if server_refused(e.response):
                 self.logger.warning(
-                    "The server refuses this agent (not active): running no checks",
-                    extra={"agent_id": str(agent_id)},
+                    "The server refuses this agent's checks fetch",
+                    extra={
+                        "agent_id": str(agent_id),
+                        "status_code": e.response.status_code,
+                    },
                 )
                 raise AgentKeptOut("The server refuses this agent") from e
             self.logger.exception(
@@ -331,9 +338,11 @@ class CheckManager:
         """
         Load checks from server API (or fallback to cache/local config).
 
-        A temporary failure (the server unreachable, an unmarked 4xx or 5xx)
-        runs the cached checks. The server's own refusal of the agent
-        (`AgentKeptOut`) deletes the cache and loads none.
+        Checks the server serves admit the agent (`Admission`). A temporary
+        failure (the server unreachable, an unmarked 4xx or 5xx) runs the
+        cached checks, unless the server holds the agent out. The server's own
+        refusal (`AgentKeptOut`) holds it out: the cache is deleted and none
+        load.
 
         Returns:
             List of instantiated check objects
@@ -345,6 +354,8 @@ class CheckManager:
         try:
             server_checks = await self.fetch_checks_from_server()
             check_configs = server_checks
+            # The server serves checks only to an agent it admits.
+            self.admission.admit()
             self.logger.info(
                 "Loaded checks from server",
                 extra={"check_count": len(check_configs)},
@@ -353,13 +364,17 @@ class CheckManager:
             self.save_checks_cache(check_configs, self.config_version)
         except AgentKeptOut:
             # The server's own word: nothing runs, now or after a restart,
-            # until it hands this agent checks as an active agent.
-            self.drop_checks_cache()
+            # until it admits this agent again.
+            self.admission.hold("the server refused its checks fetch")
             check_configs = []
         except Exception:
-            # Fallback to cache if server unavailable
+            # The server could not be reached, or answered with an error it
+            # did not mark: run the cache, unless the server holds this agent
+            # out.
             self.logger.warning("Could not fetch from server", exc_info=True)
-            cached_checks, cached_version = self.load_checks_cache()
+            cached_checks, cached_version = (
+                ([], None) if self.admission.held else self.load_checks_cache()
+            )
 
             if cached_checks:
                 check_configs = cached_checks

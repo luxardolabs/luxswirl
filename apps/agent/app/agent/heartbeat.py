@@ -23,14 +23,15 @@ import httpx
 import psutil
 
 from app.agent import server_api
+from app.agent.admission import Admission
 from app.agent.http_client import (
     is_marked_refusal,
     names_agent_unknown,
-    refuses_agent,
     refuses_agent_key,
     refuses_recovery_secret,
     refuses_registration_key,
     server_client,
+    server_refused,
 )
 from app.checks._ssrf_policy import apply_server_policy
 from app.shared.agent_protocol import response_data as protocol_response_data
@@ -44,9 +45,6 @@ if TYPE_CHECKING:
 
 logger = get_logger("luxswirl.agent.heartbeat")
 
-# The statuses the server answers a heartbeat with while it holds the agent
-# out: such an agent runs no checks.
-_KEPT_OUT_STATUSES = frozenset({"paused", "disabled", "archived", "rejected"})
 
 # Liveness stamp read by the Docker HEALTHCHECK (scripts/healthcheck.py alive). Written only on a
 # heartbeat the server ACCEPTED, so a wedged agent stops stamping and reads unhealthy even
@@ -150,10 +148,10 @@ class HeartbeatSender:
         # reset): set by the agent, which registers again under its backoff
         # and keeps its credentials until the server takes the registration.
         self.on_agent_unknown: Callable[[], Awaitable[bool]] | None = None
-        # Called at each heartbeat the server refuses the agent itself (its
-        # 403 marked `refused`: paused, disabled, rejected, archived): set by
-        # the agent, which then runs no checks and keeps none cached.
-        self.on_kept_out: Callable[[], None] | None = None
+        # The server's word on whether the agent may run anything: each
+        # heartbeat's answer moves it (set by the agent, shared with the
+        # checks fetch and the job processor).
+        self.admission = Admission()
 
         # Agent state (updated by parent)
         self.hostname: str | None = None
@@ -364,16 +362,20 @@ class HeartbeatSender:
                             # The SSRF policy every check enforces
                             apply_server_policy(response_data)
 
-                            if (
-                                response_data.get("approval_status")
-                                in _KEPT_OUT_STATUSES
-                            ):
-                                # Answered, through the recovery secret, as
-                                # an agent the server holds out (its key was
-                                # regenerated, so the key's check never
-                                # reached its status): it runs no checks.
-                                self._kept_out()
-                            else:
+                            # The server's word on whether the agent may
+                            # run anything (a held agent whose key was
+                            # regenerated hears it here, through its secret).
+                            jobs: list[dict[str, Any]] = []
+                            status = response_data.get("approval_status")
+                            if status == "active":
+                                if self.admission.admit():
+                                    # Fetch the checks at once.
+                                    self.last_check_sync = float("-inf")
+                            elif isinstance(status, str):
+                                self.admission.hold(
+                                    f"its heartbeat is answered {status}"
+                                )
+                            if not self.admission.held:
                                 # Recover the agent's key first if it needs
                                 # one, so the checks below are fetched with it.
                                 await self._handle_agent_approval(response_data)
@@ -382,14 +384,14 @@ class HeartbeatSender:
                                 # or a sync is due
                                 await self._sync_checks(response_data)
 
-                            # Process incoming jobs
-                            jobs = response_data.get("jobs", [])
-                            if jobs:
-                                self.logger.info(
-                                    "Received jobs from server",
-                                    extra={"job_count": len(jobs)},
-                                )
-                                await self.job_processor.enqueue_jobs(jobs)
+                                # Process incoming jobs
+                                jobs = response_data.get("jobs", [])
+                                if jobs:
+                                    self.logger.info(
+                                        "Received jobs from server",
+                                        extra={"job_count": len(jobs)},
+                                    )
+                                    await self.job_processor.enqueue_jobs(jobs)
 
                             self.logger.debug(
                                 "Heartbeat sent successfully",
@@ -414,8 +416,10 @@ class HeartbeatSender:
                             },
                         )
                         self._read_refusal(response, headers)
-                        if refuses_agent(response):
-                            self._kept_out()
+                        if server_refused(response):
+                            self.admission.hold(
+                                f"its heartbeat is refused {response.status_code}"
+                            )
                         if names_agent_unknown(response):
                             await self._register_again_when_unknown()
 
@@ -747,13 +751,6 @@ class HeartbeatSender:
             # Registered again: a new agent, pending, with no key yet.
             self._secret_refused = False
             self.key_refused = False
-
-    def _kept_out(self) -> None:
-        """The server refuses the agent itself: drop its checks, and fetch
-        them again at the first heartbeat the server answers 200."""
-        self.last_check_sync = float("-inf")
-        if self.on_kept_out:
-            self.on_kept_out()
 
     async def _register_again_when_unknown(self) -> None:
         """The server has no such agent (its marked 404): ask the agent to

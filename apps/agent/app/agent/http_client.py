@@ -29,7 +29,6 @@ from app.shared.agent_protocol import (
     AGENT_UNKNOWN_STATUS,
     RECOVERY_SECRET_REFUSED,
     REFUSAL_HEADER,
-    REFUSED,
     REFUSAL_STATUSES,
     REGISTRATION_KEY_REFUSED,
 )
@@ -85,13 +84,6 @@ def refuses_registration_key(response: httpx.Response) -> bool:
     return _refusal_mark(response) == REGISTRATION_KEY_REFUSED
 
 
-def refuses_agent(response: httpx.Response) -> bool:
-    """Whether the server refused this agent itself: its 403 marked
-    `refused`, for an agent that is not active (paused, disabled, rejected,
-    archived). The agent runs no checks while it is refused."""
-    return response.status_code == 403 and _refusal_mark(response) == REFUSED
-
-
 def names_agent_unknown(response: httpx.Response) -> bool:
     """Whether the server answered that it has no such agent (deleted, or its
     database reset): its 404 marked `agent-unknown`, the only 404 the agent
@@ -101,6 +93,13 @@ def names_agent_unknown(response: httpx.Response) -> bool:
         response.status_code == AGENT_UNKNOWN_STATUS
         and response.headers.get(REFUSAL_HEADER) == AGENT_UNKNOWN
     )
+
+
+def server_refused(response: httpx.Response) -> bool:
+    """Whether this answer is the server's own word against the agent: a 401
+    or 403 it marked, or its 404 marked `agent-unknown`. Either holds the
+    agent out (`Admission`); any other failure is temporary."""
+    return is_marked_refusal(response) or names_agent_unknown(response)
 
 
 def check_client(*, verify: bool = True) -> httpx.AsyncClient:
