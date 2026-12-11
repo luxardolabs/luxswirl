@@ -936,7 +936,7 @@ class AgentCoreService:
             raise CheckBusyException()
         # One agent delete at a time, after the placement lock and before any
         # other: two whose agents' checks depend on each other's would cross.
-        if not await CheckCRUD.hold_agent_deletes(db):
+        if not await CheckCRUD.hold_bulk_check_writes(db):
             raise CheckBusyException()
         if not await CheckCRUD.hold_names(db, agent_id):
             raise CheckBusyException()

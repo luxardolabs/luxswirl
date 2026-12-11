@@ -61,10 +61,10 @@ async def cleanup_notification_logs() -> dict[str, Any]:
 async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
     """Delete the agents silent since `cutoff`, held ones kept
     (`AgentCRUD.lock_stale_agents`); the number deleted. One agent delete at a
-    time (`CheckCRUD.hold_agent_deletes`), as a delete by hand; the agents are
+    time (`CheckCRUD.hold_bulk_check_writes`), as a delete by hand; the agents are
     locked before their jobs, which are failed, pending ones too, since nothing
     will run them."""
-    await CheckCRUD.hold_agent_deletes(db)
+    await CheckCRUD.hold_bulk_check_writes(db)
     stale_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
     await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
     return await AgentCRUD.delete_by_ids(db, stale_ids)

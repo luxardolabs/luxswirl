@@ -1011,7 +1011,7 @@ class CheckCoreService:
                     raise CheckBusyException()
                 # One delete of checks across agents at a time, as an agent
                 # delete: each clears the parents of the other's dependents.
-                if not await CheckCRUD.hold_agent_deletes(db):
+                if not await CheckCRUD.hold_bulk_check_writes(db):
                     raise CheckBusyException()
                 # The dependency lock on every check it removes, before any
                 # row: a write pointing one of them at another (which takes

@@ -105,16 +105,6 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
     )
 
 
-def _as_uuid(value: object) -> UUID | None:
-    """`value` as a UUID, or None when it is absent or reads as none."""
-    if value is None or isinstance(value, UUID):
-        return value
-    try:
-        return UUID(str(value))
-    except ValueError:
-        return None
-
-
 class CheckTransferCoreService:
     """Export, import and bulk-create an agent's checks."""
 
@@ -337,6 +327,12 @@ class CheckTransferCoreService:
             )
         ) and not await CheckCRUD.hold_placement(db):
             raise CheckBusyException()
+        # One bulk check write at a time (an import, a bulk delete of checks,
+        # an agent delete), after the placement lock and before any other:
+        # each links or removes checks whose parents or dependents can sit on
+        # another agent, so two at once would cross.
+        if not await CheckCRUD.hold_bulk_check_writes(db):
+            raise CheckBusyException()
         # A second import or bulk create for the agent waits for this one's
         # end, then reads the names it made. An agent that takes no checks
         # keeps the ones it has, too.
@@ -347,22 +343,6 @@ class CheckTransferCoreService:
             raise CheckBusyException()
         existing = await CheckCoreService.list_checks_for_agent(db, agent_id)
         existing_map = {c.display_name: c for c in existing}
-        # Before any row: the dependency lock on every existing check it links
-        # and every parent it names, in one sorted take, as a bulk delete
-        # takes it on what it removes; then the parents it names
-        # by id held FOR KEY SHARE, so a delete of their agent (their rows,
-        # then the dependents it clears) waits for this import, or this import
-        # for it, never across it.
-        parent_ids = CheckTransferCoreService._parent_ids(checks)
-        if not await CheckCRUD.hold_dependency(
-            db,
-            {
-                *parent_ids,
-                *CheckTransferCoreService._existing_ids_linked(checks, existing_map),
-            },
-        ):
-            raise CheckBusyException()
-        await CheckCRUD.key_share_existing(db, parent_ids)
         # Entries that name a parent, linked once every entry is made.
         to_link: list[CheckExport] = []
 
@@ -466,37 +446,6 @@ class CheckTransferCoreService:
             actor_is_admin=actor_is_admin,
         )
         return "created"
-
-    @staticmethod
-    def _existing_ids_linked(
-        checks: list[dict[str, Any]], existing_map: dict[str, Check]
-    ) -> set[UUID]:
-        """The ids of the agent's checks an import links: each existing entry
-        that names a parent, and each parent named by name. An entry that
-        names none is not linked, so a write pointing another check at it is
-        never held up by the import."""
-        linking = [
-            raw
-            for raw in checks
-            if raw.get("depends_on") is not None
-            or raw.get("depends_on_check_id") is not None
-        ]
-        names = {raw.get("name") for raw in linking} | {
-            raw.get("depends_on") for raw in linking
-        }
-        return {
-            existing_map[name].id
-            for name in names
-            if isinstance(name, str) and name in existing_map
-        }
-
-    @staticmethod
-    def _parent_ids(checks: list[dict[str, Any]]) -> list[UUID]:
-        """The parent ids an import's entries name (`depends_on_check_id`),
-        those that read as UUIDs; an entry naming another is refused later,
-        when it is validated."""
-        parsed = (_as_uuid(raw.get("depends_on_check_id")) for raw in checks)
-        return [parent_id for parent_id in parsed if parent_id is not None]
 
     @staticmethod
     async def _link_parent(

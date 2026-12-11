@@ -20,7 +20,6 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.crud.agent_crud import AgentCRUD
-from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -50,19 +49,19 @@ async def _check(worker_db: Any, agent_id: UUID, check_id: UUID, **kw: Any) -> N
         await s.commit()
 
 
-def _pause_after_import_key_share(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
-    """The import pauses right after it holds its parents FOR KEY SHARE."""
+def _pause_after_import_locks(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """The import pauses right after it takes its locks, before any entry."""
     held = asyncio.Event()
-    real = CheckCRUD.key_share_existing
+    real = CheckCoreService.list_checks_for_agent
 
-    async def paused(db: AsyncSession, check_ids: Any) -> set[UUID]:
-        rows = await real(db, check_ids)
+    async def paused(db: AsyncSession, agent_id: UUID) -> Any:
+        rows = await real(db, agent_id)
         if not held.is_set():
             held.set()
             await asyncio.sleep(1.5)
         return rows
 
-    monkeypatch.setattr(CheckCRUD, "key_share_existing", paused)
+    monkeypatch.setattr(CheckCoreService, "list_checks_for_agent", paused)
     return held
 
 
@@ -79,7 +78,7 @@ async def _import_vs_bulk_delete(
     b_id = await _agent(worker_db)
     await _check(worker_db, a_id, parent_id)
     await _check(worker_db, b_id, child_id, display_name="c1")
-    held = _pause_after_import_key_share(monkeypatch)
+    held = _pause_after_import_locks(monkeypatch)
     entries = [
         {
             "name": "c1" if overwrite else "c-new",
