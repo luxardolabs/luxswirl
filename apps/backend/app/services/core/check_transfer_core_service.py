@@ -105,6 +105,16 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
     )
 
 
+def _as_uuid(value: object) -> UUID | None:
+    """`value` as a UUID, or None when it is absent or reads as none."""
+    if value is None or isinstance(value, UUID):
+        return value
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
+
+
 class CheckTransferCoreService:
     """Export, import and bulk-create an agent's checks."""
 
@@ -335,6 +345,13 @@ class CheckTransferCoreService:
         # guard from its start, before any entry's row is written.
         if makes_synthetic and not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
             raise CheckBusyException()
+        # The parents its entries name by id held FOR KEY SHARE from its start,
+        # before any entry's row is written: a delete of their agent (their
+        # rows, then the dependents it clears) waits for this import, or this
+        # import for it, never across it.
+        await CheckCRUD.key_share_existing(
+            db, CheckTransferCoreService._parent_ids(checks)
+        )
 
         existing = await CheckCoreService.list_checks_for_agent(db, agent_id)
         existing_map = {c.display_name: c for c in existing}
@@ -441,6 +458,14 @@ class CheckTransferCoreService:
             actor_is_admin=actor_is_admin,
         )
         return "created"
+
+    @staticmethod
+    def _parent_ids(checks: list[dict[str, Any]]) -> list[UUID]:
+        """The parent ids an import's entries name (`depends_on_check_id`),
+        those that read as UUIDs; an entry naming another is refused later,
+        when it is validated."""
+        parsed = (_as_uuid(raw.get("depends_on_check_id")) for raw in checks)
+        return [parent_id for parent_id in parsed if parent_id is not None]
 
     @staticmethod
     async def _link_parent(

@@ -419,10 +419,11 @@ class CheckCRUD:
         key_share_ids: Collection[UUID] = (),
     ) -> dict[UUID, Check] | None:
         """The checks as stored now, with agent loaded, each row held to the
-        transaction's end in id order with the lock its write needs: FOR UPDATE
-        for a delete, else FOR NO KEY UPDATE; `key_share_ids` (a parent a write
+        transaction's end with the lock its write needs: FOR UPDATE for a
+        delete, else FOR NO KEY UPDATE; `key_share_ids` (a parent a write
         points a check at) FOR KEY SHARE, what that foreign key reads, so a
-        write of the parent never holds it up while a delete of it does. A
+        write of the parent never holds it up while a delete of it does. The
+        parents are held first, then the rows written, each in id order. A
         request waits for them at most part of its statement timeout; None when
         that wait ran out. The session's pending changes are flushed first."""
         await db.flush()
@@ -431,7 +432,11 @@ class CheckCRUD:
 
         async def take() -> dict[UUID, Check]:
             held: dict[UUID, Check] = {}
-            for check_id in sorted(written | shared):
+            # The parents first, then the rows written, each in id order: a
+            # delete holds the checks it removes, then the dependents whose
+            # parent it clears; a write holding its row while it waited for
+            # the parent it points at would cross it.
+            for check_id in [*sorted(shared), *sorted(written)]:
                 query = (
                     select(Check)
                     .where(Check.id == check_id)
