@@ -2,7 +2,7 @@
 
 The server marks the job running, so a job the agent picked up is told apart
 from one it never got. The notice is best effort: if it fails, the job still
-runs and its result is still sent.
+runs and its result is still sent, unless the server itself refused it.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 from app.agent.job_processor import JobProcessor
+from app.shared.agent_protocol import AGENT_UNKNOWN, REFUSAL_HEADER, REFUSED
 from app.shared.jobs.base import BaseJob
 
 pytestmark = pytest.mark.unit
@@ -123,3 +124,45 @@ async def test_a_notice_with_no_client_sends_nothing_and_starts_no_worker() -> N
     await processor._notify_started(_JOB_ID)
 
     assert (processor.worker_task, processor.running) == (None, False)
+
+
+@pytest.mark.parametrize(
+    ("status", "mark"),
+    [(403, REFUSED), (404, AGENT_UNKNOWN)],
+    ids=["agent-refused", "agent-unknown"],
+)
+async def test_a_job_the_server_refuses_to_start_does_not_run(
+    status: int, mark: str
+) -> None:
+    """The server's own refusal of the start notice (the agent held out since
+    the job was handed to it, a job not its own, an agent it no longer has)
+    means the job does not run, and no result is sent for it."""
+    _Recorded.calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/start"):
+            return httpx.Response(status, headers={REFUSAL_HEADER: mark})
+        return httpx.Response(200, json={"data": {}})
+
+    processor, seen = _processor(handler)
+
+    await processor._execute_job({"job_id": _JOB_ID, "job_type": "recorded"})
+
+    assert _Recorded.calls == ["start"]
+    assert seen == [f"POST /api/v1/agent/jobs/{_JOB_ID}/start"]
+
+
+async def test_an_unmarked_refusal_of_the_start_notice_still_runs_the_job() -> None:
+    """A 403 the server did not mark (a proxy's) says nothing about the agent."""
+    _Recorded.calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/start"):
+            return httpx.Response(403)
+        return httpx.Response(200, json={"data": {}})
+
+    processor, _ = _processor(handler)
+
+    await processor._execute_job({"job_id": _JOB_ID, "job_type": "recorded"})
+
+    assert "run" in _Recorded.calls

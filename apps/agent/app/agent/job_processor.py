@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from app.agent import server_api
+from app.agent.http_client import names_agent_unknown, refuses_agent
 from app.shared.jobs.base import BaseJob
 from app.shared.logger import get_logger
 
@@ -272,7 +273,8 @@ class JobProcessor:
             self.stats["total_failed"] += 1
             return
 
-        await self._notify_started(job_id)
+        if not await self._notify_started(job_id):
+            return
 
         # Execute job with timeout
         try:
@@ -325,23 +327,33 @@ class JobProcessor:
         """The server's URL for `action` (start, results) on one of this agent's jobs."""
         return server_api.job_url(self.config, job_id, action)
 
-    async def _notify_started(self, job_id: str) -> None:
-        """Tell the server the job has begun, so it shows as running.
+    async def _notify_started(self, job_id: str) -> bool:
+        """Tell the server the job has begun, so it shows as running; whether
+        the job may run.
 
-        Best effort: a refused, unreachable or slow notice is logged and the job
-        runs anyway, held back at most START_NOTICE_TIMEOUT seconds; its result
-        still reaches the server.
+        Best effort: an unreachable or slow notice, or a refusal the server
+        did not mark, is logged and the job runs anyway, held back at most
+        START_NOTICE_TIMEOUT seconds; its result still reaches the server.
+        The server's own refusal (its 403 marked `refused`: the agent is held
+        out, or the job is not its own; its 404 marked `agent-unknown`) means
+        the job does not run.
         """
         if self.client is None:
             self.logger.warning(
                 "No server client; job start notice not sent",
                 extra={"job_id": job_id},
             )
-            return
+            return True
         try:
             response = await self.client.post(
                 self._job_url(job_id, "start"), timeout=self.START_NOTICE_TIMEOUT
             )
+            if refuses_agent(response) or names_agent_unknown(response):
+                self.logger.warning(
+                    "The server refused the job's start: not running it",
+                    extra={"job_id": job_id, "status_code": response.status_code},
+                )
+                return False
             if response.status_code >= 300:
                 self.logger.warning(
                     "Server refused the job start notice",
@@ -354,6 +366,7 @@ class JobProcessor:
                 extra={"job_id": job_id},
                 exc_info=True,
             )
+        return True
 
     async def _submit_result(self, job_id: str, result_data: dict[str, Any]) -> None:
         """
