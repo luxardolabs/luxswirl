@@ -63,8 +63,11 @@ async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int:
     (`AgentCRUD.lock_stale_agents`); the number deleted. One agent delete at a
     time (`CheckCRUD.hold_bulk_check_writes`), as a delete by hand; the agents are
     locked before their jobs, which are failed, pending ones too, since nothing
-    will run them."""
-    await CheckCRUD.hold_bulk_check_writes(db)
+    will run them. While another such write holds the lock past the wait a
+    transaction is allowed, nothing is deleted (0): the next run tries again."""
+    if not await CheckCRUD.hold_bulk_check_writes(db):
+        logger.info("Stale-agent cleanup skipped: a bulk check write is running")
+        return 0
     stale_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
     await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
     return await AgentCRUD.delete_by_ids(db, stale_ids)

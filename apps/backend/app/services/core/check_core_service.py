@@ -875,10 +875,14 @@ class CheckCoreService:
     ) -> None:
         """Delete a check; a synthetic one only for an admin, judged under its
         agent's synthetic guard."""
+        # The dependency lock on the check before its row, as a bulk delete
+        # and every write pointing a check at a parent take it: its delete
+        # clears its dependents' parent, so it must not cross one of them.
         check = await CheckCoreService._get_check_to_change(
             db,
             check_id,
             for_delete=True,
+            dependency_ids=[check_id],
             placed=lambda held: (
                 actor_is_admin and CheckCoreService._placed_by_selector(held, {})
             ),
