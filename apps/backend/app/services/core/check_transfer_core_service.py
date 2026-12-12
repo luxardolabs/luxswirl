@@ -105,6 +105,16 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
     )
 
 
+def _as_uuid(value: object) -> UUID | None:
+    """`value` as a UUID, or None when it is absent or reads as none."""
+    if value is None or isinstance(value, UUID):
+        return value
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
+
+
 class CheckTransferCoreService:
     """Export, import and bulk-create an agent's checks."""
 
@@ -343,6 +353,15 @@ class CheckTransferCoreService:
             raise CheckBusyException()
         existing = await CheckCoreService.list_checks_for_agent(db, agent_id)
         existing_map = {c.display_name: c for c in existing}
+        # Before any entry's row: the dependency lock on every parent its
+        # entries name, as a single delete of one takes it before its row,
+        # so the link pass never waits for a parent's lock while holding an
+        # entry a delete's SET NULL waits for. Never on the entries
+        # themselves, so a write pointing a check at an entry goes through.
+        if not await CheckCRUD.hold_dependency(
+            db, CheckTransferCoreService._named_parent_ids(checks, existing_map)
+        ):
+            raise CheckBusyException()
         # Entries that name a parent, linked once every entry is made.
         to_link: list[CheckExport] = []
 
@@ -446,6 +465,25 @@ class CheckTransferCoreService:
             actor_is_admin=actor_is_admin,
         )
         return "created"
+
+    @staticmethod
+    def _named_parent_ids(
+        checks: list[dict[str, Any]], existing_map: dict[str, Check]
+    ) -> set[UUID]:
+        """The parents an import's entries name: by id (`depends_on_check_id`,
+        those that read as UUIDs) and by name (`depends_on`, stripped as an
+        entry's names are), those the agent has."""
+        by_id = {_as_uuid(raw.get("depends_on_check_id")) for raw in checks}
+        by_name = {
+            existing_map[name].id
+            for name in (
+                str(raw["depends_on"]).strip()
+                for raw in checks
+                if raw.get("depends_on") is not None
+            )
+            if name in existing_map
+        }
+        return {parent_id for parent_id in by_id if parent_id is not None} | by_name
 
     @staticmethod
     async def _link_parent(

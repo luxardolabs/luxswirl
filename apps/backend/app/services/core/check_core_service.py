@@ -1034,9 +1034,18 @@ class CheckCoreService:
                     ]
                 if not await CheckCRUD.hold_dependency(db, removable):
                     raise CheckBusyException()
+                # A check set aside here is refused, never judged again: one
+                # retyped off synthetic meanwhile would be removed without its
+                # dependency lock.
+                kept = set(removable)
+                set_aside = [check_id for check_id in check_ids if check_id not in kept]
                 check_ids, refused = await CheckCoreService._bulk_permitted(
-                    db, check_ids, actor_is_admin=actor_is_admin, for_delete=True
+                    db, removable, actor_is_admin=actor_is_admin, for_delete=True
                 )
+                refused = [
+                    f"Check {check_id}: synthetic checks require admin privileges"
+                    for check_id in set_aside
+                ] + refused
                 # Locked in id order first, as a report locks them: the delete
                 # below takes its row locks in scan order.
                 await CheckCRUD.lock_for_delete(db, check_ids=check_ids)
