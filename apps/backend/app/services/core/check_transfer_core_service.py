@@ -358,8 +358,19 @@ class CheckTransferCoreService:
         # so the link pass never waits for a parent's lock while holding an
         # entry a delete's SET NULL waits for. Never on the entries
         # themselves, so a write pointing a check at an entry goes through.
+        # And on every existing entry it will link or unlink (an overwritten
+        # entry that names its parent, or none): a delete or edit of that
+        # entry takes the lock before its row, so the import never holds the
+        # row while it waits for the lock. A check pointed at such an entry
+        # would be refused anyway, dependencies being single-level.
         if not await CheckCRUD.hold_dependency(
-            db, CheckTransferCoreService._named_parent_ids(checks, existing_map)
+            db,
+            CheckTransferCoreService._named_parent_ids(checks, existing_map)
+            | (
+                CheckTransferCoreService._linked_entry_ids(checks, existing_map)
+                if overwrite
+                else set()
+            ),
         ):
             raise CheckBusyException()
         # Entries that name a parent, linked once every entry is made.
@@ -465,6 +476,23 @@ class CheckTransferCoreService:
             actor_is_admin=actor_is_admin,
         )
         return "created"
+
+    @staticmethod
+    def _linked_entry_ids(
+        checks: list[dict[str, Any]], existing_map: dict[str, Check]
+    ) -> set[UUID]:
+        """The agent's existing checks an overwriting import will link or
+        unlink: each entry that says what it depends on (`depends_on` or
+        `depends_on_check_id`, a null included), by its stripped name."""
+        return {
+            existing_map[name].id
+            for name in (
+                str(raw.get("name") or "").strip()
+                for raw in checks
+                if "depends_on" in raw or "depends_on_check_id" in raw
+            )
+            if name in existing_map
+        }
 
     @staticmethod
     def _named_parent_ids(
