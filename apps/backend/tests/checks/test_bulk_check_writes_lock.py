@@ -71,7 +71,7 @@ async def test_stale_cleanup_never_deletes_while_a_bulk_write_holds_the_lock(
     """An import (or agent delete, or bulk check delete) holds the server-wide
     lock. The scheduled cleanup must wait for it or refuse; it must never
     delete agents while it is held."""
-    agent_id = await _stale_agent(worker_db)
+    await _stale_agent(worker_db)
     async with worker_db() as holder:
         assert await CheckCRUD.hold_bulk_check_writes(holder)
         task = asyncio.create_task(cleanup_stale_agents(inactive_days=30))

@@ -2,6 +2,8 @@
 Check service - business logic for check operations.
 """
 
+# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check — 1535
+
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 from urllib.parse import ParseResult, urlparse

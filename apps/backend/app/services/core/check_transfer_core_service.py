@@ -479,7 +479,7 @@ class CheckTransferCoreService:
 
     @staticmethod
     def _linked_entry_ids(
-        checks: list[dict[str, Any]], existing_map: dict[str, Check]
+        checks: Sequence[Mapping[str, Any]], existing_map: dict[str, Check]
     ) -> set[UUID]:
         """The agent's existing checks an overwriting import will link or
         unlink: each entry that says what it depends on (`depends_on` or
@@ -496,7 +496,7 @@ class CheckTransferCoreService:
 
     @staticmethod
     def _named_parent_ids(
-        checks: list[dict[str, Any]], existing_map: dict[str, Check]
+        checks: Sequence[Mapping[str, Any]], existing_map: dict[str, Check]
     ) -> set[UUID]:
         """The parents an import's entries name: by id (`depends_on_check_id`,
         those that read as UUIDs) and by name (`depends_on`, stripped as an

@@ -141,7 +141,7 @@ async def _stale_agent(worker_db: Any) -> UUID:
 
 
 async def test_cleanup_lists_the_agents_it_deleted(worker_db: Any) -> None:
-    agent_id = await _stale_agent(worker_db)
+    await _stale_agent(worker_db)
     result = await cleanup_stale_agents(inactive_days=30)
     assert result["deleted"] == 1
     assert result["agents"]
