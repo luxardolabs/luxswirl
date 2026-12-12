@@ -2650,14 +2650,14 @@
         },
         {
           "rule": "fw.narrow_except_skip_is_logged",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.376.0",
-          "violations": 2,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "Record the item the loop drops: `logger.warning(\"skipped %s: %s\", item, exc)` in the handler, on every way out of it (a `debug` line is dropped at the usual threshold). When skipping it silently is genuinely right (a filter, an expected absence), say why at the site: `# swallowed-exceptions: <reason>` on the `try:` line, the handler's `except` line, or in the comment block directly above either.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2674,8 +2674,8 @@
         }
       ],
       "summary": {
-        "PASS": 8,
-        "FAIL": 1,
+        "PASS": 9,
+        "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 3
@@ -3726,12 +3726,12 @@
     }
   },
   "summary": {
-    "PASS": 271,
-    "FAIL": 2,
+    "PASS": 272,
+    "FAIL": 1,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 34
   },
-  "commit": "ae7fbc69aef78288e791d401cc80478232cef0f8",
-  "generated_at": "2026-12-10T13:20:11Z"
+  "commit": "756b1b2a2e56808a8b2f01a418f9cf33908e17a2",
+  "generated_at": "2026-12-12T04:11:16Z"
 }
