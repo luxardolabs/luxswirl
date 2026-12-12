@@ -290,10 +290,11 @@ services:
   tests:
     logging: *logging
     profiles: ["test"]
-    # Compose never builds: `make test-build` bakes `luxswirl-backend:test` fresh from
-    # on-disk source on every `make test` (the backend Dockerfile's `test` stage: the
-    # production image plus the dev group; no registry dependency).
-    image: luxswirl-backend:test
+    # Compose never builds: `make test-build` bakes this checkout's own test image
+    # (TEST_IMAGE, exported by make) fresh from on-disk source (the backend
+    # Dockerfile's `test` stage: the production image plus the dev group; no
+    # registry dependency).
+    image: ${TEST_IMAGE}
     container_name: luxswirl_tests
     depends_on:
       timescaledb-test:

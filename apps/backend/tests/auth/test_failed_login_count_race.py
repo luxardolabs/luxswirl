@@ -28,8 +28,8 @@ async def test_two_concurrent_wrong_passwords_both_count(worker_db) -> None:
 
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
-        assert await auth.authenticate_user(s1, "guessed", "wrong-1") is None
-        second = asyncio.create_task(auth.authenticate_user(s2, "guessed", "wrong-2"))
+        assert await auth.authenticate_user(s1, "guessed", "wrong-1", client="") is None
+        second = asyncio.create_task(auth.authenticate_user(s2, "guessed", "wrong-2", client=""))
         await asyncio.sleep(0.5)
         await s1.commit()
         assert await second is None
@@ -49,8 +49,8 @@ async def test_the_limit_reached_concurrently_locks_the_account(worker_db) -> No
 
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
-        await auth.authenticate_user(s1, "limit", "wrong-1")
-        second = asyncio.create_task(auth.authenticate_user(s2, "limit", "wrong-2"))
+        await auth.authenticate_user(s1, "limit", "wrong-1", client="")
+        second = asyncio.create_task(auth.authenticate_user(s2, "limit", "wrong-2", client=""))
         await asyncio.sleep(0.5)
         await s1.commit()
         await second

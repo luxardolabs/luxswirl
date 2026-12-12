@@ -98,6 +98,7 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "fw.secure_cookies": ("cookie-security",),
     "fw.service_naming": ("private-boundary",),
     "fw.service_owns_its_tasks": ("view-seam",),
+    "fw.session_layer_canonical": ("session-layer",),
     "fw.session_minted_in_owner": ("db-mutations",),
     "fw.side_effects_after_commit": ("db-mutations",),
     "fw.soft_delete_mixin": ("soft-delete",),

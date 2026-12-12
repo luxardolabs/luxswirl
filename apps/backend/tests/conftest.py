@@ -71,7 +71,7 @@ pytest_plugins = [
 # fails the session on any registered route nothing reached.
 # ═══════════════════════════════════════════════════════════════════════════
 
-# luxarch:route-smoke asserter v23 — DO NOT edit the marker line above (fw.route_smoke_wired finds it).
+# luxarch:route-smoke asserter v24 — DO NOT edit the marker line above (fw.route_smoke_wired finds it).
 #
 # WHY THIS FILE EXISTS
 # A dependency deprecates an API; your code keeps working (warning only); a later pin makes it RAISE;
@@ -638,16 +638,23 @@ def _pytest_hooks() -> tuple[object, object, object, object]:
                 "test(s) are fixed. See luxarch --playbook route-smoke.",
             )
             return
+        workeroutput = getattr(getattr(session, "config", None), "workeroutput", None)
         try:
             entries = _registered_route_entries()
         except (
             Exception
         ) as exc:  # app import misconfigured — make it loud, not silently green
-            raise SystemExit(
+            refusal = (
                 f"luxarch route-smoke: could not import the app via APP_IMPORT={APP_IMPORT!r} "
                 f"({exc}). Set it to your app factory/instance. See luxarch --playbook route-smoke."
-            ) from exc
-        workeroutput = getattr(getattr(session, "config", None), "workeroutput", None)
+            )
+            if isinstance(workeroutput, dict):
+                # An xdist WORKER hands the refusal to the controller as its `shouldfail`, which the
+                # controller stops on: a worker whose session-finish hook raises reports nothing.
+                workeroutput["shouldfail"] = refusal
+                _say(session, refusal)
+                return
+            raise SystemExit(refusal) from exc
         if workeroutput is not None:
             # An xdist WORKER: hand the recordings to the controller and certify nothing here. Each worker
             # saw only its share of the suite, so a per-worker verdict would be wrong in both directions.

@@ -1,4 +1,4 @@
-# luxarch:exception-handler asset v10 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
+# luxarch:exception-handler asset v11 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
 # luxarch:exception-handler example v1 - emitted asset, re-emit to update; do not hand-edit.
 """Canonical fleet exception handler — ONE content-negotiating handler for UNEXPECTED errors.
 
@@ -30,7 +30,9 @@ Instead an unexpected exception PROPAGATES to this single handler, which decides
 type, always at status 500:
 
   * an ``/api`` or ``/api/…`` path, or a JSON client anywhere -> JSON (a machine client)
-  * an ``HX-Request`` header -> an HTML error PARTIAL + ``HX-Error-Swap: true`` (the client swaps it)
+  * an ``HX-Request`` header -> an HTML error PARTIAL inside ``<div class="htmx-error-card">``, with
+                                ``HX-Error-Swap: true`` (the client swaps it) and
+                                ``HX-Reselect: .htmx-error-card`` (an ``hx-select`` still swaps it)
   * otherwise                -> a full HTML error page
 
 A JSON client is a request whose ``Accept`` names ``application/json`` or a ``+json`` type, does not
@@ -136,7 +138,7 @@ from fastapi.exceptions import (
     ValidationException,
     WebSocketRequestValidationError,
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ValidationError
 from starlette.applications import Starlette
@@ -460,6 +462,26 @@ def _is_htmx(request: Request) -> bool:
     return request.headers.get("HX-Request") is not None
 
 
+# The root every HTMX error partial is answered inside. The requesting element's `hx-select` would
+# pick its own selector out of the card and swap in nothing; `HX-Reselect` overrides it with this
+# root, which the handler writes, so it matches whatever the repo's partial holds.
+_CARD_ROOT = b'<div class="htmx-error-card">'
+_CARD_SELECT = ".htmx-error-card"
+
+
+def _htmx_error(partial: Response) -> Response:
+    """A rendered HTMX error partial, answered inside the card root and marked for the client swap
+    (``luxarch --emit htmx-error-swap``): ``HX-Error-Swap`` and ``HX-Reselect``."""
+    card = HTMLResponse(
+        _CARD_ROOT + bytes(partial.body) + b"</div>",
+        status_code=partial.status_code,
+    )
+    # the client swaps ONLY responses carrying this marker header
+    card.headers["HX-Error-Swap"] = "true"
+    card.headers["HX-Reselect"] = _CARD_SELECT
+    return card
+
+
 async def general_exception_handler(request: Request, exc: Exception) -> Response:
     """Handle every UNEXPECTED exception once, at status 500, negotiating the body by request type."""
     request_id = _request_id(request)
@@ -500,8 +522,7 @@ async def general_exception_handler(request: Request, exc: Exception) -> Respons
             )
         return _error_answer(request, _error_json(request_id))
     if htmx:
-        # the client swaps ONLY responses carrying this marker header
-        resp.headers["HX-Error-Swap"] = "true"
+        resp = _htmx_error(resp)
     return _error_answer(request, resp)
 
 
@@ -756,7 +777,7 @@ async def validation_exception_handler(request: Request, exc: Exception) -> Resp
             )
         return _with_app_headers(request, _validation_json(errors, request_id))
     if htmx:
-        resp.headers["HX-Error-Swap"] = "true"
+        resp = _htmx_error(resp)
     return _with_app_headers(request, resp)
 
 
@@ -882,7 +903,7 @@ def rate_limit_exceeded_handler(request: Request, exc: Exception) -> Response:
                 request, typing.cast(Response, found[1](request, exc))
             )
         if htmx:
-            page.headers["HX-Error-Swap"] = "true"
+            page = _htmx_error(page)
         response = page
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:

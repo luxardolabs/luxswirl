@@ -107,7 +107,7 @@ async def test_a_sign_in_with_a_wrong_password_does_not_stall_the_event_loop(
     db.add(user)
     await db.flush()
     gap, signed_in = await _longest_stall(
-        AuthCoreService().authenticate_user(db, user.username, "wrong")
+        AuthCoreService().authenticate_user(db, user.username, "wrong", client="")
     )
     assert signed_in is None
     assert gap < STALL, f"event loop blocked for {gap:.3f}s by a sign-in"

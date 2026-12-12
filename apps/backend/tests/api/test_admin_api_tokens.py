@@ -290,7 +290,7 @@ async def test_failed_logins_by_a_stranger_do_not_switch_off_a_users_tokens(
     _, plaintext = await _token(db, user)
     auth = AuthCoreService()
     for _ in range(AuthCoreService.MAX_FAILED_ATTEMPTS):
-        assert await auth.authenticate_user(db, user.username, "wrong") is None
+        assert await auth.authenticate_user(db, user.username, "wrong", client="") is None
     await db.flush()
     await db.refresh(user)
     assert user.is_locked

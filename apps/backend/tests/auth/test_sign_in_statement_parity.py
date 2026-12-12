@@ -45,7 +45,7 @@ async def _statements(worker_db, username: str) -> int:
     try:
         async with worker_db() as session:
             refused = await AuthCoreService().authenticate_user(
-                session, username, "wrong"
+                session, username, "wrong", client=""
             )
             assert refused is None
             await session.commit()
@@ -83,7 +83,7 @@ async def test_an_unknown_username_signs_in_as_no_one_whatever_its_re_read_finds
 
     async with worker_db() as session:
         signed_in = await AuthCoreService().authenticate_user(
-            session, "parity_never_registered", "TestPass123!"
+            session, "parity_never_registered", "TestPass123!", client=""
         )
         await session.rollback()
 

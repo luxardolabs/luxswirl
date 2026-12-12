@@ -1,4 +1,4 @@
-# luxarch:logging asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit logging`.
+# luxarch:logging asset v16 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit logging`.
 """The fleet's ONE logging setup: standard-library `logging`, one JSON line per record on stdout.
 
 Why the standard library (sources in `luxarch --playbook logging`): every log platform the fleet might
@@ -38,8 +38,13 @@ uvicorn's own text config after this one: pass `log_config=None`. Under the `uvi
 each worker imports the app and logs through this module, but with `--workers` above 1 (or
 `--reload`) PID 1 is uvicorn's supervisor, which never imports the app: its start, stop and
 child-died lines are uvicorn's plain text. Start such a server from the service's own entrypoint
-instead (`python -m app.main`: call `configure_logging()`, then `uvicorn.run("app.main:app",
-workers=n, log_config=None)`), so the supervisor logs through this module too. A separate process (a
+instead (`python -m app.main`: call `configure_logging()`, then run uvicorn), so the supervisor logs
+through this module too. A single process passes the app object it already built:
+`uvicorn.run(app, host=..., port=..., log_config=None)`. The import string,
+`uvicorn.run("app.main:app", workers=n, reload=..., log_config=None)`, is for workers above 1 or
+reload: each child imports the module, and the parent, which ran it as `__main__`, holds a
+supervisor's copy, so module-level work that must run once stays out of the module the parent runs.
+A separate process (a
 `multiprocessing` spawn/forkserver child, a script with its own `__main__`) starts with stock logging:
 call `configure_logging()` there too.
 

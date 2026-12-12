@@ -33,6 +33,8 @@ class WebAuthViewService:
         db: AsyncSession,
         username: str,
         password: str,
+        *,
+        client: str,
         client_ip: str | None = None,
         user_agent: str | None = None,
     ) -> CurrentUserDTO | None:
@@ -50,7 +52,12 @@ class WebAuthViewService:
             The authenticated principal as the web seam holds it, or None.
         """
         user = await self.auth_service.authenticate_user(
-            db, username, password, client_ip=client_ip, user_agent=user_agent
+            db,
+            username,
+            password,
+            client=client,
+            client_ip=client_ip,
+            user_agent=user_agent,
         )
         return (
             CurrentUserDTO.model_validate(user, from_attributes=True) if user else None

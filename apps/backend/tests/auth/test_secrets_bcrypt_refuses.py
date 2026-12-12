@@ -79,7 +79,7 @@ async def test_an_over_long_login_password_is_a_failed_login(db: AsyncSession) -
     db.add(user)
     await db.flush()
 
-    assert await AuthCoreService().authenticate_user(db, "longpass", "p" * 100) is None
+    assert await AuthCoreService().authenticate_user(db, "longpass", "p" * 100, client="") is None
     assert user.failed_login_attempts == 1
 
 
@@ -227,7 +227,7 @@ async def test_a_login_password_in_a_surrogate_charset_never_reaches_the_route(
 async def test_a_username_no_user_can_have_is_an_unknown_user(
     db: AsyncSession, username: str
 ) -> None:
-    assert await AuthCoreService().authenticate_user(db, username, "nope") is None
+    assert await AuthCoreService().authenticate_user(db, username, "nope", client="") is None
 
 
 @pytest.mark.integration

@@ -47,7 +47,7 @@ class TestAuthenticateUser:
         db.add(user)
         await db.flush()
 
-        result = await auth.authenticate_user(db, "alice", "TestPass123!")
+        result = await auth.authenticate_user(db, "alice", "TestPass123!", client="")
         assert result is not None
         assert result.id == user.id
 
@@ -56,11 +56,11 @@ class TestAuthenticateUser:
         db.add(user)
         await db.flush()
 
-        assert await auth.authenticate_user(db, "bob", "wrong") is None
+        assert await auth.authenticate_user(db, "bob", "wrong", client="") is None
 
     async def test_unknown_user_returns_none(self, db: AsyncSession, auth):
         # No user exists — should return None without raising
-        result = await auth.authenticate_user(db, "ghost", "anything")
+        result = await auth.authenticate_user(db, "ghost", "anything", client="")
         assert result is None
 
     async def test_inactive_user_returns_none(self, db: AsyncSession, auth):
@@ -69,7 +69,7 @@ class TestAuthenticateUser:
         await db.flush()
 
         # Even with the correct password, an inactive user can't log in
-        assert (await auth.authenticate_user(db, "dormant", "TestPass123!")) is None
+        assert (await auth.authenticate_user(db, "dormant", "TestPass123!", client="")) is None
 
     async def test_locked_user_returns_none(self, db: AsyncSession, auth):
         user = make_user(
@@ -79,7 +79,7 @@ class TestAuthenticateUser:
         db.add(user)
         await db.flush()
 
-        assert (await auth.authenticate_user(db, "locked", "TestPass123!")) is None
+        assert (await auth.authenticate_user(db, "locked", "TestPass123!", client="")) is None
 
     async def test_failed_attempts_increment(self, db: AsyncSession, auth):
         user = make_user(username="fumbler")
@@ -87,9 +87,9 @@ class TestAuthenticateUser:
         await db.flush()
         user_id = user.id
 
-        await auth.authenticate_user(db, "fumbler", "wrong-1")
+        await auth.authenticate_user(db, "fumbler", "wrong-1", client="")
         await db.flush()
-        await auth.authenticate_user(db, "fumbler", "wrong-2")
+        await auth.authenticate_user(db, "fumbler", "wrong-2", client="")
         await db.flush()
         # Re-load fresh from DB to be sure we're seeing persisted state
         await db.refresh(user)
@@ -110,21 +110,21 @@ class TestAuthenticateUser:
 
         # 5 failed attempts → account locked
         for _ in range(5):
-            await auth.authenticate_user(db, "attacker", "wrong")
+            await auth.authenticate_user(db, "attacker", "wrong", client="")
             await db.flush()
         await db.refresh(user)
         assert user.locked_until is not None
         assert user.locked_until > utc_now()
 
         # Even correct password is rejected now
-        assert (await auth.authenticate_user(db, "attacker", "TestPass123!")) is None
+        assert (await auth.authenticate_user(db, "attacker", "TestPass123!", client="")) is None
 
     async def test_successful_login_resets_failed_counter(self, db: AsyncSession, auth):
         user = make_user(username="redeemed", failed_login_attempts=2)
         db.add(user)
         await db.flush()
 
-        await auth.authenticate_user(db, "redeemed", "TestPass123!")
+        await auth.authenticate_user(db, "redeemed", "TestPass123!", client="")
         await db.flush()
         await db.refresh(user)
         assert user.failed_login_attempts == 0

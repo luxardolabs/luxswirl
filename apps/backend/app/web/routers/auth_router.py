@@ -106,7 +106,12 @@ async def login_submit(
 
     # Authenticate user
     user = await web_auth.authenticate_user(
-        db, username, password, client_ip=client_ip, user_agent=user_agent
+        db,
+        username,
+        password,
+        client=request.client.host if request.client else "",
+        client_ip=client_ip,
+        user_agent=user_agent,
     )
 
     if not user:

@@ -183,6 +183,8 @@ class AuthCoreService:
         db: AsyncSession,
         username: str,
         password: str,
+        *,
+        client: str,
         client_ip: str | None = None,
         user_agent: str | None = None,
     ) -> CurrentUserResponse | None:
@@ -284,7 +286,9 @@ class AuthCoreService:
         # it judges the row this transaction holds locked, refuses one whose
         # hash a reset or change replaced, and throttles repeated failures. The
         # session is issued only on the user it returns.
-        signed_in = await AdminBootstrapCoreService().sign_in(db, username, password)
+        signed_in = await AdminBootstrapCoreService().sign_in(
+            db, username, password, client=client
+        )
         if signed_in is None or signed_in.id != user.id:
             max_attempts = await self._count_failure(
                 db,

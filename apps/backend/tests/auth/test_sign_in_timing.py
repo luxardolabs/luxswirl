@@ -22,7 +22,7 @@ pytestmark = pytest.mark.integration
 
 async def _timed(db: AsyncSession, username: str) -> float:
     start = time.monotonic()
-    result = await AuthCoreService().authenticate_user(db, username, "wrong-guess")
+    result = await AuthCoreService().authenticate_user(db, username, "wrong-guess", client="")
     assert result is None
     return time.monotonic() - start
 

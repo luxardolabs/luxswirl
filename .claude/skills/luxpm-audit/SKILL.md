@@ -3,7 +3,7 @@ name: luxpm-audit
 description: Audit this repo's whole LuxPM project, not just the issues the current work touched — verify every open issue against the code and close, park, merge or comment on it with evidence, backfill a close summary on every closed issue that lacks one, recover work a closed summary deferred without tracking it, then re-issue the sync receipt. Use when the receipt shows untriaged or unexplained issues, when repo.luxpm_backlog_triaged is red, or when asked to review/clean up/audit LuxPM.
 ---
 
-<!-- luxarch:luxpm-audit-skill asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit luxpm-audit-skill`. -->
+<!-- luxarch:luxpm-audit-skill asset v16 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit luxpm-audit-skill`. -->
 
 # Audit the LuxPM backlog
 
@@ -62,7 +62,7 @@ It prints each sentence of prose that reads like an untracked deferral, as `<KEY
 - **Read it in context.** A sentence about the ticket itself ("left open for two weeks") defers nothing: note it and move on.
 - **Check the code.** Work done since (`git log -S <symbol>`, the file it names) needs no issue.
 - **Search LuxPM** (`luxpm_semantic_search`, two phrasings). Work an open issue already covers gets a comment there naming the closed key.
-- **Work the rest now** (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Work what you find; never defer it"): build what it deferred, with its test, in the change of the issue you are working (an agent neither reopens a closed issue nor files a new one; the emitted `no-new-follow-ups` hook denies both), and log an activity on the closed issue naming the commit that built it. When the deferred work is the owner's call (scope, money, a delete), file it now as its own issue in this repo's project, `on_hold` with `waiting_on: "owner: <the question?>"`, and log its key on the closed issue.
+- **Work the rest now** (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Work what you find; never defer it"): build what it deferred, with its test, in the change of the issue you are working (an agent neither reopens a closed issue, which the emitted `no-new-follow-ups` hook denies, nor files the deferred work as a new issue), and log an activity on the closed issue naming the commit that built it. When the deferred work is the owner's call (scope, money, a delete), file it now as its own issue in this repo's project, `on_hold` with `waiting_on: "owner: <the question?>"`, and log its key on the closed issue.
 
 A summary that ends mid-word, usually at 1000 characters and often on `...`, was stored cut off, and its original tail is gone. For each one:
 

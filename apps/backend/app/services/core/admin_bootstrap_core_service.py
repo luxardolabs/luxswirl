@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
+# luxarch:admin-bootstrap asset v14 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
 """How the first admin comes to exist, and how a locked-out owner gets back in.
 
 `luxarch --emit admin-bootstrap`. Drop this in at `app/services/core/admin_bootstrap_core_service.py`.
@@ -20,8 +20,9 @@ Wiring, four lines in code you own:
 - the app's lifespan awaits `bootstrap_on_startup()` from `app.cli` (it owns its own transaction:
   list `app/cli.py` in `[allowlist].non_request_files`);
 - the app includes `admin_bootstrap_router.router`;
-- the login handler signs in through `AdminBootstrapCoreService().sign_in(db, login, password)` and
-  issues the session only when it returns a user, then sends that user to
+- the login handler signs in through `AdminBootstrapCoreService().sign_in(db, login, password,
+  client=request.client.host if request.client else "")` and issues the session only when it
+  returns a user, then sends that user to
   `AdminBootstrapViewService().login_destination(...)`; the login page goes to
   `login_page_redirect(...)` while there are no users;
 - the app's authentication redirects every request to `forced_change_redirect(...)` when it returns a
@@ -103,6 +104,11 @@ slot back, so a reserved-and-abandoned decoy let the next guess through at once;
 The right password clears its key before the locked re-read, so no EDIT THIS code runs between the
 lock and the caller's issue.
 
+v14: the sign-in schedule is per account AND client address (`sign_in(..., client=)`). With one
+schedule per account, any bound on checks is a bound a guesser spends for everyone: one caller
+sending about a guess every `SIGN_IN_MAX_DELAY_SECONDS` kept the owner's right password refused
+unchecked. Each address now fills only its own schedule; an IPv6 address counts by its /64.
+
 What is deliberately absent: an environment password applied on every boot. Once a user exists the
 database is authoritative. Re-applying the environment silently reverts the owner's own change.
 """
@@ -112,6 +118,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import re
@@ -206,24 +213,28 @@ async def current_password_verified(db: AsyncSession, login: str, stored: str) -
 # sign-ins never refuse a signed-in owner's change. It never locks an account. Each attempt RESERVES
 # a slot for its key before its password is checked: the first SIGN_IN_FREE_ATTEMPTS in
 # SIGN_IN_WINDOW_SECONDS go at once, and each one after waits SIGN_IN_DELAY_SECONDS more than the
-# one before it (doubling, at most SIGN_IN_MAX_DELAY_SECONDS). The key has one schedule, whoever
-# sends: an attempt whose slot would land more than SIGN_IN_MAX_DELAY_SECONDS ahead is refused
-# unchecked and books nothing, so no attempt waits longer than that, and a burst of concurrent
-# guesses gets no more checks than the same guesses sent one by one. The budget per account: the
-# free attempts, then about one check per SIGN_IN_MAX_DELAY_SECONDS (with the defaults, about 39
-# checks in the first 15 minutes, then 2 a minute). A guesser who keeps the schedule full keeps the
-# account's other attempts refused while they keep guessing (each refusal answers as a wrong password
-# does); the right password signs in once the schedule is back within the horizon, at most twice
-# SIGN_IN_MAX_DELAY_SECONDS after the guessing stops, and the right password clears the key (before the row is locked, so a shared store's clear
-# runs outside the lock the caller's issue relies on). The key (`sign_in_reserve`'s `key`) is the account's id and the first
+# one before it (doubling, at most SIGN_IN_MAX_DELAY_SECONDS). Each key has one schedule: an attempt
+# whose slot would land more than SIGN_IN_MAX_DELAY_SECONDS ahead is refused unchecked and books
+# nothing, so no attempt waits longer than that, and a burst of concurrent guesses from one address
+# gets no more checks than the same guesses sent one by one. The key is per account AND client
+# address (`sign_in`'s `client`, an IPv6 address by its /64; text that is no address, such as a
+# host with its port, is one shared bucket), so a guesser fills only their own
+# address's schedule: the owner, from another address, is never refused because of it. The budget
+# per account and address: the free attempts, then about one check per SIGN_IN_MAX_DELAY_SECONDS
+# (with the defaults, about 39 checks in the first 15 minutes, then 2 a minute); a guesser on K
+# addresses has K budgets, each bounded again by the app's per-address rate limit. Without a
+# `client` the account has one schedule for every sender, which one guesser can keep full
+# (`fw.admin_bootstrap_safe` reds a login that does not pass it). The right password clears its key
+# (before the row is locked, so a shared store's clear runs outside the lock the caller's issue
+# relies on). The key (`sign_in_reserve`'s `key`) is the account's id and the first
 # characters of its stored hash's SHA-256 for a known login, the login as the crud's `login_key`
 # reads it (as the lookup compares it) for an unknown one, and one
 # shared bucket for a login too long for the login policy or one the database cannot bind: a recovery
-# reset (a new hash) gives the account a new key in every process, the CLI's included. The default
-# store is this process's memory, bounded (expired keys are swept on each reservation, and past
-# SIGN_IN_MAX_KEYS the oldest unknown logins' keys go: an account's key (`user:`) is never pushed out
-# for room, so a flood of other logins cannot reset its schedule; there is one per account and stored
-# hash, and its window sweeps it). An attempt whose client goes away while it waits keeps its slot
+# reset (a new hash) gives the account a new key in every process, the CLI's included. The address
+# follows as `|<address>`. The default store is this process's memory, bounded (expired keys are
+# swept on each reservation, and past SIGN_IN_MAX_KEYS the oldest keys go, unknown logins' first,
+# never the one reserving: an evicted key restarts only that account and address's schedule, and
+# evicting one takes SIGN_IN_MAX_KEYS newer keys, each a throttled request). An attempt whose client goes away while it waits keeps its slot
 # (`sign_in_released`): giving it back let a reserved-and-abandoned decoy pull the next guess in. Point
 # `sign_in_reserve`, `sign_in_released` and `sign_in_cleared` at a store every worker shares (the
 # database, a cache) to throttle across workers; a shared `sign_in_reserve` returns a wait above
@@ -238,6 +249,22 @@ SIGN_IN_WINDOW_SECONDS = 900.0
 SIGN_IN_DELAY_SECONDS = 1.0
 SIGN_IN_MAX_DELAY_SECONDS = 2.0
 SIGN_IN_MAX_KEYS = 10_000
+
+
+def _client_bucket(client: str) -> str:
+    """The throttle's address part: an IPv6 address by its /64 (one host holds a whole /64), any
+    other address as given, and anything that is not an address (empty, a host with its port, a
+    name) as one shared `-` bucket: text that changes per connection must never mint a fresh
+    schedule for each guess."""
+    try:
+        addr = ipaddress.ip_address(client.strip())
+    except ValueError:
+        return "-"
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:  # ::ffff:a.b.c.d is the IPv4 client a.b.c.d
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
 
 
 def _sign_in_gap(count: float) -> float:
@@ -279,8 +306,11 @@ async def sign_in_reserve(db: AsyncSession, key: str) -> float:
     excess = len(_sign_in_failures) - SIGN_IN_MAX_KEYS
     if (
         excess > 0
-    ):  # room comes only from unknown logins' keys, oldest first, never this one's
-        spare = [k for k in _sign_in_failures if k != key and not k.startswith("user:")]
+    ):  # oldest first, unknown logins' keys before accounts', never this one
+        others = [k for k in _sign_in_failures if k != key]
+        spare = [k for k in others if not k.startswith("user:")] + [
+            k for k in others if k.startswith("user:")
+        ]
         for k in spare[:excess]:
             del _sign_in_failures[k]
     return slot - now
@@ -746,7 +776,7 @@ class AdminBootstrapCoreService:
         await current_password_verified(db, login, stored)
 
     async def sign_in(
-        self, db: AsyncSession, login: str, password: str
+        self, db: AsyncSession, login: str, password: str, *, client: str | None = None
     ) -> admin_bootstrap_crud.UserRow | None:
         """THE sign-in (FLEET-ADMIN-BOOTSTRAP-STANDARD): the user whose `login` and `password` match,
         or None. The login handler calls it before any other database work of the request and
@@ -765,8 +795,10 @@ class AdminBootstrapCoreService:
         its cut-off ends the session the caller issues here.
 
         Each attempt first reserves a slot in the sign-in throttle (its EDIT THIS) and waits for
-        it, or is refused unchecked (None) when the account's schedule is full past the throttle's
-        horizon; while it waits it holds no connection when it began the request's transaction itself
+        it, or is refused unchecked (None) when its schedule is full past the throttle's horizon.
+        The schedule is the account's for `client`, the address the request came from as the app's
+        trusted-proxy setup gives it (`request.client.host`): one address's guesses never refuse
+        another's sign-in. Without `client`, every sender shares the account's one schedule; while it waits it holds no connection when it began the request's transaction itself
         (it ends that transaction, which holds only its own read). An unknown login is checked
         against a decoy hash made at import, by the current hasher, so it costs what a wrong
         password costs; the answer's timing is uniform once every stored hash is at the current
@@ -797,6 +829,8 @@ class AdminBootstrapCoreService:
                 if isinstance(stored, str) and stored
                 else "none"
             )
+        if client is not None:
+            key = f"{key}|{_client_bucket(client)}"
         wait = await sign_in_reserve(db, key)
         if wait > SIGN_IN_MAX_DELAY_SECONDS:
             # the key's schedule is full past the horizon: refused unchecked, as a wrong password
