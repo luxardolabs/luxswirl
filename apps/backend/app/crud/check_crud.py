@@ -4,10 +4,11 @@ Check CRUD - database queries for check operations.
 
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import datetime
-from typing import TypeVar
+from typing import Any, TypeVar
 from uuid import UUID
 
 from sqlalchemy import (
+    Row,
     String,
     and_,
     cast,
@@ -752,15 +753,23 @@ class CheckCRUD:
     @staticmethod
     async def namesakes(
         db: AsyncSession, display_name: str, check_type: str
-    ) -> Sequence[Check]:
-        """Every agent's checks of this name and type: the checks that could
-        write one metrics series with a check of them."""
+    ) -> Sequence[Row[tuple[UUID, UUID, str, str, str, str, dict[str, Any] | None]]]:
+        """Every agent's checks of this name and type, as the columns that place
+        them: the checks that could write one metrics series with a check of
+        them. Rows, not checks: no relationship is loaded (an agent's checks
+        would come with it) and the session's checks are left as they are."""
         result = await db.execute(
-            select(Check).where(
-                Check.display_name == display_name, Check.check_type == check_type
-            )
+            select(
+                Check.id,
+                Check.agent_id,
+                Check.display_name,
+                Check.check_type,
+                Check.target,
+                Check.assignment_mode,
+                Check.agent_selector,
+            ).where(Check.display_name == display_name, Check.check_type == check_type)
         )
-        return result.scalars().all()
+        return result.all()
 
     @staticmethod
     async def name_taken(

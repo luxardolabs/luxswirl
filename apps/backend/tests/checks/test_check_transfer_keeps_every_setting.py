@@ -22,7 +22,7 @@ from app.services.core.check_transfer_core_service import CheckTransferCoreServi
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -59,8 +59,10 @@ async def _agent(db: AsyncSession, **fields: object) -> UUID:
 async def _round_trip(
     db: AsyncSession, client: AsyncClient, source: UUID, dest: UUID
 ) -> Check:
-    """Export `source`'s one check over the admin API, import it onto `dest`,
-    and return the check the import made."""
+    """Export `source`'s one check over the admin API, remove it, import it onto
+    `dest`, and return the check the import made. The original goes first, as
+    in a move to another server: a copy of a placed check beside it would run
+    on the same agents under its name, type and target, and is refused."""
     resp = await client.get(
         f"/api/v1/admin/agents/{source}/checks/export",
         headers=await _as(db, "admin"),
@@ -68,6 +70,7 @@ async def _round_trip(
     assert resp.status_code == 200, resp.text
     entries = api_body(resp)["checks"]
     assert len(entries) == 1, entries
+    await db.execute(delete(Check).where(Check.agent_id == source))
     result = await CheckTransferCoreService.bulk_import_checks(
         db, dest, entries, overwrite=False, actor_is_admin=True
     )

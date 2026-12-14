@@ -20,6 +20,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import CheckSharesSeriesException
 from app.core.scan_check_names import PORT_CATEGORIES
 from app.models.enum_model import CheckType, JobStatus, JobType
 from app.schemas.admin_check_schema import BULK_MAX
@@ -152,7 +153,9 @@ class JobToCheckCoreService:
         build: CheckBuilder,
         check_kind: str,
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
-        """Create each candidate whose name the agent has no check of yet.
+        """Create each candidate whose name the agent has no check of yet, and
+        that no check placed by selector already runs on the agent under its
+        name, type and target (`_check_series_names`).
 
         The agent's check names are held (`CheckCoreService.hold_check_names`)
         before they are read, to the transaction's end, so a second request for the same
@@ -178,23 +181,32 @@ class JobToCheckCoreService:
                 f"this scan would make {len(planned):,}"
             )
 
+        created_count = 0
         for name, target in planned:
-            await CheckCoreService.create_check(
-                db, params.agent_id, build(name, target), skip_config_update=True
-            )
-        if planned:
+            try:
+                await CheckCoreService.create_check(
+                    db, params.agent_id, build(name, target), skip_config_update=True
+                )
+            except CheckSharesSeriesException:
+                # A check placed by selector already runs on the agent under
+                # this name, type and target: the host is covered, so it is
+                # skipped as a name the agent has is. Refused before any write.
+                skipped_count += 1
+                continue
+            created_count += 1
+        if created_count:
             await CheckCoreService.mark_checks_changed(db, params.agent_id)
 
         logger.info(
             "Bulk created checks from job",
             extra={
                 "check_kind": check_kind,
-                "created_count": len(planned),
+                "created_count": created_count,
                 "skipped_count": skipped_count,
                 "job_id": str(job_id),
             },
         )
-        return BulkCheckCreateSummary(len(planned), skipped_count), None
+        return BulkCheckCreateSummary(created_count, skipped_count), None
 
     @staticmethod
     async def create_ping_checks_from_job(

@@ -19,7 +19,7 @@ selector's pool later (a rename, a retag, an approval) is not judged.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,7 +70,22 @@ def _runs_on(placement: _Placement, active: Sequence[Agent]) -> set[UUID]:
     }
 
 
-def _of(check: Check, agent_id: UUID) -> _Placement:
+class _Placed(Protocol):
+    """A stored check's placing columns: a Check, or a row of `namesakes`."""
+
+    @property
+    def display_name(self) -> str: ...
+    @property
+    def check_type(self) -> str: ...
+    @property
+    def target(self) -> str: ...
+    @property
+    def assignment_mode(self) -> str: ...
+    @property
+    def agent_selector(self) -> dict[str, Any] | None: ...
+
+
+def _of(check: _Placed, agent_id: UUID) -> _Placement:
     return _Placement(
         agent_id=agent_id,
         display_name=check.display_name,
