@@ -24,8 +24,15 @@ from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.models.agent_model import Agent
+from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode
+from app.schemas.check_schema import CheckCreate
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+
+# The fields that decide which metrics series a check writes, and where.
+_SERIES_FIELDS = frozenset(
+    {"display_name", "check_type", "target", "assignment_mode", "agent_selector"}
+)
 
 
 def _runs_on(
@@ -89,3 +96,55 @@ async def require_own_series(
             raise CheckSharesSeriesException(
                 display_name, names.get(beside) or str(beside)
             )
+
+
+async def require_own_series_for_create(
+    db: AsyncSession, agent_id: UUID, data: CheckCreate
+) -> None:
+    """Judge a new check, as its create request asks for it."""
+    await require_own_series(
+        db,
+        check_id=None,
+        agent_id=agent_id,
+        display_name=data.display_name,
+        check_type=data.check_type,
+        target=data.target,
+        assignment_mode=data.assignment_mode,
+        agent_selector=data.agent_selector,
+    )
+
+
+async def require_own_series_for_update(
+    db: AsyncSession, check: Check, changes: dict[str, Any]
+) -> None:
+    """Judge an edit when it changes where the check runs or what series it
+    writes; a form sends every field, changed or not, and an edit that leaves
+    them as they are is never refused."""
+    if not any(
+        changes[field] != getattr(check, field)
+        for field in changes.keys() & _SERIES_FIELDS
+    ):
+        return
+    after = {
+        field: changes.get(field, getattr(check, field)) for field in _SERIES_FIELDS
+    }
+    await require_own_series(db, check_id=check.id, agent_id=check.agent_id, **after)
+
+
+async def require_own_series_for_move(
+    db: AsyncSession, check: Check, new_agent_id: UUID
+) -> None:
+    """Judge a move to `new_agent_id`. A placed check runs where its selector
+    says, whoever owns it, so only a manual check's move changes where it runs."""
+    if check.assignment_mode != AssignmentMode.MANUAL:
+        return
+    await require_own_series(
+        db,
+        check_id=check.id,
+        agent_id=new_agent_id,
+        display_name=check.display_name,
+        check_type=check.check_type,
+        target=check.target,
+        assignment_mode=check.assignment_mode,
+        agent_selector=check.agent_selector,
+    )
