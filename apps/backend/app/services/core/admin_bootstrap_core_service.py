@@ -130,7 +130,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # isort: split
 # --- EDIT THIS: the crud module and your password hashing (fleet homes shown).
 from app.crud import admin_bootstrap_crud
-from app.services.core.password_core_service import PasswordCoreService
+from app.services.core.password_core_service import (
+    PasswordCoreService,
+    normalized_password,
+)
 
 get_password_hash = PasswordCoreService.hash_password
 verify_password = PasswordCoreService.verify_password
@@ -145,6 +148,10 @@ MIN_PASSWORD_LENGTH = 12
 # refuses, "" for one it accepts. Point it at the rules every later change of the account must meet,
 # so the first admin (the most privileged account) cannot be created with a password they refuse.
 async def password_policy_problem(db: AsyncSession, password: str) -> str:
+    # The length check above counts the password as typed; the form hashed is
+    # its NFC form, which a password typed decomposed shortens.
+    if len(normalized_password(password)) < MIN_PASSWORD_LENGTH:
+        return f"Password must be at least {MIN_PASSWORD_LENGTH} characters long"
     _valid, problem = await PasswordCoreService.validate_password_complexity(
         db, password
     )
