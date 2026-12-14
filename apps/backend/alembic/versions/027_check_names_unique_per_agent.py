@@ -1,12 +1,19 @@
 """check_names_unique_per_agent — one check of a name on each agent.
 
 An import merges by name and the Prometheus series name a check by its agent and
-name, so two checks of one agent never share a name: `uq_checks_agent_id_display_name`.
+name, so two checks of one agent never share a name: the unique index
+`uq_checks_agent_id_display_name`.
 Checks that already share one keep the oldest (by `created_at`, then id) as it is;
 each other is numbered as bulk names are (`_check_bulk_names.unused_name`): a
 number already on the name is replaced, the next unused ` (N)` from 2 is added,
 cut to 255 characters. The agents of renamed checks are stamped, so each fetches
 its checks again.
+
+The rule is a partial unique index (every row has a name, so it covers them all)
+rather than a unique constraint: PostgreSQL counts a constraint's columns as a
+key, so a rename or a move would take FOR UPDATE on the check and hold up, or
+deadlock with, every report naming it (FOR KEY SHARE); a partial index is no key,
+and those writes stay FOR NO KEY UPDATE.
 
 Revision ID: 7b3e0c91a5f2
 Revises: 4d9a7739e450
@@ -69,11 +76,15 @@ def number_duplicates(connection: sa.Connection) -> None:
 
 def upgrade() -> None:
     number_duplicates(op.get_bind())
-    op.create_unique_constraint(
-        "uq_checks_agent_id_display_name", "checks", ["agent_id", "display_name"]
+    op.create_index(
+        "uq_checks_agent_id_display_name",
+        "checks",
+        ["agent_id", "display_name"],
+        unique=True,
+        postgresql_where=sa.text("display_name IS NOT NULL"),
     )
 
 
 def downgrade() -> None:
     # The numbered names stay: nothing records which were renamed.
-    op.drop_constraint("uq_checks_agent_id_display_name", "checks", type_="unique")
+    op.drop_index("uq_checks_agent_id_display_name", table_name="checks")

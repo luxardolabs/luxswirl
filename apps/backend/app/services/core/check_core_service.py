@@ -332,7 +332,7 @@ class CheckCoreService:
                     agent_id=agent_id,
                 )
 
-        # One check of a name on each agent; the constraint refuses one taken
+        # One check of a name on each agent; the unique index refuses one taken
         # meanwhile (add_check).
         await CheckCoreService._require_name_free(db, agent.id, data.display_name)
         check = Check(

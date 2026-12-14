@@ -2,7 +2,7 @@
 
 An import merges by name and the metrics name a check by its agent and name, so
 create, clone, rename and a bulk move refuse a name the agent's other check has
-(409, CHECK_NAME_TAKEN), the constraint refuses one taken meanwhile, and the
+(409, CHECK_NAME_TAKEN), the unique index refuses one taken meanwhile, and the
 migration numbers the duplicates stored before it.
 """
 
@@ -143,7 +143,7 @@ async def test_a_bulk_rename_to_one_name_changes_the_first_check_alone(
     assert names == ["b", "same"]
 
 
-async def test_the_constraint_refuses_a_name_taken_meanwhile_and_the_session_goes_on(
+async def test_the_unique_index_refuses_a_name_taken_meanwhile_and_the_session_goes_on(
     db: AsyncSession,
 ) -> None:
     """A create whose name another request took after its check (here, a row
@@ -160,9 +160,7 @@ async def test_the_constraint_refuses_a_name_taken_meanwhile_and_the_session_goe
 async def test_the_migration_numbers_the_duplicates_and_keeps_the_oldest(
     db: AsyncSession,
 ) -> None:
-    await db.execute(
-        text("ALTER TABLE checks DROP CONSTRAINT uq_checks_agent_id_display_name")
-    )
+    await db.execute(text("DROP INDEX uq_checks_agent_id_display_name"))
     agent_id = await _agent(db, "names-migrate")
     other_id = await _agent(db, "names-migrate-other")
     oldest = await _check(db, agent_id, "web")
@@ -197,10 +195,10 @@ async def test_the_migration_numbers_the_duplicates_and_keeps_the_oldest(
         third: "web (4)",
         elsewhere: "web",
     }
-    # The names now hold the constraint the upgrade adds next.
+    # The names now hold the unique index the upgrade adds next.
     await db.execute(
         text(
-            "ALTER TABLE checks ADD CONSTRAINT uq_checks_agent_id_display_name"
-            " UNIQUE (agent_id, display_name)"
+            "CREATE UNIQUE INDEX uq_checks_agent_id_display_name ON checks"
+            " (agent_id, display_name) WHERE display_name IS NOT NULL"
         )
     )

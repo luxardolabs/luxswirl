@@ -71,7 +71,7 @@ NAME_CONSTRAINT = "uq_checks_agent_id_display_name"
 
 def raise_if_name_taken(error: IntegrityError, display_name: str) -> None:
     """Raise CheckNameTakenException when `error` is the agent's one-name
-    constraint refusing `display_name`; return for any other refusal."""
+    unique index refusing `display_name`; return for any other refusal."""
     if NAME_CONSTRAINT in str(error.orig):
         raise CheckNameTakenException(display_name) from error
 

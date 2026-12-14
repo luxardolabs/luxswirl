@@ -1,7 +1,7 @@
 """A name another writer takes between a write's name check and its flush is
-refused by the constraint as the name check refuses it: a 409 naming the
+refused by the unique index as the name check refuses it: a 409 naming the
 name, and a bulk run goes on. The migration numbers legacy names of every
-shape into names the constraint takes."""
+shape into names the unique index takes."""
 
 from __future__ import annotations
 
@@ -157,9 +157,7 @@ async def test_create_race_through_create_check_is_a_409(
 
 
 async def test_migration_on_legacy_shapes(db: AsyncSession) -> None:
-    await db.execute(
-        text("ALTER TABLE checks DROP CONSTRAINT uq_checks_agent_id_display_name")
-    )
+    await db.execute(text("DROP INDEX uq_checks_agent_id_display_name"))
     agent_id = await _agent(db, "adv-migrate")
     long_name = "x" * 255
     long_numbered = "y" * 250 + " (12)"  # 255 chars, ends in a number
@@ -201,7 +199,7 @@ async def test_migration_on_legacy_shapes(db: AsyncSession) -> None:
         assert kept in names
     await db.execute(
         text(
-            "ALTER TABLE checks ADD CONSTRAINT uq_checks_agent_id_display_name"
-            " UNIQUE (agent_id, display_name)"
+            "CREATE UNIQUE INDEX uq_checks_agent_id_display_name ON checks"
+            " (agent_id, display_name) WHERE display_name IS NOT NULL"
         )
     )

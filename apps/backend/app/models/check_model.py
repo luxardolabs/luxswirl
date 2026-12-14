@@ -13,8 +13,8 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
@@ -45,9 +45,16 @@ class Check(UUIDBaseModel):
         Index("idx_checks_type", "check_type"),
         Index("idx_checks_depends_on_check_id", "depends_on_check_id"),
         # One check of a name on each agent: an import merges by name, and the
-        # metrics name a check by its agent and name.
-        UniqueConstraint(
-            "agent_id", "display_name", name="uq_checks_agent_id_display_name"
+        # metrics name a check by its agent and name. A partial index (every
+        # row has a name), never a unique constraint: PostgreSQL counts a
+        # constraint's columns as a key, so a rename or move would lock the row
+        # FOR UPDATE against every report naming the check.
+        Index(
+            "uq_checks_agent_id_display_name",
+            "agent_id",
+            "display_name",
+            unique=True,
+            postgresql_where=text("display_name IS NOT NULL"),
         ),
     )
 
