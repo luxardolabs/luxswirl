@@ -750,6 +750,19 @@ class CheckCRUD:
         return db.begin_nested()
 
     @staticmethod
+    async def namesakes(
+        db: AsyncSession, display_name: str, check_type: str
+    ) -> Sequence[Check]:
+        """Every agent's checks of this name and type: the checks that could
+        write one metrics series with a check of them."""
+        result = await db.execute(
+            select(Check).where(
+                Check.display_name == display_name, Check.check_type == check_type
+            )
+        )
+        return result.scalars().all()
+
+    @staticmethod
     async def name_taken(
         db: AsyncSession, agent_id: UUID, display_name: str, *, except_id: UUID | None
     ) -> bool:

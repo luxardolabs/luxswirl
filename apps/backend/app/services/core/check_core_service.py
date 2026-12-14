@@ -2,7 +2,7 @@
 Check service - business logic for check operations.
 """
 
-# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also hold the check's one-name-per-agent rule — 1580
+# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names) — 1620
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
@@ -57,6 +57,7 @@ from app.services.core._check_endpoints import (
     vet_changed_endpoints,
     vet_check_endpoints,
 )
+from app.services.core._check_series_names import require_own_series
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_dependency_core_service import (
@@ -66,6 +67,12 @@ from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.check")
+
+
+# The fields that decide which metrics series a check writes, and where.
+_SERIES_FIELDS = frozenset(
+    {"display_name", "check_type", "target", "assignment_mode", "agent_selector"}
+)
 
 
 class CheckCoreService:
@@ -335,6 +342,16 @@ class CheckCoreService:
         # One check of a name on each agent; the unique index refuses one taken
         # meanwhile (add_check).
         await CheckCoreService._require_name_free(db, agent.id, data.display_name)
+        await require_own_series(
+            db,
+            check_id=None,
+            agent_id=agent.id,
+            display_name=data.display_name,
+            check_type=data.check_type,
+            target=data.target,
+            assignment_mode=getattr(data, "assignment_mode", AssignmentMode.MANUAL),
+            agent_selector=getattr(data, "agent_selector", None),
+        )
         check = Check(
             agent_id=agent.id,
             display_name=data.display_name,
@@ -737,6 +754,19 @@ class CheckCoreService:
         if new_name is not None and new_name != check.display_name:
             await CheckCoreService._require_name_free(
                 db, check.agent_id, new_name, except_id=check.id
+            )
+        if update_data.keys() & _SERIES_FIELDS:
+            await require_own_series(
+                db,
+                check_id=check.id,
+                agent_id=check.agent_id,
+                display_name=update_data.get("display_name", check.display_name),
+                check_type=check_type,
+                target=update_data.get("target", check.target),
+                assignment_mode=update_data.get(
+                    "assignment_mode", check.assignment_mode
+                ),
+                agent_selector=update_data.get("agent_selector", check.agent_selector),
             )
 
         # Update direct model fields
@@ -1227,6 +1257,16 @@ class CheckCoreService:
                     # the target has is refused, and the run goes on.
                     await CheckCoreService._require_name_free(
                         db, new_agent.id, check.display_name, except_id=check.id
+                    )
+                    await require_own_series(
+                        db,
+                        check_id=check.id,
+                        agent_id=new_agent.id,
+                        display_name=check.display_name,
+                        check_type=check.check_type,
+                        target=check.target,
+                        assignment_mode=check.assignment_mode,
+                        agent_selector=check.agent_selector,
                     )
                     old_agent = check.agent
                     # Each check is written in its own savepoint, so a name the

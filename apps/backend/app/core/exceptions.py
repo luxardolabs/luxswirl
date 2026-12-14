@@ -182,6 +182,22 @@ class CheckNameTakenException(DuplicateResourceException):
         )
 
 
+class CheckSharesSeriesException(CheckNameTakenException):
+    """Raised when a check would run on an agent beside another check of its
+    name, type and target host: the two would write one metrics series."""
+
+    def __init__(self, display_name: str, agent_name: str):
+        DuplicateResourceException.__init__(
+            self,
+            message=(
+                f"Agent '{agent_name}' already runs a check named '{display_name}' "
+                "of the same type and target, so their metrics would be one "
+                "series: give the check a name of its own"
+            ),
+            details={"display_name": display_name, "agent": agent_name},
+        )
+
+
 class MaintenanceJobQueuedException(DuplicateResourceException):
     """Raised when another user's job for the same target is queued or running.
 

@@ -1,0 +1,91 @@
+"""A check never runs on an agent beside another check of its name, type and
+target host.
+
+The two would write one metrics series: a check's series are labelled by the
+agent that ran it, its name, its type and its target's origin
+(`MetricsCollectorCoreService.update_check_result`). Two checks one agent owns
+never share a name (the unique index); this covers a check placed by selector
+(replicate or distribute), which runs on agents other than its owner: refused
+when an agent it would run on already runs such a check, and a check whose
+own agent runs such a placed check refused as well. It is judged when a check is
+made, edited or moved, on the agents and checks as they are read then; an agent
+that joins a selector's pool later (a rename, a retag, an approval) is not
+judged.
+"""
+
+from collections.abc import Sequence
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import CheckSharesSeriesException
+from app.core.target_origin import target_origin
+from app.crud.agent_crud import AgentCRUD
+from app.crud.check_crud import CheckCRUD
+from app.models.agent_model import Agent
+from app.models.enum_model import AssignmentMode
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+
+
+def _runs_on(
+    agent_id: UUID,
+    assignment_mode: str,
+    agent_selector: dict[str, Any] | None,
+    active: Sequence[Agent],
+) -> set[UUID]:
+    """The agents a check may run on: its own for a manual check, every active
+    agent its selector matches for a placed one (a distributed check may move to
+    any of its pool)."""
+    if assignment_mode == AssignmentMode.MANUAL:
+        return {agent_id}
+    return {
+        agent.id
+        for agent in AgentAssignmentCoreService.filter_agents_by_selector(
+            active, agent_selector
+        )
+    }
+
+
+async def require_own_series(
+    db: AsyncSession,
+    *,
+    check_id: UUID | None,
+    agent_id: UUID,
+    display_name: str,
+    check_type: str,
+    target: str,
+    assignment_mode: str,
+    agent_selector: dict[str, Any] | None,
+) -> None:
+    """Refuse a check that would run on an agent beside another check of its
+    name, type and target host, either of the two placed by selector.
+
+    Raises:
+        CheckSharesSeriesException: It would.
+    """
+    origin = target_origin(target)
+    placed = assignment_mode != AssignmentMode.MANUAL
+    others = [
+        other
+        for other in await CheckCRUD.namesakes(db, display_name, check_type)
+        if other.id != check_id
+        and target_origin(other.target) == origin
+        # Two manual checks share an agent only by sharing its name, which
+        # the unique index refuses.
+        and (placed or other.assignment_mode != AssignmentMode.MANUAL)
+    ]
+    if not others:
+        return
+    active = await AgentCRUD.list_active_unloaded(db)
+    names = {agent.id: agent.agent_name for agent in active}
+    mine = _runs_on(agent_id, assignment_mode, agent_selector, active)
+    for other in others:
+        shared = mine & _runs_on(
+            other.agent_id, other.assignment_mode, other.agent_selector, active
+        )
+        if shared:
+            beside = min(shared, key=str)
+            raise CheckSharesSeriesException(
+                display_name, names.get(beside) or str(beside)
+            )
