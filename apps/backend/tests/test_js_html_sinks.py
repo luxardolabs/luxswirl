@@ -54,7 +54,7 @@ _KNOWN_VALUES = {
     # The fleet's emitted error swap: the body of a response the server marked
     # HX-Error-Swap, which only its exception handler sends, rendering the app's own
     # autoescaped error partial (a request id and each error's loc and type).
-    ("htmx-error-swap.js", "xhr.response"),
+    ("htmx-error-swap.js", "detail.xhr.response"),
     ("registration-keys.js", "originalHTML"),
     ("settings.js", "originalHTML"),
     ("tag-pill.js", "REMOVE_ICON"),

@@ -157,7 +157,9 @@ async def test_a_sign_in_waits_for_a_wrong_change_in_flight(worker_db) -> None:
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
         assert await _change(auth, s1, uid, "wrong") == WRONG
-        login = asyncio.create_task(auth.authenticate_user(s2, "cp-race2", RIGHT, client=""))
+        login = asyncio.create_task(
+            auth.authenticate_user(s2, "cp-race2", RIGHT, client="")
+        )
         await asyncio.sleep(0.5)
         assert not login.done()
         await s1.commit()

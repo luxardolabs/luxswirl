@@ -138,7 +138,8 @@ async def _second_while_one_in_flight(worker_db, username: str) -> str:
         try:
             out = (
                 "none"
-                if await auth.authenticate_user(s2, username, "wrong", client="") is None
+                if await auth.authenticate_user(s2, username, "wrong", client="")
+                is None
                 else "user"
             )
         except LoginBusyException:
@@ -170,7 +171,9 @@ async def test_the_queue_time_does_not_tell_who_exists(worker_db) -> None:
     async def second_waits(username: str) -> bool:
         async with worker_db() as s1, worker_db() as s2:
             await auth.authenticate_user(s1, username, "wrong", client="")
-            second = asyncio.create_task(auth.authenticate_user(s2, username, "wrong", client=""))
+            second = asyncio.create_task(
+                auth.authenticate_user(s2, username, "wrong", client="")
+            )
             await asyncio.sleep(0.5)
             waited = not second.done()
             await s1.commit()

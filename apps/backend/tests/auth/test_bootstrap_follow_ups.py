@@ -56,7 +56,9 @@ async def test_recovery_reset_lets_a_locked_out_owner_back_in(db: AsyncSession) 
 
     temporary = await AdminBootstrapCoreService().reset_password(db, "owner")
 
-    signed_in = await AuthCoreService().authenticate_user(db, "owner", temporary, client="")
+    signed_in = await AuthCoreService().authenticate_user(
+        db, "owner", temporary, client=""
+    )
     assert signed_in is not None
 
 
