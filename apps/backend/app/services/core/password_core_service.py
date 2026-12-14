@@ -63,6 +63,14 @@ def _draws_nothing(c: str) -> bool:
     )
 
 
+def normalized_password(password: str) -> str:
+    """The form a password is hashed and judged in: NFKC (NIST SP 800-63B
+    §5.1.1.2), so one password typed or pasted in another Unicode spelling
+    (macOS and some password managers send NFD, an IME full-width digits)
+    signs in as the one set."""
+    return unicodedata.normalize("NFKC", password)
+
+
 def _has_visible_character(password: str) -> bool:
     """Whether `password` holds at least one character that draws something."""
     return not all(_draws_nothing(c) for c in password)
@@ -101,6 +109,10 @@ class PasswordCoreService:
         # lone surrogate. Every path that sets a password comes through here.
         if not storable_text(password):
             return False, "Password contains a character that cannot be stored"
+
+        # Every rule below judges what is hashed: the normalised form, which
+        # can be longer than the one typed ("\ufb03" is "ffi").
+        password = normalized_password(password)
 
         # Whatever the stored policy allows, a password that shows nothing
         # (whitespace, zero-width or filler characters alone) is no password.
@@ -150,7 +162,7 @@ class PasswordCoreService:
     @staticmethod
     def hash_password(password: str) -> str:
         """
-        Hash password using bcrypt.
+        Hash password using bcrypt, in its normalised form.
 
         Args:
             password: Plain text password
@@ -159,7 +171,7 @@ class PasswordCoreService:
             Bcrypt hash as string
         """
         salt = bcrypt.gensalt(rounds=PasswordCoreService.PASSWORD_BCRYPT_ROUNDS)
-        password_bytes = password.encode("utf-8")
+        password_bytes = normalized_password(password).encode("utf-8")
         hashed = bcrypt.hashpw(password_bytes, salt)
         return hashed.decode("utf-8")
 
@@ -168,6 +180,11 @@ class PasswordCoreService:
         """
         Verify password against bcrypt hash.
 
+        The normalised form is checked first, as `hash_password` hashes it; a
+        password whose normalised form differs is then checked as typed too,
+        for a stored hash of the password as its user typed it. A password the
+        same in every form (all ASCII) is checked once.
+
         Args:
             password: Plain text password
             password_hash: Bcrypt hash to verify against
@@ -175,7 +192,10 @@ class PasswordCoreService:
         Returns:
             True if password matches hash
         """
-        return bcrypt_matches(password, password_hash)
+        normalized = normalized_password(password)
+        if bcrypt_matches(normalized, password_hash):
+            return True
+        return normalized != password and bcrypt_matches(password, password_hash)
 
     @staticmethod
     async def hash_password_threaded(password: str) -> str:
