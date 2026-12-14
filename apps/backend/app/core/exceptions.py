@@ -166,6 +166,22 @@ class DuplicateResourceException(LuxSwirlException):
     error_code = "DUPLICATE_RESOURCE"
 
 
+class CheckNameTakenException(DuplicateResourceException):
+    """Raised when a check would share its name with another check of its agent:
+    an import merges by name, and the metrics name a check by its agent and name."""
+
+    error_code = "CHECK_NAME_TAKEN"
+
+    def __init__(self, display_name: str):
+        super().__init__(
+            message=(
+                f"This agent already has a check named '{display_name}': "
+                "give the check a name of its own"
+            ),
+            details={"display_name": display_name},
+        )
+
+
 class MaintenanceJobQueuedException(DuplicateResourceException):
     """Raised when another user's job for the same target is queued or running.
 

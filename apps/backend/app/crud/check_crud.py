@@ -21,12 +21,13 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, INTERVAL
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 from sqlalchemy.orm import selectinload, undefer
 from sqlalchemy.sql import ColumnElement
 
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import CheckNameTakenException
 from app.crud._check_health import current_result, health_condition
 from app.crud._check_search import ids_matching_search
 from app.models.agent_model import Agent
@@ -65,6 +66,16 @@ _STATEMENT_TIMEOUT_MS = select(
 _LOCK_NOT_AVAILABLE = "55P03"
 
 
+NAME_CONSTRAINT = "uq_checks_agent_id_display_name"
+
+
+def raise_if_name_taken(error: IntegrityError, display_name: str) -> None:
+    """Raise CheckNameTakenException when `error` is the agent's one-name
+    constraint refusing `display_name`; return for any other refusal."""
+    if NAME_CONSTRAINT in str(error.orig):
+        raise CheckNameTakenException(display_name) from error
+
+
 class CheckCRUD:
     """Database queries for checks."""
 
@@ -72,9 +83,20 @@ class CheckCRUD:
 
     @staticmethod
     async def add_check(db: AsyncSession, check: Check) -> Check:
-        """Insert a check; the refreshed row with its agent loaded."""
-        db.add(check)
-        await db.flush()
+        """Insert a check inside a savepoint, so a name its agent's other check
+        took meanwhile refuses only this insert; the refreshed row with its agent
+        loaded.
+
+        Raises:
+            CheckNameTakenException: The agent has a check of this name.
+        """
+        try:
+            async with db.begin_nested():
+                db.add(check)
+                await db.flush()
+        except IntegrityError as e:
+            raise_if_name_taken(e, check.display_name)
+            raise
         await db.refresh(check, ["agent"])
         return check
 
@@ -88,7 +110,11 @@ class CheckCRUD:
         unloaded whenever the agent's `checks` are loaded in the session, and
         the next read of it would be a lazy load, which async cannot do.
         """
-        await db.flush()
+        try:
+            await db.flush()
+        except IntegrityError as e:
+            raise_if_name_taken(e, check.display_name)
+            raise
         expired = inspect(check).expired_attributes
         if expired:
             await db.refresh(check, list(expired))
@@ -712,6 +738,25 @@ class CheckCRUD:
             select(Check.display_name).where(Check.agent_id == agent_id)
         )
         return result.scalars().all()
+
+    @staticmethod
+    def savepoint(db: AsyncSession) -> AsyncSessionTransaction:
+        """A savepoint for one entry of a run: a write it refuses rolls back only
+        what was written inside it, and the session stays usable."""
+        return db.begin_nested()
+
+    @staticmethod
+    async def name_taken(
+        db: AsyncSession, agent_id: UUID, display_name: str, *, except_id: UUID | None
+    ) -> bool:
+        """Whether another check of the agent than `except_id` has the name."""
+        query = select(Check.id).where(
+            Check.agent_id == agent_id, Check.display_name == display_name
+        )
+        if except_id is not None:
+            query = query.where(Check.id != except_id)
+        result = await db.execute(query.limit(1))
+        return result.scalar_one_or_none() is not None
 
     @staticmethod
     async def get_with_agent_by_ids(

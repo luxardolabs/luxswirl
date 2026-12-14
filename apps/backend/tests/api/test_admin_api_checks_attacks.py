@@ -267,7 +267,11 @@ async def test_clone_keeps_the_source_dependency(
     agent = await _agent(db)
     parent = await _check(db, agent, display_name="parent")
     child = await _check(db, agent, display_name="child", depends_on_check_id=parent.id)
-    r = await client.post(f"{CHECKS}/{child.id}/clone", headers=editor)
+    r = await client.post(
+        f"{CHECKS}/{child.id}/clone",
+        json={"display_name": "child-clone"},
+        headers=editor,
+    )
     assert r.status_code == 201, r.text
     assert api_body(r)["depends_on_check_id"] == str(parent.id)
 
@@ -281,7 +285,7 @@ async def test_clone_override_of_dependency_is_honoured(
     src = await _check(db, agent, display_name="src")
     r = await client.post(
         f"{CHECKS}/{src.id}/clone",
-        json={"depends_on_check_id": str(parent.id)},
+        json={"display_name": "src-clone", "depends_on_check_id": str(parent.id)},
         headers=editor,
     )
     assert r.status_code == 201, r.text

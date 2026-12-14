@@ -5,7 +5,17 @@ Check model - represents health check definitions.
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import ARRAY, Boolean, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.dialects.postgresql import JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
@@ -34,6 +44,11 @@ class Check(UUIDBaseModel):
         Index("idx_checks_agent_id", "agent_id"),
         Index("idx_checks_type", "check_type"),
         Index("idx_checks_depends_on_check_id", "depends_on_check_id"),
+        # One check of a name on each agent: an import merges by name, and the
+        # metrics name a check by its agent and name.
+        UniqueConstraint(
+            "agent_id", "display_name", name="uq_checks_agent_id_display_name"
+        ),
     )
 
     # Foreign key to agent (UUID)

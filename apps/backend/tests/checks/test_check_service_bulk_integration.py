@@ -245,7 +245,11 @@ class TestCloneCheck:
         )
 
         cloned = await CheckCoreService.clone_check(
-            db, source.id, agent.id, skip_config_update=True
+            db,
+            source.id,
+            agent.id,
+            CheckUpdate(display_name=f"{source.display_name}-clone"),
+            skip_config_update=True,
         )
         assert cloned.id != source.id
         assert cloned.agent_id == agent.id
@@ -278,7 +282,11 @@ class TestCloneCheck:
         await AlertCoreService.add_check(db, own_alert.id, source.id)
 
         cloned = await CheckCoreService.clone_check(
-            db, source.id, agent.id, skip_config_update=True
+            db,
+            source.id,
+            agent.id,
+            CheckUpdate(display_name=f"{source.display_name}-clone"),
+            skip_config_update=True,
         )
 
         alert_ids = await AlertCoreService.get_alert_ids_for_check(db, cloned.id)
@@ -369,7 +377,11 @@ class TestCloneCheck:
         source, alert_ids = await self._source_with_alert_state(db)
 
         cloned = await CheckCoreService.clone_check(
-            db, source.id, source.agent_id, skip_config_update=True
+            db,
+            source.id,
+            source.agent_id,
+            CheckUpdate(display_name=f"{source.display_name}-clone"),
+            skip_config_update=True,
         )
 
         await self._assert_clone_state(db, cloned.id, alert_ids)
@@ -380,7 +392,11 @@ class TestCloneCheck:
         source, alert_ids = await self._source_with_alert_state(db)
 
         cloned = await CheckCoreService.clone_check_with_alerts(
-            db, source.id, source.agent_id, None, alert_ids
+            db,
+            source.id,
+            source.agent_id,
+            CheckUpdate(display_name=f"{source.display_name}-clone"),
+            alert_ids,
         )
 
         await self._assert_clone_state(db, cloned.id, alert_ids)
@@ -398,7 +414,11 @@ class TestCloneCheck:
         await db.flush()
 
         cloned = await CheckCoreService.clone_check(
-            db, source.id, agent.id, skip_config_update=True
+            db,
+            source.id,
+            agent.id,
+            CheckUpdate(display_name=f"{source.display_name}-clone"),
+            skip_config_update=True,
         )
 
         assert cloned.timeout_seconds == 10  # check.default_timeout's default

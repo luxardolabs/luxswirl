@@ -2,7 +2,7 @@
 Check service - business logic for check operations.
 """
 
-# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check — 1535
+# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also hold the check's one-name-per-agent rule — 1573
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
@@ -19,6 +19,7 @@ from app.core.error_summary import error_summary
 from app.core.exceptions import (
     AgentNotFoundException,
     CheckBusyException,
+    CheckNameTakenException,
     CheckNotFoundException,
     ValidationException,
 )
@@ -331,7 +332,9 @@ class CheckCoreService:
                     agent_id=agent_id,
                 )
 
-        # Create new check (UUID-based, no composite key duplication check needed)
+        # One check of a name on each agent; the constraint refuses one taken
+        # meanwhile (add_check).
+        await CheckCoreService._require_name_free(db, agent.id, data.display_name)
         check = Check(
             agent_id=agent.id,
             display_name=data.display_name,
@@ -568,6 +571,22 @@ class CheckCoreService:
         )
 
     @staticmethod
+    async def _require_name_free(
+        db: AsyncSession,
+        agent_id: UUID,
+        display_name: str,
+        *,
+        except_id: UUID | None = None,
+    ) -> None:
+        """Refuse a name another check of the agent has.
+
+        Raises:
+            CheckNameTakenException: It has one.
+        """
+        if await CheckCRUD.name_taken(db, agent_id, display_name, except_id=except_id):
+            raise CheckNameTakenException(display_name)
+
+    @staticmethod
     async def update_check(
         db: AsyncSession,
         check_id: UUID,
@@ -705,6 +724,12 @@ class CheckCoreService:
                 action="UPDATE",
                 check_id=check_id,
                 check_name=check.display_name,
+            )
+
+        new_name = update_data.get("display_name")
+        if new_name is not None and new_name != check.display_name:
+            await CheckCoreService._require_name_free(
+                db, check.agent_id, new_name, except_id=check.id
             )
 
         # Update direct model fields
@@ -1191,21 +1216,34 @@ class CheckCoreService:
                     # Moving a synthetic check runs its script somewhere new.
                     if check.check_type == SYNTHETIC:
                         require_admin_actor(actor_is_admin=actor_is_admin)
+                    # One check of a name on each agent: a check whose name
+                    # the target has is refused, and the run goes on.
+                    await CheckCoreService._require_name_free(
+                        db, new_agent.id, check.display_name, except_id=check.id
+                    )
+                    old_agent = check.agent
+                    # Each check is written in its own savepoint, so a name the
+                    # target took meanwhile refuses this check alone.
+                    async with CheckCRUD.savepoint(db):
+                        CheckCoreService._move_check_to_agent(
+                            check, new_agent, update_data
+                        )
+                        await CheckCRUD.save_check(db, check)
                     # Track both old and new agents for config sync
-                    affected_agents.add(check.agent)
+                    affected_agents.add(old_agent)
                     affected_agents.add(new_agent)
-                    CheckCoreService._move_check_to_agent(check, new_agent, update_data)
                 else:
                     # Updated in place; its agent is stamped once, after the
                     # last check, so the agent's row is not held for the run.
-                    await CheckCoreService.update_check(
-                        db,
-                        check.id,
-                        update_data,
-                        actor_is_admin=actor_is_admin,
-                        guarded=False,
-                        skip_config_update=True,
-                    )
+                    async with CheckCRUD.savepoint(db):
+                        await CheckCoreService.update_check(
+                            db,
+                            check.id,
+                            update_data,
+                            actor_is_admin=actor_is_admin,
+                            guarded=False,
+                            skip_config_update=True,
+                        )
                     affected_agents.add(check.agent)
 
                 success_count += 1

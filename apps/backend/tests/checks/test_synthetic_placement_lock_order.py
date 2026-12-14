@@ -17,7 +17,7 @@ from uuid import UUID
 
 import pytest
 from app.models.agent_model import Agent
-from app.schemas.check_schema import BulkCheckCreateRequest
+from app.schemas.check_schema import BulkCheckCreateRequest, CheckUpdate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
@@ -133,7 +133,13 @@ async def test_an_agent_delete_waits_for_a_clone_of_a_placed_synthetic_onto_it(
         source = (await CheckCoreService.list_agent_checks(s, agent_id))[0].id
 
     async def clone(admin: AsyncSession) -> None:
-        await CheckCoreService.clone_check(admin, source, agent_id, actor_is_admin=True)
+        await CheckCoreService.clone_check(
+            admin,
+            source,
+            agent_id,
+            CheckUpdate(display_name="placed-clone"),
+            actor_is_admin=True,
+        )
         await admin.flush()
 
     assert await _delete_during(worker_db, agent_id, clone) == "deleted"
