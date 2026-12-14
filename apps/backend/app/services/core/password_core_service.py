@@ -64,11 +64,13 @@ def _draws_nothing(c: str) -> bool:
 
 
 def normalized_password(password: str) -> str:
-    """The form a password is hashed and judged in: NFKC (NIST SP 800-63B
-    §5.1.1.2), so one password typed or pasted in another Unicode spelling
-    (macOS and some password managers send NFD, an IME full-width digits)
-    signs in as the one set."""
-    return unicodedata.normalize("NFKC", password)
+    """The form a password is hashed and judged in: NFC, so one password typed
+    or pasted decomposed (macOS and some password managers send NFD) signs in as
+    the one set. Not NFKC: it folds compatibility characters into others (a
+    Roman numeral into letters, a ligature into its letters), so a few typed
+    symbols would meet the length rule as a longer password; NFC only
+    composes, so it never makes a password longer than it was typed."""
+    return unicodedata.normalize("NFC", password)
 
 
 def _has_visible_character(password: str) -> bool:
@@ -110,8 +112,8 @@ class PasswordCoreService:
         if not storable_text(password):
             return False, "Password contains a character that cannot be stored"
 
-        # Every rule below judges what is hashed: the normalised form, which
-        # can be longer than the one typed ("\ufb03" is "ffi").
+        # Every rule below judges what is hashed: the normalised form, never
+        # longer than the one typed.
         password = normalized_password(password)
 
         # Whatever the stored policy allows, a password that shows nothing

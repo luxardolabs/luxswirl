@@ -1,7 +1,11 @@
-"""A password is hashed and checked in its NFKC form, so one password typed or
-pasted in another Unicode spelling signs in as the one set, a hash of a
-password as its user typed it still matches, and the policy judges the form
-that is hashed.
+"""A password is hashed and checked in its NFC form, so one password typed or
+pasted decomposed (NFD) signs in as the one set; a hash of a password as its
+user typed it still matches; the policy judges the form that is hashed; and a
+change to the same password in another spelling is no change.
+
+NFC only composes: it never lengthens a password or folds one character into
+others (a full-width letter, a ligature, a Roman numeral stay what they are), so
+the length rule counts what was typed.
 """
 
 from __future__ import annotations
@@ -29,9 +33,9 @@ def test_a_password_set_in_nfc_matches_when_typed_in_nfd() -> None:
     assert PasswordCoreService.verify_password(NFC, stored)
 
 
-def test_full_width_digits_match_the_ascii_ones() -> None:
-    stored = PasswordCoreService.hash_password("Secret１２３A!")
-    assert PasswordCoreService.verify_password("Secret123A!", stored)
+def test_a_password_set_in_nfd_matches_when_typed_in_nfc() -> None:
+    stored = PasswordCoreService.hash_password(NFD)
+    assert PasswordCoreService.verify_password(NFC, stored)
 
 
 def test_a_hash_of_the_password_as_typed_still_matches() -> None:
@@ -40,22 +44,42 @@ def test_a_hash_of_the_password_as_typed_still_matches() -> None:
     assert PasswordCoreService.verify_password(NFD, stored)
 
 
+def test_compatibility_characters_are_not_folded() -> None:
+    stored = PasswordCoreService.hash_password("Secret１２３A!")
+    assert not PasswordCoreService.verify_password("Secret123A!", stored)
+    assert PasswordCoreService.verify_password("Secret１２３A!", stored)
+
+
 def test_a_wrong_password_is_still_refused() -> None:
     stored = PasswordCoreService.hash_password(NFC)
     assert not PasswordCoreService.verify_password("Passwurd123A!", stored)
 
 
+def test_a_lone_surrogate_is_a_wrong_password_not_an_error() -> None:
+    stored = PasswordCoreService.hash_password(NFC)
+    assert not PasswordCoreService.verify_password("Pass\ud800word1A!", stored)
+
+
 @pytest.mark.integration
-async def test_the_policy_judges_the_length_of_the_form_that_is_hashed(
+async def test_the_length_rule_counts_the_form_that_is_hashed(
     db: AsyncSession,
 ) -> None:
-    # U+FDFA is 3 bytes in UTF-8 and 18 characters (33 bytes) in NFKC: three of
-    # them are 9 bytes as typed, 99 as hashed, past bcrypt's 72.
-    typed = "Aa1!" + "ﷺ" * 3
-    assert len(typed.encode()) <= 72
+    # Seven accented letters and marks typed decomposed are more than 8 code
+    # points, 7 as hashed: under the default minimum of 8.
+    typed = unicodedata.normalize("NFD", "Äöü1!Éé")
+    assert len(typed) >= 8
     valid, message = await PasswordCoreService.validate_password_complexity(db, typed)
     assert not valid
-    assert "at most 72 bytes" in message
+    assert "at least" in message
+
+
+@pytest.mark.integration
+async def test_four_compatibility_characters_are_four_characters(
+    db: AsyncSession,
+) -> None:
+    # NFKC would make these 14 characters with every class; NFC keeps 4.
+    valid, _ = await PasswordCoreService.validate_password_complexity(db, "Ⅻⅻ⒇⒇")
+    assert not valid
 
 
 @pytest.mark.integration
@@ -65,5 +89,47 @@ async def test_a_user_signs_in_with_the_nfd_spelling(db: AsyncSession) -> None:
     )
     db.add(user)
     await db.flush()
-    signed_in = await AuthCoreService().authenticate_user(db, "nfd-signer", NFD)
-    assert signed_in is not None
+    assert await AuthCoreService().authenticate_user(db, "nfd-signer", NFD)
+
+
+@pytest.mark.integration
+async def test_a_change_to_the_same_password_in_another_spelling_is_refused(
+    db: AsyncSession,
+) -> None:
+    """After an admin reset, a forced change typed in the other spelling of the
+    admin's password would keep it: it is no new password."""
+    user = make_user(
+        password_hash=PasswordCoreService.hash_password(NFC),
+        must_change_password=True,
+    )
+    db.add(user)
+    await db.flush()
+    with pytest.raises(ValueError, match="must differ"):
+        await AuthCoreService().change_password(db, user.id, NFC, NFD)
+
+
+def _count_checkpw(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
+    real = bcrypt.checkpw
+
+    def counting(password: bytes, hashed: bytes) -> bool:
+        calls.append(1)
+        return real(password, hashed)
+
+    monkeypatch.setattr(bcrypt, "checkpw", counting)
+    return calls
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "guess", ["Nope", "Nöpe", "Ｎope"], ids=["ascii", "nfc", "wide"]
+)
+async def test_a_guess_already_in_nfc_costs_one_bcrypt_check(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, guess: str
+) -> None:
+    user = make_user(username=f"cost-{ord(guess[0])}-{ord(guess[1])}")
+    db.add(user)
+    await db.flush()
+    calls = _count_checkpw(monkeypatch)
+    assert await AuthCoreService().authenticate_user(db, user.username, guess) is None
+    assert len(calls) == 1

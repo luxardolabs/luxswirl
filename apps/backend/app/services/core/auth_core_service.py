@@ -26,7 +26,10 @@ from app.models.user_model import User
 from app.schemas.auth_schema import CurrentUserResponse, SessionResponse
 from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
-from app.services.core.password_core_service import PasswordCoreService
+from app.services.core.password_core_service import (
+    PasswordCoreService,
+    normalized_password,
+)
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
@@ -536,8 +539,9 @@ class AuthCoreService:
         # A change must leave a password nobody else was told: after an admin
         # reset the current password is the one the admin chose. This compares
         # the two submitted fields, not the stored hash, so it answers the same
-        # for a right and a wrong current password.
-        if new_password == current_password:
+        # for a right and a wrong current password; in the form that is hashed,
+        # so the same password in another spelling is no new password.
+        if normalized_password(new_password) == normalized_password(current_password):
             raise ValueError("New password must differ from the current password")
 
         # Core takes an id and refetches — the web layer's DTO never enters core, so the
