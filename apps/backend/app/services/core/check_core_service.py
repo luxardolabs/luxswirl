@@ -2,7 +2,7 @@
 Check service - business logic for check operations.
 """
 
-# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also hold the check's one-name-per-agent rule — 1573
+# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also hold the check's one-name-per-agent rule — 1580
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
@@ -569,6 +569,13 @@ class CheckCoreService:
                 "depends_on_check_id", source.depends_on_check_id
             ),
         )
+
+    @staticmethod
+    async def free_name(db: AsyncSession, agent_id: UUID, display_name: str) -> str:
+        """`display_name`, numbered when another check of the agent has it (as
+        bulk names are), so a form can suggest a name the agent will take."""
+        taken = set(await CheckCRUD.display_names_for_agent(db, agent_id))
+        return unused_name(display_name, taken, {})
 
     @staticmethod
     async def _require_name_free(

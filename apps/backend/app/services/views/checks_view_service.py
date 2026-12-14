@@ -470,7 +470,10 @@ class ChecksViewService:
             "mode": "clone",
             "mode_title": "Clone Check",
             "mode_description": f"Cloning from: {check.display_name} — All fields editable",
-            "suggested_name": f"{check.display_name}-clone",
+            # A name the agent has free, so the form as suggested is taken.
+            "suggested_name": await CheckCoreService.free_name(
+                db, check.agent_id, f"{check.display_name}-clone"
+            ),
             "check_type_options": options_for(CheckType),
             **(await ChecksViewService.get_form_defaults(db)),
         }
