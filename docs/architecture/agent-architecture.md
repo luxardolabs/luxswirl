@@ -137,7 +137,7 @@ def get_assigned_agent_for_check(check, available_agents):
 **Why HRW + sha256 over the UUIDs:**
 
 - **Process-independent.** `sha256` is not seeded, so the mapping is identical across server restarts, multiple uvicorn workers, and replicas. (The previous implementation used the builtin `hash()` over `check.display_name`, which is `PYTHONHASHSEED`-salted per process — stable only within a single process, and prone to overlapping/conflicting assignments across workers.)
-- **Keyed on the immutable `check.id`, not `display_name`.** `display_name` is editable and not unique, so hashing it meant a rename silently reassigned the check and same-named checks always co-located. The UUID is the stable identity.
+- **Keyed on the immutable `check.id`, not `display_name`.** `display_name` is editable and unique only among one agent's checks, so hashing it meant a rename silently reassigned the check and same-named checks always co-located. The UUID is the stable identity.
 - **Minimal reshuffle on pool change.** With HRW, when an agent joins or leaves the matching pool, only the checks owned by that agent move; everyone else stays put. Plain `hash % n` reshuffles *every* check whenever the pool size changes.
 
 `distribute_owner(check, pool, now)` calls this with the pool's online agents (the whole pool when none is online), so an offline agent's checks go to the next-highest weight among the others.
