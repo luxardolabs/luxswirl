@@ -90,12 +90,14 @@ class CheckCRUD:
         Raises:
             CheckNameTakenException: The agent has a check of this name.
         """
+        # Read before the flush: a refused flush expires the row.
+        display_name = check.display_name
         try:
             async with db.begin_nested():
                 db.add(check)
                 await db.flush()
         except IntegrityError as e:
-            raise_if_name_taken(e, check.display_name)
+            raise_if_name_taken(e, display_name)
             raise
         await db.refresh(check, ["agent"])
         return check
@@ -110,10 +112,12 @@ class CheckCRUD:
         unloaded whenever the agent's `checks` are loaded in the session, and
         the next read of it would be a lazy load, which async cannot do.
         """
+        # Read before the flush: a refused flush expires the row.
+        display_name = check.display_name
         try:
             await db.flush()
         except IntegrityError as e:
-            raise_if_name_taken(e, check.display_name)
+            raise_if_name_taken(e, display_name)
             raise
         expired = inspect(check).expired_attributes
         if expired:
