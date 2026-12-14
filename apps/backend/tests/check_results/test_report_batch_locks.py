@@ -308,7 +308,8 @@ async def test_a_non_key_check_edit_is_not_blocked_by_the_report(
             worker_db,
             update(Check)
             .where(Check.id.in_([fresh, dup]))
-            .values(interval_seconds=120, display_name="renamed"),
+            # Each its own new name: an agent's checks never share one.
+            .values(interval_seconds=120, display_name=Check.display_name + "-renamed"),
             2.0,
         )
     finally:
