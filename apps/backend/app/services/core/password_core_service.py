@@ -67,9 +67,10 @@ def normalized_password(password: str) -> str:
     """The form a password is hashed and judged in: NFC, so one password typed
     or pasted decomposed (macOS and some password managers send NFD) signs in as
     the one set. Not NFKC: it folds compatibility characters into others (a
-    Roman numeral into letters, a ligature into its letters), so a few typed
-    symbols would meet the length rule as a longer password; NFC only
-    composes, so it never makes a password longer than it was typed."""
+    Roman numeral into letters, a ligature into its letters). NFC can still
+    lengthen a few characters (one excluded from composition decomposes, as
+    U+1D160 does into three), so the length rule counts the shorter of the
+    two forms."""
     return unicodedata.normalize("NFC", password)
 
 
@@ -112,8 +113,10 @@ class PasswordCoreService:
         if not storable_text(password):
             return False, "Password contains a character that cannot be stored"
 
-        # Every rule below judges what is hashed: the normalised form, never
-        # longer than the one typed.
+        # Every rule below judges what is hashed: the normalised form. The
+        # length rule counts the shorter of it and the form typed, so neither
+        # spelling of a short password meets the minimum.
+        typed_length = len(password)
         password = normalized_password(password)
 
         # Whatever the stored policy allows, a password that shows nothing
@@ -124,7 +127,7 @@ class PasswordCoreService:
         policy = await SettingsCoreService.get_password_policy(db)
 
         min_length = policy.min_password_length
-        if len(password) < min_length:
+        if min(typed_length, len(password)) < min_length:
             return False, f"Password must be at least {min_length} characters long"
 
         password_bytes = password.encode()

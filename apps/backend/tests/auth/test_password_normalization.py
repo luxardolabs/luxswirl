@@ -3,9 +3,10 @@ pasted decomposed (NFD) signs in as the one set; a hash of a password as its
 user typed it still matches; the policy judges the form that is hashed; and a
 change to the same password in another spelling is no change.
 
-NFC only composes: it never lengthens a password or folds one character into
-others (a full-width letter, a ligature, a Roman numeral stay what they are), so
-the length rule counts what was typed.
+NFC folds no character into others (a full-width letter, a ligature, a Roman
+numeral stay what they are); the few it lengthens (one excluded from
+composition decomposes) leave the length rule counting the shorter of the typed
+and the normalised form.
 """
 
 from __future__ import annotations
@@ -133,3 +134,17 @@ async def test_a_guess_already_in_nfc_costs_one_bcrypt_check(
     calls = _count_checkpw(monkeypatch)
     assert await AuthCoreService().authenticate_user(db, user.username, guess) is None
     assert len(calls) == 1
+
+
+@pytest.mark.integration
+async def test_characters_nfc_lengthens_do_not_meet_the_minimum(
+    db: AsyncSession,
+) -> None:
+    # U+1D160 is excluded from composition: NFC makes it three code points, so
+    # these 5 typed characters are 9 as hashed. The minimum of 8 counts 5.
+    typed = "Aa1" + "\U0001d160" * 2
+    assert len(typed) == 5
+    assert len(unicodedata.normalize("NFC", typed)) == 9
+    valid, message = await PasswordCoreService.validate_password_complexity(db, typed)
+    assert not valid
+    assert "at least" in message
