@@ -463,6 +463,8 @@ After too many failed login attempts (see `security.max_failed_attempts`), an ac
 
 A wrong current password on a password change (the change-password page, My Account, or the forced change at first sign-in) counts as a failed sign-in, from the same budget. While the account is locked, a password change is refused with the same message as a wrong current password; on an unlocked account the right current password resets the count, as a successful sign-in does. A password change queues with the account's sign-ins and gets the same 429 below. While an account is locked its sessions are suspended, whether the lock came from a sign-in or a password change: each page sends the user to sign in. They are not deleted, so they work again once the lock ends or an admin unlocks the account.
 
+A browser that signs in also keeps a device cookie (`__Host-sign_in_device`, HttpOnly and Secure, 90 days), signed under a key derived from `SECURITY__FIELD_ENCRYPTION_KEY`. Every password set (a change, an admin's reset, a recovery reset from the command line) revokes the device cookies the account had; signing out does not. A new field-encryption key revokes every device cookie, and each browser gets a new one at its next sign-in.
+
 Sign-ins for one username are judged one at a time, so guesses sent in parallel each count and none is checked once the account locks. A sign-in queued more than 3 seconds behind others for the same username is refused with 429 (`LOGIN_BUSY`); trying again a moment later works.
 
 ### Deleting a User
