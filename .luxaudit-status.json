@@ -1,6 +1,6 @@
 {
   "guard": "luxaudit",
-  "guard_version": "0.22.2",
+  "guard_version": "0.22.3",
   "repo": "/repo",
   "packages": 216,
   "source": "apps/backend/poetry.lock, apps/agent/poetry.lock, apps/backend/package-lock.json",
@@ -1362,6 +1362,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "8db724f4989de7463b3a1a734beb7a323ea232c5",
-  "generated_at": "2026-12-15T07:12:10Z"
+  "commit": "db065ea55e44032cb90e6104392f156eb50a2d19",
+  "generated_at": "2026-12-15T17:13:00Z"
 }
