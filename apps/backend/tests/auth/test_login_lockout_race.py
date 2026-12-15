@@ -48,10 +48,16 @@ async def test_control_the_limit_committed_refuses_the_right_password(
     await _seed(worker_db, "seq", 4)
     auth = AuthCoreService()
     async with worker_db() as s1:
-        assert await auth.authenticate_user(s1, "seq", "wrong", client="") is None
+        assert (
+            await auth.authenticate_user(s1, "seq", "wrong", client="", device=None)
+            is None
+        )
         await s1.commit()
     async with worker_db() as s2:
-        assert await auth.authenticate_user(s2, "seq", RIGHT, client="") is None
+        assert (
+            await auth.authenticate_user(s2, "seq", RIGHT, client="", device=None)
+            is None
+        )
 
 
 async def test_a_guess_in_flight_waits_for_the_lock_and_is_refused(worker_db) -> None:
@@ -60,8 +66,13 @@ async def test_a_guess_in_flight_waits_for_the_lock_and_is_refused(worker_db) ->
     await _seed(worker_db, "par", 4)
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
-        assert await auth.authenticate_user(s1, "par", "wrong", client="") is None
-        sixth = asyncio.create_task(auth.authenticate_user(s2, "par", RIGHT, client=""))
+        assert (
+            await auth.authenticate_user(s1, "par", "wrong", client="", device=None)
+            is None
+        )
+        sixth = asyncio.create_task(
+            auth.authenticate_user(s2, "par", RIGHT, client="", device=None)
+        )
         await asyncio.sleep(0.5)
         assert not sixth.done(), "the 6th guess was judged before the 5th committed"
         await s1.commit()
@@ -79,8 +90,13 @@ async def test_a_success_after_a_failure_in_flight_counts_from_it(worker_db) -> 
     await _seed(worker_db, "below", 2)
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
-        assert await auth.authenticate_user(s1, "below", "wrong", client="") is None
-        ok = asyncio.create_task(auth.authenticate_user(s2, "below", RIGHT, client=""))
+        assert (
+            await auth.authenticate_user(s1, "below", "wrong", client="", device=None)
+            is None
+        )
+        ok = asyncio.create_task(
+            auth.authenticate_user(s2, "below", RIGHT, client="", device=None)
+        )
         await asyncio.sleep(0.5)
         assert not ok.done()
         await s1.commit()
@@ -102,9 +118,12 @@ async def test_a_sign_in_that_waits_too_long_is_refused_as_busy(
     await _seed(worker_db, "busy", 0)
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
-        assert await auth.authenticate_user(s1, "busy", "wrong", client="") is None
+        assert (
+            await auth.authenticate_user(s1, "busy", "wrong", client="", device=None)
+            is None
+        )
         with pytest.raises(LoginBusyException) as refused:
-            await auth.authenticate_user(s2, "busy", RIGHT, client="")
+            await auth.authenticate_user(s2, "busy", RIGHT, client="", device=None)
         assert refused.value.status_code == 429
         # The refusal rolled back only its savepoint: the session still works.
         assert (
@@ -124,7 +143,10 @@ async def test_the_lock_wait_does_not_outlast_the_login(worker_db) -> None:
     auth = AuthCoreService()
     async with worker_db() as s:
         default = await s.scalar(select(func.current_setting("lock_timeout")))
-        assert await auth.authenticate_user(s, "scoped", RIGHT, client="") is not None
+        assert (
+            await auth.authenticate_user(s, "scoped", RIGHT, client="", device=None)
+            is not None
+        )
         assert await s.scalar(select(func.current_setting("lock_timeout"))) == default
         await s.rollback()
 
@@ -134,11 +156,13 @@ async def _second_while_one_in_flight(worker_db, username: str) -> str:
     is uncommitted."""
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
-        await auth.authenticate_user(s1, username, "wrong", client="")
+        await auth.authenticate_user(s1, username, "wrong", client="", device=None)
         try:
             out = (
                 "none"
-                if await auth.authenticate_user(s2, username, "wrong", client="")
+                if await auth.authenticate_user(
+                    s2, username, "wrong", client="", device=None
+                )
                 is None
                 else "user"
             )
@@ -170,9 +194,9 @@ async def test_the_queue_time_does_not_tell_who_exists(worker_db) -> None:
 
     async def second_waits(username: str) -> bool:
         async with worker_db() as s1, worker_db() as s2:
-            await auth.authenticate_user(s1, username, "wrong", client="")
+            await auth.authenticate_user(s1, username, "wrong", client="", device=None)
             second = asyncio.create_task(
-                auth.authenticate_user(s2, username, "wrong", client="")
+                auth.authenticate_user(s2, username, "wrong", client="", device=None)
             )
             await asyncio.sleep(0.5)
             waited = not second.done()
@@ -197,7 +221,9 @@ async def test_a_sign_in_racing_a_password_reset_opens_no_session(worker_db) -> 
         await auth.reset_password(s_reset, uid, "Br4nd-New!Pass-xyz")
 
         async def sign_in() -> bool:
-            user = await auth.authenticate_user(s_login, "rst", RIGHT, client="")
+            user = await auth.authenticate_user(
+                s_login, "rst", RIGHT, client="", device=None
+            )
             if user is not None:
                 await auth.create_session(s_login, user.id)
             await s_login.commit()

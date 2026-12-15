@@ -36,9 +36,9 @@ async def test_the_login_route_signs_in_with_the_senders_address(
     seen: list[str | None] = []
     real = AdminBootstrapCoreService.sign_in
 
-    async def recording(self, db, login, password, *, client=None):
+    async def recording(self, db, login, password, *, client=None, device=None):
         seen.append(client)
-        return await real(self, db, login, password, client=client)
+        return await real(self, db, login, password, client=client, device=device)
 
     monkeypatch.setattr(AdminBootstrapCoreService, "sign_in", recording)
 

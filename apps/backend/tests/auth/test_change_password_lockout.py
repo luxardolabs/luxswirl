@@ -92,7 +92,10 @@ async def test_the_limit_locks_the_account_and_refuses_the_right_password(
     assert after.password_hash == locked.password_hash, "changed while locked"
     # Sign-in is refused on the lock too.
     async with worker_db() as s:
-        assert await auth.authenticate_user(s, "cp-limit", RIGHT, client="") is None
+        assert (
+            await auth.authenticate_user(s, "cp-limit", RIGHT, client="", device=None)
+            is None
+        )
 
 
 async def test_a_locked_account_is_refused_like_a_wrong_password(
@@ -138,7 +141,10 @@ async def test_a_change_waits_for_a_sign_in_in_flight(worker_db) -> None:
     uid = await _seed(worker_db, "cp-race", failed=4)
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
-        assert await auth.authenticate_user(s1, "cp-race", "wrong", client="") is None
+        assert (
+            await auth.authenticate_user(s1, "cp-race", "wrong", client="", device=None)
+            is None
+        )
         change = asyncio.create_task(_change(auth, s2, uid, RIGHT))
         await asyncio.sleep(0.5)
         assert not change.done(), "the change was judged before the lock committed"
@@ -158,7 +164,7 @@ async def test_a_sign_in_waits_for_a_wrong_change_in_flight(worker_db) -> None:
     async with worker_db() as s1, worker_db() as s2:
         assert await _change(auth, s1, uid, "wrong") == WRONG
         login = asyncio.create_task(
-            auth.authenticate_user(s2, "cp-race2", RIGHT, client="")
+            auth.authenticate_user(s2, "cp-race2", RIGHT, client="", device=None)
         )
         await asyncio.sleep(0.5)
         assert not login.done()
@@ -190,7 +196,10 @@ async def test_a_change_that_waits_too_long_is_refused_as_busy(
     auth = AuthCoreService()
     async with worker_db() as s1, worker_db() as s2:
         default = await s2.scalar(select(func.current_setting("lock_timeout")))
-        assert await auth.authenticate_user(s1, "cp-busy", "wrong", client="") is None
+        assert (
+            await auth.authenticate_user(s1, "cp-busy", "wrong", client="", device=None)
+            is None
+        )
         with pytest.raises(LoginBusyException) as refused:
             await auth.change_password(s2, uid, RIGHT, NEW)
         assert refused.value.status_code == 429
@@ -331,7 +340,12 @@ async def test_a_user_loaded_before_the_wait_is_judged_as_committed(
         session = await auth.verify_session(s2, token)
         assert session is not None
         assert session.user.failed_login_attempts == 4
-        assert await auth.authenticate_user(s1, "cp-stale", "wrong", client="") is None
+        assert (
+            await auth.authenticate_user(
+                s1, "cp-stale", "wrong", client="", device=None
+            )
+            is None
+        )
         change = asyncio.create_task(_change(auth, s2, uid, RIGHT))
         await asyncio.sleep(0.5)
         assert not change.done()

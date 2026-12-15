@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap-crud asset v11 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
+# luxarch:admin-bootstrap-crud asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
 """The user-table half of the admin bootstrap. `luxarch --emit admin-bootstrap-crud`.
 
 Drop this in at `app/crud/admin_bootstrap_crud.py`. It is the ONLY module of the bootstrap that
@@ -37,6 +37,8 @@ named for what it must not back.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from sqlalchemy import ColumnElement, delete, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +52,11 @@ from app.models.api_token_model import ApiToken
 from app.models.enum_model import UserRole
 from app.models.session_model import Session
 from app.models.user_model import User
+
+if TYPE_CHECKING:
+    # the set's own name for the time the core passes a password set: a type only, so an app that
+    # ends sessions its own way, with no clock import, still type-checks
+    from datetime import datetime as Stamp
 
 # Any constant works. It names the PostgreSQL advisory lock that serialises first-boot creation, so
 # two workers (or two replicas) starting on an empty database cannot both create a first admin.
@@ -125,6 +132,30 @@ async def _end_sessions(db: AsyncSession, user: User) -> None:
         .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
         .values(revoked_at=utc_now())
     )
+
+
+# --- EDIT THIS: revoke every device cookie of this user (the sign-in throttle's device-cookie
+# protocol). Only a password set (a recovery reset, a change) runs it, in the same transaction as the
+# new hash: a logout ends sessions and keeps the browser trusted, and a rehash revokes nothing. The
+# fleet default stores `at` (an aware timestamp from the app's clock, which the core passes) in a
+# `devices_valid_after` column of its own: never `sessions_valid_after`, which a logout moves too.
+# The cut-off keeps its microseconds as PostgreSQL's timestamptz does; a column that truncates to the
+# second would trust a cookie minted earlier in that second.
+async def _revoke_devices(db: AsyncSession, user: User, at: Stamp) -> None:
+    if "devices_valid_after" not in User.__mapper__.column_attrs:
+        raise RuntimeError(
+            "admin bootstrap: the user model has no mapped `devices_valid_after` column, so a "
+            "password set would revoke no device cookie. Map the column (a nullable aware "
+            "timestamp), or revoke them your app's way in the `_revoke_devices` EDIT THIS region "
+            "of app/crud/admin_bootstrap_crud.py"
+        )
+    user.devices_valid_after = at
+
+
+# --- EDIT THIS: the moment before which no device cookie of this user counts: the cut-off
+# `_revoke_devices` sets. An aware timestamp (a naive one is read as UTC); None revokes nothing.
+def devices_valid_after(user: User) -> object:
+    return getattr(user, "devices_valid_after", None)
 
 
 # --- EDIT THIS: whether this account may sign in at all: the standard's `is_active` column, which
@@ -243,8 +274,16 @@ async def rehash(db: AsyncSession, user: User, password_hash: str) -> None:
 
 
 async def set_password(
-    db: AsyncSession, user: User, password_hash: str, *, must_change_password: bool
+    db: AsyncSession,
+    user: User,
+    password_hash: str,
+    *,
+    must_change_password: bool,
+    devices_revoked_at: Stamp,
 ) -> None:
+    """Store a new hash: every session ends and every device cookie of the account is revoked as
+    of `devices_revoked_at`, the core's clock."""
     _store_password(user, password_hash, must_change_password=must_change_password)
     await _end_sessions(db, user)
+    await _revoke_devices(db, user, devices_revoked_at)
     await db.flush()

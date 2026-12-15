@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap-view asset v6 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-view`.
+# luxarch:admin-bootstrap-view asset v7 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-view`.
 """The web seam of the admin bootstrap. `luxarch --emit admin-bootstrap-view`.
 
 Drop this in at `app/services/views/admin_bootstrap_view_service.py`. It turns the `/setup` form into
@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
-from fastapi import Request
+from fastapi import Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # isort: split
@@ -110,6 +110,25 @@ class AdminBootstrapViewService:
         """Where the login page sends a visitor instead of rendering: the setup form while there are
         no users to sign in as, otherwise "" (render the login page)."""
         return _path(request, SETUP_ROUTE) if await self.core.setup_open(db) else ""
+
+    def set_device_cookie(self, response: Response, user: object) -> None:
+        """Set on `response` the device cookie for `user`, whom the core's `sign_in` just returned,
+        with its flags: this browser is then a trusted client of the account at its next sign-in,
+        which neither an outsider's flood nor a neighbour on the same network refuses. The login
+        calls it on the response that issues the session, and so does the handler that signs the
+        user in again after a password change (a password set revokes every device cookie). Nothing
+        is set while device cookies are off (`device_cookie_secret`)."""
+        cookie = self.core.device_cookie(user)
+        if cookie:
+            response.set_cookie(
+                self.core.device_cookie_name,
+                cookie,
+                max_age=self.core.device_cookie_max_age,
+                path="/",
+                secure=True,
+                httponly=True,
+                samesite="lax",
+            )
 
     async def login_destination(
         self, request: Request, db: AsyncSession, login: str, next_path: str

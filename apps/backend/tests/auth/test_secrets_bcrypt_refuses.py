@@ -80,7 +80,9 @@ async def test_an_over_long_login_password_is_a_failed_login(db: AsyncSession) -
     await db.flush()
 
     assert (
-        await AuthCoreService().authenticate_user(db, "longpass", "p" * 100, client="")
+        await AuthCoreService().authenticate_user(
+            db, "longpass", "p" * 100, client="", device=None
+        )
         is None
     )
     assert user.failed_login_attempts == 1
@@ -231,7 +233,9 @@ async def test_a_username_no_user_can_have_is_an_unknown_user(
     db: AsyncSession, username: str
 ) -> None:
     assert (
-        await AuthCoreService().authenticate_user(db, username, "nope", client="")
+        await AuthCoreService().authenticate_user(
+            db, username, "nope", client="", device=None
+        )
         is None
     )
 

@@ -38,7 +38,10 @@ async def _race(worker_db, username: str, reset: Reset) -> User:
     auth = AuthCoreService()
     async with worker_db() as s_login, worker_db() as s_reset:
         assert (
-            await auth.authenticate_user(s_login, username, "wrong", client="") is None
+            await auth.authenticate_user(
+                s_login, username, "wrong", client="", device=None
+            )
+            is None
         )
 
         async def do_reset() -> None:

@@ -36,7 +36,9 @@ async def _race(worker_db, username: str, reset) -> list[Session]:
         uid = (await s.scalars(select(User.id).where(User.username == username))).one()
     auth = AuthCoreService()
     async with worker_db() as s_login, worker_db() as s_reset:
-        user = await auth.authenticate_user(s_login, username, RIGHT, client="")
+        user = await auth.authenticate_user(
+            s_login, username, RIGHT, client="", device=None
+        )
         assert user is not None  # old password accepted; row lock held
 
         async def do_reset() -> None:
@@ -81,7 +83,9 @@ async def test_a_role_change_ends_a_session_signed_in_in_flight(worker_db) -> No
         uid = user.id
     auth = AuthCoreService()
     async with worker_db() as s_login, worker_db() as s_change:
-        signed_in = await auth.authenticate_user(s_login, "role_ed", RIGHT, client="")
+        signed_in = await auth.authenticate_user(
+            s_login, "role_ed", RIGHT, client="", device=None
+        )
         assert signed_in is not None
         await auth.create_session(s_login, signed_in.id)
         change = asyncio.create_task(

@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap asset v14 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
+# luxarch:admin-bootstrap asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
 """How the first admin comes to exist, and how a locked-out owner gets back in.
 
 `luxarch --emit admin-bootstrap`. Drop this in at `app/services/core/admin_bootstrap_core_service.py`.
@@ -21,9 +21,11 @@ Wiring, four lines in code you own:
   list `app/cli.py` in `[allowlist].non_request_files`);
 - the app includes `admin_bootstrap_router.router`;
 - the login handler signs in through `AdminBootstrapCoreService().sign_in(db, login, password,
-  client=request.client.host if request.client else "")` and issues the session only when it
-  returns a user, then sends that user to
-  `AdminBootstrapViewService().login_destination(...)`; the login page goes to
+  client=request.client.host if request.client else "",
+  device=request.cookies.get(DEVICE_COOKIE_NAME))` and issues the session only when it returns a
+  user, calls `AdminBootstrapViewService().set_device_cookie(response, user)` on that response
+  (and so does the handler that signs a user in again after a password change), then sends that
+  user to `AdminBootstrapViewService().login_destination(...)`; the login page goes to
   `login_page_redirect(...)` while there are no users;
 - the app's authentication redirects every request to `forced_change_redirect(...)` when it returns a
   path (v3), so a seeded or reset account reaches only the change form and logout.
@@ -107,7 +109,15 @@ lock and the caller's issue.
 v14: the sign-in schedule is per account AND client address (`sign_in(..., client=)`). With one
 schedule per account, any bound on checks is a bound a guesser spends for everyone: one caller
 sending about a guess every `SIGN_IN_MAX_DELAY_SECONDS` kept the owner's right password refused
-unchecked. Each address now fills only its own schedule; an IPv6 address counts by its /64.
+unchecked. Each address now fills only its own schedule.
+
+v15: an IPv6 address counts by its /48, and a login that passes `device=` runs OWASP's
+device-cookie protocol: every client without a device cookie for the account shares one count and
+lockout of SIGN_IN_ACCOUNT_MAX_FAILURES (NIST SP 800-63B-4 §3.2.2), and a browser the account signed
+in from holds a signed cookie that the lockout never refuses. A /64 bucket gave one caller holding a
+/48 (one customer's assignment, RIPE document 690) 65,536 schedules on one account, and K addresses
+of any kind gave K budgets without bound. The owner's trust is the cookie the browser holds, not
+this process's memory, so it survives restarts, other workers and password changes.
 
 What is deliberately absent: an environment password applied on every boot. Once a user exists the
 database is authoritative. Re-applying the environment silently reverts the owner's own change.
@@ -118,8 +128,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import importlib
 import ipaddress
 import logging
+import math
 import os
 import re
 import secrets
@@ -128,6 +140,7 @@ import tempfile
 import time
 import unicodedata
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -217,14 +230,56 @@ async def current_password_verified(db: AsyncSession, login: str, stored: str) -
 # whose slot would land more than SIGN_IN_MAX_DELAY_SECONDS ahead is refused unchecked and books
 # nothing, so no attempt waits longer than that, and a burst of concurrent guesses from one address
 # gets no more checks than the same guesses sent one by one. The key is per account AND client
-# address (`sign_in`'s `client`, an IPv6 address by its /64; text that is no address, such as a
-# host with its port, is one shared bucket), so a guesser fills only their own
-# address's schedule: the owner, from another address, is never refused because of it. The budget
-# per account and address: the free attempts, then about one check per SIGN_IN_MAX_DELAY_SECONDS
-# (with the defaults, about 39 checks in the first 15 minutes, then 2 a minute); a guesser on K
-# addresses has K budgets, each bounded again by the app's per-address rate limit. Without a
-# `client` the account has one schedule for every sender, which one guesser can keep full
-# (`fw.admin_bootstrap_safe` reds a login that does not pass it). The right password clears its key
+# address (`sign_in`'s `client`, an IPv6 address by its /48, one customer's assignment under
+# RIPE document 690; text that is no address, such as a host with its port, is one shared bucket), so a
+# guesser fills only their own address's schedule. The budget per account and address: the free
+# attempts, then about one check per SIGN_IN_MAX_DELAY_SECONDS (with the defaults, about 39 checks
+# in the first 15 minutes, then 2 a minute). A login that passes `device=` (the request's
+# DEVICE_COOKIE_NAME cookie, None when it has none) also runs OWASP's device-cookie protocol
+# ("Slow Down Online Guessing Attacks with Device Cookies": "issue a special 'device' cookie to every
+# client (browser) when it is used to successfully authenticate a user", to "Distinguish between
+# known/trusted and unknown/untrusted clients", "Establish universal temporary lockouts for all
+# untrusted clients", "Lockout trusted clients individually"). A client is trusted when it presents a
+# device cookie this app signed for this account (`device_cookie`: the account's id, a random nonce
+# and its issue time, HMAC-signed under a key derived from `device_cookie_secret`), younger than
+# DEVICE_COOKIE_MAX_AGE_SECONDS and issued after the account's `devices_valid_after` (the crud's
+# cut-off of its own, which only a password set moves: a recovery reset or a change revokes every
+# device cookie the account had, so whoever held one before the reset holds nothing after it; a
+# logout revokes none). A cookie is minted strictly after that cut-off, so the browser a change
+# signs in again is trusted by the cookie the change's handler sets. Every untrusted
+# client of the account shares ONE count of failed attempts (OWASP: "Register a failed
+# authentication attempt"): after SIGN_IN_ACCOUNT_MAX_FAILURES failures within
+# SIGN_IN_ACCOUNT_WINDOW_SECONDS, untrusted clients are refused unchecked until
+# SIGN_IN_ACCOUNT_WINDOW_SECONDS after the failure that armed it (OWASP: "lockout ALL authentication
+# attempts from untrusted clients for this specific user until now() + T"; NIST SP 800-63B-4 §3.2.2:
+# "the verifier SHALL limit consecutive failed authentication attempts using a specific authenticator
+# on a single subscriber account to no more than 100"). Only a failure counts: the right password is
+# never the attempt that locks the account. Attempts being checked are held against the count while
+# they run, so a burst of concurrent guesses gets no more checks than the same guesses one by one. A
+# refused attempt is not counted and does not move that end, so a guesser cannot keep the lockout
+# armed with one guess a day. Each trusted cookie has its own count and lockout of the same size and
+# is exempt from the per-address schedules too: neither the account's untrusted lockout nor a
+# neighbour on the owner's /48 or NAT refuses a browser the owner signed in from (ASVS 5.0.0 6.1.1:
+# controls must "prevent malicious account lockout"), across restarts and workers, because the trust
+# is the cookie the client holds. A recovery reset gets the owner in on a new browser while the
+# untrusted lockout runs: OWASP's remedy for "DoS for specific account" is to trust a client that
+# proves the user holds the recovery channel ("Issue a valid device cookie after visiting password
+# reset link"), and here the recovery channel is the reset's temporary password
+# (`reset_password`: RECOVERY_PASSWORD_PREFIX and 120 random bits). While the account must change
+# its password, a password of that shape is checked through the untrusted lockout (the per-address
+# schedule still applies), and on a match the login sets the device cookie it mints like any other.
+# A guess at 120 random bits needs no lockout (NIST SP 800-63B-4 §3.1.2.2 asks rate limiting of
+# look-up secrets only "shorter than the minimum security strength ... (i.e., 112 bits"). A seeded
+# first password matches that shape only if the operator wrote it so. A sign-in clears the account's untrusted count (the lockout
+# runs to its end) and the cookie it came with; the login sets the new cookie `device_cookie` mints
+# (OWASP: "Issuing a new device cookie after each successful authentication"). The counts live in this process's memory: a
+# restart or N workers give a guesser at most one more SIGN_IN_ACCOUNT_MAX_FAILURES per restart and
+# per worker, a bounded total (ADR-009 LOW-LIKELIHOOD at the fleet's scale), and never refuse the
+# owner, whose trust is client-held. Only accounts and valid cookies are counted, so guesses on
+# logins that do not exist can never evict an account's count. A login that does not pass `device=`
+# keeps the per-address schedules alone (no account count). Without a `client` the account has one
+# schedule for every sender, which one guesser can keep full (`fw.admin_bootstrap_safe` reds a login
+# that does not pass it). The right password clears its key
 # (before the row is locked, so a shared store's clear runs outside the lock the caller's issue
 # relies on). The key (`sign_in_reserve`'s `key`) is the account's id and the first
 # characters of its stored hash's SHA-256 for a known login, the login as the crud's `login_key`
@@ -249,11 +304,32 @@ SIGN_IN_WINDOW_SECONDS = 900.0
 SIGN_IN_DELAY_SECONDS = 1.0
 SIGN_IN_MAX_DELAY_SECONDS = 2.0
 SIGN_IN_MAX_KEYS = 10_000
+SIGN_IN_ACCOUNT_MAX_FAILURES = 100
+SIGN_IN_ACCOUNT_WINDOW_SECONDS = 86_400.0
+# The device cookie: its name (`__Host-`: Secure, path /, no Domain), and how long a browser stays
+# trusted after its last sign-in (OWASP names no figure; 90 days is this asset's choice).
+DEVICE_COOKIE_NAME = "__Host-sign_in_device"
+DEVICE_COOKIE_MAX_AGE_SECONDS = 90 * 86_400
+# A recovery reset's temporary password: this prefix, then 20 URL-safe characters (120 random bits).
+RECOVERY_PASSWORD_PREFIX = "recovery-"
+_RECOVERY_SHAPE = re.compile(
+    rf"{re.escape(RECOVERY_PASSWORD_PREFIX)}[A-Za-z0-9_-]{{20}}"
+)
+
+
+class _NoDevice(StrEnum):
+    """`sign_in`'s `device` when the login passes none: a login that does not run the protocol."""
+
+    NONE = "no-device"
+
+
+_NO_DEVICE = _NoDevice.NONE
 
 
 def _client_bucket(client: str) -> str:
-    """The throttle's address part: an IPv6 address by its /64 (one host holds a whole /64), any
-    other address as given, and anything that is not an address (empty, a host with its port, a
+    """The throttle's address part: an IPv6 address by its /48 (RIPE document 690: "/48 and /56 are the
+    recommended prefix assignment sizes for end customers", so one customer holds a whole /48),
+    any other address as given, and anything that is not an address (empty, a host with its port, a
     name) as one shared `-` bucket: text that changes per connection must never mint a fresh
     schedule for each guess."""
     try:
@@ -263,7 +339,7 @@ def _client_bucket(client: str) -> str:
     if isinstance(addr, ipaddress.IPv6Address):
         if addr.ipv4_mapped is not None:  # ::ffff:a.b.c.d is the IPv4 client a.b.c.d
             return str(addr.ipv4_mapped)
-        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+        return str(ipaddress.ip_network(f"{addr}/48", strict=False))
     return str(addr)
 
 
@@ -327,6 +403,158 @@ async def sign_in_released(db: AsyncSession, key: str) -> None:
 # --- EDIT THIS: `key` signed in: clear its count.
 async def sign_in_cleared(db: AsyncSession, key: str) -> None:
     _sign_in_failures.pop(key, None)
+
+
+# --- EDIT THIS: the default store of the device-cookie protocol's counts: this process's memory.
+# Its keys are `account:<id>` (every untrusted client of one account) and `device:<nonce>` (one
+# trusted cookie), so only real accounts and cookies this app signed are counted, never a login that
+# does not exist. Entries whose window and lockout have both ended, with no attempt running, are
+# swept on each reservation. key -> [failures in the window, when the window began, when the
+# lockout ends, attempts being checked] (monotonic times).
+_sign_in_counts: dict[str, list[float]] = {}
+
+
+def _count_entry(key: str, now: float) -> list[float]:
+    for k in [
+        k
+        for k, (_n, began, until, running) in _sign_in_counts.items()
+        if now - began >= SIGN_IN_ACCOUNT_WINDOW_SECONDS
+        and until <= now
+        and running <= 0
+    ]:
+        del _sign_in_counts[k]
+    entry = _sign_in_counts.setdefault(key, [0.0, now, 0.0, 0.0])
+    if now - entry[1] >= SIGN_IN_ACCOUNT_WINDOW_SECONDS:  # a new window
+        entry[0], entry[1] = 0.0, now
+    return entry
+
+
+# --- EDIT THIS: whether an attempt on `key` may be checked, holding it against the count while it
+# runs. While the key's lockout runs it is refused and changes nothing, so no attempt moves the
+# lockout's end; so is one that, with the attempts already running, could take the failures past
+# SIGN_IN_ACCOUNT_MAX_FAILURES.
+async def sign_in_count_reserve(db: AsyncSession, key: str) -> bool:
+    now = time.monotonic()
+    entry = _count_entry(key, now)
+    if entry[2] > now or entry[0] + entry[3] >= SIGN_IN_ACCOUNT_MAX_FAILURES:
+        return False
+    entry[3] += 1
+    return True
+
+
+# --- EDIT THIS: an attempt on `key` that `sign_in_count_reserve` let through failed (a wrong
+# password, or its client went away while it waited): count it, and the
+# SIGN_IN_ACCOUNT_MAX_FAILURES-th failure of a window starts a lockout that ends
+# SIGN_IN_ACCOUNT_WINDOW_SECONDS later.
+async def sign_in_count_failed(db: AsyncSession, key: str) -> None:
+    now = time.monotonic()
+    entry = _count_entry(key, now)
+    entry[3] = max(0.0, entry[3] - 1)
+    entry[0] += 1
+    if entry[0] >= SIGN_IN_ACCOUNT_MAX_FAILURES:
+        entry[2] = now + SIGN_IN_ACCOUNT_WINDOW_SECONDS
+
+
+# --- EDIT THIS: an attempt on `key` that `sign_in_count_reserve` let through ended without a check
+# (the per-address schedule refused it) or signed in: it is no longer held against the count.
+async def sign_in_count_released(db: AsyncSession, key: str) -> None:
+    entry = _count_entry(key, time.monotonic())
+    entry[3] = max(0.0, entry[3] - 1)
+
+
+# --- EDIT THIS: the account signed in: clear `key`'s failures. A lockout that runs keeps running.
+async def sign_in_count_cleared(db: AsyncSession, key: str) -> None:
+    now = time.monotonic()
+    entry = _count_entry(key, now)
+    entry[0], entry[1] = 0.0, now
+
+
+# --- EDIT THIS: the secret device cookies are signed under: the app's own `settings.SECRET_KEY` (the
+# fleet home, `app.core.config`), read when a cookie is signed or checked. An app whose secret setting
+# has another name, or lives elsewhere, edits this one function to return it. Text shorter than 32
+# characters, or a missing setting, turns device cookies off (none is issued, every client is
+# untrusted) and is logged.
+def device_cookie_secret() -> str:
+    try:
+        config = importlib.import_module("app.core.config")
+    except ImportError:
+        return ""
+    settings = getattr(config, "settings", None)
+    # LuxSwirl's one server secret: the field-encryption key, which every
+    # server process holds. The core signs under a key derived from it for
+    # device cookies alone, never under the encryption key itself.
+    value = getattr(getattr(settings, "security", None), "field_encryption_key", "")
+    reveal = getattr(value, "get_secret_value", None)
+    return str(reveal() if callable(reveal) else value)
+
+
+def _device_key() -> bytes | None:
+    """The device cookies' signing key, derived for them alone, or None when the secret is unusable."""
+    secret = device_cookie_secret()
+    if not isinstance(secret, str) or len(secret) < 32:
+        logger.warning(
+            "sign_in_device_cookies_off",
+            extra={"detail": "no secret of at least 32 characters"},
+        )
+        return None
+    return hmac.new(
+        secret.encode("utf-8"),
+        b"luxarch admin-bootstrap device-cookie v1",
+        hashlib.sha256,
+    ).digest()
+
+
+def _device_signature(key: bytes, payload: str) -> str:
+    return hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _device_nonce(
+    device: str | None, account_id: object, valid_after: object
+) -> str | None:
+    """The nonce of `device` when it is a device cookie this app signed for `account_id`, younger
+    than DEVICE_COOKIE_MAX_AGE_SECONDS and issued after `valid_after` (the account's last password
+    set), else None (OWASP: "Validate that SIGNATURE == HMAC(secret-key, 'LOGIN,NONCE')", "Validate
+    that LOGIN represents the user who is actually trying to authenticate"). Its issue time is in
+    milliseconds."""
+    if not isinstance(device, str) or len(device) > 512 or account_id is None:
+        return None
+    parts = device.split(".")
+    if len(parts) != 4:
+        return None
+    who, nonce, issued, signature = parts
+    key = _device_key()
+    if key is None or not re.fullmatch(r"[0-9a-f]{64}", signature):
+        return None
+    if not hmac.compare_digest(
+        signature, _device_signature(key, f"{who}.{nonce}.{issued}")
+    ):
+        return None
+    if who != hashlib.sha256(str(account_id).encode()).hexdigest()[:32]:
+        return None
+    if not issued.isdigit() or not re.fullmatch(r"[A-Za-z0-9_-]{22,64}", nonce):
+        return None
+    issued_at = int(issued) / 1000
+    age = time.time() - issued_at
+    if age < -300 or age >= DEVICE_COOKIE_MAX_AGE_SECONDS:
+        return None
+    if valid_after is not None:
+        after = _cut_off_seconds(valid_after)
+        if after is None:
+            return None  # a cut-off this function cannot read trusts no cookie
+        if issued_at <= after:
+            return None  # minted before the account's last password set: revoked
+    return nonce
+
+
+def _cut_off_seconds(valid_after: object) -> float | None:
+    """The crud's `devices_valid_after` as epoch seconds (a naive timestamp is read as UTC), or None
+    when there is none or it is not a timestamp."""
+    if not isinstance(valid_after, datetime):
+        return None
+    after = (
+        valid_after.replace(tzinfo=UTC) if valid_after.tzinfo is None else valid_after
+    )
+    return after.timestamp()
 
 
 # --- EDIT THIS: whether a stored hash was made at an older cost (or another algorithm) and should be
@@ -608,6 +836,10 @@ class AdminBootstrapCoreService:
     """First boot, `/setup`, recovery and the forced change. Transport-agnostic: the view, the CLI
     and the startup hook all call these methods; none of them opens a transaction here."""
 
+    # the device cookie's name and lifetime, as the web seam sets it
+    device_cookie_name = DEVICE_COOKIE_NAME
+    device_cookie_max_age = DEVICE_COOKIE_MAX_AGE_SECONDS
+
     async def bootstrap(self, db: AsyncSession) -> BootstrapResult:
         """Startup's one call. Seeds the first admin from the environment only while the user table
         is empty, and otherwise says why not. Never raises for a bad seed."""
@@ -708,16 +940,22 @@ class AdminBootstrapCoreService:
         )
         if user is None:
             raise UnknownUserError(login)
-        temporary = secrets.token_urlsafe(15)
+        # the recovery channel's proof: the sign-in throttle checks this shape through the untrusted
+        # lockout while the change is due, so a flood cannot keep the owner from recovering
+        temporary = RECOVERY_PASSWORD_PREFIX + secrets.token_urlsafe(15)
         await admin_bootstrap_crud.set_password(
-            db, user, await _hash(temporary), must_change_password=True
+            db,
+            user,
+            await _hash(temporary),
+            must_change_password=True,
+            devices_revoked_at=datetime.now(UTC),
         )
         logger.warning("password_reset_to_temporary", extra={"login": login})
         return temporary
 
     async def change_password(
         self, db: AsyncSession, login: str, current_password: str, new_password: str
-    ) -> None:
+    ) -> object:
         """A user's own change: the current password is required, checked under the lockout
         (`current_password_attempt`: a stolen session cannot guess it), the new one must differ
         from it, and the forced change clears. Every session ends (the caller signs the user in again).
@@ -730,7 +968,10 @@ class AdminBootstrapCoreService:
         No change route is emitted, so the caller's handler owes: the login from the session, never
         the form; `CurrentPasswordLockedError` caught before its parent `CurrentPasswordError`, whose
         own text is empty, so the handler supplies the words; `PasswordPolicyError`, whose text is safe
-        to show; signing the user in again; and a refusal that does not undo a durable count (the
+        to show; signing the user in again, and trusting this browser again with
+        `AdminBootstrapViewService().set_device_cookie(response, user)` on the user this returns
+        (the change revoked every device cookie of the account, this browser's too); and a refusal
+        that does not undo a durable count (the
         lockout's EDIT THIS). `password_policy_problem` runs before the lockout, so a policy comparing
         against this user's own history would answer guesses unthrottled: never compare it there.
 
@@ -771,12 +1012,47 @@ class AdminBootstrapCoreService:
         ):
             raise CurrentPasswordError
         await admin_bootstrap_crud.set_password(
-            db, user, new_hash, must_change_password=False
+            db,
+            user,
+            new_hash,
+            must_change_password=False,
+            devices_revoked_at=datetime.now(UTC),
         )
         await current_password_verified(db, login, stored)
+        return user
+
+    def device_cookie(self, user: object) -> str | None:
+        """A new device cookie for `user`, whom `sign_in` just returned: the login sets it as
+        DEVICE_COOKIE_NAME (max_age DEVICE_COOKIE_MAX_AGE_SECONDS, Secure, HttpOnly, SameSite=Lax,
+        path /; the web seam's `set_device_cookie`), so this browser is a trusted client of the
+        account at its next sign-in. None when device cookies are off (`device_cookie_secret`) or
+        `user` is no user row. Its value is "<account>.<nonce>.<issued>.<signature>": the account as
+        a digest of its id, a random nonce, the issue time in milliseconds and an HMAC-SHA256 over
+        them (OWASP: "LOGIN,NONCE,SIGNATURE")."""
+        key = _device_key()
+        if key is None or not isinstance(user, admin_bootstrap_crud.UserRow):
+            return None
+        who = hashlib.sha256(
+            str(admin_bootstrap_crud.identity_of(user)).encode()
+        ).hexdigest()[:32]
+        issued = int(time.time() * 1000)
+        after = _cut_off_seconds(admin_bootstrap_crud.devices_valid_after(user))
+        if after is not None:
+            # strictly after the account's last password set, in the cookie's milliseconds, as a
+            # session is stamped after its cut-off: a cookie minted in the same millisecond as the set
+            # (the change that just signed this browser in again) is not revoked by it
+            issued = max(issued, math.floor(after * 1000) + 1)
+        payload = f"{who}.{secrets.token_urlsafe(24)}.{issued}"
+        return f"{payload}.{_device_signature(key, payload)}"
 
     async def sign_in(
-        self, db: AsyncSession, login: str, password: str, *, client: str | None = None
+        self,
+        db: AsyncSession,
+        login: str,
+        password: str,
+        *,
+        client: str | None = None,
+        device: str | None | _NoDevice = _NO_DEVICE,
     ) -> admin_bootstrap_crud.UserRow | None:
         """THE sign-in (FLEET-ADMIN-BOOTSTRAP-STANDARD): the user whose `login` and `password` match,
         or None. The login handler calls it before any other database work of the request and
@@ -797,8 +1073,11 @@ class AdminBootstrapCoreService:
         Each attempt first reserves a slot in the sign-in throttle (its EDIT THIS) and waits for
         it, or is refused unchecked (None) when its schedule is full past the throttle's horizon.
         The schedule is the account's for `client`, the address the request came from as the app's
-        trusted-proxy setup gives it (`request.client.host`): one address's guesses never refuse
-        another's sign-in. Without `client`, every sender shares the account's one schedule; while it waits it holds no connection when it began the request's transaction itself
+        trusted-proxy setup gives it (`request.client.host`): one address's guesses never fill
+        another address's schedule. `device` is the request's DEVICE_COOKIE_NAME cookie (None when
+        it sent none): passing it runs the device-cookie protocol, in which every client without a
+        valid cookie for the account shares one count and lockout, and a browser the account signed
+        in from is never refused by it. Without `client`, every sender shares the account's one schedule; while it waits it holds no connection when it began the request's transaction itself
         (it ends that transaction, which holds only its own read). An unknown login is checked
         against a decoy hash made at import, by the current hasher, so it costs what a wrong
         password costs; the answer's timing is uniform once every stored hash is at the current
@@ -829,9 +1108,42 @@ class AdminBootstrapCoreService:
                 if isinstance(stored, str) and stored
                 else "none"
             )
-        if client is not None:
-            key = f"{key}|{_client_bucket(client)}"
-        wait = await sign_in_reserve(db, key)
+        bucket = None if client is None else _client_bucket(client)
+        if bucket is not None:
+            key = f"{key}|{bucket}"
+        # the device-cookie protocol's count: one per trusted cookie, one for every untrusted client
+        # of the account (by its id, so a new hash keeps it); none for a login that does not exist
+        counted: str | None = None
+        trusted = False
+        if not isinstance(device, _NoDevice) and user is not None:
+            nonce = _device_nonce(
+                device, user_id, admin_bootstrap_crud.devices_valid_after(user)
+            )
+            trusted = nonce is not None
+            counted = f"device:{nonce}" if trusted else f"account:{user_id}"
+        held = False  # this attempt is held against `counted`'s count while it runs
+        if counted is not None:
+            held = await sign_in_count_reserve(db, counted)
+        recovering = (
+            counted is not None
+            and not held
+            and not trusted
+            and user is not None
+            and admin_bootstrap_crud.password_change_required(user)
+            and typed
+            and _RECOVERY_SHAPE.fullmatch(password) is not None
+        )
+        if counted is not None and not held and not recovering:
+            # untrusted clients share one lockout, a trusted cookie has its own: refused unchecked,
+            # booking no per-address slot
+            wait = SIGN_IN_MAX_DELAY_SECONDS + 1.0
+        elif trusted:
+            wait = 0.0  # a trusted cookie is exempt from the per-address schedules
+        else:
+            wait = await sign_in_reserve(db, key)
+            if wait > SIGN_IN_MAX_DELAY_SECONDS and held and counted is not None:
+                await sign_in_count_released(db, counted)  # refused before its check
+                held = False
         if wait > SIGN_IN_MAX_DELAY_SECONDS:
             # the key's schedule is full past the horizon: refused unchecked, as a wrong password
             logger.warning(
@@ -847,16 +1159,35 @@ class AdminBootstrapCoreService:
                 await asyncio.sleep(wait)
             except asyncio.CancelledError:
                 await sign_in_released(db, key)  # the client went away
+                if held and counted is not None:
+                    await sign_in_count_failed(
+                        db, counted
+                    )  # it was a guess the count holds
                 raise
         real = isinstance(stored, str) and bool(stored)
-        matched = await _verified(
-            password if typed else "", stored if real else _DECOY_HASH
-        )
+        try:
+            matched = await _verified(
+                password if typed else "", stored if real else _DECOY_HASH
+            )
+        except BaseException:
+            if held and counted is not None:
+                await sign_in_count_failed(db, counted)
+            raise
         if user is None or not typed or not real or not matched:
+            if held and counted is not None:
+                await sign_in_count_failed(
+                    db, counted
+                )  # OWASP: register the failed attempt
             return None
         # the right password clears its key BEFORE the lock: no EDIT THIS code (a shared store's
         # clear) runs between the locked re-read and the caller's issue, where a commit would end it
         await sign_in_cleared(db, key)
+        if counted is not None:
+            if held:
+                await sign_in_count_released(db, counted)
+            await sign_in_count_cleared(db, f"account:{user_id}")
+            if counted != f"account:{user_id}":
+                await sign_in_count_cleared(db, counted)
         locked = await admin_bootstrap_crud.get_by_login_for_update(db, login)
         if (
             locked is None

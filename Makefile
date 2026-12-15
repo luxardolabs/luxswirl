@@ -48,17 +48,17 @@ PROD_FILES            := nginx/nginx.conf
 # Makefile.local (gitignored): copy Makefile.local.example -> Makefile.local and set it.
 # Contributors don't need it — lint/test and the import-linter contracts run without it.
 LUXARCH_REGISTRY ?=
-LUXARCH_VERSION := 0.388.0
+LUXARCH_VERSION := 0.388.1
 LUXARCH_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxarch:$(LUXARCH_VERSION)
 # Dependency-CVE guard (luxaudit) — same private registry as luxarch, mount-only.
 # Scans the pinned poetry.locks against the live advisory feed (see .luxaudit.toml).
-LUXAUDIT_VERSION := 0.22.2
+LUXAUDIT_VERSION := 0.22.3
 LUXAUDIT_IMAGE   ?= $(LUXARCH_REGISTRY)/luxardolabs/luxaudit:$(LUXAUDIT_VERSION)
 # Lint/type/test-standard guard (luxlint) — same private registry. Owns the fleet
 # ruff/mypy config byte-identical (see .luxlint.toml); ruff runs mount-only, mypy
 # runs as an in-repo tail (needs a current mypy for PEP 758 excepts — the baked
 # lint image freezes an older one, so the tail installs a fresh mypy).
-LUXLINT_VERSION := 0.86.0
+LUXLINT_VERSION := 0.87.0
 LUXLINT_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxlint:$(LUXLINT_VERSION)
 # The gitleaks asset reads the luxlint ref as $(LUXLINT).
 LUXLINT          = $(LUXLINT_IMAGE)
@@ -105,7 +105,7 @@ DC_DEV  := docker compose -f compose.yml --env-file .env.dev
 # every service in the file, active profile or not.
 # A project per checkout, so the gates of two worktrees never share (or tear
 # down) each other's test database.
-DC_TEST := TEST_IMAGE=$(TEST_IMAGE) docker compose -p luxswirl-test-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-') --env-file .env.test --profile test
+DC_TEST := docker compose -p luxswirl-test-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-') --env-file .env.test --profile test
 # Sandbox: own project name (isolates network/containers) + own env-file (isolates
 # interpolation: POSTGRES_PASSWORD, LUXSWIRL_AUTH_KEY, secrets) + the sandbox overlay.
 # The sandbox is an ENVIRONMENT, not an overlay: .env.sandbox supplies the
@@ -3215,7 +3215,7 @@ hooks: ## Activate the committed git hooks (hooks/) for this clone — run once 
 	git config core.hooksPath hooks
 	@echo "git hooks active (hooks/): pre-commit = identity + gitleaks(staged), pre-push = gitleaks(full history + identity), commit-msg = no internal refs."
 
-# luxarch:gitleaks asset v33 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks`.
+# luxarch:gitleaks asset v34 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks`.
 # ── The privacy gate: EVERY surface a commit publishes ──────────────────────────────────────────
 # Emitted by `luxarch --emit gitleaks`. Drop in verbatim.
 #
@@ -3339,7 +3339,12 @@ unexport gitleaks_refusals gitleaks_no_waiver gitleaks_flags gitleaks_space gitl
 # <makefile>: <target>` naming the recipe it is in (make is asked goal by goal for it), and `S <Dockerfile>` for
 # one the image block (v31) builds in its commit copy, after the `cd GITLEAKS-COMMIT-SNAPSHOT` its
 # `export_tree` prints under this dry run: that build sends only committed bytes, which history holds,
-# so it adds no working-tree read (a directory of that name in the checkout is read as a directory). make never sees the
+# so it adds no working-tree read (a directory of that name in the checkout is read as a directory).
+# The copy is credited only in a recipe make's database places between the image block's or the
+# artifact-image block's markers (v34), whose runtime guards keep each block's recipes its own: a
+# recipe of the repo's that calls `export_tree` may add a working-tree file to the copy before it
+# builds, so there the `cd` is unread. `A <makefile>: <target>` names the artifact-image block's
+# (v2) artifact build, which this dry run cannot read and the block scans with gitleaks at publish. make never sees the
 # repo's makefiles: it reads a mirror in which each is a rewritten copy (the MAKE variable renamed, `+`
 # prefixes dropped, so no recipe line runs under `-n`; every file make's MAKEFILE_LIST names, whatever
 # its name, and none it reads from outside the mirror) and every other entry links to the checkout,
@@ -3470,6 +3475,92 @@ if mode == "builds":
         found.add(("R", key, re.sub(r"[\x00-\x1f\x7f]", "?", whence[0])))
     # the image block's commit copy (v29): its builds send only committed bytes
     snap, incopy = "GITLEAKS-COMMIT-SNAPSHOT", "\0copy"
+    # v34: which emitted block each recipe a dry run prints is written in. The dry runs are asked
+    # with `--trace`, so before each recipe's lines make names the file, line and target it reads the
+    # recipe from (a prerequisite's, a dot-named target's, each its own). Only the lines of a recipe
+    # between the image block's or the artifact-image block's markers, which their runtime guards
+    # confine to the block, build in the copy as the block writes it; a recipe of the repo's own that
+    # calls `export_tree` can add a working-tree file to the copy before it builds, so there the `cd`
+    # into the copy is unread, as it is in a block recipe that a target- or pattern-specific value
+    # set outside the markers reaches. `artifact` (v2 and later) scans what ARTIFACT_BUILD writes
+    # before the image is built.
+    emit = [frozenset()]
+    marks = (("image", re.compile(r"# luxarch:image-block asset v(\d+) "), "# luxarch:image-block end"),
+             ("artifact", re.compile(r"# luxarch:artifact-image asset v(\d+) "), "# luxarch:artifact-image end"))
+    traced = re.compile(r"(.+?):(\d+): (?:update target|target) '(.*?)'(?: due to: .*| does not exist\.?)?")
+    setat = re.compile(r"# (?:makefile|'override' directive) \(from '(.*)', line (\d+)\)$")
+    def emitted_at(cwd, f, n):
+        # the blocks line n of makefile f is inside: each block's one marker and one end marker in f
+        try:
+            with open(os.path.join(cwd, f), encoding="utf-8", errors="surrogateescape") as h:
+                lines = h.read().split("\n")
+        except OSError:
+            return frozenset()
+        here = set()
+        for kind, start, end in marks:
+            s = [(i, int(m.group(1))) for i, x in enumerate(lines, 1) for m in [start.match(x)] if m]
+            e = [i for i, x in enumerate(lines, 1) if x.startswith(end)]
+            if len(s) == 1 and len(e) == 1 and s[0][0] < n < e[0]:
+                here.add(kind if kind == "image" or s[0][1] >= 2 else kind + "-v1")
+        return frozenset(here)
+    graphs = {}
+    def db_graph(db):
+        # from make's database: each target's prerequisites and where its recipe is written, and
+        # each target- and pattern-specific value with where it is set
+        if db not in graphs:
+            pre, where, tvals, pvals = {}, {}, [], []
+            for blk in db.split("\n# Files\n", 1)[-1].split("\n\n"):
+                ls = blk.strip("\n").split("\n")
+                m = rule.match(block(blk)[0])
+                for t in m.group(1).split() if m else ():
+                    pre.setdefault(t, set()).update(w for w in block(blk)[0][m.end():].split(";", 1)[0].split() if w != "|")
+                    for x in ls:
+                        r = re.match(r"#  recipe to execute \(from '(.*)', line (\d+)\):$", x)
+                        if r:
+                            where.setdefault(t, set()).add((r.group(1), int(r.group(2))))
+                for i, x in enumerate(ls[:-1]):
+                    r = setat.match(x)
+                    if r and tvar.match(ls[i + 1]):
+                        tvals.append((ls[i + 1].split(":", 1)[0].strip(), r.group(1), int(r.group(2))))
+            if "\n# Pattern-specific Variable Values\n" in db:
+                pat = None
+                sect = db.split("\n# Pattern-specific Variable Values\n", 1)[1]
+                for x in re.split(r"\n# (?:Directories|Implicit Rules|Files)\n", sect, maxsplit=1)[0].split("\n"):
+                    if re.fullmatch(r"\S.* :", x):
+                        pat = x[:-2].strip()
+                    r = setat.match(x)
+                    if r and pat:
+                        pvals.append((pat, r.group(1), int(r.group(2))))
+            graphs[db] = (pre, where, tvals, pvals)
+        return graphs[db]
+    def credited(ctx, key):
+        # the emitted blocks a recipe the dry run printed (key: the file, line and target `--trace`
+        # named) is written in: its target one this dry run reaches from its goals, make's database
+        # placing that target's one recipe there, and no target- or pattern-specific value set
+        # outside the markers reaching it (its own, or one it inherits from a target that reaches it)
+        if ctx is None or key is None:
+            return frozenset()
+        (db, cwd, goals), (f, n, t) = ctx, key
+        pre, where, tvals, pvals = db_graph(db)
+        if where.get(t) != {(f, n)}:
+            return frozenset()
+        def down(g):
+            seen, todo = set(), [g]
+            while todo:
+                x = todo.pop()
+                if x not in seen:
+                    seen.add(x)
+                    todo += pre.get(x, ())
+            return seen
+        reach = set().union(*(down(g) for g in goals)) if goals else set()
+        if t not in reach:
+            return frozenset()
+        up = {a for a in reach if t in down(a)}
+        if any(T in up and not emitted_at(cwd, F, N) for T, F, N in tvals) or any(
+                not emitted_at(cwd, F, N) and any(re.fullmatch(re.escape(P).replace("%", ".*", 1), a) for a in up)
+                for P, F, N in pvals):
+            return frozenset()
+        return emitted_at(cwd, f, n)
     def rel_of(p, cwd):
         if p.startswith("/"):
             for pre in (wr, top):
@@ -3731,7 +3822,10 @@ if mode == "builds":
                 "DOCKER_BUILDKIT" not in dict(pre) and "DOCKER_BUILDKIT" not in st["v"] and (st["blind"] or legacy_env[0] or "DOCKER_BUILDKIT" in curtext[0]))
             if out[0] == "cd":
                 if out[1:] == [snap] and cur not in (None, incopy) and not os.path.lexists(os.path.join(wr, cur, snap)):
-                    return incopy
+                    if emit[0] & {"image", "artifact", "artifact-v1"}:
+                        return incopy
+                    unread("")  # a copy only an emitted block's recipe is credited with
+                    return None
                 if cur == incopy and len(out) == 2 and not out[1].startswith("/"):
                     return incopy
                 if len(out) == 2 and not bad(out[1]) and cur is not None:
@@ -3874,6 +3968,12 @@ if mode == "builds":
                 aims.append(a)
         if evals and aims and not re.search(r"docker|podman|\bg?make\b|\$[({]shell", " ".join(evals)) and all(
                 any(e.split(":", 1)[0].split() and g in e.split(":", 1)[0].split() for e in evals) for g in aims):
+            return
+        # the artifact-image block's (v2) artifact build in the copy: what it writes into
+        # ARTIFACT_OUT cannot be read ahead of the run, and the block scans all of it with
+        # gitleaks before it builds the image, so it is named as scanned at publish
+        if here == incopy and "artifact" in emit[0]:
+            found.add(("A", re.sub(r"[\x00-\x1f\x7f]", "?", whence[0])))
             return
         if blind:  # `env -i`, sudo, `set -a`, a sourced file: its environment is unknown
             unread("")
@@ -4244,6 +4344,7 @@ gitleaks: ## secret scan over FULL HISTORY, what an image build sends, + the com
 	  LC_ALL=C cut -f 2 "$$D/builds" | W="$$W" LC_ALL=C awk '{ p = $$0; w = ENVIRON["W"] "/"; if (index(p, w) == 1) p = substr(p, length(w) + 1); while (gsub(/\/[.]\//, "/", p)) {} gsub(/\/\/+/, "/", p); while (substr(p, 1, 2) == "./") p = substr(p, 3); if (p != "") print p }' | LC_ALL=C sort -u > "$$D/used"; \
 	  docker run --rm $(gitleaks_caps) --network none -v "$$W":/w:ro -v "$$D":/d:ro --entrypoint python3 $(LUXLINT) -c "$$GITLEAKS_STAGE_PY" builds /w /d > "$$D/made" \
 	    || { echo "note: make could not be asked which builds the makefiles run, so every build is read as one whose context cannot be read."; printf 'U\t\nR\t\tthe makefiles (make could not be asked which builds they run)\n' > "$$D/made"; }; \
+	  LC_ALL=C awk -F "$$T" '$$1 == "A" && !s[$$2]++ { print "note: " $$2 ": what its artifact build writes is scanned by gitleaks at publish (artifact-image v2), before the image is built" }' "$$D/made"; \
 	  LC_ALL=C awk -F "$$T" '$$1 == "D" { print $$2 }' "$$D/made" >> "$$D/used"; \
 	  LC_ALL=C sort -u "$$D/dockerfiles" "$$D/used" > "$$D/every"; \
 	  LC_ALL=C awk -F "$$T" -v OFS="$$T" 'NR == FNR { e[$$0] = 1; next } { k = ($$1 == "N" && $$2 == "U") ? $$3 : (($$1 == "U" || $$1 == "R") ? $$2 : ""); if (k == "") next; for (f in e) if (f == k || substr(f, length(f) - length(k)) == "/" k) next; if ($$1 == "N") print "U", ""; else { $$2 = ""; print } }' "$$D/every" "$$D/made" > "$$D/stray"; \
@@ -4927,7 +5028,7 @@ END { flush() }
 endef
 unexport gitleaks_objects_awk
 
-# luxarch:gitleaks-context asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks-context`.
+# luxarch:gitleaks-context asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks-context`.
 # ── The gitleaks block's build-context stager: what each image build would send, laid out and copied ──
 # Emitted by `luxarch --emit gitleaks-context`. Paste it into the Makefile directly BELOW the
 # gitleaks-objects block: the gitleaks block's working-tree pass runs this program, and refuses when it
@@ -5172,15 +5273,84 @@ override define gitleaks_asker_py
         legacy_env[0] = ubk not in truthy or m is not None and m.group(1).strip() not in truthy
         return db
     norule = re.compile(r"(?:\S+: )?\*\*\* No rule to make target '([^']*)'\.(?:  Stop\.)?")
-    def dry(q, rel, one1, label, is_default=False, goals=()):
+    flagword = re.compile(r"\b(?:MAKEFLAGS|MFLAGS|MAKEOVERRIDES|GNUMAKEFLAGS)\b")
+    flag_memo = {}
+    def reads_flags(ctx):
+        # a recipe this run reaches that is not written in an image or artifact-image block, or a
+        # variable it references followed to the end, names make's own flags: it can print a line only
+        # under `--trace` (a line printed as make reads the makefiles is followed by make's own trace
+        # before any recipe, so it moves no recipe's place)
+        if ctx is None:
+            return True
+        db, cwd, goals = ctx
+        if (db, cwd, tuple(goals)) not in flag_memo:
+            pre, where, _tv, _pv = db_graph(db)
+            vals, recs = {}, {}
+            for m in re.finditer(r"(?m)^(?:# )?(?:[^#\s:]+: )?(?:override |export )?([^\s=:#]+) (?::{1,3}|\+|\?|!)?= ?(.*)$", db):
+                vals.setdefault(m.group(1), []).append(m.group(2))
+            for m in re.finditer(r"(?ms)^define (\S+)\n(.*?)^endef$", db):
+                vals.setdefault(m.group(1), []).append(m.group(2))
+            for blk in db.split("\n# Files\n", 1)[-1].split("\n\n"):
+                line0, _has, rec = block(blk)
+                m = rule.match(line0)
+                for t in m.group(1).split() if m and rec else ():
+                    recs.setdefault(t, []).append(rec + line0[m.end():])
+            reach, todo = set(), list(goals)
+            while todo:
+                x = todo.pop()
+                if x not in reach:
+                    reach.add(x)
+                    todo += pre.get(x, ())
+            def names_flags(text):
+                todo, seen = [text], set()
+                while todo:
+                    s = todo.pop()
+                    if flagword.search(s):
+                        return True
+                    for a, b in re.findall(r"\$[({]\s*(?:call\s+|value\s+)?([^\s:,=()${}]+)|\$([A-Za-z0-9_])", s):
+                        if (a or b) not in seen:
+                            seen.add(a or b)
+                            todo += vals.get(a or b, [])
+                return False
+            flag_memo[(db, cwd, tuple(goals))] = any(
+                names_flags(r) for t in reach for r in recs.get(t, ())
+                if not any(emitted_at(cwd, F, N) for F, N in where.get(t, ())))
+        return flag_memo[(db, cwd, tuple(goals))]
+    def dry(q, rel, one1, label, is_default=False, goals=(), ctx=None, alone=None):
         # one dry run, read; one make stopped (an `$(error)`, a prerequisite no rule makes) printed part
-        # of what it runs, so it is unread, named, as is a `.DEFAULT` build from the goal's name
+        # of what it runs, so it is unread, named, as is a `.DEFAULT` build from the goal's name.
+        # Each recipe it prints is read on its own, under the place `--trace` names for it, with the
+        # emitted blocks it is written in (v2; ctx: the database, directory and goals asked). A recipe
+        # prints text too, a line shaped like a trace among it, so before any recipe is credited the
+        # same dry run is asked without `--trace` (alone()): a line it prints that is shaped like a
+        # trace is a recipe's own, and then nothing in this run is credited (every build in the copy
+        # is read as the repo's). A recipe can print such a line only under `--trace` by reading make's
+        # flags, so neither is anything credited where a recipe this run reaches outside the blocks
+        # reads them (reads_flags)
         whence[0] = label
         if q is None:
             unread("")
             return
         f0, n0 = set(found), len(submakes)
-        commands(q.stdout, rel, one1)
+        segs, key, buf = [], None, []
+        for ln in q.stdout.split("\n"):
+            m = traced.fullmatch(ln)
+            if m:
+                segs.append((key, buf))
+                key, buf = (m.group(1), int(m.group(2)), m.group(3)), []
+            else:
+                buf.append(ln)
+        segs.append((key, buf))
+        segs = [(k, b) for k, b in segs if "".join(b).strip()]
+        credit = [credited(ctx, key) for key, _b in segs]
+        if any(credit):
+            p = alone() if alone is not None else None
+            if p is None or any(traced.fullmatch(x) for x in p.stdout.split("\n")) or reads_flags(ctx):
+                credit = [frozenset()] * len(segs)
+        for (key, buf), c in zip(segs, credit):
+            emit[0] = c
+            commands("\n".join(buf), rel, one1)
+        emit[0] = frozenset()
         if is_default and (any(dummy in "\t".join(x) for x in found - f0) or any(dummy in str(s[:3]) for s in submakes[n0:])):
             found.intersection_update(f0)
             del submakes[n0:]
@@ -5222,14 +5392,15 @@ override define gitleaks_asker_py
         dg, builds = re.search(r"(?m)^\.DEFAULT_GOAL :?= ?(\S.*)$", db), builder(db)
         asks = ([None] if dg and builds(dg.group(1).strip()) else []) + [g for g in goals if builds(g)]
         asks += [dummy] if builds(dummy) and re.search(r"(?m)^\.DEFAULT:.*\n(?:#.*\n)*?#  recipe to execute", db.split("\n# Files\n", 1)[1]) else []
-        def one(g, cwd=cwd, rel=rel, ent=ent, hold=hold):
+        def one(g, cwd=cwd, rel=rel, ent=ent, hold=hold, trace=True):
             try:
-                return run(["-n", "-B", "--no-print-directory", *hold, "-f", ent, *([g] if g else [])], cwd, rel)
+                return run(["-n", "-B", *(["--trace"] if trace else []), "--no-print-directory", *hold, "-f", ent, *([g] if g else [])], cwd, rel)
             except (OSError, subprocess.TimeoutExpired):
                 return None
         with ThreadPoolExecutor(max_workers=8) as pool:
             for g, q in zip(asks, pool.map(one, asks)):
-                dry(q, rel, one1, mk + ": " + (".DEFAULT" if g == dummy else g or "(its default goal)"), g == dummy, [g])
+                dry(q, rel, one1, mk + ": " + (".DEFAULT" if g == dummy else g or "(its default goal)"), g == dummy, [g],
+                    None if g == dummy else (db, cwd, [g] if g else [dg.group(1).strip()] if dg else []), lambda g=g: one(g, trace=False))
     # each sub-make a recipe runs (`$(MAKE) -f docker.mk image`, `$(MAKE) -C dir`), asked for the
     # builds of the goals it is given, in the directory it runs in; one it cannot ask is unread
     while submakes:
@@ -5259,11 +5430,12 @@ override define gitleaks_asker_py
                 return
             parent[0] = {"cwd": here, "rel": base, "args": tuple(args), "env": envd, "cvars": cvd, "hold": tuple(hold), "files": fs}
             legacy_env[0] = legacy_env[0] or envd.get("DOCKER_BUILDKIT", "") not in truthy
-            try:
-                q = run(["-n", "-k", "-B", "--no-print-directory", *hold, *args, *gs], here, base, envd, cvl)
-            except (OSError, subprocess.TimeoutExpired):
-                q = None
-            dry(q, base, oneshell(db), lab, False, gs)
+            def ask(trace):
+                try:
+                    return run(["-n", "-k", "-B", *(["--trace"] if trace else []), "--no-print-directory", *hold, *args, *gs], here, base, envd, cvl)
+                except (OSError, subprocess.TimeoutExpired):
+                    return None
+            dry(ask(True), base, oneshell(db), lab, False, gs, (db, here, list(gs) or ([dg.group(1).strip()] if dg else [])), lambda: ask(False))
         cvd, envd = dict(cv), dict(ev)
         if not unk:
             sub(cvd, envd)
@@ -5296,7 +5468,7 @@ CHECK_LEGS := lint mypy test db-verify arch audit gitleaks api-contract
 # The backend serves the versioned JSON API: its spec and baselines live beside its app.
 backend_API_DIR := apps/backend
 
-# luxarch:check-gate asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit check-gate`.
+# luxarch:check-gate asset v14 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit check-gate`.
 # ── The fleet gate: every leg runs, then the gate fails naming each red leg ───────────────────────
 # Emitted by `luxarch --emit check-gate`; it replaces a hand-written `check:` line. A gate written as a
 # prerequisite list (`check: … lint mypy test arch …`) stops at the FIRST failing leg: one ruff finding
@@ -5416,19 +5588,36 @@ backend_API_DIR := apps/backend
 # run never stands for the whole gate. LAND_GATE_BASE from the environment or the command line is
 # refused: the caller would choose which legs run. `make check`, the whole gate, runs every leg: a
 # release preflight, a release and a deploy run it.
+# v14: a leg's sub-make inherits nothing from the gate: no variable the gate exports, and no value
+# the recipe's shell exports (each value the table's reader needs is given to that reader alone). The
+# gitleaks block asks each goal of the makefile on its own, so a leg the gate starts is a build it has
+# read; a leg run with a value of the gate's would be a build it could not read.
+# The gate reports progress while its legs run. Each leg's output still prints whole, under its own
+# heading, once the leg ends. Meanwhile the gate names each running leg's log (`tail -f` it), and every
+# GATE_PROGRESS_SECS seconds it prints one line per leg still running: its elapsed time and its log's
+# last line (the test leg's is pytest's progress). The progress lines change no verdict, leg or exit.
+# A leg is running while it has written no result file and its process is still the gate's own child
+# (read from /proc where the system has it): a process id alone is not proof, because the kernel hands
+# an ended leg's id to the next process.
 
 # Setting: the legs, in order, set in the makefile. An app repo's are exactly these; a repo with more
 # legs (a guard's own parity suite) appends them. Removing one reds repo.makefile_canonical ----------
 CHECK_LEGS ?= lint mypy test db-verify arch audit gitleaks
 unexport CHECK_LEGS
+# Setting: seconds between the gate's progress lines while legs run; 0 prints none ------------------
+GATE_PROGRESS_SECS ?= 60
+unexport GATE_PROGRESS_SECS
 # Setting: the branch `make land-gate` reads the change from (v13), the merge base with it to the working
 # tree: the test block's TEST_AFFECTED_BASE where the makefile sets it, else main ------------------
 LAND_GATE_BASE ?= $(if $(filter file override,$(origin TEST_AFFECTED_BASE)),$(TEST_AFFECTED_BASE),main)
 # Set (to 1) when this run is `make land-gate` given alone (v12): the only run that narrows the gate.
 override land_gate_alone = $(if $(and $(filter default,$(origin MAKECMDGOALS)),$(filter land-gate,$(MAKECMDGOALS)),$(filter 1,$(words $(MAKECMDGOALS)))),1)
 unexport land_gate_alone
-# The recipe reads it as LUXARCH_LAND_GATE_RUN, exported by `land-gate` alone (so `make -n check` and
-# `make -n land-gate` print one recipe), never taken from the caller's environment.
+# The recipe reads it as LUXARCH_LAND_GATE_RUN, the `override` `land-gate` sets for its prerequisite
+# `check` alone, and only in a run that is `make land-gate` given alone: never a value from the
+# caller's environment or command line, and never an `override` of the flag a makefile writes (an
+# untracked Makefile.local), which `make check` would otherwise read. It is a make variable, never
+# exported: a leg's sub-make inherits nothing from the gate (v14).
 unexport LUXARCH_LAND_GATE_RUN
 # The legs this run takes: CHECK_LEGS, with `test` replaced by the test block's leg under `make land-gate`
 # alone (v12).
@@ -5450,10 +5639,10 @@ check: ## THE fleet gate: runs every leg, then fails naming each red one
 	@$(foreach v,MAKEFLAGS GNUMAKEFLAGS,$(if $(filter command,$(origin $(v))),$(error REFUSING: $(v) is given as a command-line variable, so every leg would inherit flags this gate never saw: pass make's flags as flags)))$(if $(filter-out default,$(origin MAKE_COMMAND)),$(error REFUSING: MAKE_COMMAND is set by the $(origin MAKE_COMMAND), so a leg would not be make))$(if $(filter-out override,$(origin MAKEOVERRIDES)),$(error REFUSING: check's own `override MAKEOVERRIDES :=` is missing or changed, so a command-line variable would reach the legs: re-emit the gate))$(if $(subst $$(MAKE_COMMAND),,$(value MAKE)),$(error REFUSING: MAKE is $(value MAKE), not make's own $$(MAKE_COMMAND), so a leg would not be make))$(if $(and $(filter 1,$(words $(SHELL))),$(filter /bin/sh /usr/bin/sh /bin/bash /usr/bin/bash /bin/dash /usr/bin/dash /bin/zsh /usr/bin/zsh,$(SHELL))),,$(error REFUSING: SHELL is $(SHELL), not a POSIX shell that returns each leg's status))$(if $(or $(findstring i,$(filter-out -%,$(firstword $(MAKEFLAGS)))),$(findstring t,$(filter-out -%,$(firstword $(MAKEFLAGS)))),$(findstring e,$(filter-out -%,$(firstword $(MAKEFLAGS))))),$(error REFUSING: make -i ignores every failure, -t touches the legs instead of running them, and -e lets the environment override the makefile's tools (flags: $(filter-out -%,$(firstword $(MAKEFLAGS)))), so a red leg could pass: run make check without them))$(if $(findstring n,$(filter-out -%,$(firstword $(MAKEFLAGS)))),,$(if $(filter -I% --include-dir%,$(MAKEFLAGS)),$(error REFUSING: -I lets an included file (Makefile.local) come from another directory, into every leg: run make check without it))$(if $(filter --eval=%,$(MAKEFLAGS)),$(error REFUSING: --eval adds makefile text from the command line to every leg: put it in the makefile))$(if $(strip $(MAKEFILES)),$(error REFUSING: MAKEFILES ($(MAKEFILES)) reads other makefiles into every leg: unset it))$(foreach v,CHECK_LEGS MAKE MAKE_COMMAND SHELL .SHELLFLAGS $(if $(land_gate_alone),LAND_GATE_BASE),$(if $(filter environment% command,$(origin $(v))),$(error REFUSING: $(v) comes from the $(origin $(v)), so the caller chose how the legs run: set it in the makefile))))$(if $(strip $(CHECK_LEGS)),,$(error REFUSING: CHECK_LEGS is empty, so no leg would run))$(foreach v,$(filter-out PATH PPID SHELLOPTS BASHOPTS OPTIND UID EUID BASH_VERSINFO,$(.VARIABLES)),$(if $(filter command,$(origin $(v))),case '$(subst ','\'',$(v))' in ([0-9]*|*[!A-Za-z0-9_]*) ;; (*) unset '$(subst ','\'',$(v))';; esac; )) \
 	$(if $(and $(value guard_slice),$(wildcard /sys/fs/cgroup/cgroup.controllers)),$(if $(guard_slice),,printf '%s\n' 'make check: this machine has no $(subst ','\'',$(FLEET_CI_SLICE)) (systemd gives it no cgroup: systemctl show -p ControlGroup $(subst ','\'',$(FLEET_CI_SLICE))), so each container is capped alone and nothing bounds them together: install it (luxarch --doc FLEET-AGENT-CONDUCT-STANDARD, "Shared machine")' >&2;)) \
 	$(MAKE) --no-print-directory guard-version-check || exit 2; $(MAKE) --no-print-directory honest || exit 2; \
-	D=$$(mktemp -d) || exit 2; pids=; slots=; trap 'trap "" HUP INT TERM; [ -z "$$pids" ] || kill $$pids 2>/dev/null || :; rm -rf "$$D"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
+	D=$$(mktemp -d) || exit 2; pids=; slots=; running=; trap 'trap "" HUP INT TERM; [ -z "$$pids" ] || kill $$pids 2>/dev/null || :; rm -rf "$$D"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
 	gate_key() { s=$$(git -c core.fsmonitor=false status --porcelain --untracked-files=all 2>/dev/null 8<&- 9<&-) && [ -z "$$s" ] && t=$$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) && c=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && k=$$({ printf '%s\n' "$$t" '$(subst ','\'',$(CHECK_LEGS))' 'OS_UPGRADE_DATE=$(subst ','\'',$(OS_UPGRADE_DATE))' 'BUILD_ARGS=$(subst ','\'',$(gate_build_args))' 'NARROWING=$(subst ','\'',$(gate_narrowing))'; $(if $(strip $(gate_images)),docker image inspect --format '{{.Id}}' -- $(foreach i,$(gate_images),'$(subst ','\'',$(i))') 2>&1 < /dev/null || :;) cat -- $(foreach f,$(MAKEFILE_LIST),'$(subst ','\'',$(f))'); } | git hash-object --stdin) && printf '%s/luxarch-gate/%s\n' "$$c" "$$k"; }; \
 	R=; case '$(filter-out -%,$(firstword $(MAKEFLAGS)))' in *n*) ;; *) R=$$(gate_key) || R=;; esac; \
-	G=check; S=; W=; if [ "$${LUXARCH_LAND_GATE_RUN:-}" = 1 ]; then G=land-gate; lg_b='$(subst ','\'',$(LAND_GATE_BASE))'; lg_v=; lg_mb=; \
+	G=check; S=; W=; if [ '$(if $(and $(land_gate_alone),$(filter override,$(origin LUXARCH_LAND_GATE_RUN))),$(LUXARCH_LAND_GATE_RUN))' = 1 ]; then G=land-gate; lg_b='$(subst ','\'',$(LAND_GATE_BASE))'; lg_v=; lg_mb=; \
 	  case "$$lg_b" in ''|-*) W="LAND_GATE_BASE ($$lg_b) is not a branch name";; *) \
 	    if lg_mb=$$(git rev-parse -q --verify "$$lg_b^{commit}" 2>/dev/null 8<&- 9<&-) && lg_mb=$$(git merge-base HEAD "$$lg_mb" 2>/dev/null 8<&- 9<&-) && lg_h=$$(git -c core.fsmonitor=false ls-files -v --full-name -- :/ 2>/dev/null 8<&- 9<&-) && lg_p=$$(git -c core.quotepath=on -c core.fsmonitor=false diff --raw --no-abbrev --no-renames --no-color --no-ext-diff --no-relative --ignore-submodules=none "$$lg_mb" -- 2>/dev/null 8<&- 9<&-) && lg_u=$$(git -c core.quotepath=on -c core.fsmonitor=false ls-files --others --exclude-standard --full-name -- :/ 2>/dev/null 8<&- 9<&-); then \
 	      lg_h=$$(printf '%s\n' "$$lg_h" | awk '/^(S|[abcdefghijklmnopqrstuvwxyz]) / { print substr($$0, 3); exit }'); \
@@ -5461,7 +5650,7 @@ check: ## THE fleet gate: runs every leg, then fails naming each red one
 	      else lg_v=$$({ printf '%s\n' "$$lg_p"; printf '%s\n' "$$lg_u" | sed '/^$$/d; s/^/? /'; } | awk '$$0 == "" { next } { p = ""; k = 1 } substr($$0, 1, 1) == ":" && (t = index($$0, "\t")) { p = substr($$0, t + 1); k = (substr($$0, 2, 6) " " substr($$0, 9, 6)) ~ /1[26]0000/ } substr($$0, 1, 2) == "? " { p = substr($$0, 3); k = 0 } { n++ } !k && p !~ /^"/ && (p ~ /[.](md|rst)$$/ || p ~ /^docs[/].*[.](png|jpg|jpeg|gif|svg|webp)$$/) { d = 1; next } { o = 1; if (f == "") f = (p == "" ? $$0 : p) } END { printf "%s %d %s\n", (o ? "other" : (d ? "docs" : "none")), n, f }'); fi; \
 	    else W="the change cannot be read against $$lg_b (git cannot read it, or HEAD has no merge base with it)"; fi;; esac; \
 	  lg_n=$$(printf '%s' "$$lg_v" | awk '{ print $$2 + 0 }'); lg_f=$$(printf '%s' "$$lg_v" | cut -d ' ' -f 3-); \
-	  case "$$lg_v" in docs\ *) lg_r=$$(lg_i_mypy='$(subst ','\'',$(LUXLINT))' lg_i_audit='$(subst ','\'',$(LUXAUDIT))' lg_gr='$(origin GUARD_RUN)'; export lg_i_mypy lg_i_audit lg_gr; $(MAKE) -pRrq --no-print-directory -- .luxarch-land-gate-database < /dev/null 2>/dev/null | awk 'BEGIN { want["mypy"] = "@$$(GUARD_RUN) $$(LUXLINT) --mypy"; want["audit"] = "@$$(GUARD_RUN) $$(LUXAUDIT)"; img["mypy"] = ENVIRON["lg_i_mypy"]; img["audit"] = ENVIRON["lg_i_audit"]; ok["@$$(GUARD_RUN) $$(LUXLINT)"] = 1; ok["@$$(GUARD_RUN) $$(LUXARCH)"] = 1; ok[want["mypy"]] = 1; ok[want["audit"]] = 1 } /^# Make data base/ { db = 1 } /^# No pattern-specific variable values/ { nopat = 1 } /^# Files/ { files = 1; next } !files { next } $$0 == "" { cur = ""; skip = 0; next } $$0 == "# Not a target:" { skip = 1; next } substr($$0, 1, 1) == "\t" { if (cur != "") { nr[cur]++; rec[cur] = substr($$0, 2) } next } substr($$0, 1, 1) == "#" { next } !skip && match($$0, /^[^:#= \t]+:/) { t = substr($$0, 1, RLENGTH - 1); lines[t]++; r = substr($$0, RLENGTH + 1); if (r ~ /^:/ || r ~ /=/) bad[t] = 1; else { pre[t] = r; cur = t } next } END { if (!db || !files) { print "unread"; exit } for (t in want) { why = ""; if (!nopat) why = "the makefile sets pattern-specific variables"; else if (lines[t] != 1 || bad[t] || nr[t] != 1 || rec[t] != want[t]) why = "its rule is not the emitted guard-run leg (" want[t] ", nothing else in its rule)"; else if (ENVIRON["lg_gr"] != "override") why = "GUARD_RUN is not the override of the guard-run block"; else if (img[t] !~ /^[A-Za-z0-9][A-Za-z0-9._:\/@-]*$$/) why = "its image is not one image reference"; else { n = split(pre[t], P, /[ \t|]+/); for (i = 1; i <= n; i++) { q = P[i]; if (q == "") continue; if (lines[q] != 1 || bad[q] || nr[q] != 1 || !(rec[q] in ok) || pre[q] ~ /[^ \t]/) why = "its prerequisite " q " is not an emitted guard-run leg" } } if (why == "") print "skip " t; else print "run " t " " why ", so nothing shows what it reads" } }'); lg_a=; if [ -e .luxaudit.toml ] || [ -L .luxaudit.toml ]; then lg_a=0; grep -qs -e vendored -e '\\' -- .luxaudit.toml < /dev/null 8<&- 9<&- || lg_a=$$?; case "$$lg_a" in 0) lg_a=".luxaudit.toml can declare vendored files (it names vendored, or holds an escape that can spell it), and luxaudit hashes every file a vendored manifest lists, a doc among them";; 1) lg_a=;; *) lg_a=".luxaudit.toml cannot be read, and it can declare vendored files, which luxaudit hashes, a doc among them";; esac; fi; [ -z "$$lg_a" ] || lg_r=$$(printf '%s\n' "$$lg_r" | awk -v w="$$lg_a" '$$1 == "skip" && $$2 == "audit" { print "run audit " w; next } { print }'); \
+	  case "$$lg_v" in docs\ *) lg_r=$$($(MAKE) -pRrq --no-print-directory -- .luxarch-land-gate-database < /dev/null 2>/dev/null | lg_i_mypy='$(subst ','\'',$(LUXLINT))' lg_i_audit='$(subst ','\'',$(LUXAUDIT))' lg_gr='$(origin GUARD_RUN)' awk 'BEGIN { want["mypy"] = "@$$(GUARD_RUN) $$(LUXLINT) --mypy"; want["audit"] = "@$$(GUARD_RUN) $$(LUXAUDIT)"; img["mypy"] = ENVIRON["lg_i_mypy"]; img["audit"] = ENVIRON["lg_i_audit"]; ok["@$$(GUARD_RUN) $$(LUXLINT)"] = 1; ok["@$$(GUARD_RUN) $$(LUXARCH)"] = 1; ok[want["mypy"]] = 1; ok[want["audit"]] = 1 } /^# Make data base/ { db = 1 } /^# No pattern-specific variable values/ { nopat = 1 } /^# Files/ { files = 1; next } !files { next } $$0 == "" { cur = ""; skip = 0; next } $$0 == "# Not a target:" { skip = 1; next } substr($$0, 1, 1) == "\t" { if (cur != "") { nr[cur]++; rec[cur] = substr($$0, 2) } next } substr($$0, 1, 1) == "#" { next } !skip && match($$0, /^[^:#= \t]+:/) { t = substr($$0, 1, RLENGTH - 1); lines[t]++; r = substr($$0, RLENGTH + 1); if (r ~ /^:/ || r ~ /=/) bad[t] = 1; else { pre[t] = r; cur = t } next } END { if (!db || !files) { print "unread"; exit } for (t in want) { why = ""; if (!nopat) why = "the makefile sets pattern-specific variables"; else if (lines[t] != 1 || bad[t] || nr[t] != 1 || rec[t] != want[t]) why = "its rule is not the emitted guard-run leg (" want[t] ", nothing else in its rule)"; else if (ENVIRON["lg_gr"] != "override") why = "GUARD_RUN is not the override of the guard-run block"; else if (img[t] !~ /^[A-Za-z0-9][A-Za-z0-9._:\/@-]*$$/) why = "its image is not one image reference"; else { n = split(pre[t], P, /[ \t|]+/); for (i = 1; i <= n; i++) { q = P[i]; if (q == "") continue; if (lines[q] != 1 || bad[q] || nr[q] != 1 || !(rec[q] in ok) || pre[q] ~ /[^ \t]/) why = "its prerequisite " q " is not an emitted guard-run leg" } } if (why == "") print "skip " t; else print "run " t " " why ", so nothing shows what it reads" } }'); lg_a=; if [ -e .luxaudit.toml ] || [ -L .luxaudit.toml ]; then lg_a=0; grep -qs -e vendored -e '\\' -- .luxaudit.toml < /dev/null 8<&- 9<&- || lg_a=$$?; case "$$lg_a" in 0) lg_a=".luxaudit.toml can declare vendored files (it names vendored, or holds an escape that can spell it), and luxaudit hashes every file a vendored manifest lists, a doc among them";; 1) lg_a=;; *) lg_a=".luxaudit.toml cannot be read, and it can declare vendored files, which luxaudit hashes, a doc among them";; esac; fi; [ -z "$$lg_a" ] || lg_r=$$(printf '%s\n' "$$lg_r" | awk -v w="$$lg_a" '$$1 == "skip" && $$2 == "audit" { print "run audit " w; next } { print }'); \
 	    case "$$lg_r" in skip\ *|run\ *) S=$$(printf '%s\n' "$$lg_r" | awk '$$1 == "skip" { printf " %s", $$2 }'); printf '%s\n' "$$lg_r" | awk '$$1 == "run" { l = $$2; $$1 = ""; $$2 = ""; sub(/^ +/, ""); printf "make land-gate: %s runs on this documentation-only change: %s (the table: check-gate v13)\n", l, $$0 }'; [ -n "$$S" ] || W="neither mypy nor audit can be skipped (above)";; *) W="make's database could not be read, so nothing shows what mypy and audit read";; esac;; other\ *) W="$$lg_f is not documentation, so any leg can read it";; none\ *) W="the branch changes nothing against $$lg_b, so nothing shows which legs it can reach";; esac; \
 	  if [ -n "$$S" ]; then printf 'make land-gate: the %s path(s) the branch changes against %s (merge base %s) are all documentation (*.md, *.rst, an image under docs/), which the emitted guard-run mypy and audit legs do not read: skipped:%s; every other leg runs (the table: check-gate v13)\n' "$$lg_n" "$$lg_b" "$$(printf '%s' "$$lg_mb" | cut -c1-12)" "$$S"; \
 	  else printf 'make land-gate: every leg runs: %s (the table: check-gate v13)\n' "$$W"; fi; fi; \
@@ -5469,10 +5658,15 @@ check: ## THE fleet gate: runs every leg, then fails naming each red one
 	  i=$$((i + 1)); n=$$(printf '%s' "$$leg" | tr -c 'A-Za-z0-9_.-' '_'); \
 	  case " $$S " in *" $$leg "*) slots="$$slots +"; continue;; esac; \
 	  if [ -n "$$R" ] && [ "$$leg" != audit ] && [ "$$leg" != gitleaks ] && [ "$$leg" != test-affected ] && [ -n "$$(find "$$R/$$n" -mmin -1440 2>/dev/null)" ]; then slots="$$slots -"; continue; fi; \
-	  ( started=$$(date +%s); rc=0; $(MAKE) --no-print-directory "$$leg" > "$$D/$$i.log" 2>&1 < /dev/null || rc=$$?; printf '%s %s\n' "$$rc" "$$(($$(date +%s) - started))" > "$$D/$$i.rc" ) & pids="$$pids $$!"; slots="$$slots $$!"; \
+	  ( started=$$(date +%s); rc=0; $(MAKE) --no-print-directory "$$leg" > "$$D/$$i.log" 2>&1 < /dev/null || rc=$$?; printf '%s %s\n' "$$rc" "$$(($$(date +%s) - started))" > "$$D/$$i.rc" ) & pids="$$pids $$!"; slots="$$slots $$!"; running="$$running $$i:$$!:$$leg"; \
 	done; \
+	gp='$(subst ','\'',$(strip $(GATE_PROGRESS_SECS)))'; case "$$gp" in ''|*[!0-9]*) gp=0;; esac; gs=$$(date +%s); \
+	lg_alive() { [ ! -f "$$D/$$1.rc" ] || return 1; if [ -r "/proc/$$2/stat" ]; then [ "$$(sed 's/.*) [A-Za-z] //' "/proc/$$2/stat" 2>/dev/null | cut -d ' ' -f 1)" = "$$$$" ]; else kill -0 "$$2" 2>/dev/null; fi; }; \
+	progress() { now=$$(date +%s); for e in $$running; do ei=$${e%%:*}; ep=$${e#*:}; el=$${ep#*:}; ep=$${ep%%:*}; lg_alive "$$ei" "$$ep" || continue; et=$$((now - gs)); last=$$(tail -n 40 "$$D/$$ei.log" 2>/dev/null | tr -d '\r' | sed '/^[[:space:]]*$$/d' | tail -n 1 | cut -c 1-160); printf '── make %s: running %sm %ss · %s\n' "$$el" "$$((et / 60))" "$$((et % 60))" "$${last:-(no output yet)}"; done; }; \
+	if [ "$$gp" -gt 0 ] && [ -n "$$running" ]; then for e in $$running; do ei=$${e%%:*}; el=$${e#*:}; el=$${el#*:}; printf '── %s runs; its output so far: tail -f %s/%s.log\n' "$$el" "$$D" "$$ei"; done; fi; \
 	set -- $$slots; failed=; passed=; reused=; skipped=; ran=; i=0; for leg in $(check_legs); do \
 	  i=$$((i + 1)); n=$$(printf '%s' "$$leg" | tr -c 'A-Za-z0-9_.-' '_'); p=$$1; shift; \
+	  case "$$p" in +|-) ;; *) if [ "$$gp" -gt 0 ]; then while lg_alive "$$i" "$$p"; do w=0; while [ "$$w" -lt "$$gp" ] && lg_alive "$$i" "$$p"; do sleep 1; w=$$((w + 1)); done; ! lg_alive "$$i" "$$p" || progress; done; fi;; esac; \
 	  printf '\n── make %s\n' "$$leg"; \
 	  if [ "$$p" = + ]; then skipped="$$skipped $$leg"; printf '── make %s: skipped: no path the branch changes can reach it (every one is documentation)\n' "$$leg"; continue; fi; ran="$$ran $$leg"; \
 	  if [ "$$p" = - ]; then reused="$$reused $$leg"; printf '── make %s: passed on this tree at %s, not run again\n' "$$leg" "$$(date -r "$$R/$$n" '+%F %T' 2>/dev/null || echo 'an earlier run')"; continue; fi; \
@@ -5490,7 +5684,7 @@ check: ## THE fleet gate: runs every leg, then fails naming each red one
 # The close-out gate (v13): `make check` with only the legs the change can reach, its test leg the test
 # block's `test-affected`.
 .PHONY: land-gate
-land-gate: override export LUXARCH_LAND_GATE_RUN = $(land_gate_alone)
+land-gate: override LUXARCH_LAND_GATE_RUN = $(land_gate_alone)
 land-gate: check ## The close-out gate (and the land queue's): make check with only the legs the change can reach (every leg when it cannot tell)
 	@:
 

@@ -3,7 +3,7 @@ name: fleet-start
 description: Start (or resume after a compact) a working session the fleet way — read this repo's CLAUDE.md and the conduct standard, rehydrate from LuxPM leanly (focus + this repo's open issues, keys and titles only), and restate the seven session rules, then confirm readiness (name, owner order, next step) and wait for the go-ahead unless the owner gave a note. Run at the start of every session and after every compact.
 ---
 
-<!-- luxarch:fleet-start-skill asset v24 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit fleet-start-skill`. -->
+<!-- luxarch:fleet-start-skill asset v25 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit fleet-start-skill`. -->
 
 # Fleet start
 
@@ -87,3 +87,5 @@ Every time the owner types `/fleet-start` with no note (a new session, after a m
 - **Next step:** the one thing you will do first, with its key.
 
 Until the owner's next message, only read: adopt no worktree, enter none, change nothing, run no gate and ask no AskUserQuestion (the three lines are the question). The emitted `fleet-start-gate` hook allows only reading until then (Read, Grep, Glob, the LuxPM reads, `git status`/`log`/`diff`/`show`, `worktree.py list`, `command -v`, and a guard's docs as `docker run --rm -v <checkout>:/repo -w /repo <image> --doc X` with `<image>` the Makefile's pinned `LUXARCH`, `LUXLINT` or `LUXAUDIT`, from the fleet registry or, on an airgapped machine, `luxarch:<version>` as the tarball loaded it), and the owner's next message, whatever it says, ends the wait, a slash command they type among them; a task notification or a system reminder is not one. An `ADOPT` line (step 3) is your next step: name it on the **Next step** line, and adopt it, enter its worktree and rehydrate after that message. With a note, the note is the go-ahead: record it (step 2), state the same three lines, and start.
+
+**Name the mandate after the three lines**, as `Mandate: <objective KEY | queue: <what>>` (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Mandate and completion"). It is one objective unless the owner delegated a queue. It comes from the note, or from the owner order the owner pointed you at. After a `/fleet-start` with no note it is `Mandate: unset`, until the owner's next message gives one. After a compact, it is the mandate the issue's record and the compact line carry. The objective ends delivered, blocked or decision needed: `/wrap-up` reports which, and the session stops.

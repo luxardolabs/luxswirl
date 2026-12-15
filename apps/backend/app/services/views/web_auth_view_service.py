@@ -15,8 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import value_error_message
 from app.schemas.auth_schema import AuthedUser, ChangePasswordRequest, CurrentUserDTO
+from app.services.core.admin_bootstrap_core_service import DEVICE_COOKIE_NAME
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.services.core.user_core_service import UserCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.web_auth")
@@ -34,6 +36,7 @@ class WebAuthViewService:
         username: str,
         password: str,
         *,
+        request: Request,
         client: str,
         client_ip: str | None = None,
         user_agent: str | None = None,
@@ -45,23 +48,32 @@ class WebAuthViewService:
             db: Database session
             username: Username
             password: Plain text password
+            request: The sign-in request, whose device cookie is handed on
+            client: The connection's own address, for the sign-in throttle
             client_ip: Client IP for audit logging (trusted-proxy-aware)
             user_agent: User-Agent header for audit logging
 
         Returns:
             The authenticated principal as the web seam holds it, or None.
         """
-        user = await self.auth_service.authenticate_user(
+        user = await AuthCoreService().authenticate_user(
             db,
             username,
             password,
             client=client,
+            device=request.cookies.get(DEVICE_COOKIE_NAME),
             client_ip=client_ip,
             user_agent=user_agent,
         )
         return (
             CurrentUserDTO.model_validate(user, from_attributes=True) if user else None
         )
+
+    @staticmethod
+    async def device_cookie_user(db: AsyncSession, user_id: UUID) -> object:
+        """The user who just signed in, as the device cookie is minted for them
+        (`AdminBootstrapViewService().set_device_cookie`); None when gone."""
+        return await UserCoreService().get_user_by_id(db, user_id)
 
     async def create_session(
         self,

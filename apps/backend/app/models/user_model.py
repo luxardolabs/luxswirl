@@ -81,6 +81,11 @@ class User(UUIDBaseModel):
         comment="When password was last changed",
     )
 
+    devices_valid_after: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="Device cookies issued before this are no longer trusted (set by every password set)",
+    )
+
     failed_login_attempts: Mapped[int] = mapped_column(
         nullable=False,
         default=0,

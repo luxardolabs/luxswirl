@@ -3,7 +3,7 @@ name: wrap-up
 description: Close out a piece of work the fleet way before calling it done — tests written and run for what changed, every red in touched files fixed, docs updated (stale advice removed), make land-gate green, committed in the issue's worktree, LuxPM fully closed out (issues, checklists, activities, commit links, sync receipt), then landed on the base branch, the worktree removed, and pushed as the repo declares. Every step reports evidence, not a tick.
 ---
 
-<!-- luxarch:wrap-up-skill asset v33 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit wrap-up-skill`. -->
+<!-- luxarch:wrap-up-skill asset v34 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit wrap-up-skill`. -->
 
 # Wrap up
 
@@ -91,6 +91,8 @@ A red can also be moved instead of fixed: the code goes to another layer, helper
 
 ## 8. Report
 
+The report opens with the objective's outcome, one word of three (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Mandate and completion"): **delivered** (verified by the steps above, recorded in LuxPM), **blocked** (the blocker, by key), or **decision needed** (the one decision, asked in the ask-class form or escalated, by key).
+
 Three parts, in this order:
 
 1. **What this session worked on**, in a short paragraph or a few bullets of plain sentences for someone who was not watching:
@@ -98,7 +100,7 @@ Three parts, in this order:
    - what it set out to do, and why;
    - what it did and found along the way, including the decisions and owner rulings, anything that changed the plan, and dead ends worth knowing;
    - where things stand;
-   - what comes next.
+   - under a queue mandate only, what comes next in the queue.
 
    Name issues by key. This is a summary of the work, not of the effort: no narrating how hard it was.
 
@@ -107,7 +109,9 @@ Three parts, in this order:
 1. **The compact line**, last, for the owner to paste if they choose to compact. It is an offer, never a prompt: agents never ask for a compact (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Compaction"). One line, built from this session's real state:
 
    ```
-   /compact Keep: next <key> (<what>) in <work order key>'s order, then <keys>; owner decisions open: <keys>; running: <agents or background jobs, or none>; main at <sha> <clean|dirty>, <release state>; unresolved: <failures, by key, or none>. Drop: raw tool/LuxPM output, landed-fix details, resolved errors, file contents and anything retrievable from LuxPM or the repo.
+   /compact Keep: mandate: <objective KEY | queue: <what>>; <outcome: delivered | blocked on <key> | decision needed: <key>>; owner decisions open: <keys>; running: <agents or background jobs, or none>; main at <sha> <clean|dirty>, <release state>; unresolved: <failures, by key, or none>. Drop: raw tool/LuxPM output, landed-fix details, resolved errors, file contents and anything retrievable from LuxPM or the repo.
    ```
 
-   Every Keep entry is a pointer to something already persisted: an issue key, a commit sha or a file path. A decision, finding or failure that you cannot name that way lives only in the conversation, and the compact loses it: fix it, or log it on the issue you are working first (step 6), then name that key. The line must start with `/compact` at the very start of the prompt, or Claude Code sends it as a message instead of running it.
+   Every Keep entry is a pointer to something already persisted: an issue key, a commit sha or a file path. A decision, finding or failure that you cannot name that way lives only in the conversation, and the compact loses it: fix it, or log it on the issue you are working first (step 6), then name that key. The line must start with `/compact` at the very start of the prompt, or Claude Code sends it as a message instead of running it. Only under a queue mandate does it name the queue's next key (`next <key> in <the queue>`).
+
+Then stop. Start no other work: a new objective comes from the owner.

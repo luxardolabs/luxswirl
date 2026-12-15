@@ -90,7 +90,9 @@ async def test_a_user_signs_in_with_the_nfd_spelling(db: AsyncSession) -> None:
     )
     db.add(user)
     await db.flush()
-    assert await AuthCoreService().authenticate_user(db, "nfd-signer", NFD)
+    assert await AuthCoreService().authenticate_user(
+        db, "nfd-signer", NFD, client="", device=None
+    )
 
 
 @pytest.mark.integration
@@ -132,7 +134,12 @@ async def test_a_guess_already_in_nfc_costs_one_bcrypt_check(
     db.add(user)
     await db.flush()
     calls = _count_checkpw(monkeypatch)
-    assert await AuthCoreService().authenticate_user(db, user.username, guess) is None
+    assert (
+        await AuthCoreService().authenticate_user(
+            db, user.username, guess, client="", device=None
+        )
+        is None
+    )
     assert len(calls) == 1
 
 

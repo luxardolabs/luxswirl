@@ -185,6 +185,7 @@ class AuthCoreService:
         password: str,
         *,
         client: str,
+        device: str | None,
         client_ip: str | None = None,
         user_agent: str | None = None,
     ) -> CurrentUserResponse | None:
@@ -201,6 +202,10 @@ class AuthCoreService:
             db: Database session
             username: Username
             password: Plain text password
+            client: The connection's own address, for the sign-in throttle
+            device: The request's device cookie (DEVICE_COOKIE_NAME), None when
+                it sent none: a browser this account signed in from is spared
+                the lockout every other client of the account shares
             client_ip: Real client IP (trusted-proxy-aware) for audit logging
             user_agent: User-Agent header for audit logging
 
@@ -287,7 +292,7 @@ class AuthCoreService:
         # hash a reset or change replaced, and throttles repeated failures. The
         # session is issued only on the user it returns.
         signed_in = await AdminBootstrapCoreService().sign_in(
-            db, username, password, client=client
+            db, username, password, client=client, device=device
         )
         if signed_in is None or signed_in.id != user.id:
             max_attempts = await self._count_failure(
@@ -625,6 +630,8 @@ class AuthCoreService:
         # Hash new password
         user.password_hash = await self.hash_password_threaded(new_password)
         user.password_changed_at = utc_now()
+        # Every device cookie the account had stops being trusted.
+        user.devices_valid_after = user.password_changed_at
         user.must_change_password = False
 
         # Security: Invalidate all sessions to prevent session hijacking
@@ -687,6 +694,8 @@ class AuthCoreService:
 
         user.password_hash = await self.hash_password_threaded(new_password)
         user.password_changed_at = utc_now()
+        # Every device cookie the account had stops being trusted.
+        user.devices_valid_after = user.password_changed_at
         user.must_change_password = force_change
         user.failed_login_attempts = 0
         user.locked_until = None

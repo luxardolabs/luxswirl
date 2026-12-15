@@ -1,4 +1,4 @@
-# luxarch:trusted-host asset v6 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit trusted-host`.
+# luxarch:trusted-host asset v7 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit trusted-host`.
 """The app refuses a Host header it does not serve: a required, per-environment ALLOWED_HOSTS.
 
 Emitted by ``luxarch --emit trusted-host``. Drop it in at ``app/core/trusted_host.py``; the standard
@@ -63,9 +63,11 @@ accepted (the server answers 403).
 On the JSON API, the refusal is the API's own error body (v6). ``api-envelope`` publishes
 ``ErrorResponse`` for every 4XX on every route, so on an ``/api`` path (``/api`` or below ``/api/``,
 under the proxy's root path: the exception handler's own test) the 400 is ``application/json``
-``{"error": "BAD_REQUEST", "message": "Invalid host header", "errors": [], "request_id": null}``, with
-the same headers. ``request_id`` is ``null``: the refusal is answered
-before the app's request-id middleware runs. Every other path, and
+``{"error": "BAD_REQUEST", "message": "Invalid host header", "errors": [], "request_id": ...}``, with
+the same headers. ``request_id`` is the request's id as the exception handler reads it (v7):
+``request.state.request_id``, set by a request-id middleware that runs outside this one, kept only when
+it is 1-64 characters of ``A-Za-z0-9._:-`` (``"(unrecognised request id)"`` otherwise), and ``null``
+when no middleware outside set one. Nothing else on the request's state is read. Every other path, and
 every handshake, keeps the plain-text refusal.
 
 The container's own HEALTHCHECK requests ``http://localhost:<port>/health`` from inside the
@@ -294,6 +296,22 @@ def _is_api(scope: Scope) -> bool:
     return path == "/api" or path.startswith("/api/")
 
 
+# The exception handler's own test of a request id: one it cannot vouch for is named, never echoed
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+_UNTRUSTED_ID = "(unrecognised request id)"
+
+
+def _request_id(scope: Scope) -> str | None:
+    """The request's id as the exception handler reads it: `request.state.request_id`, which
+    Starlette keeps in the scope's `state`."""
+    state = scope.get("state")
+    value = state.get("request_id") if isinstance(state, dict) else None
+    if value is None:
+        return None
+    text = str(value)
+    return text if _REQUEST_ID.fullmatch(text) else _UNTRUSTED_ID
+
+
 async def refuse(
     scope: Scope, receive: Receive, send: Send, why: str, hosts: Sequence[str]
 ) -> None:
@@ -337,7 +355,7 @@ async def refuse(
                 "error": "BAD_REQUEST",
                 "message": _REFUSED,
                 "errors": [],
-                "request_id": None,
+                "request_id": _request_id(scope),
             },
             status_code=400,
             headers=REFUSAL_HEADERS,

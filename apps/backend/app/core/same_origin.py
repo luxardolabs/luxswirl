@@ -1,4 +1,4 @@
-# luxarch:same-origin asset v9 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit same-origin`.
+# luxarch:same-origin asset v10 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit same-origin`.
 """The app refuses a cross-site POST: the one cross-site guard (FLEET-AUTH-SESSION-STANDARD §5).
 
 Emitted by ``luxarch --emit same-origin``. Drop it in at ``app/core/same_origin.py``; it is enforced
@@ -95,9 +95,11 @@ with 1008 before it is accepted (the server then answers a bare 403).
 On the JSON API, the refusal is the API's own error body (v9). ``api-envelope`` publishes
 ``ErrorResponse`` for every 4XX on every route, so on an ``/api`` path (``/api`` or below ``/api/``,
 under the proxy's root path: the exception handler's own test) the 403 is ``application/json``
-``{"error": "FORBIDDEN", "message": "Cross-site request refused", "errors": [], "request_id": null}``,
-with the same headers. ``request_id`` is ``null``: the refusal is answered
-before the app's request-id middleware runs. Every other path,
+``{"error": "FORBIDDEN", "message": "Cross-site request refused", "errors": [], "request_id": ...}``,
+with the same headers. ``request_id`` is the request's id as the exception handler reads it (v10):
+``request.state.request_id``, set by a request-id middleware that runs outside this one, kept only when
+it is 1-64 characters of ``A-Za-z0-9._:-`` (``"(unrecognised request id)"`` otherwise), and ``null``
+when no middleware outside set one. Nothing else on the request's state is read. Every other path,
 and every handshake, keeps the plain-text refusal.
 
 A request with neither header (a webhook, a server-to-server call, a CLI) is not a browser carrying a
@@ -334,6 +336,22 @@ def _is_api(scope: Scope) -> bool:
     return path == "/api" or path.startswith("/api/")
 
 
+# The exception handler's own test of a request id: one it cannot vouch for is named, never echoed
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+_UNTRUSTED_ID = "(unrecognised request id)"
+
+
+def _request_id(scope: Scope) -> str | None:
+    """The request's id as the exception handler reads it: `request.state.request_id`, which
+    Starlette keeps in the scope's `state`."""
+    state = scope.get("state")
+    value = state.get("request_id") if isinstance(state, dict) else None
+    if value is None:
+        return None
+    text = str(value)
+    return text if _REQUEST_ID.fullmatch(text) else _UNTRUSTED_ID
+
+
 _OWN_PORTS_REFUSED = (
     "own_ports takes the port numbers the site is publicly served on, as a list of ints "
     "(not None, not empty, not a string)"
@@ -453,7 +471,7 @@ class SameOriginMiddleware:
                         "error": "FORBIDDEN",
                         "message": _REFUSED,
                         "errors": [],
-                        "request_id": None,
+                        "request_id": _request_id(scope),
                     },
                     status_code=403,
                     headers=REFUSAL_HEADERS,

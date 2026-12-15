@@ -105,10 +105,11 @@ async def login_submit(
     user_agent = request.headers.get("user-agent")
 
     # Authenticate user
-    user = await web_auth.authenticate_user(
+    user = await WebAuthViewService().authenticate_user(
         db,
         username,
         password,
+        request=request,
         client=request.client.host if request.client else "",
         client_ip=client_ip,
         user_agent=user_agent,
@@ -166,6 +167,9 @@ async def login_submit(
             max_age=max_age_seconds,
             path=cookie_config.session_cookie_path,
         )
+        AdminBootstrapViewService().set_device_cookie(
+            response, await WebAuthViewService.device_cookie_user(db, user.id)
+        )
         return response
 
     # Successful login - set cookie and redirect (only ever to a page on this site)
@@ -178,6 +182,9 @@ async def login_submit(
         samesite="lax",
         max_age=max_age_seconds,
         path=cookie_config.session_cookie_path,
+    )
+    AdminBootstrapViewService().set_device_cookie(
+        response, await WebAuthViewService.device_cookie_user(db, user.id)
     )
 
     return response
