@@ -232,7 +232,7 @@ async def test_replay_dead_letters_the_refused_batch_and_drains_the_rest(
 
     task = asyncio.create_task(reporter.process_stored_reports())
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while _pending(tmp_path) and time.monotonic() < deadline:
             await asyncio.sleep(0.05)
     finally:

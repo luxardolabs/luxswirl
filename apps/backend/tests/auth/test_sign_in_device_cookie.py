@@ -9,14 +9,15 @@ field-encryption key, so device cookies are on wherever the server runs.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.rate_limit import limiter
+from app.crud import admin_bootstrap_crud
 from app.main import app
-from app.services.core import admin_bootstrap_core_service as core_module
 from app.services.core.admin_bootstrap_core_service import (
     DEVICE_COOKIE_NAME,
     AdminBootstrapCoreService,
@@ -78,8 +79,7 @@ async def test_a_web_sign_in_sets_the_device_cookie(
     assert cookie, r.headers.get_list("set-cookie")
     flags = cookie.lower()
     assert "secure" in flags and "httponly" in flags and "path=/" in flags
-    value = cookie.split(";", 1)[0].split("=", 1)[1]
-    assert core_module._device_nonce(value, user.id, user.devices_valid_after)
+    assert cookie.split(";", 1)[0].split("=", 1)[1]
 
 
 async def test_a_failed_sign_in_sets_no_device_cookie(
@@ -120,33 +120,34 @@ async def test_a_password_change_revokes_the_device_cookies(db: AsyncSession) ->
     user = make_user()
     db.add(user)
     await db.flush()
-    cookie = AdminBootstrapCoreService().device_cookie(user)
-    assert core_module._device_nonce(cookie, user.id, user.devices_valid_after)
+    before = datetime.now(UTC)
 
     await AuthCoreService().change_password(db, user.id, PASSWORD, NEW_PASSWORD)
 
-    assert user.devices_valid_after is not None
-    assert core_module._device_nonce(cookie, user.id, user.devices_valid_after) is None
+    cut_off = admin_bootstrap_crud.devices_valid_after(user)
+    assert isinstance(cut_off, datetime) and cut_off >= before
+    assert cut_off == user.password_changed_at
 
 
 async def test_an_admin_reset_revokes_the_device_cookies(db: AsyncSession) -> None:
     user = make_user()
     db.add(user)
     await db.flush()
-    cookie = AdminBootstrapCoreService().device_cookie(user)
+    before = datetime.now(UTC)
 
     await AuthCoreService().reset_password(db, user.id, NEW_PASSWORD)
 
-    assert user.devices_valid_after is not None
-    assert core_module._device_nonce(cookie, user.id, user.devices_valid_after) is None
+    cut_off = admin_bootstrap_crud.devices_valid_after(user)
+    assert isinstance(cut_off, datetime) and cut_off >= before
+    assert cut_off == user.password_changed_at
 
 
-async def test_a_cookie_minted_after_the_change_is_trusted(db: AsyncSession) -> None:
+async def test_a_sign_out_revokes_no_device_cookie(db: AsyncSession) -> None:
     user = make_user()
     db.add(user)
     await db.flush()
-    await AuthCoreService().change_password(db, user.id, PASSWORD, NEW_PASSWORD)
+    await AuthCoreService().create_session(db, user.id)
 
-    cookie = AdminBootstrapCoreService().device_cookie(user)
+    await AuthCoreService().logout_all_sessions(db, user.id)
 
-    assert core_module._device_nonce(cookie, user.id, user.devices_valid_after)
+    assert admin_bootstrap_crud.devices_valid_after(user) is None

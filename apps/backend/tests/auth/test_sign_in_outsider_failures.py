@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from app.services.core import admin_bootstrap_core_service as core_module
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.password_core_service import PasswordCoreService
 from app.services.core.user_core_service import UserCoreService
 from fixtures.factories import make_user
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,12 +29,6 @@ PASSWORD = "TestPass123!"
 NEW_PASSWORD = "NewPass456!xyz"
 OUTSIDER = "198.51.100.9"
 OWNER = "203.0.113.20"
-
-
-@pytest.fixture(autouse=True)
-def fresh_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(core_module, "_sign_in_counts", {})
-    monkeypatch.setattr(core_module, "_sign_in_failures", {})
 
 
 async def _guess(db: AsyncSession, username: str, password: str, client: str) -> Any:
@@ -56,22 +51,17 @@ async def _fail(db: AsyncSession, user: Any, failures: int) -> None:
 
 
 def _count_hash_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Count every bcrypt check, LuxSwirl's own (its decoy for an unknown,
+    locked or inactive login) and the admin bootstrap's sign-in alike."""
     calls: list[str] = []
-    real_core = core_module._verified
-    real_auth = AuthCoreService.verify_password_threaded
+    real = PasswordCoreService.verify_password
 
-    async def core_spy(password: str, stored: str) -> bool:
-        calls.append("core")
-        return await real_core(password, stored)
+    def spy(password: str, stored: str) -> bool:
+        calls.append("check")
+        return real(password, stored)
 
-    async def auth_spy(password: str, stored: str) -> bool:
-        calls.append("auth")
-        return await real_auth(password, stored)
-
-    monkeypatch.setattr(core_module, "_verified", core_spy)
-    monkeypatch.setattr(
-        AuthCoreService, "verify_password_threaded", staticmethod(auth_spy)
-    )
+    monkeypatch.setattr(PasswordCoreService, "verify_password", staticmethod(spy))
+    monkeypatch.setattr(core_module, "verify_password", spy)
     return calls
 
 
