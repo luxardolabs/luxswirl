@@ -1,8 +1,7 @@
 """user_devices_valid_after — the cut-off for a user's sign-in device cookies.
 
 A browser that signs in holds a device cookie (the admin bootstrap's
-device-cookie protocol), which spares it the lockout every untrusted client of
-the account shares. Every password set (a change, an admin's reset, a recovery
+device-cookie protocol). Every password set (a change, an admin's reset, a recovery
 reset) stamps `devices_valid_after`, and a device cookie issued before it is no
 longer trusted. A logout does not move it. NULL for every user at first: their
 browsers hold no device cookie yet.

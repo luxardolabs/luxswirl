@@ -204,8 +204,8 @@ class AuthCoreService:
             password: Plain text password
             client: The connection's own address, for the sign-in throttle
             device: The request's device cookie (DEVICE_COOKIE_NAME), None when
-                it sent none: a browser this account signed in from is spared
-                the lockout every other client of the account shares
+                it sent none, handed to the admin bootstrap's sign-in, which
+                judges it against the account's last password set
             client_ip: Real client IP (trusted-proxy-aware) for audit logging
             user_agent: User-Agent header for audit logging
 
