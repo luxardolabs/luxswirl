@@ -298,13 +298,17 @@ async def current_password_verified(db: AsyncSession, login: str, stored: str) -
 # lockout (AuthCoreService, security.max_failed_attempts), which refuses an
 # unknown, a locked and a wrong login alike. The throttle here is keyed on a
 # real account and reached only for one, so any delay it added would be heard
-# on real usernames alone and tell a guesser which exist.
+# on real usernames alone and tell a guesser which exist. The account lockout
+# below is never reached for the same reason: it refuses a real account without
+# a password check, so its answer would be faster than an unknown one's, and an
+# outsider's failures would refuse the owner on every new browser in a way the
+# admin's reset and unlock cannot end.
 SIGN_IN_FREE_ATTEMPTS = 1_000_000_000
 SIGN_IN_WINDOW_SECONDS = 900.0
 SIGN_IN_DELAY_SECONDS = 1.0
 SIGN_IN_MAX_DELAY_SECONDS = 2.0
 SIGN_IN_MAX_KEYS = 10_000
-SIGN_IN_ACCOUNT_MAX_FAILURES = 100
+SIGN_IN_ACCOUNT_MAX_FAILURES = 1_000_000_000
 SIGN_IN_ACCOUNT_WINDOW_SECONDS = 86_400.0
 # The device cookie: its name (`__Host-`: Secure, path /, no Domain), and how long a browser stays
 # trusted after its last sign-in (OWASP names no figure; 90 days is this asset's choice).
