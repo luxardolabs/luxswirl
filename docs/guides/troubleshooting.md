@@ -91,7 +91,7 @@ docker compose restart agent
 # Agent logs show: "SSL certificate verify failed"
 
 # Temporary workaround (testing only):
-docker compose down
+docker compose --profile nginx down
 # Edit compose.yml, add:
 # environment:
 #   LUXSWIRL_VERIFY_SSL: "false"
@@ -113,7 +113,7 @@ LUXSWIRL_SERVER_URL=https://server.example.com
 
 ```bash
 # Enable debug logging
-docker compose down
+docker compose --profile nginx down
 # Edit compose.yml, add:
 # environment:
 #   LOG_LEVEL: DEBUG
@@ -1264,21 +1264,21 @@ ______________________________________________________________________
 
 **Symptoms**:
 
-- `docker compose down` fails
+- `docker compose --profile nginx down` fails
 - Error: "device or resource busy"
 
 **Solution**:
 
 ```bash
 # Force remove
-docker compose down -v
+docker compose --profile nginx down -v
 
 # If still fails:
 docker stop luxswirl_server
 docker rm -f luxswirl_server
 
 # Nuclear option (removes all volumes):
-docker compose down -v --remove-orphans
+docker compose --profile nginx down -v --remove-orphans
 ```
 
 ______________________________________________________________________
@@ -1294,7 +1294,7 @@ ______________________________________________________________________
 
 ```bash
 # Fix volume ownership
-docker compose down
+docker compose --profile nginx down
 sudo chown -R 1000:1000 ./data
 docker compose --profile nginx up -d
 ```

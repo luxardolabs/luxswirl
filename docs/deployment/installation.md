@@ -872,20 +872,28 @@ Create backup script (`/opt/luxswirl/backup.sh`):
 
 ```bash
 #!/bin/bash
-set -e
+# pipefail: a pg_dump that fails fails the script, before any old backup is pruned
+set -euo pipefail
 
 BACKUP_DIR="/var/backups/swirl"
 DATE=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="$BACKUP_DIR/luxswirl_backup_$DATE.sql.gz"
 
 # Create backup directory
-mkdir -p $BACKUP_DIR
+mkdir -p "$BACKUP_DIR"
 
-# Run pg_dump (compressed)
-pg_dump -h localhost -U luxswirl -d luxswirl | gzip > $BACKUP_FILE
+# Run pg_dump (compressed). Docker Compose: the database publishes no host port,
+# so pg_dump runs inside its container:
+cd /opt/luxswirl
+docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -d luxswirl | gzip > "$BACKUP_FILE"
+# Manual installation (PostgreSQL on this host) instead:
+# pg_dump -h localhost -U luxswirl -d luxswirl | gzip > "$BACKUP_FILE"
+
+# Refuse a dump that holds no table before pruning anything
+[ "$(gunzip -c "$BACKUP_FILE" | grep -c '^CREATE TABLE')" -gt 0 ] || { echo "Backup holds no table: $BACKUP_FILE" >&2; exit 1; }
 
 # Keep only last 7 days of backups
-find $BACKUP_DIR -name "luxswirl_backup_*.sql.gz" -mtime +7 -delete
+find "$BACKUP_DIR" -name "luxswirl_backup_*.sql.gz" -mtime +7 -delete
 
 # Upload to S3 (optional)
 # aws s3 cp $BACKUP_FILE s3://my-bucket/luxswirl-backups/
@@ -1127,7 +1135,7 @@ ______________________________________________________________________
 ```bash
 # Stop services
 cd /opt/luxswirl
-sudo docker compose down
+sudo docker compose --profile nginx down
 
 # Backup database first (important!)
 sudo docker compose exec timescaledb pg_dump -U luxswirl luxswirl | gzip > backup_pre_upgrade.sql.gz
@@ -1149,7 +1157,7 @@ sudo docker compose logs -f server
 
 ```bash
 # Stop services
-sudo docker compose down
+sudo docker compose --profile nginx down
 
 # Restore database
 gunzip -c backup_pre_upgrade.sql.gz | sudo docker compose exec -T timescaledb psql -U luxswirl luxswirl

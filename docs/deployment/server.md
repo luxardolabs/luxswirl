@@ -757,7 +757,7 @@ docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/ale
 
 ```bash
 # Pin a specific version tag in your compose file, then:
-docker compose down
+docker compose --profile nginx down
 docker pull ghcr.io/luxardolabs/luxswirl-backend:1.0.5
 docker compose --profile nginx up -d
 ```

@@ -36,7 +36,7 @@ make build                                                 # both images, built 
 docker compose --env-file .env.dev --profile nginx up -d   # .env.dev from .env.example, naming those images
 docker compose --env-file .env.dev logs -f
 docker compose --env-file .env.dev exec timescaledb psql -U luxswirl -d luxswirl
-docker compose --env-file .env.dev down                    # stop (DB volume preserved)
+docker compose --env-file .env.dev --profile nginx down     # stop (DB volume preserved)
 ```
 
 The stack runs **baked images** (no source mounts), so a code change reaches it through a new build. The maintainers' own dev stack runs on their dev host instead: `make dev-deploy` publishes the commit there and the `make dev-*` targets (`dev-up`, `dev-logs`, `dev-shell`, `dev-down`) reach it over ssh (`DEV_HOST` in the Makefile), so they need that host.

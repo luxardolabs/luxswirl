@@ -441,7 +441,7 @@ docker exec luxswirl_agent curl -v https://server.example.com:9000/health
 docker exec luxswirl_agent env | grep SWIRL
 
 # Restart with fresh credentials
-docker compose down
+docker compose --profile nginx down
 docker volume rm luxswirl_agent_data
 docker compose --profile nginx up -d
 ```
