@@ -121,7 +121,7 @@ cd luxswirl
 # agent needs a registration key first, so it's started in the next step.
 docker compose up -d timescaledb
 docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-docker compose up -d luxswirl_server
+docker compose --profile nginx up -d luxswirl_server nginx
 ```
 
 Run the same `run … upgrade head` after every upgrade, before `up`: the server refuses to start on a database its migrations have not reached.

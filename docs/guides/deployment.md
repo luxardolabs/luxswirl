@@ -7,7 +7,7 @@ This document explains how to deploy LuxSwirl using Docker Compose with environm
 LuxSwirl ships one compose file. Environments differ by the environment file they are given, not by an overlay:
 
 - **`compose.yml`** - The stack. Builds nothing; runs the tag `TAG` names.
-- **`.env.dev` / `.env.prod`** - What differs per environment: the image tag, the database host binding, the TLS certificate directory, CORS, log level and secrets. Copy `.env.example` and fill it in; neither is committed.
+- **`.env.dev` / `.env.prod`** - What differs per environment: the image tag, the TLS certificate directory, CORS, log level and secrets. Copy `.env.example` and fill it in; neither is committed.
 - **`compose.agent.yaml`** - Standalone agent (runs separately, connects to server)
 
 ## Deployment Patterns
@@ -15,11 +15,11 @@ LuxSwirl ships one compose file. Environments differ by the environment file the
 ### Development
 
 ```bash
-docker compose --env-file .env.dev up -d     # or: make dev-up
+make dev-deploy     # the dev stack, on the fleet's dev host (profile dev-edge)
 
 # What .env.dev sets:
 # - SERVER_IMAGE / AGENT_IMAGE and TAG=sha-<commit> — the published commit (make dev-deploy writes TAG)
-# - DB_BIND=0.0.0.0 — PostgreSQL reachable on port 5432 for direct access
+# - psql through the container: docker compose exec timescaledb psql -U luxswirl
 # - LOG__LEVEL=DEBUG
 # - CORS and the TLS certificate directory for your dev domain
 ```
@@ -28,7 +28,7 @@ docker compose --env-file .env.dev up -d     # or: make dev-up
 
 ```bash
 docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head    # migrations, once per release
-docker compose --env-file .env.prod up -d
+docker compose --env-file .env.prod --profile nginx up -d
 
 # Features:
 # - CORS: https://dev.example.com:9000 (your public-facing URL)

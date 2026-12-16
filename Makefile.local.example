@@ -27,9 +27,11 @@
 # PRIVATE_REGISTRY := your.registry.example:5000
 
 # `make smoke` (run by `make dev-deploy`) probes the deployed dev stack from
-# outside. Point it at the address the dev stack answers on.
+# outside, at https://$(SMOKE_DEV_NAME).$(DEV_DOMAIN): the Makefile commits the
+# name's first label (dev-luxswirl), and each coding machine sets the domain its
+# dev names are under. Set no SMOKE_URL here: it would point smoke elsewhere.
 #
-# SMOKE_URL := https://luxswirl.dev.example
+# DEV_DOMAIN := dev.example
 #
 # The authenticated probe runs when SMOKE_AUTH_PATH is set. On a stack whose
 # /metrics requires a bearer token (Settings > API Keys), point it there and

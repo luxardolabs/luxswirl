@@ -3,12 +3,13 @@
 # build the images outside compose; compose only runs a tag.
 #
 # Environments differ by .env.<env>, never by an overlay file:
-#   docker compose --env-file .env.dev     up -d          # or: make dev-up
-#   docker compose --env-file .env.prod    up -d          # or: make prod-up
-#   docker compose -p luxswirl-sbx --env-file .env.sandbox up -d   # make sandbox-up
+#   docker compose --env-file .env.prod --profile nginx up -d    # a server and its published front
+#   make dev-deploy        # the dev stack, on the fleet's dev host (profile dev-edge)
 #
 # Variant STACKS are profiles, not files. A service carrying `profiles:` is
 # inert for a normal `up` and starts only when its profile is named:
+#   docker compose --profile nginx up -d                  # the published front (port 9000)
+#   docker compose --profile dev-edge up -d               # the dev host's front (no host port)
 #   docker compose --profile test up -d timescaledb-test  # make test
 #   docker compose --profile standalone-agent up -d       # an agent-only node
 #
@@ -71,12 +72,10 @@ services:
     # hit `could not resize shared memory segment: No space left on device` and
     # poison the surrounding transaction. 1GB is a conservative production floor.
     shm_size: '1gb'
+    # Reached on the stack's network alone, and publishing no host port: psql
+    # runs inside the container (`docker compose exec timescaledb psql -U luxswirl`).
     expose:
       - "5432"
-    # Host binding for direct psql access. Dev binds 0.0.0.0; prod binds
-    # 127.0.0.1 so the port is reachable only from the node itself.
-    ports:
-      - "${DB_BIND:-127.0.0.1}:${DB_PORT:-5432}:5432"
     volumes:
       - luxswirl_db_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -159,7 +158,12 @@ services:
       luxswirl_server:
         condition: service_healthy
 
+  # ── profile: nginx ───────────────────────────────────────────────────────
+  # The published front: TLS on the host's port HTTP_PORT (9000), configured by
+  # nginx/conf.d/luxswirl.conf (from its .example). Start it with the stack:
+  # `docker compose --env-file .env.prod --profile nginx up -d`.
   nginx:
+    profiles: ["nginx"]
     logging: *logging
     image: nginx:1.31-alpine
     container_name: luxswirl_nginx${STACK_SUFFIX:-}
@@ -175,6 +179,41 @@ services:
     depends_on:
       luxswirl_server:
         condition: service_healthy
+    restart: unless-stopped
+    oom_score_adj: -500
+
+  # ── profile: dev-edge ────────────────────────────────────────────────────
+  # The dev stack's front on the fleet's dev host (`make dev-deploy`). The dev
+  # host's edge sends the dev name here over TLS on 443, at this container's
+  # pinned dev-edge address; no host port is published, so the edge is the only
+  # way in. On the stack's own network it answers to `nginx` too, the name the
+  # server trusts for X-Forwarded-For (security.trusted_proxy_hosts).
+  nginx_dev:
+    profiles: ["dev-edge"]
+    logging: *logging
+    image: nginx:1.31-alpine
+    container_name: luxswirl_nginx${STACK_SUFFIX:-}
+    command: ["nginx", "-c", "/etc/luxswirl-nginx/nginx-dev.conf", "-g", "daemon off;"]
+    volumes:
+      # The directory, not the file: git replaces a file it changes, and a bind
+      # mount of the file keeps the old one.
+      - ./deploy:/etc/luxswirl-nginx:ro
+      # Host directory holding fullchain.pem + privkey.pem for the dev name.
+      - ${NGINX_SSL_DIR:?set NGINX_SSL_DIR in .env.${ENV}}:/etc/nginx/ssl:ro
+    networks:
+      luxswirl-network:
+        aliases: [nginx]
+      dev-edge:
+        # LuxSwirl's row in the dev edge's address table.
+        ipv4_address: 172.30.0.39
+    depends_on:
+      luxswirl_server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nginx", "-t", "-q", "-c", "/etc/luxswirl-nginx/nginx-dev.conf"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
     oom_score_adj: -500
 
@@ -331,3 +370,8 @@ volumes:
 networks:
   luxswirl-network:
     driver: bridge
+  dev-edge:
+    # The fleet dev host's edge network (profile dev-edge alone): its edge routes
+    # each dev name to a pinned address on it.
+    name: dev-edge
+    external: true

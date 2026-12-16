@@ -384,3 +384,9 @@ consumers = ["luxswirl-agent", "operator-clients"]
 
 [agents]
 push = "agent"
+
+[dev_host]
+# The app's own nginx takes the dev edge's request: compose.yml's `nginx_dev`
+# (profile dev-edge), pinned on the dev host's dev-edge network.
+front = "nginx"
+service = "nginx_dev"

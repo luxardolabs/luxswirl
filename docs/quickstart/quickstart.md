@@ -60,7 +60,7 @@ Bring up the server first (database + server). The agent is started later, once 
 ```bash
 docker compose up -d timescaledb
 docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-docker compose up -d luxswirl_server
+docker compose --profile nginx up -d luxswirl_server nginx
 ```
 
 The `run` applies the database migrations once, in a one-off container of the server image; run it again after every upgrade, before `up`. The server's own start never migrates.

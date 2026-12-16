@@ -291,7 +291,7 @@ services:
     volumes:
       - luxswirl_db_data:/var/lib/postgresql/data
     expose:
-      - "5432"   # Internal; the host binding comes from DB_BIND in .env.<env>
+      - "5432"   # The stack's network only; psql runs in the container (docker compose exec timescaledb psql -U luxswirl)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U luxswirl"]
       interval: 10s
@@ -383,7 +383,7 @@ Bring up the server first, then add the agent once you have a registration key (
 sudo docker compose --env-file .env.prod up -d timescaledb
 # Apply the database migrations once (again after every upgrade, before `up`)
 sudo docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-sudo docker compose --env-file .env.prod up -d luxswirl_server nginx
+sudo docker compose --env-file .env.prod --profile nginx up -d luxswirl_server nginx
 
 # Verify services are running
 sudo docker compose --env-file .env.prod ps
@@ -1111,7 +1111,7 @@ ______________________________________________________________________
    ```
 1. **Restore configuration**: Copy `.env` and the compose files
 1. **Restore SSL certificates**: Copy `/etc/letsencrypt` directory
-1. **Start services**: `sudo docker compose up -d`
+1. **Start services**: `sudo docker compose --env-file .env.prod --profile nginx up -d`
 1. **Verify**: Check web UI and agent connections
 
 **Recovery Time Objective (RTO)**: 30-60 minutes with good backups

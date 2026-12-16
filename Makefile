@@ -42,6 +42,18 @@ PROD_MIGRATE          := alembic -c /app/alembic.ini upgrade head
 PROD_MIGRATE_SERVICE  := luxswirl_server
 # The tracked files a prod service bind-mounts, sent beside compose.yml by prod-sync.
 PROD_FILES            := nginx/nginx.conf
+# Prod's front is the published nginx, a profile of compose.yml (the dev stack starts its
+# own front instead, below).
+PROD_PROFILES         := nginx
+# The dev stack runs on the fleet's dev host (an ssh alias every coding machine resolves),
+# where its front `nginx_dev` (profile dev-edge) is reached through the dev edge and no
+# service publishes a host port (FLEET-BUILD-DEPLOY-STANDARD, "The dev host").
+DEV_HOST := devhost
+DEV_PROFILES          := dev-edge
+# The dev name's first label: smoke probes https://dev-luxswirl.$(DEV_DOMAIN), with
+# DEV_DOMAIN set in each coding machine's Makefile.local (this public repo names no
+# internal domain).
+SMOKE_DEV_NAME := dev-luxswirl
 
 # Architecture guard (luxarch) — internal tooling on a private registry (not on ghcr,
 # not part of this repo's public surface). Supply the registry host out-of-tree via
@@ -99,7 +111,8 @@ endef
 # Compose invocations. ONE compose.yml; the environment is the --env-file, not
 # an overlay (repo.compose_conventions / FLEET-BUILD-DEPLOY-STANDARD).
 DC      := docker compose -f compose.yml
-DC_DEV  := docker compose -f compose.yml --env-file .env.dev
+# The dev stack runs on the dev host (DEV_HOST), its front in profile dev-edge.
+DC_DEV  := DOCKER_HOST=ssh://$(DEV_HOST) docker compose -f compose.yml --env-file .env.dev $(foreach p,$(DEV_PROFILES),--profile $(p))
 # The test topology is a PROFILE in the one compose.yml, not a second file.
 # .env.test is committed (it holds no secrets) because compose interpolates
 # every service in the file, active profile or not.
@@ -110,7 +123,7 @@ DC_TEST := docker compose -p luxswirl-test-$(shell printf '%s' '$(notdir $(CURDI
 # interpolation: POSTGRES_PASSWORD, LUXSWIRL_AUTH_KEY, secrets) + the sandbox overlay.
 # The sandbox is an ENVIRONMENT, not an overlay: .env.sandbox supplies the
 # container suffix, data dir, volume prefix, ports and image tags.
-DC_SBX  := docker compose -p luxswirl-sbx --env-file .env.sandbox
+DC_SBX  := docker compose -p luxswirl-sbx --env-file .env.sandbox --profile nginx
 
 # ANSI colors for `make help`.
 BLUE := \033[0;34m
@@ -2592,7 +2605,7 @@ smoke: ## Probe the deployed dev stack: build commit, static asset, forged Host 
 dev: dev-up ## Alias for dev-up
 dev-up: ## Start the dev stack (does NOT build or publish — `make dev-deploy` puts a commit on it)
 	$(DC_DEV) up -d
-	@echo "LuxSwirl $(VERSION) [dev] — server on :9000 (via nginx)"
+	@echo "LuxSwirl $(VERSION) [dev] — on the dev host ($(DEV_HOST)), reached at https://$(SMOKE_DEV_NAME).<DEV_DOMAIN>"
 
 dev-down: ## Stop the dev stack
 	$(DC_DEV) down
@@ -2996,7 +3009,7 @@ sandbox-up: ## Publish THIS commit (:sha-…), pin .env.sandbox to it, start the
 	$(DC_SBX) up -d --wait timescaledb
 	$(DC_SBX) run --rm --no-deps -T luxswirl_server $(PROD_MIGRATE)
 	$(DC_SBX) up -d
-	@echo "LuxSwirl $(VERSION) [sandbox] — login at https://localhost:9001 (dev untouched, db on :5433)"
+	@echo "LuxSwirl $(VERSION) [sandbox] — login at https://localhost:9001 (dev untouched)"
 
 sandbox-down: ## Stop the sandbox stack (keeps its DB volume for next time)
 	$(DC_SBX) down
