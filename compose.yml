@@ -112,7 +112,12 @@ services:
     restart: unless-stopped
     oom_score_adj: -500
     networks:
-      - luxswirl-network
+      luxswirl-network: {}
+      luxswirl-front:
+        # The dev front proxies to this fixed address, never to a name: Docker's
+        # DNS answers a container on dev-edge with any name another app's
+        # container there claims.
+        ipv4_address: ${FRONT_SERVER_ADDRESS:-172.28.51.20}
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -186,8 +191,9 @@ services:
   # The dev stack's front on the fleet's dev host (`make dev-deploy`). The dev
   # host's edge sends the dev name here over TLS on 443, at this container's
   # pinned dev-edge address; no host port is published, so the edge is the only
-  # way in. On the stack's own network it answers to `nginx` too, the name the
-  # server trusts for X-Forwarded-For (security.trusted_proxy_hosts).
+  # way in. It reaches the server at its fixed address on luxswirl-front, and
+  # answers there to `nginx`, the name the server trusts for X-Forwarded-For
+  # (security.trusted_proxy_hosts).
   nginx_dev:
     profiles: ["dev-edge"]
     logging: *logging
@@ -201,7 +207,8 @@ services:
       # Host directory holding fullchain.pem + privkey.pem for the dev name.
       - ${NGINX_SSL_DIR:?set NGINX_SSL_DIR in .env.${ENV}}:/etc/nginx/ssl:ro
     networks:
-      luxswirl-network:
+      luxswirl-front:
+        ipv4_address: ${FRONT_NGINX_ADDRESS:-172.28.51.10}
         aliases: [nginx]
       dev-edge:
         # LuxSwirl's row in the dev edge's address table.
@@ -370,6 +377,16 @@ volumes:
 networks:
   luxswirl-network:
     driver: bridge
+  luxswirl-front:
+    # The server and the dev front, at fixed addresses (the server .20, the front
+    # .10; the dev host's front-network table). Other containers take addresses
+    # from the upper half. A host where this range is taken sets FRONT_SUBNET and
+    # the two addresses in its .env.<env>.
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${FRONT_SUBNET:-172.28.51.0/24}
+          ip_range: ${FRONT_IP_RANGE:-172.28.51.128/25}
   dev-edge:
     # The fleet dev host's edge network (profile dev-edge alone): its edge routes
     # each dev name to a pinned address on it.

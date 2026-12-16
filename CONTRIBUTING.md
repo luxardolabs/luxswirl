@@ -44,10 +44,12 @@ The stack runs **baked images** (no source mounts), so a code change reaches it 
 **Option 2: Run a component directly** (without the full stack) — from its dir, with Poetry on the host:
 
 ```bash
-# Start the database only, published on this machine's loopback (compose.yml
-# publishes no database port, so this one-off container does)
-docker compose --env-file .env.dev run -d --rm --name luxswirl_db_local \
-  -p 127.0.0.1:5432:5432 timescaledb
+# A database of its own, on this machine's loopback, with its own volume: never
+# the stack's (a second server on the stack's volume corrupts it, and compose.yml
+# publishes no database port). Its password is the one in DATABASE__URL below.
+docker run -d --name luxswirl_db_local -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_DB=luxswirl -e POSTGRES_USER=luxswirl -e POSTGRES_PASSWORD=<POSTGRES_PASSWORD> \
+  -v luxswirl_db_local:/var/lib/postgresql/data timescale/timescaledb:latest-pg16
 
 # Shared code is imported as app.shared: copy apps/shared over each leg's
 # placeholder package first, as the images do. Restore the placeholders before
@@ -70,7 +72,7 @@ LUXSWIRL_SERVER_URL=http://localhost:9000 \
 
 - Web UI: http://localhost:9000
 - API docs: http://localhost:9000/docs (Swagger UI)
-- Database: `psql -h localhost -U luxswirl -d luxswirl` with the database started as above (its password is POSTGRES_PASSWORD in .env.dev)
+- Database: `psql -h localhost -U luxswirl -d luxswirl` against the database started as above, with the password you gave it
 
 ### Database migrations
 
