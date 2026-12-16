@@ -84,3 +84,48 @@ async def test_replace_mode_updates_an_existing_check(db: AsyncSession) -> None:
 
     (check,) = await CheckCoreService.list_checks_for_agent(db, agent.id)
     assert check.target == "https://new.test"
+
+
+async def test_a_failed_entry_shows_no_part_of_its_target_past_the_origin(
+    db: AsyncSession,
+) -> None:
+    """Anyone who polls the job reads its errors: a viewer is shown a check's
+    target as its origin alone, so an entry's error never carries its path,
+    query or credentials."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    job = await _job(
+        db,
+        {
+            "agent_id": str(agent.id),
+            "mode": "merge",
+            "checks": [
+                {"name": "ok", "check_type": "http", "target": "https://example.test"},
+                {
+                    "name": "metadata",
+                    "check_type": "http",
+                    "target": "http://169.254.169.254/latest/PATHSECRET?token=QSECRET",
+                },
+                {
+                    "name": "db",
+                    "check_type": "postgres",
+                    "target": "postgresql://u:PWSECRET@169.254.169.254:5432/PATHDB",
+                },
+                {
+                    "name": "doh",
+                    "check_type": "dns",
+                    "target": "example.test",
+                    "nameserver": "https://169.254.169.254/dns-query/DOHSECRET",
+                },
+            ],
+        },
+    )
+
+    await handle(db, job)
+
+    await db.refresh(job)
+    shown = " ".join(job.progress["errors"])
+    assert job.progress["failure_count"] == 3, job.progress
+    for secret in ("PATHSECRET", "QSECRET", "PWSECRET", "PATHDB", "DOHSECRET"):
+        assert secret not in shown, shown
