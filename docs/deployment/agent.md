@@ -74,7 +74,7 @@ The agent authenticates with a registration key. Bring up the **server** first, 
 ### 3. Start the Agent
 
 ```bash
-docker compose up -d
+docker compose --profile nginx up -d
 ```
 
 ### 4. Approve the Agent and Set Its Tags
@@ -443,7 +443,7 @@ docker exec luxswirl_agent env | grep SWIRL
 # Restart with fresh credentials
 docker compose down
 docker volume rm luxswirl_agent_data
-docker compose up -d
+docker compose --profile nginx up -d
 ```
 
 ### Agent Not Reporting

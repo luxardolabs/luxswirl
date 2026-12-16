@@ -126,7 +126,7 @@ volumes:
 
 ```bash
 # Start in background
-docker compose up -d
+docker compose --profile nginx up -d
 
 # View logs
 docker compose logs -f
@@ -223,7 +223,7 @@ LOG__MODULE_LEVELS: '{"luxswirl.services.check": "WARNING", "sqlalchemy": "WARNI
 
 ### Complete compose.yml for Production
 
-(Compose v2 — no `version:` key. The upstream repo ships one `compose.yml`; the environment is `.env.prod`. Migrate, then start it: `docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`, then `docker compose --env-file .env.prod up -d`.)
+(Compose v2 — no `version:` key. The upstream repo ships one `compose.yml`; the environment is `.env.prod`. Migrate, then start it: `docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`, then `docker compose --env-file .env.prod --profile nginx up -d`.)
 
 ```yaml
 services:
@@ -732,7 +732,7 @@ services:
 docker compose pull
 
 # Recreate containers
-docker compose up -d
+docker compose --profile nginx up -d
 
 # Verify update
 docker compose logs luxswirl_server | head -20
@@ -759,7 +759,7 @@ docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/ale
 # Pin a specific version tag in your compose file, then:
 docker compose down
 docker pull ghcr.io/luxardolabs/luxswirl-backend:1.0.5
-docker compose up -d
+docker compose --profile nginx up -d
 ```
 
 **Database rollback:**

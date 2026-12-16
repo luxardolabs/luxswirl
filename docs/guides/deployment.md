@@ -76,7 +76,7 @@ Set `SERVER__CORS_ORIGINS` in the environment file for that deployment. A new en
 ```bash
 cp .env.example .env.mycompany
 # set ENV=mycompany, TAG=<version>, ALLOWED_HOSTS and SERVER__CORS_ORIGINS for your domain
-docker compose --env-file .env.mycompany up -d
+docker compose --env-file .env.mycompany --profile nginx up -d
 ```
 
 ### Verifying CORS Configuration
@@ -234,7 +234,7 @@ For a new deployment (not dev.example.com):
 1. **Deploy:**
 
    ```bash
-   docker compose --env-file .env.mycompany up -d
+   docker compose --env-file .env.mycompany --profile nginx up -d
    ```
 
 ## See Also

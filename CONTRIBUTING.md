@@ -29,22 +29,25 @@ make poetry-install
 
 ### Start the dev stack
 
-**Option 1: Full dev stack (recommended)** — everything in docker, baked images:
+**Option 1: Full stack on your machine (recommended)** — everything in docker, the published front on port 9000:
 
 ```bash
-make dev-up      # build :dev images (version baked) + start the full stack
-make dev-logs    # follow logs
-make dev-shell   # bash into the server container
-make dev-down    # stop (DB volume preserved)
+make build                                                 # both images, built locally
+docker compose --env-file .env.dev --profile nginx up -d   # .env.dev from .env.example, naming those images
+docker compose --env-file .env.dev logs -f
+docker compose --env-file .env.dev exec timescaledb psql -U luxswirl -d luxswirl
+docker compose --env-file .env.dev down                    # stop (DB volume preserved)
 ```
 
-Dev runs **baked images** (no source mounts), so a code change reaches the stack through `make dev-deploy` (commit first: it publishes the commit, pins `.env.dev` to it and restarts). `make dev-up` only starts what `.env.dev` pins. Other handy targets: `make dev-restart`, `make dev-agent-shell`, `make status`, `make logs`.
+The stack runs **baked images** (no source mounts), so a code change reaches it through a new build. The maintainers' own dev stack runs on their dev host instead: `make dev-deploy` publishes the commit there and the `make dev-*` targets (`dev-up`, `dev-logs`, `dev-shell`, `dev-down`) reach it over ssh (`DEV_HOST` in the Makefile), so they need that host.
 
 **Option 2: Run a component directly** (without the full stack) — from its dir, with Poetry on the host:
 
 ```bash
-# Start the database only
-docker compose --env-file .env.dev up -d timescaledb
+# Start the database only, published on this machine's loopback (compose.yml
+# publishes no database port, so this one-off container does)
+docker compose --env-file .env.dev run -d --rm --name luxswirl_db_local \
+  -p 127.0.0.1:5432:5432 timescaledb
 
 # Shared code is imported as app.shared: copy apps/shared over each leg's
 # placeholder package first, as the images do. Restore the placeholders before
@@ -54,7 +57,7 @@ cp -r apps/shared/. apps/agent/app/shared/
 
 # Server (from apps/backend)
 cd apps/backend && poetry install
-DATABASE__URL=postgresql+asyncpg://luxswirl:luxswirl@localhost:5432/luxswirl \
+DATABASE__URL=postgresql+asyncpg://luxswirl:<POSTGRES_PASSWORD>@localhost:5432/luxswirl \
   PYTHONPATH=. poetry run uvicorn app.main:app --reload --host 0.0.0.0 --port 9000
 
 # Agent (separate terminal, from apps/agent)
@@ -67,7 +70,7 @@ LUXSWIRL_SERVER_URL=http://localhost:9000 \
 
 - Web UI: http://localhost:9000
 - API docs: http://localhost:9000/docs (Swagger UI)
-- Database: `psql -h localhost -U luxswirl -d luxswirl` (password: `luxswirl`), or `make db-shell`
+- Database: `psql -h localhost -U luxswirl -d luxswirl` with the database started as above (its password is POSTGRES_PASSWORD in .env.dev)
 
 ### Database migrations
 
@@ -95,7 +98,7 @@ Schema is managed by Alembic. Migrations live in `apps/backend/alembic/versions/
 
 ```bash
 cd apps/backend
-PYTHONPATH=. DATABASE__URL=postgresql+asyncpg://luxswirl:luxswirl@localhost:5432/luxswirl poetry run alembic upgrade head
+PYTHONPATH=. DATABASE__URL=postgresql+asyncpg://luxswirl:<POSTGRES_PASSWORD>@localhost:5432/luxswirl poetry run alembic upgrade head
 ```
 
 ### Tests, lint, and the full check

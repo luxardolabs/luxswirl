@@ -134,7 +134,7 @@ LUXSWIRL_SERVER_URL=http://luxswirl_server:9000
 ### Start Services
 
 ```bash
-docker compose up -d
+docker compose --profile nginx up -d
 ```
 
 ### Check Nginx Status
