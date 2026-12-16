@@ -17,7 +17,7 @@ import pytest
 import pytest_asyncio
 from app.agent import http_client
 from app.agent.reporter import Reporter
-from app.agent.result_processor import ResultProcessor
+from app.agent.result_processor import ARTIFACT_MAX_BYTES, ResultProcessor
 
 pytestmark = pytest.mark.unit
 
@@ -79,3 +79,31 @@ async def test_the_upload_carries_the_agent_id_and_its_own_key(
     assert body["agent_id"] == "agent-1"
     assert body["check_id"] == "c1"
     assert "artifacts" not in result
+
+
+async def test_an_artifact_past_the_proxy_limit_is_not_sent(
+    seen: list[httpx.Request], tmp_path: Path
+) -> None:
+    config: dict[str, Any] = {
+        "agent_id": "agent-1",
+        "server_url": "https://server.example",
+        "auth_key": "luxswirl_ak_own",
+        "report_storage_path": str(tmp_path),
+    }
+    processor = ResultProcessor(
+        config=config, reporter=Reporter(config), result_queue=asyncio.Queue()
+    )
+    result = _result()
+    result["artifacts"].append(
+        {
+            "type": "trace",
+            "content_type": "application/zip",
+            "filename": "trace.zip",
+            "data": b"z" * (ARTIFACT_MAX_BYTES + 1),
+            "size_bytes": ARTIFACT_MAX_BYTES + 1,
+        }
+    )
+
+    await processor.upload_artifacts(result)
+
+    assert [json.loads(r.content)["filename"] for r in seen] == ["shot.png"]

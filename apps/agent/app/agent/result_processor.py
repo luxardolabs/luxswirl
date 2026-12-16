@@ -21,6 +21,12 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.result_processor")
 
+# The largest artifact (a synthetic check's screenshot or trace) the agent
+# uploads, in bytes of the artifact itself. Sent base64-encoded in JSON, an
+# artifact this size fits the 10 MiB body limit of the documented nginx proxy
+# (`client_max_body_size 10M`), which refuses a larger upload with 413.
+ARTIFACT_MAX_BYTES = 7 * 1024 * 1024
+
 
 class ResultProcessor:
     """Manages processing of check results and artifact uploads."""
@@ -173,6 +179,18 @@ class ResultProcessor:
 
             # Upload each artifact
             for artifact in artifacts:
+                if len(artifact["data"]) > ARTIFACT_MAX_BYTES:
+                    # The proxy refuses it: encoding and sending it would only
+                    # hold the whole artifact in memory twice more.
+                    self.logger.warning(
+                        "Artifact too large to upload, not sent",
+                        extra={
+                            "artifact_filename": artifact["filename"],
+                            "size_bytes": len(artifact["data"]),
+                            "max_bytes": ARTIFACT_MAX_BYTES,
+                        },
+                    )
+                    continue
                 try:
                     # Base64 encode binary data for JSON transmission
                     data_base64 = base64.b64encode(artifact["data"]).decode("utf-8")
