@@ -202,6 +202,9 @@ services:
       - ${NGINX_SSL_DIR:?set NGINX_SSL_DIR in .env.${ENV}}:/etc/nginx/ssl:ro
     networks:
       luxswirl-network:
+        # The front's one pinned address on the stack's network: the server
+        # trusts forwarded headers from it alone (the name `nginx` resolves here).
+        ipv4_address: 172.28.51.10
         aliases: [nginx]
       dev-edge:
         # LuxSwirl's row in the dev edge's address table.
@@ -370,6 +373,13 @@ volumes:
 networks:
   luxswirl-network:
     driver: bridge
+    # The stack's own front network (infra's front-network table): the front is
+    # pinned at .10, every other container takes an address from the upper half,
+    # and no other stack joins it.
+    ipam:
+      config:
+        - subnet: 172.28.51.0/24
+          ip_range: 172.28.51.128/25
   dev-edge:
     # The fleet dev host's edge network (profile dev-edge alone): its edge routes
     # each dev name to a pinned address on it.
