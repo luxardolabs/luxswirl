@@ -850,6 +850,8 @@ artifacts.append({
 })
 ```
 
+**Keep each artifact under 7 MiB.** An artifact travels base64-encoded in JSON, so one past 7 MiB is past the documented nginx body limit (`client_max_body_size 10M`). The agent logs `Artifact too large to upload, not sent` with its size and skips it; the check's result is still reported. The trace of a long script is the usual cause: the agent traces every run with screenshots and snapshots, so split a long script into shorter checks.
+
 ### Performance Issues
 
 **Optimize:**

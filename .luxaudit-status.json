@@ -6,7 +6,7 @@
   "source": "apps/backend/poetry.lock, apps/agent/poetry.lock, apps/backend/package-lock.json",
   "summary": {
     "PASS": 216,
-    "FAIL": 133,
+    "FAIL": 137,
     "XFAIL": 0
   },
   "vulnerable": [],
@@ -645,6 +645,16 @@
         "fix": "1.5.7+dfsg-1+deb13u1"
       },
       {
+        "package": "login.defs",
+        "installed": "1:4.17.4-2",
+        "vuln_id": "CVE-2026-150246",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1:4.17.5-0+deb13u1"
+      },
+      {
         "package": "openssl",
         "installed": "3.5.7-1~deb13u3",
         "vuln_id": "CVE-2026-107494",
@@ -683,6 +693,16 @@
         "path": "",
         "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
         "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "passwd",
+        "installed": "1:4.17.4-2",
+        "vuln_id": "CVE-2026-150246",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.11.0",
+        "fix": "1:4.17.5-0+deb13u1"
       },
       {
         "package": "dnspython",
@@ -1315,6 +1335,16 @@
         "fix": "1.5.7+dfsg-1+deb13u1"
       },
       {
+        "package": "login.defs",
+        "installed": "1:4.17.4-2",
+        "vuln_id": "CVE-2026-150246",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1:4.17.5-0+deb13u1"
+      },
+      {
         "package": "openssl",
         "installed": "3.5.7-1~deb13u3",
         "vuln_id": "CVE-2026-107494",
@@ -1353,6 +1383,16 @@
         "path": "",
         "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
         "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "passwd",
+        "installed": "1:4.17.4-2",
+        "vuln_id": "CVE-2026-150246",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.11.0",
+        "fix": "1:4.17.5-0+deb13u1"
       }
     ],
     "deferred": []
@@ -1362,6 +1402,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "db065ea55e44032cb90e6104392f156eb50a2d19",
-  "generated_at": "2026-12-15T17:13:00Z"
+  "commit": "be212f8ab660cdd10b7897be49b3437934848c96",
+  "generated_at": "2026-12-16T15:27:00Z"
 }
