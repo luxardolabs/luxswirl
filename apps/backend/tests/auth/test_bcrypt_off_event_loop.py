@@ -159,7 +159,8 @@ async def test_a_password_reset_runs_bcrypt_off_the_event_loop(
     db.add(user)
     await db.flush()
     await _off_loop(
-        bcrypt_calls, AuthCoreService().reset_password(db, user.id, "Br4nd-New!Pass-xyz")
+        bcrypt_calls,
+        AuthCoreService().reset_password(db, user.id, "Br4nd-New!Pass-xyz"),
     )
 
 
@@ -225,9 +226,7 @@ async def test_an_agent_key_check_runs_bcrypt_off_the_event_loop(
         lambda: bcrypt.hashpw(key.encode(), bcrypt.gensalt()).decode()
     )
     sent = key if right else new_agent_key()
-    code = await _off_loop(
-        bcrypt_calls, _agent_key_check(f"Bearer {sent}", key_hash)
-    )
+    code = await _off_loop(bcrypt_calls, _agent_key_check(f"Bearer {sent}", key_hash))
     assert code == (200 if right else 401)
 
 
