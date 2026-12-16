@@ -1767,7 +1767,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "no key read here is client-chosen, but whom the server trusts for forwarded headers could not be read, so whether `request.client` is the real client is undecided: `docker compose run` in `Makefile` reads the compose file `-`, unread, so the Docker gateways its networks declare are unread",
+          "inert_reason": "no key read here is client-chosen, but whom the server trusts for forwarded headers could not be read, so whether `request.client` is the real client is undecided: `docker compose run` in `Makefile` reads the compose file `-`, unread, so the Docker gateways its networks declare are unread; Makefile: a recipe hands `docker compose` the env file `$tmp` through a variable with no default, so the values it sets cannot be read: name the file, or give the variable a default; compose.yml: a network's `subnet: ${FRONT_SUBNET:-}` does not resolve to an address, so the Docker gateway it declares is unread",
           "fix": "",
           "example": ""
         },
@@ -3514,14 +3514,14 @@
       },
       {
         "rule": "repo.dev_host_declared",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.365.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
-        "fix": "Move the dev stack to the dev host: `DEV_HOST := devhost` committed in the Makefile, no host `ports:`, and the stack's front on the `dev-edge` network at the pinned `ipv4_address` infra assigned it: the app's own nginx, or, for an app with none, the app itself. A stack that serves no HTTP (a collector) declares `front = \"none\"` and is proven by its containers' health; its Grafana is an ops UI, never the front. The whole recipe, every shape: --doc FLEET-BUILD-DEPLOY-STANDARD, \"The dev host\", \"Moving a stack to the dev host\".",
+        "fix": "",
         "example": ""
       },
       {
@@ -3742,20 +3742,20 @@
       }
     ],
     "summary": {
-      "PASS": 82,
-      "FAIL": 1,
+      "PASS": 83,
+      "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
       "INERT": 4
     }
   },
   "summary": {
-    "PASS": 272,
-    "FAIL": 1,
+    "PASS": 273,
+    "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 36
   },
-  "commit": "be212f8ab660cdd10b7897be49b3437934848c96",
-  "generated_at": "2026-12-16T15:27:00Z"
+  "commit": "0b60b5555b261670a26e1f1074d1718fabcf6458",
+  "generated_at": "2026-12-16T20:36:50Z"
 }
