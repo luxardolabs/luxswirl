@@ -268,7 +268,7 @@ One 404 carries the header too: `agent-unknown`, when the server has no record o
 
 So deleting an agent whose process still runs does not keep it out: it comes back as a new pending agent at its next heartbeat. To keep an install out for good, **Reject** it (a pending agent) or **Disable** it (an active one: its record stays, the server refuses it, and it runs no checks and never registers again), or stop its container. Deleting an agent last seen within its silence threshold (three of its heartbeat intervals plus a minute, the same rule as the green dot on the agents page) shows that warning first, with **Reject** or **Disable** beside **Delete anyway**. A paused, disabled, rejected or archived agent's confirmation always warns, since its refused heartbeats do not show whether it still runs: leave it disabled (or rejected), or stop its container. The admin API and MCP delete without it.
 
-An agent therefore needs a server from the same release or later: a server from before the header marks nothing, so an agent pointed at one never recovers or replaces a refused key by itself, and never registers again after it is deleted (delete its credentials file and restart it). Upgrade the server first.
+An agent and its server run the same release. Every answer the server sends is the envelope `{"data": ...}`, which an agent from 2026.11.0 or earlier cannot read: it fetches its checks with a 200 and runs none, and it reports no error. An agent from this release cannot read an older server's answers, and an older server marks no refusal, so the agent never recovers a refused key by itself. Upgrade the server and every agent together.
 
 ______________________________________________________________________
 
