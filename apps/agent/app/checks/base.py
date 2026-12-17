@@ -6,6 +6,8 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any
 
+from app.shared.check_error import CheckFailureKind
+
 
 class CheckConfigError(ValueError):
     """The check's configuration cannot be used: a host name no resolver can
@@ -97,6 +99,7 @@ class BaseCheck(ABC):
         success: bool,
         latency_ms: float | None = None,
         error: str | None = None,
+        error_type: CheckFailureKind | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Create a standardized result dictionary.
@@ -105,6 +108,8 @@ class BaseCheck(ABC):
             success: Whether the check was successful
             latency_ms: The latency in milliseconds, if available
             error: An error message, if applicable
+            error_type: What kind of failure it is, sent beside the error so a
+                reader the error's text is kept from is shown the kind
             **kwargs: Additional fields to include in the result
 
         Returns:
@@ -121,6 +126,8 @@ class BaseCheck(ABC):
 
         if error:
             result["error"] = error
+        if error_type is not None and not success:
+            result["error_type"] = error_type.value
 
         # Add any additional fields
         result.update(kwargs)

@@ -691,8 +691,9 @@ class CheckResultCRUD:
             (the bucket's distinct errors), `size_noted` (whether any of its
             results' metrics are the agent's size note), `nameservers` (the
             distinct `"nameserver"` values its failed results' metrics hold, each
-            as the JSON string it is stored as) and `metrics` (its newest
-            result's). Each error is judged by its own result, so the bucket keeps
+            as the JSON string it is stored as), `error_types` (the distinct kinds
+            of its failed results, None among them for one with none) and
+            `metrics` (its newest result's). Each error is judged by its own result, so the bucket keeps
             them apart and carries what judging them reads, never more than one
             copy of a value however many results hold it.
         """
@@ -725,6 +726,8 @@ class CheckResultCRUD:
                 ) FILTER (
                     WHERE error IS NOT NULL AND metrics LIKE '%"nameserver"%'
                 ) as nameservers,
+                ARRAY_AGG(DISTINCT error_type) FILTER (WHERE error IS NOT NULL)
+                    as error_types,
                 (ARRAY_AGG(metrics ORDER BY timestamp DESC))[1] as metrics
             FROM check_results
             WHERE check_id = :check_id

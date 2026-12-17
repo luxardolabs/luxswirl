@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 
 try:
@@ -99,6 +100,7 @@ class DNSCheck(BaseCheck):
         success = False
         latency_ms = None
         error = None
+        error_type: CheckFailureKind | None = None
         records = []
         additional_data = {
             "nameserver": nameserver,
@@ -127,6 +129,7 @@ class DNSCheck(BaseCheck):
                     # resolver's message quotes the nameserver whole, and a
                     # DNS-over-HTTPS one's path can be its access token.
                     error = "Invalid nameserver: not an IP address or an https URL"
+                    error_type = CheckFailureKind.INVALID_CONFIG
                     continue
                 resolver.port = port
 
@@ -168,11 +171,13 @@ class DNSCheck(BaseCheck):
                     error = (
                         f"DNS record does not contain expected value: {expect_value}"
                     )
+                    error_type = CheckFailureKind.CONTENT_MISMATCH
                     continue
 
                 # Validate expected count if specified
                 if expect_count is not None and len(records) != expect_count:
                     error = f"Expected {expect_count} records but got {len(records)}"
+                    error_type = CheckFailureKind.CONTENT_MISMATCH
                     continue
 
                 # If we get here, the check succeeded
@@ -181,18 +186,23 @@ class DNSCheck(BaseCheck):
 
             except dns.resolver.NXDOMAIN:
                 error = f"Domain does not exist: {domain}"
+                error_type = CheckFailureKind.DNS_NXDOMAIN
                 continue
             except dns.resolver.NoAnswer:
                 error = f"No {record_type} records found for {domain}"
+                error_type = CheckFailureKind.DNS_NO_ANSWER
                 continue
             except dns.resolver.NoNameservers:
                 error = "No nameservers available to answer the query"
+                error_type = CheckFailureKind.DNS_NO_NAMESERVERS
                 continue
             except dns.exception.Timeout:
                 error = f"DNS query timed out after {timeout}s"
+                error_type = CheckFailureKind.TIMEOUT_ERROR
                 continue
             except dns.exception.DNSException as e:
                 error = f"DNS error: {str(e)}"
+                error_type = CheckFailureKind.DNS_ERROR
                 continue
             # swallowed-exceptions: the failure is the check's result, sent to the
             # server; its traceback goes to DEBUG so a failure that recurs every
@@ -204,6 +214,7 @@ class DNSCheck(BaseCheck):
                     extra={"check_name": self.name},
                 )
                 error = f"Unexpected error: {str(e)}"
+                error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue
 
         # The server shows a result's error to every signed-in user, and a
@@ -223,6 +234,7 @@ class DNSCheck(BaseCheck):
             success=success,
             latency_ms=latency_ms,
             error=error,
+            error_type=error_type,
             metrics={
                 "dns": {
                     "target_domain": domain,

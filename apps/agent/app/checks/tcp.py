@@ -10,6 +10,7 @@ from typing import Any
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._ssrf_policy import assert_ip_allowed, ip_allowed
 from app.checks.base import BaseCheck
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 
@@ -18,7 +19,12 @@ logger = get_logger("luxswirl.agent.checks.tcp")
 
 class EchoTestError(ValueError):
     """The endpoint's answer to `send_string` failed the check: no reply in
-    time, a broken exchange, or a reply without `expect_string`."""
+    time, a broken exchange, or a reply without `expect_string`, named by
+    `error_type`."""
+
+    def __init__(self, message: str, error_type: CheckFailureKind) -> None:
+        super().__init__(message)
+        self.error_type = error_type
 
 
 class TCPCheck(BaseCheck):
@@ -62,6 +68,7 @@ class TCPCheck(BaseCheck):
         success = False
         latency_ms = None
         error = None
+        error_type: CheckFailureKind | None = None
         response = None
         additional_data: dict[str, Any] = {}
 
@@ -74,6 +81,7 @@ class TCPCheck(BaseCheck):
                 info = await self._get_address_info(host, port)
                 if not info:
                     error = f"Could not resolve host: {host}"
+                    error_type = CheckFailureKind.NAME_UNRESOLVED
                     continue
 
                 address_family, socktype, proto, _, socket_address = info
@@ -121,24 +129,31 @@ class TCPCheck(BaseCheck):
                 # Named as the lookup it is, and not retried: a retry would wait
                 # on the same slow lookup again.
                 error = f"Could not resolve host: {host} ({e})"
+                error_type = CheckFailureKind.NAME_UNRESOLVED
                 break
             except TimeoutError:
                 error = f"Connection timed out after {timeout}s"
+                error_type = CheckFailureKind.TIMEOUT_ERROR
                 continue
             except ConnectionRefusedError:
                 error = "Connection refused"
+                error_type = CheckFailureKind.CONNECTION_REFUSED
                 continue
             except socket.gaierror as e:
                 error = f"Address resolution error: {str(e)}"
+                error_type = CheckFailureKind.NAME_UNRESOLVED
                 continue
             except OSError as e:
                 error = f"Socket error: {str(e)}"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
             except SsrfBlockedError as e:
                 error = f"Target blocked: {e}"
+                error_type = CheckFailureKind.BLOCKED
                 continue
             except EchoTestError as e:
                 error = str(e)
+                error_type = e.error_type
                 continue
             # swallowed-exceptions: the failure is the check's result, sent to the
             # server; its traceback goes to DEBUG so a failure that recurs every
@@ -150,6 +165,7 @@ class TCPCheck(BaseCheck):
                     extra={"check_name": self.name},
                 )
                 error = f"Unexpected error: {str(e)}"
+                error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue
 
         # Create the result
@@ -157,6 +173,7 @@ class TCPCheck(BaseCheck):
             success=success,
             latency_ms=latency_ms,
             error=error,
+            error_type=error_type,
             target_host=host,
             target_port=port,
             **additional_data,
@@ -237,13 +254,20 @@ class TCPCheck(BaseCheck):
 
                 # Check if response matches expected
                 if response and expect_string not in response:
-                    raise EchoTestError("Response does not match expected string")
+                    raise EchoTestError(
+                        "Response does not match expected string",
+                        CheckFailureKind.CONTENT_MISMATCH,
+                    )
 
         except EchoTestError as e:
-            raise EchoTestError(f"Echo test failed: {e}") from None
+            raise EchoTestError(f"Echo test failed: {e}", e.error_type) from None
         except TimeoutError:
-            raise EchoTestError("Timed out waiting for response") from None
+            raise EchoTestError(
+                "Timed out waiting for response", CheckFailureKind.TIMEOUT_ERROR
+            ) from None
         except Exception as e:
-            raise EchoTestError(f"Echo test failed: {str(e)}") from e
+            raise EchoTestError(
+                f"Echo test failed: {str(e)}", CheckFailureKind.CONNECTION_ERROR
+            ) from e
 
         return response, latency

@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared import ssrf
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 
 try:
@@ -96,7 +97,7 @@ class PostgreSQLCheck(BaseCheck):
         query_latency_ms = None
         total_latency_ms = None
         error = None
-        error_type = None
+        error_type: CheckFailureKind | None = None
         additional_data = {
             "host": host,
             "port": port,
@@ -147,23 +148,23 @@ class PostgreSQLCheck(BaseCheck):
 
             except asyncpg.InvalidPasswordError:
                 error = "Authentication failed - invalid username or password"
-                error_type = "authentication_error"
+                error_type = CheckFailureKind.AUTHENTICATION_ERROR
                 continue
             except asyncpg.InvalidCatalogNameError:
                 error = f"Database does not exist: {database!s}"
-                error_type = "connection_error"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
             except asyncpg.CannotConnectNowError:
                 error = "Database is not accepting connections"
-                error_type = "connection_error"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
             except asyncpg.ConnectionDoesNotExistError:
                 error = f"Cannot connect to {where}"
-                error_type = "connection_error"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
             except asyncpg.PostgresSyntaxError as e:
                 error = f"SQL syntax error in query: {str(e)}"
-                error_type = "query_error"
+                error_type = CheckFailureKind.QUERY_ERROR
                 # Record connection time even if query failed
                 if connection_latency_ms:
                     additional_data["connection_latency_ms"] = connection_latency_ms
@@ -171,28 +172,28 @@ class PostgreSQLCheck(BaseCheck):
             except asyncpg.PostgresError as e:
                 # Generic PostgreSQL error
                 error = f"PostgreSQL error: {str(e)}"
-                error_type = "database_error"
+                error_type = CheckFailureKind.DATABASE_ERROR
                 # Record connection time even if query failed
                 if connection_latency_ms:
                     additional_data["connection_latency_ms"] = connection_latency_ms
                 continue
             except asyncpg.exceptions.TooManyConnectionsError:
                 error = "Too many connections to database"
-                error_type = "connection_error"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
             except TimeoutError:
                 error = f"Connection/query timed out after {timeout}s"
-                error_type = "timeout_error"
+                error_type = CheckFailureKind.TIMEOUT_ERROR
                 continue
             except OSError as e:
                 # Refused, unreachable, unresolvable, or a missing SSL file.
                 error = f"Cannot connect to {where}: {e}"
-                error_type = "connection_error"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
             except asyncpg.exceptions.ClientConfigurationError as e:
                 # The connection string's own options (sslmode, target_session_attrs).
                 error = f"Connection settings refused: {e}"
-                error_type = "connection_error"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
             except asyncpg.InterfaceError as e:
                 if conn is None:
@@ -200,12 +201,12 @@ class PostgreSQLCheck(BaseCheck):
                     # support (an unknown authentication code, a SASL
                     # mechanism other than SCRAM).
                     error = f"Login method unavailable: {e}"
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 else:
                     # The client refused the exchange: a query that names a
                     # parameter ($1) the check cannot pass, for one.
                     error = f"PostgreSQL client error: {e}"
-                    error_type = "query_error"
+                    error_type = CheckFailureKind.QUERY_ERROR
                 continue
             except asyncpg.exceptions.InternalClientError as e:
                 login_failure = self._login_failure(e) if conn is None else None
@@ -218,7 +219,7 @@ class PostgreSQLCheck(BaseCheck):
                         extra={"check_name": self.name},
                     )
                     error = f"Unexpected error: {str(e)}"
-                    error_type = "unknown_error"
+                    error_type = CheckFailureKind.UNKNOWN_ERROR
                 else:
                     error, error_type = login_failure
                 continue
@@ -232,7 +233,7 @@ class PostgreSQLCheck(BaseCheck):
                     extra={"check_name": self.name},
                 )
                 error = f"Unexpected error: {str(e)}"
-                error_type = "unknown_error"
+                error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue
             finally:
                 # Always close the connection
@@ -254,6 +255,7 @@ class PostgreSQLCheck(BaseCheck):
             success=success,
             latency_ms=total_latency_ms,  # Total latency for overall metric
             error=error,
+            error_type=error_type,
             metrics={
                 "postgres": {
                     "host": host,
@@ -289,7 +291,7 @@ class PostgreSQLCheck(BaseCheck):
         return ",".join(ssrf.url_hosts(connection_string)) or "unknown", None
 
     @staticmethod
-    def _login_failure(error: Exception) -> tuple[str, str] | None:
+    def _login_failure(error: Exception) -> tuple[str, CheckFailureKind] | None:
         """Name a failure inside asyncpg's login exchange by its cause.
 
         asyncpg reports any error its authentication code raises as an
@@ -308,13 +310,16 @@ class PostgreSQLCheck(BaseCheck):
             return None
         if isinstance(cause, asyncpg.InterfaceError):
             # GSSAPI or SSPI login, with asyncpg[gssauth] not installed.
-            return f"Login method unavailable: {cause}", "connection_error"
+            return (
+                f"Login method unavailable: {cause}",
+                CheckFailureKind.CONNECTION_ERROR,
+            )
         if isinstance(cause, AttributeError):
             # A cleartext password login, and no password in the connection
             # string, PGPASSWORD or the password file: asyncpg has none to send.
             return (
                 "Authentication failed - the server asked for a password "
                 "and the connection string gives none",
-                "authentication_error",
+                CheckFailureKind.AUTHENTICATION_ERROR,
             )
-        return f"Authentication failed: {cause}", "authentication_error"
+        return f"Authentication failed: {cause}", CheckFailureKind.AUTHENTICATION_ERROR

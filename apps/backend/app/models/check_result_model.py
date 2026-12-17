@@ -20,7 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base_model import Base, str_enum
-from app.models.enum_model import CheckErrorType, CheckResultStatus
+from app.models.enum_model import CheckFailureKind, CheckResultStatus
 
 if TYPE_CHECKING:
     from app.models.agent_model import Agent
@@ -110,8 +110,8 @@ class CheckResult(Base):
         comment="Error message if check failed",
     )
 
-    error_type: Mapped[CheckErrorType | None] = mapped_column(
-        str_enum(CheckErrorType, 100),
+    error_type: Mapped[CheckFailureKind | None] = mapped_column(
+        str_enum(CheckFailureKind, 100),
         nullable=True,
         comment="Error category emitted by the agent (timeout_error, connection_error, …)",
     )

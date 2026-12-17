@@ -24,6 +24,8 @@ Convention:
 from enum import Enum, StrEnum
 from typing import Any, Literal
 
+from app.shared.check_error import CheckFailureKind as CheckFailureKind
+
 # ============================================================================
 # Notifications
 # ============================================================================
@@ -90,8 +92,8 @@ class CheckHealthStatus(StrEnum):
 
 
 class CheckErrorType(StrEnum):
-    """Category of error recorded when a check fails — the values the agent
-    actually emits (see apps/agent/app/checks/)."""
+    """The broad category of a failed result, as the admin API's `error_type`
+    names it: each `CheckFailureKind` falls in one (`check_failure.error_category`)."""
 
     TIMEOUT_ERROR = "timeout_error"
     CONNECTION_ERROR = "connection_error"
@@ -155,7 +157,7 @@ class ArtifactContentType(StrEnum):
 
 # What a check result reports as its status: the outcome, or a failure's error
 # type (CheckResult.status).
-CheckResultStatus = Literal["success", "failure"] | CheckErrorType
+CheckResultStatus = Literal["success", "failure"] | CheckFailureKind
 
 
 class CheckArtifactType(StrEnum):

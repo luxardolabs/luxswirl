@@ -17,6 +17,7 @@ from uuid_extensions import uuid7
 
 from app.checks._lookups import LookupTimeoutError
 from app.checks.base import BaseCheck, CheckConfigError
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 
@@ -150,20 +151,22 @@ class CheckExecutor:
                     "Check configuration invalid",
                     extra={"check_name": check.name, "error": str(e)},
                 )
-            result = self._failure(check, f"Invalid configuration: {e}")
+            result = self._failure(
+                check, f"Invalid configuration: {e}", CheckFailureKind.INVALID_CONFIG
+            )
         except TimeoutError:
             self.logger.warning(
                 "Check timed out",
                 extra={"check_name": check.name},
             )
-            result = self._failure(check, "timeout")
+            result = self._failure(check, "timeout", CheckFailureKind.TIMEOUT_ERROR)
         except LookupTimeoutError as e:
             # A slow resolver is the target's failure, like an unreachable host.
             self.logger.warning(
                 "Check target lookup timed out",
                 extra={"check_name": check.name, "reason": str(e)},
             )
-            result = self._failure(check, str(e))
+            result = self._failure(check, str(e), CheckFailureKind.NAME_UNRESOLVED)
         except SsrfBlockedError as e:
             # The policy refusing the target is the check's result, not a fault:
             # the refusal itself is already logged, with the address and range.
@@ -171,19 +174,21 @@ class CheckExecutor:
                 "Check target refused by the SSRF policy",
                 extra={"check_name": check.name, "reason": str(e)},
             )
-            result = self._failure(check, str(e))
+            result = self._failure(check, str(e), CheckFailureKind.BLOCKED)
         except Exception as e:
             self.logger.exception(
                 "Check failed with exception",
                 extra={"check_name": check.name},
             )
-            result = self._failure(check, str(e))
+            result = self._failure(check, str(e), CheckFailureKind.UNKNOWN_ERROR)
         # wait_for returns after a cancelled check's cleanup, so this is
         # how long an attempt really holds the check.
         return result, max(longest, timeout, time.monotonic() - begun)
 
     @staticmethod
-    def _failure(check: BaseCheck, error: str) -> dict[str, Any]:
+    def _failure(
+        check: BaseCheck, error: str, error_type: CheckFailureKind
+    ) -> dict[str, Any]:
         return {
             "check_id": str(check.check_id),
             "display_name": check.name,
@@ -192,6 +197,7 @@ class CheckExecutor:
             "success": False,
             "latency_ms": None,
             "error": error,
+            "error_type": error_type.value,
         }
 
     async def _record(

@@ -243,8 +243,11 @@ class CheckDetailViewService:
             await CheckCoreService.get_nameserver(db, check_id) if masked else None
         )
 
-        def shown_error(error: str | None, metrics: object) -> str | None:
-            """`error` as the reader is shown it; `metrics` are its result's."""
+        def shown_error(
+            error: str | None, metrics: object, error_type: str | None
+        ) -> str | None:
+            """`error` as the reader is shown it; `metrics` and `error_type`
+            are its result's."""
             if not masked:
                 return error
             return masked_error(
@@ -252,6 +255,7 @@ class CheckDetailViewService:
                 metrics,
                 ran_synthetic=check.ran_synthetic,
                 configured=(check.target, nameserver),
+                error_type=error_type,
             )
 
         # Get recent results based on time range (bucketed by core service)
@@ -269,6 +273,7 @@ class CheckDetailViewService:
                     row.metrics,
                     size_noted=row.size_noted,
                     nameservers=row.nameservers,
+                    error_types=row.error_types,
                     masked=masked,
                     ran_synthetic=check.ran_synthetic,
                     configured=(check.target, nameserver),
@@ -514,7 +519,7 @@ class CheckDetailViewService:
                 "timestamp": result.timestamp.isoformat(),  # ISO string for template
                 "success": result.success,
                 "latency_ms": result.latency_ms,
-                "error": shown_error(result.error, result.metrics),
+                "error": shown_error(result.error, result.metrics, result.error_type),
             }
             for result in status_bar_results
         ]

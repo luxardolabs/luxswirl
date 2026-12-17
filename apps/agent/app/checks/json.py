@@ -14,8 +14,10 @@ import jsonata
 
 from app.agent.http_client import check_client
 from app.checks._lookups import LookupTimeoutError
+from app.checks._request_error import request_error_type
 from app.checks._ssrf_http import ssrf_guarded_send
 from app.checks.base import BaseCheck
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 
@@ -96,7 +98,10 @@ class JSONCheck(BaseCheck):
             _ = urlparse(target).port
         except ValueError as e:
             return self.create_result(
-                success=False, latency_ms=None, error=f"Invalid URL: {e}"
+                success=False,
+                latency_ms=None,
+                error=f"Invalid URL: {e}",
+                error_type=CheckFailureKind.INVALID_CONFIG,
             )
 
         http_response: httpx.Response | None = None
@@ -129,7 +134,12 @@ class JSONCheck(BaseCheck):
 
             except LookupTimeoutError as e:
                 # Named, and not retried: a retry would wait on the same lookup.
-                return self.create_result(success=False, latency_ms=None, error=str(e))
+                return self.create_result(
+                    success=False,
+                    latency_ms=None,
+                    error=str(e),
+                    error_type=CheckFailureKind.NAME_UNRESOLVED,
+                )
             except (
                 httpx.RequestError,
                 SsrfBlockedError,
@@ -161,7 +171,10 @@ class JSONCheck(BaseCheck):
                 else "Unknown error"
             )
             return self.create_result(
-                success=False, latency_ms=None, error=error_message
+                success=False,
+                latency_ms=None,
+                error=error_message,
+                error_type=request_error_type(last_error),
             )
 
         # Check status code first
@@ -170,6 +183,7 @@ class JSONCheck(BaseCheck):
                 success=False,
                 latency_ms=latency,
                 error=f"Status code {http_response.status_code} != expected {expected_status}",
+                error_type=CheckFailureKind.HTTP_STATUS,
                 response={
                     "status_code": http_response.status_code,
                     "headers": dict(http_response.headers),
@@ -187,6 +201,7 @@ class JSONCheck(BaseCheck):
                 success=False,
                 latency_ms=latency,
                 error=f"Failed to parse response as JSON: {str(e)}",
+                error_type=CheckFailureKind.INVALID_RESPONSE,
                 response={
                     "status_code": http_response.status_code,
                     "headers": dict(http_response.headers),
@@ -206,6 +221,7 @@ class JSONCheck(BaseCheck):
                 success=False,
                 latency_ms=latency,
                 error=f"JSON path error: {str(e)}",
+                error_type=CheckFailureKind.INVALID_RESPONSE,
                 response={
                     "status_code": http_response.status_code,
                     "json": parsed_json,
@@ -233,6 +249,7 @@ class JSONCheck(BaseCheck):
             success=success,
             latency_ms=latency,
             error=error,
+            error_type=CheckFailureKind.CONTENT_MISMATCH,
             response=response_data,
         )
 

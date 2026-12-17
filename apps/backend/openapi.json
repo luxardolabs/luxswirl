@@ -1889,6 +1889,39 @@
             ],
             "title": "Error"
           },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-extensible-enum": [
+                  "timeout_error",
+                  "connection_error",
+                  "connection_refused",
+                  "name_unresolved",
+                  "tls_error",
+                  "blocked",
+                  "invalid_config",
+                  "http_status",
+                  "slow_response",
+                  "content_mismatch",
+                  "invalid_response",
+                  "host_unreachable",
+                  "dns_nxdomain",
+                  "dns_no_answer",
+                  "dns_no_nameservers",
+                  "dns_error",
+                  "database_error",
+                  "query_error",
+                  "authentication_error",
+                  "unknown_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
+          },
           "error_type": {
             "anyOf": [
               {
@@ -2000,6 +2033,39 @@
               }
             ],
             "title": "Error"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-extensible-enum": [
+                  "timeout_error",
+                  "connection_error",
+                  "connection_refused",
+                  "name_unresolved",
+                  "tls_error",
+                  "blocked",
+                  "invalid_config",
+                  "http_status",
+                  "slow_response",
+                  "content_mismatch",
+                  "invalid_response",
+                  "host_unreachable",
+                  "dns_nxdomain",
+                  "dns_no_answer",
+                  "dns_no_nameservers",
+                  "dns_error",
+                  "database_error",
+                  "query_error",
+                  "authentication_error",
+                  "unknown_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
           },
           "error_type": {
             "anyOf": [
@@ -5529,7 +5595,7 @@
         "type": "string"
       },
       "CheckErrorType": {
-        "description": "Category of error recorded when a check fails — the values the agent\nactually emits (see apps/agent/app/checks/).",
+        "description": "The broad category of a failed result, as the admin API's `error_type`\nnames it: each `CheckFailureKind` falls in one (`check_failure.error_category`).",
         "enum": [
           "timeout_error",
           "connection_error",
@@ -5884,6 +5950,33 @@
         ],
         "title": "CheckExportDocument",
         "type": "object"
+      },
+      "CheckFailureKind": {
+        "description": "Category of a failed check result.",
+        "enum": [
+          "timeout_error",
+          "connection_error",
+          "connection_refused",
+          "name_unresolved",
+          "tls_error",
+          "blocked",
+          "invalid_config",
+          "http_status",
+          "slow_response",
+          "content_mismatch",
+          "invalid_response",
+          "host_unreachable",
+          "dns_nxdomain",
+          "dns_no_answer",
+          "dns_no_nameservers",
+          "dns_error",
+          "database_error",
+          "query_error",
+          "authentication_error",
+          "unknown_error"
+        ],
+        "title": "CheckFailureKind",
+        "type": "string"
       },
       "CheckHealthStatus": {
         "description": "Derived health of a check, used by the status dashboard filter.\n\nNot stored — computed from a check's latest result(s): ``up`` (last result\nsucceeded), ``down`` (last result failed), ``unknown`` (no recent result).\nThis is the closed set the status-page status filter accepts.",

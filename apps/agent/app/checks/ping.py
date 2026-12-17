@@ -9,6 +9,7 @@ from typing import Any
 from app.checks._lookups import LookupTimeoutError
 from app.checks._ssrf_policy import lookup_allowed_addresses
 from app.checks.base import BaseCheck
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.subprocess_safe import get_subprocess_config, run_subprocess_safely
 
@@ -54,6 +55,7 @@ class PingCheck(BaseCheck):
                 success=False,
                 latency_ms=None,
                 error=unresolved,
+                error_type=CheckFailureKind.NAME_UNRESOLVED,
                 target_host=host,
                 packet_loss=100,
                 ping_statistics=None,
@@ -66,6 +68,7 @@ class PingCheck(BaseCheck):
         success = False
         ping_stats = None
         error = None
+        error_type: CheckFailureKind | None = None
 
         # Get subprocess config for safe execution
         subprocess_config = get_subprocess_config(self.config)
@@ -103,9 +106,11 @@ class PingCheck(BaseCheck):
                     error = (
                         f"Ping failed with return code {returncode}: {stderr_output}"
                     )
+                    error_type = CheckFailureKind.HOST_UNREACHABLE
 
             except TimeoutError:
                 error = f"Ping timed out after {timeout}s"
+                error_type = CheckFailureKind.TIMEOUT_ERROR
                 continue
             # swallowed-exceptions: the failure is the check's result, sent to the
             # server; its traceback goes to DEBUG so a failure that recurs every
@@ -117,6 +122,7 @@ class PingCheck(BaseCheck):
                     extra={"check_name": self.name},
                 )
                 error = f"Ping failed: {str(e)}"
+                error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue
 
         # Get packet loss from stats or set to 100% if failed
@@ -127,6 +133,7 @@ class PingCheck(BaseCheck):
             success=success,
             latency_ms=ping_stats.get("avg_ms") if ping_stats else None,
             error=error,
+            error_type=error_type,
             target_host=host,
             packet_loss=packet_loss,
             ping_statistics=ping_stats,

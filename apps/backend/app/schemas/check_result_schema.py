@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import BeforeValidator, Field, field_validator
 
-from app.models.enum_model import CheckErrorType, CheckType
+from app.models.enum_model import CheckFailureKind, CheckType
 from app.schemas.base_schema import BaseSchema, StorableJson, StorableText
 
 # A result's metrics, measured as the JSON text that is stored (`metrics_json`).
@@ -92,7 +92,7 @@ class CheckResultCreate(CheckResultBase):
     check_type: CheckType | Literal["internal"] = Field(..., description="Check type")
     target: StorableText = Field(..., max_length=512, description="Check target")
 
-    error_type: CheckErrorType | None = Field(None, description="Error type/category")
+    error_type: CheckFailureKind | None = Field(None, description="Error type/category")
     http_status_code: int | None = Field(
         None, ge=100, le=599, description="HTTP status code"
     )
@@ -147,6 +147,8 @@ class RecentCheckResult(BaseSchema):
     success: bool
     latency_ms: float | None
     error: str | None
+    # What kind of failure it is: a viewer reads its label in place of `error`.
+    error_type: CheckFailureKind | None
     http_status_code: int | None
     # The metrics as the row stores them (JSON text): a viewer's reading of the
     # error depends on them.

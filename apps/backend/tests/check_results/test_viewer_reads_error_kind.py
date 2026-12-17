@@ -1,0 +1,295 @@
+"""A viewer reads a failed result's kind, never the text the target sent.
+
+The agent reports each failure's kind (`error_type`, `CheckFailureKind`) beside
+its error. Wherever a result has a kind in the vocabulary, a viewer reads the
+kind's label (the server's own text) in place of the masked error: a single
+result through the admin API and the check panel, and a history bucket whose
+failed results all carry one. A result with no kind (an older agent's) is read
+masked as before, and editors read the error whole.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+import pytest_asyncio
+from app.core.check_failure import ERROR_TYPE_SHOWN, error_category, shown_error_type
+from app.core.config import settings
+from app.core.datetime_utils import utc_now
+from app.core.rate_limit import limiter
+from app.core.target_origin import bucket_error, masked_error
+from app.main import app
+from app.models.enum_model import CheckErrorType, CheckFailureKind
+from app.schemas.api_token_schema import ApiTokenCreate
+from app.schemas.check_result_schema import CheckResultCreate
+from app.services.core.api_token_core_service import ApiTokenCoreService
+from app.services.core.auth_core_service import AuthCoreService
+from fixtures.envelope import api_body
+from fixtures.factories import make_agent, make_check, make_check_result, make_user
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+CHECKS = "/api/v1/admin/checks"
+SECRET_PATH = "tenant-7f3a-private-path"
+# A refusal a target sent, quoting a URL whose path no credential pattern names.
+TARGET_TEXT = (
+    f"Status code 403 != expected 200: see https://api.example.net/{SECRET_PATH}"
+)
+
+
+# ── the vocabulary ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_every_kind_has_a_label() -> None:
+    assert set(ERROR_TYPE_SHOWN) == set(CheckFailureKind)
+
+
+@pytest.mark.unit
+def test_every_kind_falls_in_a_category() -> None:
+    assert {error_category(kind) for kind in CheckFailureKind} <= set(CheckErrorType)
+    assert error_category(None) is None
+
+
+@pytest.mark.unit
+def test_the_original_kinds_are_their_own_category() -> None:
+    for category in CheckErrorType:
+        assert error_category(CheckFailureKind(category.value)) is category
+
+
+@pytest.mark.unit
+def test_a_kind_outside_the_vocabulary_has_no_label() -> None:
+    assert shown_error_type("http_status") == "Unexpected HTTP status"
+    assert shown_error_type("made_up") is None
+    assert shown_error_type(None) is None
+
+
+# ── one result ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_a_result_with_a_kind_reads_as_its_label() -> None:
+    shown = masked_error(
+        TARGET_TEXT,
+        None,
+        ran_synthetic=False,
+        configured=(),
+        error_type=CheckFailureKind.HTTP_STATUS,
+    )
+    assert shown == "Unexpected HTTP status"
+
+
+@pytest.mark.unit
+def test_control_a_result_without_a_kind_reads_masked_text() -> None:
+    """The control: no kind keeps the text, which still quotes the path."""
+    shown = masked_error(TARGET_TEXT, None, ran_synthetic=False, configured=())
+    assert SECRET_PATH in shown
+
+
+@pytest.mark.unit
+def test_an_unknown_kind_reads_as_masked_text() -> None:
+    shown = masked_error(
+        "Connection refused", None, ran_synthetic=False, configured=(), error_type="x"
+    )
+    assert shown == "Connection refused"
+
+
+@pytest.mark.unit
+def test_a_synthetic_run_reads_as_its_failure_type_whatever_its_kind() -> None:
+    shown = masked_error(
+        f"Synthetic check failed: TimeoutError: {SECRET_PATH}",
+        None,
+        ran_synthetic=True,
+        configured=(),
+        error_type=CheckFailureKind.TIMEOUT_ERROR,
+    )
+    assert SECRET_PATH not in shown
+    assert shown.startswith("Synthetic check failed")
+
+
+@pytest.mark.unit
+def test_a_size_noted_result_with_a_kind_reads_as_its_label() -> None:
+    note = json.dumps({"metrics_truncated": True})
+    shown = masked_error(
+        TARGET_TEXT,
+        note,
+        ran_synthetic=False,
+        configured=(),
+        error_type=CheckFailureKind.CONNECTION_REFUSED,
+    )
+    assert shown == "Connection refused"
+
+
+# ── a history bucket ───────────────────────────────────────────────────────
+
+
+def _bucket(error_types: list[str | None], *, masked: bool = True) -> str | None:
+    return bucket_error(
+        [TARGET_TEXT, "Connection refused"],
+        None,
+        size_noted=False,
+        nameservers=None,
+        error_types=error_types,
+        masked=masked,
+        ran_synthetic=False,
+        configured=(),
+    )
+
+
+@pytest.mark.unit
+def test_a_bucket_whose_failures_all_have_kinds_reads_as_their_labels() -> None:
+    shown = _bucket(["connection_refused", "http_status"])
+    assert shown == "Connection refused; Unexpected HTTP status"
+
+
+@pytest.mark.unit
+def test_a_bucket_with_one_failure_lacking_a_kind_reads_masked_text() -> None:
+    shown = _bucket(["http_status", None])
+    assert shown is not None
+    assert "Status code 403" in shown
+
+
+@pytest.mark.unit
+def test_an_editor_reads_a_bucket_whole() -> None:
+    assert SECRET_PATH in (_bucket(["http_status"], masked=False) or "")
+
+
+# ── through the stack ──────────────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def client() -> AsyncIterator[AsyncClient]:
+    limiter.reset()
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url=f"https://{settings.allowed_hosts[0]}",
+    ) as c:
+        yield c
+    limiter.reset()
+
+
+async def _token(db: AsyncSession, role: str) -> dict[str, str]:
+    user = make_user(role=role)
+    db.add(user)
+    await db.flush()
+    _, plaintext = await ApiTokenCoreService.create_token(
+        db, user.id, ApiTokenCreate(name=role, scopes=["*"])
+    )
+    return {"Authorization": f"Bearer {plaintext}"}
+
+
+async def _failing_check(db: AsyncSession, *, kinds: list[CheckFailureKind | None]):
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id, check_type="http", target="https://api.example.net/"
+    )
+    db.add(check)
+    await db.flush()
+    minute = utc_now().replace(second=0, microsecond=0) - timedelta(minutes=3)
+    for i, kind in enumerate(kinds):
+        db.add(
+            make_check_result(
+                check_id=check.id,
+                agent_id=agent.id,
+                timestamp=minute + timedelta(seconds=i),
+                success=False,
+                error=f"{TARGET_TEXT} #{i}",
+                error_type=kind,
+            )
+        )
+    await db.flush()
+    return check
+
+
+@pytest.mark.integration
+async def test_viewer_reads_kinds_through_the_admin_api(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    check = await _failing_check(db, kinds=[CheckFailureKind.HTTP_STATUS] * 2)
+    headers = await _token(db, "viewer")
+
+    results = await client.get(f"{CHECKS}/{check.id}/results", headers=headers)
+    history = await client.get(
+        f"{CHECKS}/{check.id}/history", params={"hours": 1}, headers=headers
+    )
+
+    assert results.status_code == 200, results.text
+    assert history.status_code == 200, history.text
+    assert SECRET_PATH not in results.text
+    assert SECRET_PATH not in history.text
+    rows = api_body(results)["items"]
+    assert {row["error"] for row in rows} == {"Unexpected HTTP status"}
+    assert {row["error_kind"] for row in rows} == {"http_status"}
+    assert {row["error_type"] for row in rows} == {"unknown_error"}
+    points = [p for p in api_body(history)["points"] if p["error"]]
+    assert {p["error"] for p in points} == {"Unexpected HTTP status"}
+
+
+@pytest.mark.integration
+async def test_control_an_editor_reads_the_error_whole(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    check = await _failing_check(db, kinds=[CheckFailureKind.HTTP_STATUS])
+    headers = await _token(db, "editor")
+
+    results = await client.get(f"{CHECKS}/{check.id}/results", headers=headers)
+
+    assert SECRET_PATH in results.text
+
+
+@pytest.mark.integration
+async def test_a_bucket_mixing_old_and_new_results_reads_masked_text(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """An older agent's result in the bucket: which error is whose is not known,
+    so the bucket reads as the masked errors, as before kinds existed."""
+    check = await _failing_check(db, kinds=[CheckFailureKind.HTTP_STATUS, None])
+    headers = await _token(db, "viewer")
+
+    history = await client.get(
+        f"{CHECKS}/{check.id}/history", params={"hours": 1}, headers=headers
+    )
+
+    points = [p for p in api_body(history)["points"] if p["error"]]
+    assert points
+    assert all("Status code 403" in p["error"] for p in points)
+
+
+@pytest.mark.integration
+async def test_viewer_reads_kinds_in_the_check_panel(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    check = await _failing_check(db, kinds=[CheckFailureKind.HTTP_STATUS] * 2)
+    user = make_user(role="viewer")
+    db.add(user)
+    await db.flush()
+    _, session = await AuthCoreService().create_session(db, user.id)
+    client.cookies.set(settings.security.session_cookie_name, session)
+
+    panel = await client.get(f"/check/{check.id}")
+
+    assert panel.status_code == 200, panel.text
+    assert "Unexpected HTTP status" in panel.text
+    assert SECRET_PATH not in panel.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", list(CheckFailureKind))
+def test_a_report_takes_every_kind_the_agent_sends(kind: CheckFailureKind) -> None:
+    result = CheckResultCreate(
+        check_id=uuid4(),
+        display_name="api",
+        check_type="http",
+        target="https://api.example.net/",
+        timestamp=utc_now(),
+        success=False,
+        error="refused",
+        error_type=kind.value,
+    )
+    assert result.error_type is kind

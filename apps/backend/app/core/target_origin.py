@@ -30,6 +30,7 @@ import re
 from collections.abc import Sequence
 from typing import overload
 
+from app.core.check_failure import shown_error_type
 from app.core.credential_mask import mask_credentials, mask_mapping
 from app.core.synthetic_result import (
     is_synthetic_error,
@@ -423,6 +424,7 @@ def masked_error(
     *,
     ran_synthetic: bool,
     configured: tuple[str | None, ...],
+    error_type: str | None = None,
 ) -> str: ...
 @overload
 def masked_error(
@@ -431,6 +433,7 @@ def masked_error(
     *,
     ran_synthetic: bool,
     configured: tuple[str | None, ...],
+    error_type: str | None = None,
 ) -> None: ...
 def masked_error(
     error: str | None,
@@ -438,14 +441,18 @@ def masked_error(
     *,
     ran_synthetic: bool,
     configured: tuple[str | None, ...],
+    error_type: str | None = None,
 ) -> str | None:
     """A check result's error as a reader who does not hold the check's credentials
-    reads it. `metrics` are the result's (a mapping, or the JSON text a row stores).
+    reads it. `metrics` are the result's (a mapping, or the JSON text a row stores)
+    and `error_type` the kind the agent reported for it.
 
     A synthetic run's (`is_synthetic_result`) is read as the type of what failed
     alone (`shown_synthetic_error`): it is text about pages the hidden script
-    opened. So is a run whose metrics are the agent's size note (`shown_failure`):
-    nothing left in it says a script did not write its error. Any other's has
+    opened. Any other with a kind in the vocabulary is read as the kind's label
+    (`shown_error_type`), the server's own text. A run with no kind whose metrics
+    are the agent's size note is read as `shown_failure`: nothing left in it says
+    a script did not write its error. Any other's has
     each of `configured` (the check's own target and DNS nameserver) and the
     nameserver its metrics name cut to its origin wherever the error quotes it
     exactly, then every credential masked. A target or a DNS-over-HTTPS
@@ -455,6 +462,8 @@ def masked_error(
     if is_synthetic_result(decoded, error, ran_synthetic=ran_synthetic):
         section = decoded.get(_SYNTHETIC) if isinstance(decoded, dict) else None
         return shown_synthetic_error(error, section)
+    if error and (label := shown_error_type(error_type)):
+        return label
     if isinstance(decoded, dict) and decoded.get(_SIZE_NOTED) is True:
         return shown_failure(error)
     if not error:
@@ -482,6 +491,7 @@ def bucket_error(
     *,
     size_noted: bool,
     nameservers: Sequence[str | None] | None,
+    error_types: Sequence[str | None] | None,
     masked: bool,
     ran_synthetic: bool,
     configured: tuple[str | None, ...],
@@ -492,19 +502,36 @@ def bucket_error(
     (`size_noted`), every error is judged as one that was, since which one it
     was is no longer known. Each of `nameservers` (the `"nameserver"` values the
     metrics of the bucket's failed results hold, as the JSON strings they are
-    stored as) is cut in every error, as a result's own is in its error."""
+    stored as) is cut in every error, as a result's own is in its error.
+    `error_types` are the distinct kinds of its failed results (None for one
+    with no kind): when every one is a kind in the vocabulary and no error is a
+    synthetic run's, the bucket reads as their labels, since which error is
+    whose is no longer known."""
     if not masked:
         shown: list[str | None] = list(errors or ())
     else:
         judged = {_SIZE_NOTED: True} if size_noted else metrics
-        named = tuple(_json_string(each) for each in nameservers or ())
-        shown = [
-            masked_error(
-                error,
-                judged,
-                ran_synthetic=ran_synthetic,
-                configured=(*configured, *named),
+        labels = [shown_error_type(kind) for kind in error_types or ()]
+        if (
+            errors
+            and labels
+            and all(labels)
+            and not any(
+                is_synthetic_result(judged, error, ran_synthetic=ran_synthetic)
+                for error in errors
             )
-            for error in errors or ()
-        ]
+        ):
+            shown = list(labels)
+        else:
+            named = tuple(_json_string(each) for each in nameservers or ())
+            shown = [
+                masked_error(
+                    error,
+                    judged,
+                    ran_synthetic=ran_synthetic,
+                    configured=(*configured, *named),
+                    error_type=None,
+                )
+                for error in errors or ()
+            ]
     return "; ".join(dict.fromkeys(error for error in shown if error)) or None

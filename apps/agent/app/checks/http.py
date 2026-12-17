@@ -18,9 +18,11 @@ from cryptography.utils import CryptographyDeprecationWarning
 
 from app.agent.http_client import check_client
 from app.checks._lookups import LookupTimeoutError, run_blocking
+from app.checks._request_error import request_error_type
 from app.checks._ssrf_http import ssrf_guarded_send
 from app.checks._ssrf_policy import ip_allowed, lookup_allowed_addresses
 from app.checks.base import BaseCheck, CheckConfigError
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 
@@ -90,7 +92,10 @@ class HTTPCheck(BaseCheck):
             _ = urlparse(target).port
         except ValueError as e:
             return self.create_result(
-                success=False, latency_ms=None, error=f"Invalid URL: {e}"
+                success=False,
+                latency_ms=None,
+                error=f"Invalid URL: {e}",
+                error_type=CheckFailureKind.INVALID_CONFIG,
             )
 
         http_response: httpx.Response | None = None
@@ -123,7 +128,12 @@ class HTTPCheck(BaseCheck):
 
             except LookupTimeoutError as e:
                 # Named, and not retried: a retry would wait on the same lookup.
-                return self.create_result(success=False, latency_ms=None, error=str(e))
+                return self.create_result(
+                    success=False,
+                    latency_ms=None,
+                    error=str(e),
+                    error_type=CheckFailureKind.NAME_UNRESOLVED,
+                )
             except (
                 httpx.RequestError,
                 SsrfBlockedError,
@@ -155,7 +165,10 @@ class HTTPCheck(BaseCheck):
                 else "Unknown error"
             )
             return self.create_result(
-                success=False, latency_ms=None, error=error_message
+                success=False,
+                latency_ms=None,
+                error=error_message,
+                error_type=request_error_type(last_error),
             )
 
         # Collect response data
@@ -184,6 +197,7 @@ class HTTPCheck(BaseCheck):
             success=validation_result["success"],
             latency_ms=latency,
             error=validation_result.get("error"),
+            error_type=validation_result.get("error_type"),
             http_status_code=http_response.status_code,
             http_response_time_ms=latency,
             metrics={"response": response_data},
@@ -200,10 +214,12 @@ class HTTPCheck(BaseCheck):
             latency: The response latency in milliseconds
 
         Returns:
-            A dictionary with success status and optional error message
+            A dictionary with success status, and on a failure its error message
+            and the kind of its first failed criterion as `error_type`
         """
         result: dict[str, Any] = {"success": True}
         errors: list[str] = []
+        kinds: list[CheckFailureKind] = []
 
         # Check status code
         expected_status = options.get("status", 200)
@@ -212,16 +228,19 @@ class HTTPCheck(BaseCheck):
                 errors.append(
                     f"Status code {response.status_code} not in expected list: {expected_status}"
                 )
+                kinds.append(CheckFailureKind.HTTP_STATUS)
         else:
             if response.status_code != expected_status:
                 errors.append(
                     f"Status code {response.status_code} != expected {expected_status}"
                 )
+                kinds.append(CheckFailureKind.HTTP_STATUS)
 
         # Check response time if max is specified
         max_time = options.get("max_response_time")
         if max_time and latency > max_time:
             errors.append(f"Response time {latency}ms > maximum {max_time}ms")
+            kinds.append(CheckFailureKind.SLOW_RESPONSE)
 
         # Check for content regex if specified
         content_regex = options.get("content_regex")
@@ -229,23 +248,27 @@ class HTTPCheck(BaseCheck):
             content = response.text
             if not re.search(content_regex, content):
                 errors.append(f"Content does not match regex: {content_regex}")
+                kinds.append(CheckFailureKind.CONTENT_MISMATCH)
 
         # Check for required headers
         header_checks = options.get("header_checks", {})
         for header, expected_value in header_checks.items():
             if header.lower() not in {h.lower() for h in response.headers}:
                 errors.append(f"Required header missing: {header}")
+                kinds.append(CheckFailureKind.CONTENT_MISMATCH)
             else:
                 actual_value = response.headers.get(header)
                 if actual_value != expected_value:
                     errors.append(
                         f"Header {header}: {actual_value} != expected {expected_value}"
                     )
+                    kinds.append(CheckFailureKind.CONTENT_MISMATCH)
 
         # If we have any errors, the check fails
         if errors:
             result["success"] = False
             result["error"] = "; ".join(errors)
+            result["error_type"] = kinds[0]
 
         return result
 

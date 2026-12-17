@@ -108,7 +108,7 @@ Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ `
   "latency_ms": 2345.67,
   "timestamp": "2024-01-15T14:32:01Z",
   "error_message": "Connection timeout after 30 seconds",
-  "error_type": "timeout",
+  "error_type": "timeout_error",
   "detail": null,
   "http_status_code": null,
   "alert_name": "API Down",

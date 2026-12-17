@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 
 try:
@@ -196,7 +197,7 @@ class MySQLCheck(BaseCheck):
         query_latency_ms = None
         total_latency_ms = None
         error = None
-        error_type = None
+        error_type: CheckFailureKind | None = None
         additional_data = {
             "host": host,
             "port": port,
@@ -257,7 +258,7 @@ class MySQLCheck(BaseCheck):
                     "The server offers no TLS and the connection string asks for it "
                     "(ssl=true): the login was not sent"
                 )
-                error_type = "connection_error"
+                error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
 
             except aiomysql.OperationalError as e:
@@ -267,34 +268,34 @@ class MySQLCheck(BaseCheck):
 
                 if tls_failure is not None:
                     error = tls_failure
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 elif error_code == 1045:
                     error = "Authentication failed - invalid username or password"
-                    error_type = "authentication_error"
+                    error_type = CheckFailureKind.AUTHENTICATION_ERROR
                 elif error_code == 1049:
                     error = f"Database does not exist: {database}"
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 elif error_code == 2003:
                     error = f"Cannot connect to {host}:{port} - connection refused"
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 elif error_code == 2005:
                     error = f"Unknown MySQL server host: {host}"
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 elif error_code == 2006:
                     error = "MySQL server has gone away"
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 elif error_code == 2013:
                     error = "Lost connection to MySQL server during query"
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 else:
                     error = f"MySQL operational error: {str(e)}"
-                    error_type = "connection_error"
+                    error_type = CheckFailureKind.CONNECTION_ERROR
                 continue
 
             except aiomysql.ProgrammingError as e:
                 # SQL syntax or programming errors
                 error = f"SQL syntax error in query: {str(e)}"
-                error_type = "query_error"
+                error_type = CheckFailureKind.QUERY_ERROR
                 # Record connection time even if query failed
                 if connection_latency_ms:
                     additional_data["connection_latency_ms"] = connection_latency_ms
@@ -303,7 +304,7 @@ class MySQLCheck(BaseCheck):
             except aiomysql.IntegrityError as e:
                 # Integrity constraint violations
                 error = f"Database integrity error: {str(e)}"
-                error_type = "query_error"
+                error_type = CheckFailureKind.QUERY_ERROR
                 # Record connection time even if query failed
                 if connection_latency_ms:
                     additional_data["connection_latency_ms"] = connection_latency_ms
@@ -312,7 +313,7 @@ class MySQLCheck(BaseCheck):
             except aiomysql.DatabaseError as e:
                 # Generic database errors
                 error = f"MySQL database error: {str(e)}"
-                error_type = "database_error"
+                error_type = CheckFailureKind.DATABASE_ERROR
                 # Record connection time even if query failed
                 if connection_latency_ms:
                     additional_data["connection_latency_ms"] = connection_latency_ms
@@ -320,13 +321,13 @@ class MySQLCheck(BaseCheck):
 
             except TimeoutError:
                 error = f"Connection/query timed out after {timeout}s"
-                error_type = "timeout_error"
+                error_type = CheckFailureKind.TIMEOUT_ERROR
                 continue
 
             except UnicodeEncodeError:
                 # Not quoted: the error names a character of the password.
                 error = "The user name or password has a character MySQL's login cannot encode"
-                error_type = "authentication_error"
+                error_type = CheckFailureKind.AUTHENTICATION_ERROR
                 continue
 
             # swallowed-exceptions: the failure is the check's result, sent to the
@@ -339,7 +340,7 @@ class MySQLCheck(BaseCheck):
                     extra={"check_name": self.name},
                 )
                 error = f"Unexpected error: {str(e)}"
-                error_type = "unknown_error"
+                error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue
 
             finally:
@@ -362,6 +363,7 @@ class MySQLCheck(BaseCheck):
             success=success,
             latency_ms=total_latency_ms,  # Total latency for overall metric
             error=error,
+            error_type=error_type,
             metrics={
                 "mysql": {
                     "host": host,
