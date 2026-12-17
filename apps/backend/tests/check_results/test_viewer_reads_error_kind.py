@@ -17,19 +17,19 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from app.core.check_failure import ERROR_TYPE_SHOWN, error_category, shown_error_type
+from app.core.check_failure import ERROR_TYPE_SHOWN, shown_error_type
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import limiter
 from app.core.target_origin import bucket_error, masked_error
 from app.main import app
-from app.models.enum_model import CheckErrorType, CheckFailureKind
-from app.schemas.api_token_schema import ApiTokenCreate
 from app.models.check_result_model import CheckResult
+from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
-from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.check_result_core_service import CheckResultCoreService
+from app.shared.check_error import CheckErrorType, CheckFailureKind, error_category
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
@@ -283,10 +283,8 @@ async def test_viewer_reads_kinds_in_the_check_panel(
     assert SECRET_PATH not in panel.text
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("kind", list(CheckFailureKind))
-def test_a_report_takes_every_kind_the_agent_sends(kind: CheckFailureKind) -> None:
-    result = CheckResultCreate(
+def _report(**fields: object) -> CheckResultCreate:
+    return CheckResultCreate(
         check_id=uuid4(),
         display_name="api",
         check_type="http",
@@ -294,9 +292,41 @@ def test_a_report_takes_every_kind_the_agent_sends(kind: CheckFailureKind) -> No
         timestamp=utc_now(),
         success=False,
         error="refused",
-        error_type=kind.value,
+        **fields,
     )
-    assert result.error_type is kind
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", list(CheckFailureKind))
+def test_a_report_takes_every_kind_the_agent_sends(kind: CheckFailureKind) -> None:
+    result = _report(error_type=error_category(kind), error_kind=kind.value)
+    assert result.error_kind == kind.value
+    assert result.error_type is error_category(kind)
+
+
+@pytest.mark.unit
+def test_a_kind_this_server_does_not_know_is_kept_as_no_kind() -> None:
+    """A later agent's kind: the result is stored, with its category, and no kind."""
+    result = _report(error_type="connection_error", error_kind="a_later_kind")
+    assert result.error_kind is None
+    assert result.error_type is CheckErrorType.CONNECTION_ERROR
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", list(CheckFailureKind))
+def test_an_agents_category_is_one_every_release_takes(kind: CheckFailureKind) -> None:
+    """The category the agent sends is one of the six an older server's report
+    schema takes, so that server stores the result whole (it ignores the kind)."""
+    category = error_category(kind)
+    assert category is not None
+    assert category.value in {
+        "timeout_error",
+        "connection_error",
+        "database_error",
+        "query_error",
+        "authentication_error",
+        "unknown_error",
+    }
 
 
 @pytest.mark.integration
@@ -319,7 +349,8 @@ async def test_a_report_stores_the_category_and_the_kind(db: AsyncSession) -> No
                 timestamp=utc_now(),
                 success=False,
                 error="refused",
-                error_type="connection_refused",
+                error_type="connection_error",
+                error_kind="connection_refused",
             )
         ],
     )

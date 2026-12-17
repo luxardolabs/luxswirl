@@ -17,7 +17,7 @@ from uuid_extensions import uuid7
 
 from app.checks._lookups import LookupTimeoutError
 from app.checks.base import BaseCheck, CheckConfigError
-from app.shared.check_error import CheckFailureKind
+from app.shared.check_error import CheckFailureKind, result_error_fields
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 
@@ -197,7 +197,7 @@ class CheckExecutor:
             "success": False,
             "latency_ms": None,
             "error": error,
-            "error_type": error_type.value,
+            **result_error_fields(error_type),
         }
 
     async def _record(

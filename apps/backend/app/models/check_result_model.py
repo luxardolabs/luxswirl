@@ -21,7 +21,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base_model import Base, str_enum
-from app.models.enum_model import CheckErrorType, CheckResultStatus
+from app.models.enum_model import CheckResultStatus
+from app.shared.check_error import CheckErrorType
 
 if TYPE_CHECKING:
     from app.models.agent_model import Agent

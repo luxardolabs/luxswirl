@@ -5595,7 +5595,7 @@
         "type": "string"
       },
       "CheckErrorType": {
-        "description": "The broad category of a failed result, as the admin API's `error_type`\nnames it: each `CheckFailureKind` falls in one (`check_failure.error_category`).",
+        "description": "The broad category of a failed check result, the six values every release\ntakes: each `CheckFailureKind` falls in one (`error_category`).",
         "enum": [
           "timeout_error",
           "connection_error",

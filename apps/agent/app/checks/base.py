@@ -6,7 +6,7 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any
 
-from app.shared.check_error import CheckFailureKind
+from app.shared.check_error import CheckFailureKind, result_error_fields
 
 
 class CheckConfigError(ValueError):
@@ -128,8 +128,8 @@ class BaseCheck(ABC):
         # succeeded would reach readers with no kind to show them instead.
         if error and not success:
             result["error"] = error
-        if error_type is not None and not success:
-            result["error_type"] = error_type.value
+        if not success:
+            result.update(result_error_fields(error_type))
 
         # Add any additional fields
         result.update(kwargs)

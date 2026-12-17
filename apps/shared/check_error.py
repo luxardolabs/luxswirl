@@ -1,6 +1,11 @@
-"""What kind of failure a check result is: the closed vocabulary the agent
-reports as a result's `error_type` and the server stores beside its free-text
-`error`.
+"""What kind of failure a check result is: the vocabulary the agent reports as
+a result's `error_kind`, with its broad category as `error_type`, beside the
+free-text `error`.
+
+The categories (`CheckErrorType`) are the six every release takes, so a report
+from this agent is stored whole by an older server, which ignores
+`error_kind`. The kinds (`CheckFailureKind`) grow from release to release: a
+server reads one it does not know as no kind.
 
 The error text quotes what the target, its resolver or its database said, so a
 reader who does not hold the check's credentials is shown the kind instead
@@ -34,3 +39,52 @@ class CheckFailureKind(StrEnum):
     QUERY_ERROR = "query_error"
     AUTHENTICATION_ERROR = "authentication_error"
     UNKNOWN_ERROR = "unknown_error"
+
+
+class CheckErrorType(StrEnum):
+    """The broad category of a failed check result, the six values every release
+    takes: each `CheckFailureKind` falls in one (`error_category`)."""
+
+    TIMEOUT_ERROR = "timeout_error"
+    CONNECTION_ERROR = "connection_error"
+    DATABASE_ERROR = "database_error"
+    QUERY_ERROR = "query_error"
+    AUTHENTICATION_ERROR = "authentication_error"
+    UNKNOWN_ERROR = "unknown_error"
+
+
+_CATEGORY: dict[CheckFailureKind, CheckErrorType] = {
+    CheckFailureKind.TIMEOUT_ERROR: CheckErrorType.TIMEOUT_ERROR,
+    CheckFailureKind.SLOW_RESPONSE: CheckErrorType.TIMEOUT_ERROR,
+    CheckFailureKind.CONNECTION_ERROR: CheckErrorType.CONNECTION_ERROR,
+    CheckFailureKind.CONNECTION_REFUSED: CheckErrorType.CONNECTION_ERROR,
+    CheckFailureKind.NAME_UNRESOLVED: CheckErrorType.CONNECTION_ERROR,
+    CheckFailureKind.TLS_ERROR: CheckErrorType.CONNECTION_ERROR,
+    CheckFailureKind.BLOCKED: CheckErrorType.CONNECTION_ERROR,
+    CheckFailureKind.HOST_UNREACHABLE: CheckErrorType.CONNECTION_ERROR,
+    CheckFailureKind.DNS_NO_NAMESERVERS: CheckErrorType.CONNECTION_ERROR,
+    CheckFailureKind.DATABASE_ERROR: CheckErrorType.DATABASE_ERROR,
+    CheckFailureKind.QUERY_ERROR: CheckErrorType.QUERY_ERROR,
+    CheckFailureKind.DNS_NXDOMAIN: CheckErrorType.QUERY_ERROR,
+    CheckFailureKind.DNS_NO_ANSWER: CheckErrorType.QUERY_ERROR,
+    CheckFailureKind.DNS_ERROR: CheckErrorType.QUERY_ERROR,
+    CheckFailureKind.AUTHENTICATION_ERROR: CheckErrorType.AUTHENTICATION_ERROR,
+    CheckFailureKind.HTTP_STATUS: CheckErrorType.UNKNOWN_ERROR,
+    CheckFailureKind.CONTENT_MISMATCH: CheckErrorType.UNKNOWN_ERROR,
+    CheckFailureKind.INVALID_RESPONSE: CheckErrorType.UNKNOWN_ERROR,
+    CheckFailureKind.INVALID_CONFIG: CheckErrorType.UNKNOWN_ERROR,
+    CheckFailureKind.UNKNOWN_ERROR: CheckErrorType.UNKNOWN_ERROR,
+}
+
+
+def error_category(kind: CheckFailureKind | None) -> CheckErrorType | None:
+    """The category `kind` falls in; None for none."""
+    return None if kind is None else _CATEGORY[kind]
+
+
+def result_error_fields(kind: CheckFailureKind | None) -> dict[str, str]:
+    """A failed result's `error_type` (its category) and `error_kind`, as the
+    agent sends them; nothing for no kind."""
+    if kind is None:
+        return {}
+    return {"error_type": _CATEGORY[kind].value, "error_kind": kind.value}

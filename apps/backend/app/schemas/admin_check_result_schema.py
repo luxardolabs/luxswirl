@@ -12,9 +12,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, WithJsonSchema
 
-from app.models.enum_model import CheckErrorType, CheckFailureKind
 from app.schemas.check_artifact_schema import CheckArtifactResponse
 from app.schemas.paginated_response_schema import PaginatedResponse
+from app.shared.check_error import CheckErrorType, CheckFailureKind
 
 # The kind a failed result carries. The vocabulary grows as the agent learns to
 # name more failures, so a client reads one it does not know as a failure of no

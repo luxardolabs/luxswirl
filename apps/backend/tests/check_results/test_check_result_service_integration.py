@@ -13,12 +13,12 @@ import pytest
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import CheckFailureKind
 from app.schemas.check_result_schema import (
     AgentReportRequest,
     CheckResultCreate,
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.shared.check_error import CheckErrorType
 from fixtures.factories import make_agent, make_check
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -93,7 +93,7 @@ class TestReportWireSet:
             _result_payload(check_id=uuid4(), success=False, error_type="made_up_error")
 
     def test_every_error_type_the_agent_emits_is_accepted(self):
-        for error_type in CheckFailureKind:
+        for error_type in CheckErrorType:
             assert (
                 _result_payload(
                     check_id=uuid4(), success=False, error_type=error_type.value
@@ -107,7 +107,7 @@ class TestReportWireSet:
     [
         (True, None, "success"),
         (False, None, "failure"),
-        (False, CheckFailureKind.TIMEOUT_ERROR, CheckFailureKind.TIMEOUT_ERROR),
+        (False, CheckErrorType.TIMEOUT_ERROR, CheckErrorType.TIMEOUT_ERROR),
     ],
 )
 def test_a_result_reports_its_outcome_or_error_type(success, error_type, status):

@@ -12,10 +12,10 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import limiter
 from app.main import app
-from app.models.enum_model import CheckFailureKind
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
+from app.shared.check_error import CheckFailureKind
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient

@@ -24,7 +24,7 @@ Convention:
 from enum import Enum, StrEnum
 from typing import Any, Literal
 
-from app.shared.check_error import CheckFailureKind as CheckFailureKind
+from app.shared.check_error import CheckErrorType
 
 # ============================================================================
 # Notifications
@@ -89,18 +89,6 @@ class CheckHealthStatus(StrEnum):
     UP = "up"
     DOWN = "down"
     UNKNOWN = "unknown"
-
-
-class CheckErrorType(StrEnum):
-    """The broad category of a failed result, as the admin API's `error_type`
-    names it: each `CheckFailureKind` falls in one (`check_failure.error_category`)."""
-
-    TIMEOUT_ERROR = "timeout_error"
-    CONNECTION_ERROR = "connection_error"
-    DATABASE_ERROR = "database_error"
-    QUERY_ERROR = "query_error"
-    AUTHENTICATION_ERROR = "authentication_error"
-    UNKNOWN_ERROR = "unknown_error"
 
 
 class HttpMethod(StrEnum):

@@ -1,4 +1,5 @@
-"""Every failed check result carries its kind (`error_type`).
+"""Every failed check result carries its kind (`error_kind`) and its category
+(`error_type`).
 
 The server shows a reader who does not hold the check's credentials the kind
 in place of the error's text, which quotes what the target said. The kind is
@@ -100,7 +101,8 @@ async def test_a_wrong_status_is_an_http_status_failure(monkeypatch) -> None:
     result = await HTTPCheck(_cfg("http", URL)).run()
 
     assert result["success"] is False
-    assert result["error_type"] == "http_status"
+    assert result["error_kind"] == "http_status"
+    assert result["error_type"] == "unknown_error"
     assert result["http_status_code"] == 403
 
 
@@ -111,6 +113,7 @@ async def test_control_a_right_status_carries_no_kind(monkeypatch) -> None:
 
     assert result["success"] is True
     assert "error_type" not in result
+    assert "error_kind" not in result
 
 
 async def test_content_that_does_not_match_is_a_mismatch(monkeypatch) -> None:
@@ -118,7 +121,7 @@ async def test_content_that_does_not_match_is_a_mismatch(monkeypatch) -> None:
 
     result = await HTTPCheck(_cfg("http", URL, content_regex="^up$")).run()
 
-    assert result["error_type"] == "content_mismatch"
+    assert result["error_kind"] == "content_mismatch"
 
 
 async def test_a_refused_request_is_connection_refused(monkeypatch) -> None:
@@ -127,7 +130,7 @@ async def test_a_refused_request_is_connection_refused(monkeypatch) -> None:
 
     result = await HTTPCheck(_cfg("http", URL)).run()
 
-    assert result["error_type"] == "connection_refused"
+    assert result["error_kind"] == "connection_refused"
 
 
 async def test_a_refused_tcp_connect_is_connection_refused(monkeypatch) -> None:
@@ -145,7 +148,7 @@ async def test_a_refused_tcp_connect_is_connection_refused(monkeypatch) -> None:
 
     result = await TCPCheck(_cfg("tcp", "db.example.net", port=443)).run()
 
-    assert result["error_type"] == "connection_refused"
+    assert result["error_kind"] == "connection_refused"
 
 
 async def _allowed(target: str) -> None:
@@ -170,7 +173,7 @@ async def test_a_dns_failure_is_named_by_its_type(monkeypatch, raised, kind) -> 
         _cfg("dns", "example.test", nameserver="192.0.2.53", record_type="A")
     ).run()
 
-    assert result["error_type"] == kind
+    assert result["error_kind"] == kind
 
 
 async def test_a_ping_with_no_reply_is_host_unreachable(monkeypatch) -> None:
@@ -185,7 +188,7 @@ async def test_a_ping_with_no_reply_is_host_unreachable(monkeypatch) -> None:
 
     result = await PingCheck(_cfg("ping", "host.example.net")).run()
 
-    assert result["error_type"] == "host_unreachable"
+    assert result["error_kind"] == "host_unreachable"
 
 
 def test_a_failure_the_executor_writes_carries_its_kind() -> None:
@@ -193,7 +196,7 @@ def test_a_failure_the_executor_writes_carries_its_kind() -> None:
 
     result = CheckExecutor._failure(check, "timeout", CheckFailureKind.TIMEOUT_ERROR)
 
-    assert result["error_type"] == "timeout_error"
+    assert result["error_kind"] == "timeout_error"
 
 
 def test_a_success_never_carries_a_kind() -> None:
@@ -204,3 +207,4 @@ def test_a_success_never_carries_a_kind() -> None:
     )
 
     assert "error_type" not in result
+    assert "error_kind" not in result

@@ -16,8 +16,8 @@ import httpx
 import pytest
 from app.checks import json as json_mod
 from app.checks import postgres as pg_mod
-from app.checks.json import JSONCheck
 from app.checks import tcp as tcp_mod
+from app.checks.json import JSONCheck
 from app.checks.postgres import PostgreSQLCheck
 from app.checks.tcp import TCPCheck
 
@@ -75,7 +75,7 @@ async def test_postgres_retry_success_carries_no_target_text(monkeypatch) -> Non
 
     assert result["success"] is True
     # A result carrying target text must carry a kind, or carry no text.
-    assert "error_type" in result or TARGET_TEXT not in (result.get("error") or "")
+    assert "error_kind" in result or TARGET_TEXT not in (result.get("error") or "")
 
 
 async def test_control_postgres_first_try_success_has_no_error(monkeypatch) -> None:
@@ -117,7 +117,7 @@ async def test_json_unknown_comparison_is_a_config_failure(monkeypatch) -> None:
     ).run()
 
     assert result["success"] is False
-    assert result["error_type"] == "invalid_config"
+    assert result["error_kind"] == "invalid_config"
 
 
 async def test_control_json_value_mismatch_is_content(monkeypatch) -> None:
@@ -127,7 +127,7 @@ async def test_control_json_value_mismatch_is_content(monkeypatch) -> None:
         _cfg("json", "http://api.example.net/x", json_path="a", expected_value=1)
     ).run()
 
-    assert result["error_type"] == "content_mismatch"
+    assert result["error_kind"] == "content_mismatch"
 
 
 async def test_tcp_retry_success_carries_no_error_without_kind(monkeypatch) -> None:
@@ -155,9 +155,7 @@ async def test_tcp_retry_success_carries_no_error_without_kind(monkeypatch) -> N
     monkeypatch.setattr(tcp_mod, "assert_ip_allowed", lambda address: None)
     monkeypatch.setattr(tcp_mod.asyncio, "open_connection", open_connection)
 
-    result = await TCPCheck(
-        _cfg("tcp", "db.example.net", port=443, retries=2)
-    ).run()
+    result = await TCPCheck(_cfg("tcp", "db.example.net", port=443, retries=2)).run()
 
     assert result["success"] is True
-    assert "error_type" in result or "error" not in result
+    assert "error_kind" in result or "error" not in result

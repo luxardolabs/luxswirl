@@ -20,7 +20,6 @@ from app.core.clock_lead import (
     clock_state,
     next_clock_state,
 )
-from app.core.check_failure import error_category
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException
 from app.core.ssl_expiry import ssl_expiry_fields
@@ -383,12 +382,8 @@ class CheckResultCoreService:
                         "latency_ms": check_data.latency_ms,
                         "error": check_data.error,
                         # The category every release reads, and the kind beside it.
-                        "error_type": error_category(check_data.error_type),
-                        "error_kind": (
-                            None
-                            if check_data.error_type is None
-                            else check_data.error_type.value
-                        ),
+                        "error_type": check_data.error_type,
+                        "error_kind": check_data.error_kind,
                         "http_status_code": (
                             check_data.http_status_code
                             if hasattr(check_data, "http_status_code")

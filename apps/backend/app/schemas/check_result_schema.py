@@ -10,8 +10,9 @@ from uuid import UUID
 
 from pydantic import BeforeValidator, Field, field_validator
 
-from app.models.enum_model import CheckFailureKind, CheckType
+from app.models.enum_model import CheckType
 from app.schemas.base_schema import BaseSchema, StorableJson, StorableText
+from app.shared.check_error import CheckErrorType, CheckFailureKind
 
 # A result's metrics, measured as the JSON text that is stored (`metrics_json`).
 # The agent fits what it sends to this (`apps/agent/app/agent/result_limits.py`).
@@ -57,6 +58,14 @@ def metrics_size(metrics: dict[str, Any]) -> int:
     return len(metrics_json(metrics))
 
 
+def _known_kind(value: object) -> str | None:
+    """`value` as a stored kind: a `CheckFailureKind` value, or None for anything
+    else (a kind a later agent adds, a value that is not one)."""
+    if isinstance(value, str) and value in CheckFailureKind:
+        return value
+    return None
+
+
 class CheckResultBase(BaseSchema):
     """Base schema for CheckResult with common fields."""
 
@@ -92,7 +101,12 @@ class CheckResultCreate(CheckResultBase):
     check_type: CheckType | Literal["internal"] = Field(..., description="Check type")
     target: StorableText = Field(..., max_length=512, description="Check target")
 
-    error_type: CheckFailureKind | None = Field(None, description="Error type/category")
+    error_type: CheckErrorType | None = Field(None, description="Error type/category")
+    # Read leniently: a kind this server does not know (a later agent's) is kept
+    # as no kind, never a refused result.
+    error_kind: Annotated[str | None, BeforeValidator(_known_kind)] = Field(
+        None, description="The failure's kind (CheckFailureKind); the set grows"
+    )
     http_status_code: int | None = Field(
         None, ge=100, le=599, description="HTTP status code"
     )

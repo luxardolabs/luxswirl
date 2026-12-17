@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
-from app.shared.check_error import CheckFailureKind
+from app.shared.check_error import CheckFailureKind, error_category
 from app.shared.logger import get_logger
 
 try:
@@ -374,7 +374,8 @@ class MySQLCheck(BaseCheck):
                     "query_latency_ms": query_latency_ms,
                     "row_count": additional_data.get("row_count"),
                     "columns": additional_data.get("columns"),
-                    "error_type": error_type,
+                    # The category, as every release reads it; none on a success.
+                    "error_type": (None if success else error_category(error_type)),
                 }
             },
         )
