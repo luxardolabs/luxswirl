@@ -38,7 +38,7 @@ Triggers when response time crosses a millisecond threshold.
 
 - **Operator** (default `>`): `>`, `>=`, `<`, `<=`, `==`.
 - **Threshold (ms)**: minimum 1 (1000 = 1 second).
-- **Behavior:** evaluates every result and fires while a latency meets the comparison (subject to de-duplication); a recovery notification fires when the latency is back on the acceptable side, even though the check itself succeeded throughout. A result with no latency (a timeout) neither starts nor ends a breach.
+- **Behavior:** evaluates every result and fires while a latency meets the comparison (subject to de-duplication); a recovery notification fires when the latency is back on the acceptable side, even though the check itself succeeded throughout. A result with no latency (a timeout) neither starts nor ends a breach. Editing the threshold during a breach keeps it: the next result is judged against the new value, and if it is now on the acceptable side, the recovery is sent.
 
 ```
 Alert: "API Slow Response"        Operator: >   Threshold: 1000ms
@@ -232,7 +232,7 @@ Alert "API Down" assigned to api-prod-01, api-prod-02, api-staging
 
 ### Dependency suppression
 
-If a check declares a **Depends On** parent, then while the parent's latest result is failing, the child's alerts are written to the log as `suppressed` ("Suppressed: parent check '\<name>' is down") instead of delivered — one root-cause alert replaces a storm of downstream ones. Configure it on the check (see [Checks → Depends On](checks.md)); alerts resume automatically when the parent recovers.
+If a check declares a **Depends On** parent, then while the parent's latest result is failing, the child's alerts are written to the log as `suppressed` ("Suppressed: parent check '\<name>' is down") instead of delivered — one root-cause alert replaces a storm of downstream ones. Configure it on the check (see [Checks → Depends On](checks.md)); alerts resume automatically when the parent recovers. A child that was already down before its parent's outage, and is still down after it, is the same outage: it is not announced again.
 
 ______________________________________________________________________
 

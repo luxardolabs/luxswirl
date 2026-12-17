@@ -46,7 +46,10 @@ class TestStatusChange:
 
 
 class TestThreshold:
-    def test_includes_metric_op_value(self):
+    """Breached and on the safe side are the alert's two states, whatever its
+    value: an edit of the threshold keeps the state the alert announced."""
+
+    def test_breached(self):
         alert = _alert(
             "threshold", {"metric": "latency_ms", "operator": ">", "value": 5000}
         )
@@ -54,7 +57,7 @@ class TestThreshold:
             AlertEvaluationCoreService._compute_alert_state_key(
                 alert, _result(latency_ms=6000)
             )
-            == "threshold:latency_ms:>:5000"
+            == "threshold:breached"
         )
 
     def test_the_safe_side_is_its_own_state(self):
@@ -65,7 +68,7 @@ class TestThreshold:
             AlertEvaluationCoreService._compute_alert_state_key(
                 alert, _result(latency_ms=10)
             )
-            == "threshold:latency_ms:>:5000:ok"
+            == "threshold:ok"
         )
 
     def test_uses_defaults_when_unconfigured(self):
@@ -75,8 +78,23 @@ class TestThreshold:
             AlertEvaluationCoreService._compute_alert_state_key(
                 alert, _result(latency_ms=1500)
             )
-            == "threshold:latency_ms:>:1000"
+            == "threshold:breached"
         )
+
+    @pytest.mark.parametrize(
+        ("stored", "read"),
+        [
+            ("threshold:latency_ms:>:5000", "threshold:breached"),
+            ("threshold:latency_ms:>:5000:ok", "threshold:ok"),
+            ("threshold:breached", "threshold:breached"),
+            ("status:down", "status:down"),
+            (None, None),
+        ],
+    )
+    def test_a_key_stored_with_its_comparison_reads_as_its_state(self, stored, read):
+        """A row written before the keys named no value is the breach, or the
+        safe side, it recorded."""
+        assert AlertEvaluationCoreService._comparable_key(stored) == read
 
 
 class TestRepeatedFailure:

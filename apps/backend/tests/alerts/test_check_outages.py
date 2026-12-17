@@ -18,6 +18,8 @@ from unittest.mock import patch
 
 import pytest
 from app.core.datetime_utils import utc_now
+from app.crud.notification_log_crud import NotificationLogCRUD
+from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from fixtures.factories import (
@@ -30,6 +32,7 @@ from fixtures.factories import (
     make_notification_provider,
 )
 from fixtures.outbox import deliver_in
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -66,10 +69,13 @@ def sent() -> Iterator[list[NotificationContext]]:
 class Scene:
     """A check, its agents, an alert with a webhook, and a clock."""
 
-    def __init__(self, db: AsyncSession, agents: list[Any], check: Any) -> None:
+    def __init__(
+        self, db: AsyncSession, agents: list[Any], check: Any, alert: Any
+    ) -> None:
         self.db = db
         self.agents = agents
         self.check = check
+        self.alert = alert
         self.at = utc_now() - timedelta(hours=1)
 
     async def run(self, *runs: Run, parent_ok: bool | None = None) -> None:
@@ -135,7 +141,7 @@ async def _scene(
         ]
     )
     await db.flush()
-    return Scene(db, made, check)
+    return Scene(db, made, check, alert_row)
 
 
 def told(sent: list[NotificationContext]) -> list[str]:
@@ -271,3 +277,118 @@ async def test_a_check_moved_to_another_agent_announces_its_next_outage(
     await scene.run((1, True, 10.0), (1, True, 10.0), (1, False, 10.0))
 
     assert told(sent) == ["down", "down"]
+
+
+# --- an episode's edges ------------------------------------------------------
+
+
+async def test_a_threshold_edited_during_a_breach_still_ends_it(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    """The breach was announced at > 100 ms; raised to > 1000 ms, the same
+    latency is on the safe side, so the breach is over. Set back to > 100 ms,
+    the next breach is a new one."""
+    scene = await _scene(db, **THRESHOLD)
+    await scene.run((0, True, 500.0))
+    scene.alert.trigger_config = {**THRESHOLD["trigger_config"], "value": 1000}
+    await db.flush()
+    await scene.run((0, True, 500.0))
+    scene.alert.trigger_config = dict(THRESHOLD["trigger_config"])
+    await db.flush()
+    await scene.run((0, True, 500.0))
+
+    assert told(sent) == ["down", "up", "down"]
+
+
+async def test_a_threshold_edited_while_still_breached_is_one_breach(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    scene = await _scene(db, **THRESHOLD)
+    await scene.run((0, True, 500.0))
+    scene.alert.trigger_config = {**THRESHOLD["trigger_config"], "value": 200}
+    await db.flush()
+    await scene.run((0, True, 500.0), (0, True, 50.0))
+
+    assert told(sent) == ["down", "up"]
+
+
+async def test_an_outage_that_outlasts_a_parent_outage_is_announced_once(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    """The leaf fails throughout: announced, then under its parent's outage,
+    then failing on once the parent is back. One outage, told once."""
+    scene = await _scene(db, with_parent=True)
+    await scene.run(DOWN, parent_ok=True)
+    await scene.run(DOWN, parent_ok=False)
+    await scene.run(DOWN, DOWN, parent_ok=True)
+
+    assert told(sent) == ["down"]
+
+
+async def test_a_new_outage_after_a_parent_outage_is_announced(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    """The control: up before the parent's outage, failing after it."""
+    scene = await _scene(db, with_parent=True, notify_on_recovery=False)
+    await scene.run(UP, parent_ok=True)
+    await scene.run(DOWN, parent_ok=False)
+    await scene.run(DOWN, parent_ok=True)
+
+    assert told(sent) == ["down"]
+
+
+async def test_an_outage_longer_than_log_retention_still_ends(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    """The announced outage's row is older than the log's retention when the
+    check recovers: the purge keeps it, so the recovery is told."""
+    scene = await _scene(db)
+    await scene.run(DOWN)
+    long_ago = utc_now() - timedelta(days=40)
+    await db.execute(
+        update(NotificationLog)
+        .where(NotificationLog.alert_id == scene.alert.id)
+        .values(sent_at=long_ago)
+    )
+    await NotificationLogCRUD.delete_older_than(db, utc_now() - timedelta(days=30))
+    await scene.run(UP)
+
+    assert told(sent) == ["down", "up"]
+
+
+async def test_the_purge_still_removes_rows_an_episode_no_longer_needs(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    scene = await _scene(db)
+    await scene.run(DOWN, UP, DOWN)
+    long_ago = utc_now() - timedelta(days=40)
+    await db.execute(
+        update(NotificationLog)
+        .where(NotificationLog.alert_id == scene.alert.id)
+        .values(sent_at=long_ago)
+    )
+
+    deleted = await NotificationLogCRUD.delete_older_than(
+        db, utc_now() - timedelta(days=30)
+    )
+
+    assert deleted == 2
+
+
+async def test_a_success_while_another_agent_is_down_sends_nothing(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    """`on_status` holds success too, and the check is still down through
+    another agent: a success is no news of the outage, so nothing is built
+    from it."""
+    scene = await _scene(
+        db,
+        agents=2,
+        mode="replicate",
+        notify_on_recovery=False,
+        resend_interval_minutes=0,
+        trigger_config={"on_status": ["error", "success"], "consecutive_failures": 1},
+    )
+    await scene.run((0, False, 10.0), (1, True, 10.0), (1, True, 10.0))
+
+    assert [c.success for c in sent] == [False]

@@ -296,10 +296,37 @@ class NotificationLogCRUD:
 
     @staticmethod
     async def delete_older_than(db: AsyncSession, cutoff: datetime) -> int:
-        """Delete notification log records older than cutoff; the number deleted."""
+        """Delete notification log records older than cutoff, but each alert's
+        newest row for a check and for an agent: it is the alert's last word on
+        that subject, which decides its next notification (an outage longer
+        than the retention still ends with its recovery). The number deleted."""
+        newer = aliased(NotificationLog)
+
+        def newest_for(subject: str) -> Any:
+            return and_(
+                getattr(NotificationLog, subject).is_not(None),
+                ~exists().where(
+                    newer.alert_id == NotificationLog.alert_id,
+                    getattr(newer, subject) == getattr(NotificationLog, subject),
+                    or_(
+                        newer.sent_at > NotificationLog.sent_at,
+                        and_(
+                            newer.sent_at == NotificationLog.sent_at,
+                            newer.decision_seq > NotificationLog.decision_seq,
+                        ),
+                    ),
+                ),
+            )
+
         result = await db.execute(
             delete(NotificationLog)
-            .where(NotificationLog.sent_at < cutoff)
+            .where(
+                NotificationLog.sent_at < cutoff,
+                ~and_(
+                    NotificationLog.alert_id.is_not(None),
+                    or_(newest_for("check_id"), newest_for("agent_id")),
+                ),
+            )
             .returning(NotificationLog.id)
         )
         return len(result.all())

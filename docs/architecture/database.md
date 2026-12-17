@@ -179,14 +179,14 @@ Three continuous aggregates roll up `check_results` at increasing granularity.
 
 ### Retention Policies
 
-| Table                | Retention                                                                                                                                                               |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| check_results        | **90 days** (default, from `settings.server.default_retention_days`)                                                                                                    |
-| agent_metrics        | 30 days                                                                                                                                                                 |
-| notification_logs    | **90 days** by `sent_at` (`database.notification_logs_retention_days`; 0 keeps all), deleted by the `cleanup_notification_logs` scheduler job, not a TimescaleDB policy |
-| check_artifacts      | **30 days** (`database.artifacts_retention_days`)                                                                                                                       |
-| check_results_hourly | 365 days                                                                                                                                                                |
-| check_results_daily  | 1825 days (5 years)                                                                                                                                                     |
+| Table                | Retention                                                                                                                                                                                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| check_results        | **90 days** (default, from `settings.server.default_retention_days`)                                                                                                                                                                                                                                       |
+| agent_metrics        | 30 days                                                                                                                                                                                                                                                                                                    |
+| notification_logs    | **90 days** by `sent_at` (`database.notification_logs_retention_days`; 0 keeps all), deleted by the `cleanup_notification_logs` scheduler job, not a TimescaleDB policy; each alert's newest row for a check and for an agent is kept, so an outage longer than the retention still ends with its recovery |
+| check_artifacts      | **30 days** (`database.artifacts_retention_days`)                                                                                                                                                                                                                                                          |
+| check_results_hourly | 365 days                                                                                                                                                                                                                                                                                                   |
+| check_results_daily  | 1825 days (5 years)                                                                                                                                                                                                                                                                                        |
 
 ```sql
 -- retention_days defaults to 90

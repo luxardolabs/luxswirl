@@ -39,6 +39,9 @@ from app.shared.logger import get_logger
 STATE_KEY_LENGTH = 64
 # The state key of a leaf suppressed while its parent is down.
 PARENT_DOWN = "parent_down"
+# A threshold alert's two states.
+THRESHOLD_BREACHED = "threshold:breached"
+THRESHOLD_CLEAR = "threshold:ok"
 # Why the row recording an outage's unannounced end was not sent.
 RECOVERY_NOT_ANNOUNCED = "Recovered; recovery not announced"
 
@@ -231,15 +234,24 @@ class AlertEvaluationCoreService:
         return hashlib.sha256(key.encode()).hexdigest()
 
     @staticmethod
-    def _threshold_key(alert: Alert, *, breached: bool) -> str:
-        """A threshold alert's state key: its comparison while breached, and the
-        same with `:ok` once the latency is on the safe side."""
-        config = alert.trigger_config or {}
-        key = (
-            f"threshold:{config.get('metric', 'latency_ms')}:"
-            f"{config.get('operator', '>')}:{config.get('value')}"
-        )
-        return key if breached else f"{key}:ok"
+    def _threshold_key(*, breached: bool) -> str:
+        """A threshold alert's state key: breached, or on the safe side. It names
+        no value, so an edit of the threshold during a breach leaves the breach
+        the alert announced, judged against the threshold as it now is."""
+        return THRESHOLD_BREACHED if breached else THRESHOLD_CLEAR
+
+    @staticmethod
+    def _comparable_key(stored: str | None) -> str | None:
+        """A stored state key as the current keys read it: a threshold key
+        stored with its comparison (`threshold:latency_ms:>:100`, `...:ok`) is
+        the breach, or the safe side, it recorded."""
+        if (
+            stored is None
+            or not stored.startswith("threshold:")
+            or stored in (THRESHOLD_BREACHED, THRESHOLD_CLEAR)
+        ):
+            return stored
+        return THRESHOLD_CLEAR if stored.endswith(":ok") else THRESHOLD_BREACHED
 
     @staticmethod
     def _breach_key(alert: Alert) -> str | None:
@@ -250,9 +262,7 @@ class AlertEvaluationCoreService:
         if alert.trigger_type == AlertTriggerType.REPEATED_FAILURE:
             return "repeated_failure:down"
         if alert.trigger_type == AlertTriggerType.THRESHOLD:
-            return AlertEvaluationCoreService._fit_state_key(
-                AlertEvaluationCoreService._threshold_key(alert, breached=True)
-            )
+            return AlertEvaluationCoreService._threshold_key(breached=True)
         return None
 
     @staticmethod
@@ -287,7 +297,6 @@ class AlertEvaluationCoreService:
 
         if trigger_type == "threshold":
             return AlertEvaluationCoreService._threshold_key(
-                alert,
                 breached=(view or CheckView.of(check_result)).breached(config),
             )
 
@@ -391,6 +400,11 @@ class AlertEvaluationCoreService:
         if current_status not in on_status:
             return False
 
+        if current_status == "success":
+            # While another agent keeps the check down, a success tells nothing
+            # of its outage.
+            return view.up
+
         if consecutive_failures > 1:
             recent_results = await AlertCRUD.get_recent_results_for_check(
                 db,
@@ -417,9 +431,9 @@ class AlertEvaluationCoreService:
         last = await AlertCRUD.get_last_notification_for_dedup(
             db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
-        if last is None or last.notification_hash != (
-            AlertEvaluationCoreService._breach_key(alert)
-        ):
+        if last is None or AlertEvaluationCoreService._comparable_key(
+            last.notification_hash
+        ) != AlertEvaluationCoreService._breach_key(alert):
             return None
         return last
 
@@ -932,8 +946,10 @@ class AlertEvaluationCoreService:
         # Most recent dedup-relevant notification row (any status that represents
         # "we already audited this alert+check," not just successful delivery):
         # counting only `sent` would forget the state each time delivery failed.
+        # A parent's outage over the check is not the check's own state: an
+        # outage that outlasts it is the one announced before it.
         last_notification = await AlertCRUD.get_last_notification_for_dedup(
-            db, alert.id, check.id
+            db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
 
         # No previous notification - always send (fresh state, not a resend)
@@ -998,7 +1014,12 @@ class AlertEvaluationCoreService:
             current_state_key = AlertEvaluationCoreService._compute_alert_state_key(
                 alert, check_result, view=view
             )
-            if last_notification.notification_hash == current_state_key:
+            if (
+                AlertEvaluationCoreService._comparable_key(
+                    last_notification.notification_hash
+                )
+                == current_state_key
+            ):
                 return False
             logger.debug(
                 "Alert state changed - sending notification",
