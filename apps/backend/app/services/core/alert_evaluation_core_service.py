@@ -789,21 +789,9 @@ class AlertEvaluationCoreService:
         told of it (the alert does not notify on recovery, or the recovery was
         snoozed): one `suppressed` row per provider, its state key the clear
         state's. De-duplication reads the alert's last row, so the next outage
-        is a new state, announced, not a repeat of the first. For an SSL
-        expiry alert, a certificate renewed out of every band after one was
-        announced: the next expiry is announced too."""
+        is a new state, announced, not a repeat of the first."""
         breach: NotificationLog | None = None
-        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
-            if (
-                AlertEvaluationCoreService._compute_alert_state_key(alert, check_result)
-                == "ssl:ok"
-            ):
-                last = await AlertCRUD.get_last_notification_for_dedup(
-                    db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
-                )
-                if last is not None and AlertEvaluationCoreService._ssl_warned(last):
-                    breach = last
-        elif alert.trigger_type == AlertTriggerType.THRESHOLD:
+        if alert.trigger_type == AlertTriggerType.THRESHOLD:
             if view.clear(alert.trigger_config):
                 breach = await AlertEvaluationCoreService._breach_row(db, alert, check)
         elif (

@@ -26,7 +26,7 @@ from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
 from app.models.check_model import Check
-from app.models.enum_model import NotificationStatus
+from app.models.enum_model import AlertTriggerType, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 
@@ -40,6 +40,17 @@ LogRow = Row[*tuple[Any, ...]]
 # The state key of a row that records a parent's outage over a check, not the
 # check's own state.
 PARENT_DOWN = "parent_down"
+
+# The alerts whose last row for a subject opens or closes an episode (an outage,
+# a breach, a silence) that its next notification is judged against. An SSL
+# expiry alert is not one: each result is judged on its own.
+EPISODE_TRIGGERS = (
+    AlertTriggerType.STATUS_CHANGE,
+    AlertTriggerType.THRESHOLD,
+    AlertTriggerType.REPEATED_FAILURE,
+    AlertTriggerType.NO_DATA,
+    AlertTriggerType.AGENT_OFFLINE,
+)
 
 
 class NotificationLogCRUD:
@@ -301,16 +312,22 @@ class NotificationLogCRUD:
 
     @staticmethod
     async def delete_older_than(db: AsyncSession, cutoff: datetime) -> int:
-        """Delete notification log records older than cutoff, but each alert's
-        newest row for a check and for an agent, and its newest row for a check
-        that is not a parent's outage over it (`parent_down`): those are the
-        alert's last word on the subject, which decides its next notification,
-        so an outage longer than the retention still ends with its recovery.
-        The number deleted."""
+        """Delete notification log records older than cutoff, but, for a live
+        alert whose notifications make an episode (`EPISODE_TRIGGERS`), each
+        newest row for a check or an agent that still exists, and its newest
+        row for a check that is not a parent's outage over it (`parent_down`):
+        those are the alert's last word on the subject, which decides its next
+        notification, so an outage longer than the retention still ends with
+        its recovery. The number deleted."""
         newer = aliased(NotificationLog)
+        subjects: dict[str, Any] = {"check_id": Check, "agent_id": Agent}
 
         def newest_for(subject: str, *, own_state: bool = False) -> Any:
-            row_conditions = [getattr(NotificationLog, subject).is_not(None)]
+            model = subjects[subject]
+            row_conditions = [
+                getattr(NotificationLog, subject).is_not(None),
+                exists().where(model.id == getattr(NotificationLog, subject)),
+            ]
             newer_conditions = [
                 newer.alert_id == NotificationLog.alert_id,
                 getattr(newer, subject) == getattr(NotificationLog, subject),
@@ -341,7 +358,11 @@ class NotificationLogCRUD:
             .where(
                 NotificationLog.sent_at < cutoff,
                 ~and_(
-                    NotificationLog.alert_id.is_not(None),
+                    exists().where(
+                        Alert.id == NotificationLog.alert_id,
+                        Alert.deleted_at.is_(None),
+                        Alert.trigger_type.in_(EPISODE_TRIGGERS),
+                    ),
                     or_(
                         newest_for("check_id"),
                         newest_for("check_id", own_state=True),

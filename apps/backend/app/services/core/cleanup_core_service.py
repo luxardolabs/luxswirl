@@ -40,7 +40,7 @@ async def cleanup_old_job_executions(days_to_keep: int = 90) -> dict[str, Any]:
 
 async def cleanup_notification_logs() -> dict[str, Any]:
     """Delete notification logs older than `database.notification_logs_retention_days`,
-    keeping each alert's newest row for a check and for an agent
+    keeping the rows an open episode is judged against
     (`NotificationLogCRUD.delete_older_than`).
 
     0 keeps every log.
