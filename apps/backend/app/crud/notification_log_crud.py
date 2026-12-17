@@ -37,6 +37,11 @@ LogRowSelect = Select[*tuple[Any, ...]]
 LogRow = Row[*tuple[Any, ...]]
 
 
+# The state key of a row that records a parent's outage over a check, not the
+# check's own state.
+PARENT_DOWN = "parent_down"
+
+
 class NotificationLogCRUD:
     """Database queries for notification logs."""
 
@@ -297,17 +302,30 @@ class NotificationLogCRUD:
     @staticmethod
     async def delete_older_than(db: AsyncSession, cutoff: datetime) -> int:
         """Delete notification log records older than cutoff, but each alert's
-        newest row for a check and for an agent: it is the alert's last word on
-        that subject, which decides its next notification (an outage longer
-        than the retention still ends with its recovery). The number deleted."""
+        newest row for a check and for an agent, and its newest row for a check
+        that is not a parent's outage over it (`parent_down`): those are the
+        alert's last word on the subject, which decides its next notification,
+        so an outage longer than the retention still ends with its recovery.
+        The number deleted."""
         newer = aliased(NotificationLog)
 
-        def newest_for(subject: str) -> Any:
+        def newest_for(subject: str, *, own_state: bool = False) -> Any:
+            row_conditions = [getattr(NotificationLog, subject).is_not(None)]
+            newer_conditions = [
+                newer.alert_id == NotificationLog.alert_id,
+                getattr(newer, subject) == getattr(NotificationLog, subject),
+            ]
+            if own_state:
+                for row in (NotificationLog, newer):
+                    hashes = row.notification_hash
+                    condition = or_(hashes.is_(None), hashes != PARENT_DOWN)
+                    (
+                        row_conditions if row is NotificationLog else newer_conditions
+                    ).append(condition)
             return and_(
-                getattr(NotificationLog, subject).is_not(None),
+                *row_conditions,
                 ~exists().where(
-                    newer.alert_id == NotificationLog.alert_id,
-                    getattr(newer, subject) == getattr(NotificationLog, subject),
+                    *newer_conditions,
                     or_(
                         newer.sent_at > NotificationLog.sent_at,
                         and_(
@@ -324,7 +342,11 @@ class NotificationLogCRUD:
                 NotificationLog.sent_at < cutoff,
                 ~and_(
                     NotificationLog.alert_id.is_not(None),
-                    or_(newest_for("check_id"), newest_for("agent_id")),
+                    or_(
+                        newest_for("check_id"),
+                        newest_for("check_id", own_state=True),
+                        newest_for("agent_id"),
+                    ),
                 ),
             )
             .returning(NotificationLog.id)

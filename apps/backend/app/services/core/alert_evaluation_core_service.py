@@ -23,6 +23,7 @@ from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.crud.notification_log_crud import PARENT_DOWN
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -38,7 +39,6 @@ from app.shared.logger import get_logger
 # notification_logs.notification_hash is String(64).
 STATE_KEY_LENGTH = 64
 # The state key of a leaf suppressed while its parent is down.
-PARENT_DOWN = "parent_down"
 # A threshold alert's two states.
 THRESHOLD_BREACHED = "threshold:breached"
 THRESHOLD_CLEAR = "threshold:ok"
@@ -241,17 +241,27 @@ class AlertEvaluationCoreService:
         return THRESHOLD_BREACHED if breached else THRESHOLD_CLEAR
 
     @staticmethod
-    def _comparable_key(stored: str | None) -> str | None:
-        """A stored state key as the current keys read it: a threshold key
+    def _comparable_key(alert: Alert, stored: str | None) -> str | None:
+        """A stored state key as the current keys read it. A threshold key
         stored with its comparison (`threshold:latency_ms:>:100`, `...:ok`) is
-        the breach, or the safe side, it recorded."""
-        if (
-            stored is None
-            or not stored.startswith("threshold:")
-            or stored in (THRESHOLD_BREACHED, THRESHOLD_CLEAR)
-        ):
+        the breach, or the safe side, it recorded; one too long for the column,
+        stored as its SHA-256, is read by the alert's comparison as it stands."""
+        if stored is None or stored in (THRESHOLD_BREACHED, THRESHOLD_CLEAR):
             return stored
-        return THRESHOLD_CLEAR if stored.endswith(":ok") else THRESHOLD_BREACHED
+        if stored.startswith("threshold:"):
+            return THRESHOLD_CLEAR if stored.endswith(":ok") else THRESHOLD_BREACHED
+        if alert.trigger_type == AlertTriggerType.THRESHOLD:
+            config = alert.trigger_config or {}
+            comparison = (
+                f"threshold:{config.get('metric', 'latency_ms')}:"
+                f"{config.get('operator', '>')}:{config.get('value')}"
+            )
+            fit = AlertEvaluationCoreService._fit_state_key
+            if stored == fit(comparison):
+                return THRESHOLD_BREACHED
+            if stored == fit(f"{comparison}:ok"):
+                return THRESHOLD_CLEAR
+        return stored
 
     @staticmethod
     def _breach_key(alert: Alert) -> str | None:
@@ -432,7 +442,7 @@ class AlertEvaluationCoreService:
             db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
         if last is None or AlertEvaluationCoreService._comparable_key(
-            last.notification_hash
+            alert, last.notification_hash
         ) != AlertEvaluationCoreService._breach_key(alert):
             return None
         return last
@@ -540,7 +550,7 @@ class AlertEvaluationCoreService:
             return False
 
         last_notification = await AlertCRUD.get_last_notification_for_dedup(
-            db, alert.id, check.id
+            db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
         if last_notification is None or last_notification.notification_hash is None:
             return False
@@ -1016,7 +1026,7 @@ class AlertEvaluationCoreService:
             )
             if (
                 AlertEvaluationCoreService._comparable_key(
-                    last_notification.notification_hash
+                    alert, last_notification.notification_hash
                 )
                 == current_state_key
             ):

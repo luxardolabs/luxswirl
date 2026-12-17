@@ -94,7 +94,8 @@ class TestThreshold:
     def test_a_key_stored_with_its_comparison_reads_as_its_state(self, stored, read):
         """A row written before the keys named no value is the breach, or the
         safe side, it recorded."""
-        assert AlertEvaluationCoreService._comparable_key(stored) == read
+        alert = _alert("threshold", {"value": 100})
+        assert AlertEvaluationCoreService._comparable_key(alert, stored) == read
 
 
 class TestRepeatedFailure:
