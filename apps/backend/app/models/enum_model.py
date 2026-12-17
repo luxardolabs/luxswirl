@@ -24,8 +24,6 @@ Convention:
 from enum import Enum, StrEnum
 from typing import Any, Literal
 
-from app.shared.check_error import CheckErrorType
-
 # ============================================================================
 # Notifications
 # ============================================================================
@@ -89,6 +87,45 @@ class CheckHealthStatus(StrEnum):
     UP = "up"
     DOWN = "down"
     UNKNOWN = "unknown"
+
+
+class CheckFailureKind(StrEnum):
+    """The kind of a failed check result, as the agent names it. The agent's own
+    copy is `app.shared.check_error.CheckFailureKind`, held to this one by
+    `tests/check_results/test_viewer_reads_error_kind.py`."""
+
+    TIMEOUT_ERROR = "timeout_error"
+    CONNECTION_ERROR = "connection_error"
+    CONNECTION_REFUSED = "connection_refused"
+    NAME_UNRESOLVED = "name_unresolved"
+    TLS_ERROR = "tls_error"
+    BLOCKED = "blocked"
+    INVALID_CONFIG = "invalid_config"
+    HTTP_STATUS = "http_status"
+    SLOW_RESPONSE = "slow_response"
+    CONTENT_MISMATCH = "content_mismatch"
+    INVALID_RESPONSE = "invalid_response"
+    HOST_UNREACHABLE = "host_unreachable"
+    DNS_NXDOMAIN = "dns_nxdomain"
+    DNS_NO_ANSWER = "dns_no_answer"
+    DNS_NO_NAMESERVERS = "dns_no_nameservers"
+    DNS_ERROR = "dns_error"
+    DATABASE_ERROR = "database_error"
+    QUERY_ERROR = "query_error"
+    AUTHENTICATION_ERROR = "authentication_error"
+    UNKNOWN_ERROR = "unknown_error"
+
+
+class CheckErrorType(StrEnum):
+    """The broad category of a failed check result, the six values every release
+    takes: the agent sends each `CheckFailureKind`'s category beside it."""
+
+    TIMEOUT_ERROR = "timeout_error"
+    CONNECTION_ERROR = "connection_error"
+    DATABASE_ERROR = "database_error"
+    QUERY_ERROR = "query_error"
+    AUTHENTICATION_ERROR = "authentication_error"
+    UNKNOWN_ERROR = "unknown_error"
 
 
 class HttpMethod(StrEnum):

@@ -12,7 +12,7 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.core.datetime_utils import utc_now
-from app.shared.check_error import CheckFailureKind
+from app.models.enum_model import CheckFailureKind
 from fixtures.factories import make_agent, make_check, make_check_result
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession

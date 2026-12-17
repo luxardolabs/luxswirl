@@ -24,12 +24,14 @@ from app.core.rate_limit import limiter
 from app.core.target_origin import bucket_error, masked_error
 from app.main import app
 from app.models.check_result_model import CheckResult
+from app.models.enum_model import CheckErrorType, CheckFailureKind
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
-from app.shared.check_error import CheckErrorType, CheckFailureKind, error_category
+from app.shared import check_error as agent_vocabulary
+from app.shared.check_error import error_category
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
@@ -48,6 +50,18 @@ TARGET_TEXT = (
 
 
 @pytest.mark.unit
+def test_the_server_and_the_agent_hold_the_same_vocabulary() -> None:
+    """The agent sends its own copy's values (`apps/shared/check_error.py`); the
+    server stores and labels its own (`enum_model`): both name the same set."""
+    assert [m.value for m in CheckFailureKind] == [
+        m.value for m in agent_vocabulary.CheckFailureKind
+    ]
+    assert [m.value for m in CheckErrorType] == [
+        m.value for m in agent_vocabulary.CheckErrorType
+    ]
+
+
+@pytest.mark.unit
 def test_every_kind_has_a_label() -> None:
     assert set(ERROR_TYPE_SHOWN) == set(CheckFailureKind)
 
@@ -61,7 +75,10 @@ def test_every_kind_falls_in_a_category() -> None:
 @pytest.mark.unit
 def test_the_original_kinds_are_their_own_category() -> None:
     for category in CheckErrorType:
-        assert error_category(CheckFailureKind(category.value)) is category
+        assert (
+            error_category(agent_vocabulary.CheckFailureKind(category.value))
+            == category
+        )
 
 
 @pytest.mark.unit
@@ -301,7 +318,7 @@ def _report(**fields: object) -> CheckResultCreate:
 def test_a_report_takes_every_kind_the_agent_sends(kind: CheckFailureKind) -> None:
     result = _report(error_type=error_category(kind), error_kind=kind.value)
     assert result.error_kind == kind.value
-    assert result.error_type is error_category(kind)
+    assert result.error_type == error_category(kind)
 
 
 @pytest.mark.unit

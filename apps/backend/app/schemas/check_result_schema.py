@@ -10,9 +10,8 @@ from uuid import UUID
 
 from pydantic import BeforeValidator, Field, field_validator
 
-from app.models.enum_model import CheckType
+from app.models.enum_model import CheckErrorType, CheckFailureKind, CheckType
 from app.schemas.base_schema import BaseSchema, StorableJson, StorableText
-from app.shared.check_error import CheckErrorType, CheckFailureKind
 
 # A result's metrics, measured as the JSON text that is stored (`metrics_json`).
 # The agent fits what it sends to this (`apps/agent/app/agent/result_limits.py`).
@@ -58,9 +57,9 @@ def metrics_size(metrics: dict[str, Any]) -> int:
     return len(metrics_json(metrics))
 
 
-def _known_kind(value: object) -> str | None:
-    """`value` as a stored kind: a `CheckFailureKind` value, or None for anything
-    else (a kind a later agent adds, a value that is not one)."""
+def _known_kind(value: object) -> object:
+    """`value` as a kind this server knows, or None for any other (a kind a
+    later agent adds, a value that is not one): the result is kept, with no kind."""
     if isinstance(value, str) and value in CheckFailureKind:
         return value
     return None
@@ -104,8 +103,8 @@ class CheckResultCreate(CheckResultBase):
     error_type: CheckErrorType | None = Field(None, description="Error type/category")
     # Read leniently: a kind this server does not know (a later agent's) is kept
     # as no kind, never a refused result.
-    error_kind: Annotated[str | None, BeforeValidator(_known_kind)] = Field(
-        None, description="The failure's kind (CheckFailureKind); the set grows"
+    error_kind: Annotated[CheckFailureKind | None, BeforeValidator(_known_kind)] = (
+        Field(None, description="The failure's kind (CheckFailureKind); the set grows")
     )
     http_status_code: int | None = Field(
         None, ge=100, le=599, description="HTTP status code"
@@ -162,7 +161,7 @@ class RecentCheckResult(BaseSchema):
     latency_ms: float | None
     error: str | None
     # What kind of failure it is: a viewer reads its label in place of `error`.
-    error_kind: str | None
+    error_kind: CheckFailureKind | None
     http_status_code: int | None
     # The metrics as the row stores them (JSON text): a viewer's reading of the
     # error depends on them.

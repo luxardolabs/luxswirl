@@ -7,6 +7,10 @@ from this agent is stored whole by an older server, which ignores
 `error_kind`. The kinds (`CheckFailureKind`) grow from release to release: a
 server reads one it does not know as no kind.
 
+The server keeps its own copy of both enums in its model module
+(`app/models/enum_model.py`, where its enums live); a server test holds the two
+to the same values.
+
 The error text quotes what the target, its resolver or its database said, so a
 reader who does not hold the check's credentials is shown the kind instead
 (the server's `app.core.check_failure`). The kind is decided by the agent's own

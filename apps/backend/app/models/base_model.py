@@ -6,16 +6,18 @@ Provides common patterns and utilities for all database models.
 
 import re
 from datetime import datetime
-from enum import Enum as PyEnum
+from enum import Enum, StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum, Integer, MetaData, Uuid, inspect
+from sqlalchemy import DateTime, Dialect, Integer, MetaData, String, Uuid, inspect
+from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 from sqlalchemy.sql import func
+from sqlalchemy.types import TypeDecorator
 
 
-def str_enum[EnumT: PyEnum](enum_cls: type[EnumT], length: int) -> Enum:
+def str_enum[EnumT: Enum](enum_cls: type[EnumT], length: int) -> SqlEnum:
     """A VARCHAR column that stores a StrEnum's ``.value`` (not the member name)
     and reads it back as the enum.
 
@@ -27,7 +29,7 @@ def str_enum[EnumT: PyEnum](enum_cls: type[EnumT], length: int) -> Enum:
     enum at bind time, where SQLAlchemy's default writes it as is and every later
     read of the row raises ``LookupError``.
     """
-    return Enum(
+    return SqlEnum(
         enum_cls,
         native_enum=False,
         create_constraint=False,
@@ -35,6 +37,36 @@ def str_enum[EnumT: PyEnum](enum_cls: type[EnumT], length: int) -> Enum:
         values_callable=lambda e: [m.value for m in e],
         validate_strings=True,
     )
+
+
+class LenientStrEnum[EnumT: StrEnum](TypeDecorator[EnumT]):
+    """A VARCHAR column of a StrEnum whose vocabulary grows from release to
+    release: a write must be a member (refused otherwise, as `str_enum` refuses
+    it), and a read of a value this release does not know (one a later release
+    wrote, read after a rollback) is None instead of a `LookupError` on every
+    read of the row."""
+
+    impl = String
+    cache_ok = True
+
+    def __init__(self, enum_cls: type[EnumT], length: int) -> None:
+        super().__init__(length)
+        self.enum_cls = enum_cls
+
+    def process_bind_param(self, value: object, dialect: Dialect) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise TypeError(f"{self.enum_cls.__name__} takes a str, not {value!r}")
+        return self.enum_cls(value).value
+
+    def process_result_value(self, value: object, dialect: Dialect) -> EnumT | None:
+        if not isinstance(value, str):
+            return None
+        try:
+            return self.enum_cls(value)
+        except ValueError:
+            return None
 
 
 # luxarch:naming-convention asset v3 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit naming-convention`.

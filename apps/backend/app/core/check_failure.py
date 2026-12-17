@@ -7,7 +7,7 @@ by the agent's code, so its label here is the server's own text and holds
 nothing the target sent.
 """
 
-from app.shared.check_error import CheckFailureKind
+from app.models.enum_model import CheckFailureKind
 
 ERROR_TYPE_SHOWN: dict[CheckFailureKind, str] = {
     CheckFailureKind.TIMEOUT_ERROR: "Timed out",

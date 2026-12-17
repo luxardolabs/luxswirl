@@ -5595,7 +5595,7 @@
         "type": "string"
       },
       "CheckErrorType": {
-        "description": "The broad category of a failed check result, the six values every release\ntakes: each `CheckFailureKind` falls in one (`error_category`).",
+        "description": "The broad category of a failed check result, the six values every release\ntakes: the agent sends each `CheckFailureKind`'s category beside it.",
         "enum": [
           "timeout_error",
           "connection_error",
@@ -5952,7 +5952,7 @@
         "type": "object"
       },
       "CheckFailureKind": {
-        "description": "Category of a failed check result.",
+        "description": "The kind of a failed check result, as the agent names it. The agent's own\ncopy is `app.shared.check_error.CheckFailureKind`, held to this one by\n`tests/check_results/test_viewer_reads_error_kind.py`.",
         "enum": [
           "timeout_error",
           "connection_error",

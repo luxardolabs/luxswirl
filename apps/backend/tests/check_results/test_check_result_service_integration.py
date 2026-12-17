@@ -13,12 +13,12 @@ import pytest
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException
 from app.models.check_result_model import CheckResult
+from app.models.enum_model import CheckErrorType
 from app.schemas.check_result_schema import (
     AgentReportRequest,
     CheckResultCreate,
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
-from app.shared.check_error import CheckErrorType
 from fixtures.factories import make_agent, make_check
 from pydantic import ValidationError
 from sqlalchemy import select
