@@ -124,7 +124,9 @@ class BaseCheck(ABC):
             "latency_ms": latency_ms,
         }
 
-        if error:
+        # A success carries no error: one a failed attempt left before a retry
+        # succeeded would reach readers with no kind to show them instead.
+        if error and not success:
             result["error"] = error
         if error_type is not None and not success:
             result["error_type"] = error_type.value

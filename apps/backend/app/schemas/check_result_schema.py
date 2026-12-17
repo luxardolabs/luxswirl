@@ -148,7 +148,7 @@ class RecentCheckResult(BaseSchema):
     latency_ms: float | None
     error: str | None
     # What kind of failure it is: a viewer reads its label in place of `error`.
-    error_type: CheckFailureKind | None
+    error_kind: str | None
     http_status_code: int | None
     # The metrics as the row stores them (JSON text): a viewer's reading of the
     # error depends on them.

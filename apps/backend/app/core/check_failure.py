@@ -63,12 +63,19 @@ def error_category(error_type: CheckFailureKind | None) -> CheckErrorType | None
     return None if error_type is None else _CATEGORY[error_type]
 
 
-def shown_error_type(error_type: str | None) -> str | None:
-    """The label of `error_type` (a stored kind, as the enum or its value), or
-    None when it names no kind in the vocabulary."""
-    if error_type is None:
+def stored_kind(value: str | None) -> CheckFailureKind | None:
+    """The kind a stored `error_kind` names, or None when it names none in this
+    release's vocabulary (a kind a later release added, read after a rollback)."""
+    if value is None:
         return None
     try:
-        return ERROR_TYPE_SHOWN.get(CheckFailureKind(error_type))
+        return CheckFailureKind(value)
     except ValueError:
         return None
+
+
+def shown_error_type(error_kind: str | None) -> str | None:
+    """The label of `error_kind` (a stored kind, as the enum or its value), or
+    None when it names no kind in the vocabulary."""
+    kind = stored_kind(error_kind)
+    return None if kind is None else ERROR_TYPE_SHOWN[kind]

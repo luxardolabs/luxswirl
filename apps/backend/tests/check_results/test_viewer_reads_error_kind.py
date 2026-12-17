@@ -25,12 +25,15 @@ from app.core.target_origin import bucket_error, masked_error
 from app.main import app
 from app.models.enum_model import CheckErrorType, CheckFailureKind
 from app.schemas.api_token_schema import ApiTokenCreate
-from app.schemas.check_result_schema import CheckResultCreate
+from app.models.check_result_model import CheckResult
+from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
+from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 CHECKS = "/api/v1/admin/checks"
@@ -78,7 +81,7 @@ def test_a_result_with_a_kind_reads_as_its_label() -> None:
         None,
         ran_synthetic=False,
         configured=(),
-        error_type=CheckFailureKind.HTTP_STATUS,
+        error_kind=CheckFailureKind.HTTP_STATUS,
     )
     assert shown == "Unexpected HTTP status"
 
@@ -93,7 +96,7 @@ def test_control_a_result_without_a_kind_reads_masked_text() -> None:
 @pytest.mark.unit
 def test_an_unknown_kind_reads_as_masked_text() -> None:
     shown = masked_error(
-        "Connection refused", None, ran_synthetic=False, configured=(), error_type="x"
+        "Connection refused", None, ran_synthetic=False, configured=(), error_kind="x"
     )
     assert shown == "Connection refused"
 
@@ -105,7 +108,7 @@ def test_a_synthetic_run_reads_as_its_failure_type_whatever_its_kind() -> None:
         None,
         ran_synthetic=True,
         configured=(),
-        error_type=CheckFailureKind.TIMEOUT_ERROR,
+        error_kind=CheckFailureKind.TIMEOUT_ERROR,
     )
     assert SECRET_PATH not in shown
     assert shown.startswith("Synthetic check failed")
@@ -119,7 +122,7 @@ def test_a_size_noted_result_with_a_kind_reads_as_its_label() -> None:
         note,
         ran_synthetic=False,
         configured=(),
-        error_type=CheckFailureKind.CONNECTION_REFUSED,
+        error_kind=CheckFailureKind.CONNECTION_REFUSED,
     )
     assert shown == "Connection refused"
 
@@ -127,13 +130,13 @@ def test_a_size_noted_result_with_a_kind_reads_as_its_label() -> None:
 # ── a history bucket ───────────────────────────────────────────────────────
 
 
-def _bucket(error_types: list[str | None], *, masked: bool = True) -> str | None:
+def _bucket(error_kinds: list[str | None], *, masked: bool = True) -> str | None:
     return bucket_error(
         [TARGET_TEXT, "Connection refused"],
         None,
         size_noted=False,
         nameservers=None,
-        error_types=error_types,
+        error_kinds=error_kinds,
         masked=masked,
         ran_synthetic=False,
         configured=(),
@@ -200,7 +203,8 @@ async def _failing_check(db: AsyncSession, *, kinds: list[CheckFailureKind | Non
                 timestamp=minute + timedelta(seconds=i),
                 success=False,
                 error=f"{TARGET_TEXT} #{i}",
-                error_type=kind,
+                error_type=error_category(kind),
+                error_kind=None if kind is None else kind.value,
             )
         )
     await db.flush()
@@ -293,3 +297,39 @@ def test_a_report_takes_every_kind_the_agent_sends(kind: CheckFailureKind) -> No
         error_type=kind.value,
     )
     assert result.error_type is kind
+
+
+@pytest.mark.integration
+async def test_a_report_stores_the_category_and_the_kind(db: AsyncSession) -> None:
+    """`error_type` holds the category every release reads, `error_kind` the kind."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(agent_id=agent.id, check_type="http", target="https://a.test/")
+    db.add(check)
+    await db.flush()
+    report = AgentReportRequest(
+        agent_id=agent.id,
+        checks=[
+            CheckResultCreate(
+                check_id=check.id,
+                display_name=check.display_name,
+                check_type="http",
+                target="https://a.test/",
+                timestamp=utc_now(),
+                success=False,
+                error="refused",
+                error_type="connection_refused",
+            )
+        ],
+    )
+
+    await CheckResultCoreService.process_agent_report(
+        db, report, verified_key_hash=None
+    )
+
+    stored = (
+        await db.execute(select(CheckResult).where(CheckResult.check_id == check.id))
+    ).scalar_one()
+    assert stored.error_type is CheckErrorType.CONNECTION_ERROR
+    assert stored.error_kind == "connection_refused"

@@ -14,13 +14,14 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    String,
     Text,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base_model import Base, str_enum
-from app.models.enum_model import CheckFailureKind, CheckResultStatus
+from app.models.enum_model import CheckErrorType, CheckResultStatus
 
 if TYPE_CHECKING:
     from app.models.agent_model import Agent
@@ -110,10 +111,19 @@ class CheckResult(Base):
         comment="Error message if check failed",
     )
 
-    error_type: Mapped[CheckFailureKind | None] = mapped_column(
-        str_enum(CheckFailureKind, 100),
+    error_type: Mapped[CheckErrorType | None] = mapped_column(
+        str_enum(CheckErrorType, 100),
         nullable=True,
         comment="Error category emitted by the agent (timeout_error, connection_error, …)",
+    )
+
+    # The failure's kind as the agent named it (a `CheckFailureKind` value), kept
+    # as plain text and read leniently (`check_failure.stored_kind`): a kind a
+    # later release adds must not break this release's reads after a rollback.
+    error_kind: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+        comment="The failure's kind as the agent named it (CheckFailureKind)",
     )
 
     # HTTP-specific fields

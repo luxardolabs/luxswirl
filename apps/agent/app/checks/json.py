@@ -21,6 +21,13 @@ from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 
+# The comparison types `_compare_values` performs; any other is the check's
+# configuration at fault.
+_COMPARISONS = frozenset(
+    {"equals", "contains", "regex", "greater_than", "gt", "less_than", "lt"}
+    | {"not_equals", "ne"}
+)
+
 logger = get_logger("luxswirl.agent.checks.json")
 
 
@@ -249,7 +256,11 @@ class JSONCheck(BaseCheck):
             success=success,
             latency_ms=latency,
             error=error,
-            error_type=CheckFailureKind.CONTENT_MISMATCH,
+            error_type=(
+                CheckFailureKind.CONTENT_MISMATCH
+                if comparison_type in _COMPARISONS
+                else CheckFailureKind.INVALID_CONFIG
+            ),
             response=response_data,
         )
 

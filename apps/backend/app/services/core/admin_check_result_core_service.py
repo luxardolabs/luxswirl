@@ -24,7 +24,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.check_failure import error_category
+from app.core.check_failure import stored_kind
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.target_origin import bucket_error, masked_error, masked_metrics
@@ -107,9 +107,9 @@ class AdminCheckResultCoreService:
         role: UserRole,
         check: Check,
         metrics: object,
-        error_type: str | None,
+        error_kind: str | None,
     ) -> str | None:
-        """`error` as `role` reads it; `metrics` and `error_type` are its
+        """`error` as `role` reads it; `metrics` and `error_kind` are its
         result's."""
         if role != UserRole.VIEWER:
             return error
@@ -118,7 +118,7 @@ class AdminCheckResultCoreService:
             metrics,
             ran_synthetic=check.ran_synthetic,
             configured=(check.target, check.nameserver),
-            error_type=error_type,
+            error_kind=error_kind,
         )
 
     @staticmethod
@@ -133,10 +133,10 @@ class AdminCheckResultCoreService:
             success=row.success,
             latency_ms=row.latency_ms,
             error=AdminCheckResultCoreService._error(
-                row.error, role, check, metrics, row.error_type
+                row.error, role, check, metrics, row.error_kind
             ),
-            error_type=error_category(row.error_type),
-            error_kind=row.error_type,
+            error_type=row.error_type,
+            error_kind=stored_kind(row.error_kind),
             http_status_code=row.http_status_code,
             http_response_time_ms=row.http_response_time_ms,
             metrics=_viewer_metrics(metrics) if role == UserRole.VIEWER else metrics,
@@ -212,7 +212,7 @@ class AdminCheckResultCoreService:
                         row.metrics,
                         size_noted=row.size_noted,
                         nameservers=row.nameservers,
-                        error_types=row.error_types,
+                        error_kinds=row.error_kinds,
                         masked=role == UserRole.VIEWER,
                         ran_synthetic=check.ran_synthetic,
                         configured=(check.target, check.nameserver),

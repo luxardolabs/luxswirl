@@ -157,7 +157,7 @@ class ArtifactContentType(StrEnum):
 
 # What a check result reports as its status: the outcome, or a failure's error
 # type (CheckResult.status).
-CheckResultStatus = Literal["success", "failure"] | CheckFailureKind
+CheckResultStatus = Literal["success", "failure"] | CheckErrorType
 
 
 class CheckArtifactType(StrEnum):
