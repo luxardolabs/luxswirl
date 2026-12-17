@@ -495,6 +495,14 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    def _ssl_warned(row: NotificationLog) -> bool:
+        """Whether `row` warned of a certificate: in a band, or unreadable."""
+        state = row.notification_hash
+        return state is not None and (
+            state.startswith("ssl:lte:") or state == "ssl:unknown"
+        )
+
+    @staticmethod
     async def _evaluate_ssl_cert_expiry(
         db: AsyncSession,
         alert: Alert,
@@ -552,10 +560,8 @@ class AlertEvaluationCoreService:
         last_notification = await AlertCRUD.get_last_notification_for_dedup(
             db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
-        if last_notification is None or last_notification.notification_hash is None:
-            return False
-        return last_notification.notification_hash.startswith("ssl:lte:") or (
-            last_notification.notification_hash == "ssl:unknown"
+        return last_notification is not None and (
+            AlertEvaluationCoreService._ssl_warned(last_notification)
         )
 
     @staticmethod
@@ -783,21 +789,32 @@ class AlertEvaluationCoreService:
         told of it (the alert does not notify on recovery, or the recovery was
         snoozed): one `suppressed` row per provider, its state key the clear
         state's. De-duplication reads the alert's last row, so the next outage
-        is a new state, announced, not a repeat of the first."""
-        if alert.trigger_type == AlertTriggerType.THRESHOLD:
-            ended = view.clear(alert.trigger_config)
-        elif alert.trigger_type in (
-            AlertTriggerType.STATUS_CHANGE,
-            AlertTriggerType.REPEATED_FAILURE,
+        is a new state, announced, not a repeat of the first. For an SSL
+        expiry alert, a certificate renewed out of every band after one was
+        announced: the next expiry is announced too."""
+        breach: NotificationLog | None = None
+        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+            if (
+                AlertEvaluationCoreService._compute_alert_state_key(alert, check_result)
+                == "ssl:ok"
+            ):
+                last = await AlertCRUD.get_last_notification_for_dedup(
+                    db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
+                )
+                if last is not None and AlertEvaluationCoreService._ssl_warned(last):
+                    breach = last
+        elif alert.trigger_type == AlertTriggerType.THRESHOLD:
+            if view.clear(alert.trigger_config):
+                breach = await AlertEvaluationCoreService._breach_row(db, alert, check)
+        elif (
+            alert.trigger_type
+            in (
+                AlertTriggerType.STATUS_CHANGE,
+                AlertTriggerType.REPEATED_FAILURE,
+            )
+            and view.up
         ):
-            ended = view.up
-        else:
-            return
-        breach = (
-            await AlertEvaluationCoreService._breach_row(db, alert, check)
-            if ended
-            else None
-        )
+            breach = await AlertEvaluationCoreService._breach_row(db, alert, check)
         if breach is None:
             return
         state_key = AlertEvaluationCoreService._compute_alert_state_key(
