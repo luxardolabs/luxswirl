@@ -29,6 +29,12 @@ AllowedAddressesLookup = Callable[[str], Awaitable[list[str]]]
 NO_ADDRESS = "Could not resolve host"
 
 
+class NoAddressError(httpcore.ConnectError):
+    """The host has no address to connect to: it does not resolve, or resolves
+    to no address the policy allows. httpx raises it as the cause of its own
+    `ConnectError`, so a caller can name the failure by its type."""
+
+
 class _ClosedOnCancelStream(httpcore.AsyncNetworkStream):
     """A connection that is closed when a cancel lands in its TLS handshake. httpcore
     closes it there on an Exception only, and a cancel is none, so the socket would stay
@@ -100,7 +106,7 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
             addresses = await asyncio.get_running_loop().run_in_executor(
                 self._lookups, contextvars.copy_context().run, self._allowed, host
             )
-        last: Exception = httpcore.ConnectError(f"{NO_ADDRESS}: {host}")
+        last: Exception = NoAddressError(f"{NO_ADDRESS}: {host}")
         # Each allowed address in the resolver's order, as a client given the
         # name would: a dual-stack host with a dead IPv6 route answers on IPv4.
         for address in addresses:

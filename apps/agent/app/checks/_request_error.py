@@ -10,6 +10,7 @@ import httpx
 from app.checks._lookups import LookupTimeoutError
 from app.shared.check_error import CheckFailureKind
 from app.shared.ssrf import SsrfBlockedError
+from app.shared.ssrf_http import NoAddressError
 
 
 def _chain(error: BaseException) -> list[BaseException]:
@@ -30,7 +31,10 @@ def request_error_type(error: BaseException | None) -> CheckFailureKind:
     chain = _chain(error)
     if any(isinstance(each, SsrfBlockedError) for each in chain):
         return CheckFailureKind.BLOCKED
-    if any(isinstance(each, LookupTimeoutError | socket.gaierror) for each in chain):
+    if any(
+        isinstance(each, LookupTimeoutError | socket.gaierror | NoAddressError)
+        for each in chain
+    ):
         return CheckFailureKind.NAME_UNRESOLVED
     if any(isinstance(each, ssl.SSLError) for each in chain):
         return CheckFailureKind.TLS_ERROR
