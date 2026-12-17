@@ -170,10 +170,9 @@ async def test_ssl_two_agents_seeing_two_certificates_announce_once_recovery_off
 async def test_a_deleted_checks_rows_are_purged_at_retention(
     db: AsyncSession, sent: list[NotificationContext]
 ) -> None:
-    """The check is deleted; its rows can decide no notification any more. The
-    purge keeps each alert's newest row for any check_id, a deleted check's
-    too (notification_logs.check_id has no foreign key), so they outlive the
-    retention setting forever."""
+    """The check is deleted, so its rows can decide no notification any more
+    (`notification_logs.check_id` has no foreign key): the purge takes them at
+    the retention."""
     scene = await _scene(db, notify_on_recovery=True)
     await scene.status(False)
     await scene.status(True)
@@ -192,3 +191,49 @@ async def test_a_deleted_checks_rows_are_purged_at_retention(
         .where(NotificationLog.check_id == check_id)
     )
     assert left == 0
+
+
+async def _aged_episode(db: AsyncSession) -> Any:
+    """A live outage alert's down then up on a check, every row 400 days old."""
+    scene = await _scene(db, notify_on_recovery=True)
+    await scene.status(False)
+    await scene.status(True)
+    await db.execute(
+        update(NotificationLog)
+        .where(NotificationLog.alert_id == scene.alert.id)
+        .values(sent_at=utc_now() - timedelta(days=400))
+    )
+    return scene
+
+
+async def _left(db: AsyncSession, scene: Any) -> int:
+    return await db.scalar(
+        select(func.count())
+        .select_from(NotificationLog)
+        .where(NotificationLog.check_id == scene.check.id)
+        .execution_options(include_deleted=True)
+    )
+
+
+async def test_control_a_live_alerts_last_word_is_kept(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    scene = await _aged_episode(db)
+
+    await NotificationLogCRUD.delete_older_than(db, utc_now() - timedelta(days=90))
+
+    assert await _left(db, scene) == 1
+
+
+async def test_a_deleted_alerts_rows_are_purged_at_retention(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    """A soft-deleted alert decides nothing: the soft-delete hook keeps it out
+    of the purge's alert subquery, so its rows go at the retention."""
+    scene = await _aged_episode(db)
+    scene.alert.deleted_at = utc_now()
+    await db.flush()
+
+    await NotificationLogCRUD.delete_older_than(db, utc_now() - timedelta(days=90))
+
+    assert await _left(db, scene) == 0

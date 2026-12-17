@@ -320,25 +320,30 @@ class NotificationLogCRUD:
         notification, so an outage longer than the retention still ends with
         its recovery. The number deleted."""
         newer = aliased(NotificationLog)
-        subjects: dict[str, Any] = {"check_id": Check, "agent_id": Agent}
 
-        def newest_for(subject: str, *, own_state: bool = False) -> Any:
-            model = subjects[subject]
+        def own_state(row: Any) -> Any:
+            """`row` records the subject's own state, not a parent's outage."""
+            return or_(
+                row.notification_hash.is_(None),
+                row.notification_hash != PARENT_DOWN,
+            )
+
+        def newest(
+            row_subject: Any, newer_subject: Any, subject_id: Any, *, own: bool
+        ) -> Any:
+            """The row is the alert's newest for its subject (its newest of its
+            own state when `own`), and the subject still exists."""
             row_conditions = [
-                getattr(NotificationLog, subject).is_not(None),
-                exists().where(model.id == getattr(NotificationLog, subject)),
+                row_subject.is_not(None),
+                exists().where(subject_id == row_subject),
             ]
             newer_conditions = [
                 newer.alert_id == NotificationLog.alert_id,
-                getattr(newer, subject) == getattr(NotificationLog, subject),
+                newer_subject == row_subject,
             ]
-            if own_state:
-                for row in (NotificationLog, newer):
-                    hashes = row.notification_hash
-                    condition = or_(hashes.is_(None), hashes != PARENT_DOWN)
-                    (
-                        row_conditions if row is NotificationLog else newer_conditions
-                    ).append(condition)
+            if own:
+                row_conditions.append(own_state(NotificationLog))
+                newer_conditions.append(own_state(newer))
             return and_(
                 *row_conditions,
                 ~exists().where(
@@ -353,6 +358,7 @@ class NotificationLogCRUD:
                 ),
             )
 
+        # The soft-delete hook keeps a deleted alert out of the `Alert` subquery.
         result = await db.execute(
             delete(NotificationLog)
             .where(
@@ -360,13 +366,24 @@ class NotificationLogCRUD:
                 ~and_(
                     exists().where(
                         Alert.id == NotificationLog.alert_id,
-                        Alert.deleted_at.is_(None),
                         Alert.trigger_type.in_(EPISODE_TRIGGERS),
                     ),
                     or_(
-                        newest_for("check_id"),
-                        newest_for("check_id", own_state=True),
-                        newest_for("agent_id"),
+                        newest(
+                            NotificationLog.check_id,
+                            newer.check_id,
+                            Check.id,
+                            own=False,
+                        ),
+                        newest(
+                            NotificationLog.check_id, newer.check_id, Check.id, own=True
+                        ),
+                        newest(
+                            NotificationLog.agent_id,
+                            newer.agent_id,
+                            Agent.id,
+                            own=False,
+                        ),
                     ),
                 ),
             )
