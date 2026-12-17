@@ -735,7 +735,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:245 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
+          "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:261 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
           "fix": "",
           "example": ""
         },
@@ -3756,6 +3756,6 @@
     "XPASS": 0,
     "INERT": 36
   },
-  "commit": "a49ef3fca15fbc908e3922ae184bbe4d73a53a22",
-  "generated_at": "2026-12-17T16:31:57Z"
+  "commit": "81195fdf8498cdf7efb4b76910228749f9cf89be",
+  "generated_at": "2026-12-17T18:33:06Z"
 }
