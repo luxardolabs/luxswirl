@@ -4,11 +4,11 @@
 
 ## The Address
 
-| Setting in `.env`      | What it holds                                                        | Example                                   |
-| ---------------------- | -------------------------------------------------------------------- | ----------------------------------------- |
-| `ALLOWED_HOSTS`        | The names the server answers, without a port. Any other gets 400     | `luxswirl.example.com,luxswirl_server`    |
-| `SERVER__CORS_ORIGINS` | The exact address in the browser: scheme, name, and port if not 443  | `["https://luxswirl.example.com:9000"]`   |
-| `HTTP_PORT`            | The host port nginx listens on, or `address:port`                    | `9000`                                    |
+| Setting in `.env`      | What it holds                                                       | Example                                 |
+| ---------------------- | ------------------------------------------------------------------- | --------------------------------------- |
+| `ALLOWED_HOSTS`        | The names the server answers, without a port. Any other gets 400    | `luxswirl.example.com,luxswirl_server`  |
+| `SERVER__CORS_ORIGINS` | The exact address in the browser: scheme, name, and port if not 443 | `["https://luxswirl.example.com:9000"]` |
+| `HTTP_PORT`            | The host port nginx listens on, or `address:port`                   | `9000`                                  |
 
 Keep `luxswirl_server` in `ALLOWED_HOSTS`: the bundled agent uses that name. After a change, run `./setup.sh`.
 

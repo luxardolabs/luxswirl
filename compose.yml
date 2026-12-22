@@ -121,9 +121,10 @@ services:
     networks:
       luxswirl-network: {}
       luxswirl-front:
-        # On the dev host (.env.dev) the server sits at a fixed address, which the
-        # dev front proxies to, never to a name: Docker's DNS answers a container
-        # on dev-edge with any name another app's container there claims. Unset
+        # Behind a proxy (setup.sh sets it) and on the dev host, the server sits at a
+        # fixed address, which its front proxies to, never to a name: Docker's DNS
+        # answers a container on a shared network with any name another container
+        # there claims, and the front would hand that one every session. Unset
         # elsewhere, so Docker allocates it and a one-off `run` of the server
         # never competes with the running one for an address.
         ipv4_address: ${FRONT_SERVER_ADDRESS:-}
@@ -212,12 +213,13 @@ services:
     container_name: luxswirl_nginx${STACK_SUFFIX:-}
     environment:
       PROXY_FROM: ${PROXY_FROM:-}
+      FRONT_SERVER_ADDRESS: ${FRONT_SERVER_ADDRESS:-}
     volumes:
-      # The image's entrypoint fills in PROXY_FROM.
+      # The image's entrypoint fills both in.
       - ./nginx/proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ${NGINX_SSL_DIR:-./nginx/ssl}:/etc/nginx/ssl:ro
     networks:
-      luxswirl-network:
+      luxswirl-front:
         # The name the server trusts for X-Forwarded-For (security.trusted_proxy_hosts).
         aliases: [nginx]
       proxy:
@@ -386,7 +388,7 @@ services:
     # (TEST_IMAGE, exported by make) fresh from on-disk source (the backend
     # Dockerfile's `test` stage: the production image plus the dev group; no
     # registry dependency).
-    image: ${TEST_IMAGE:-}
+    image: ${TEST_IMAGE}
     container_name: luxswirl_tests
     depends_on:
       timescaledb-test:

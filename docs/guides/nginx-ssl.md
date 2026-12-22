@@ -71,11 +71,11 @@ docker exec luxswirl_nginx nginx -t && docker exec luxswirl_nginx nginx -s reloa
 
 ## Troubleshooting
 
-| What you see                                    | Why                                                                             |
-| ----------------------------------------------- | ------------------------------------------------------------------------------- |
-| `400 The plain HTTP request was sent to HTTPS port` | The address starts with `http://`. Use `https://`                           |
-| `400 Invalid host header`                       | The name is not in `ALLOWED_HOSTS`                                              |
-| `502` from your proxy                           | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env` |
-| `502` from LuxSwirl's nginx                     | The server is down: `docker compose logs luxswirl_server`                       |
-| Port already in use                             | Change `HTTP_PORT` in `.env`, and the port in `SERVER__CORS_ORIGINS`; run `./setup.sh` |
-| An agent logs `certificate verify failed`       | [Agents and a private certificate](#agents-and-a-private-certificate)           |
+| What you see                                        | Why                                                                                               |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `400 The plain HTTP request was sent to HTTPS port` | The address starts with `http://`. Use `https://`                                                 |
+| `400 Invalid host header`                           | The name is not in `ALLOWED_HOSTS`                                                                |
+| `502` from your proxy                               | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env` |
+| `502` from LuxSwirl's nginx                         | The server is down: `docker compose logs luxswirl_server`                                         |
+| Port already in use                                 | Change `HTTP_PORT` in `.env`, and the port in `SERVER__CORS_ORIGINS`; run `./setup.sh`            |
+| An agent logs `certificate verify failed`           | [Agents and a private certificate](#agents-and-a-private-certificate)                             |

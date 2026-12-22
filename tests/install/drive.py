@@ -42,7 +42,14 @@ class Local(http.client.HTTPSConnection):
         self.sock = context.wrap_socket(self.sock, server_hostname=name)
 
 
-def call(method: str, path: str, body: str | None = None, **headers: str) -> tuple[int, str]:
+def say(line: str) -> None:
+    """One line for install_test.sh, on standard output."""
+    sys.stdout.write(f"{line}\n")
+
+
+def call(
+    method: str, path: str, body: str | None = None, **headers: str
+) -> tuple[int, str]:
     connection = Local(str(BASE.hostname), BASE.port, timeout=30)
     origin = f"https://{BASE.netloc}"
     sent = {"Host": BASE.netloc, "Origin": origin, **PROXY_HEADERS, **headers}
@@ -101,18 +108,28 @@ def wait(what: str, look):
 
 
 def admin(setup_token: str) -> None:
-    form("/setup", token=setup_token, login=USER, password=PASSWORD, password_confirm=PASSWORD)
+    form(
+        "/setup",
+        token=setup_token,
+        login=USER,
+        password=PASSWORD,
+        password_confirm=PASSWORD,
+    )
     key = api(sign_in(), "POST", "/registration-keys", {"name": "install"})
-    print(key["key"])
+    say(key["key"])
 
 
 def newer_result(token: str, check_id: str, since: str) -> None:
     def look():
-        page = api(token, "GET", f"/checks/{check_id}/results?since={urllib.parse.quote(since)}")
+        page = api(
+            token,
+            "GET",
+            f"/checks/{check_id}/results?since={urllib.parse.quote(since)}",
+        )
         return next((r for r in page["items"] if r["success"]), None)
 
     result = wait("successful result", look)
-    print(f"result: up in {result['latency_ms']:.0f} ms")
+    say(f"result: up in {result['latency_ms']:.0f} ms")
 
 
 def now() -> str:
@@ -121,8 +138,10 @@ def now() -> str:
 
 def check() -> None:
     token = sign_in()
-    agent = wait("agent", lambda: next(iter(api(token, "GET", "/agents")["items"]), None))
-    print(f"agent registered: {agent['approval_status']}")
+    agent = wait(
+        "agent", lambda: next(iter(api(token, "GET", "/agents")["items"]), None)
+    )
+    say(f"agent registered: {agent['approval_status']}")
     api(token, "POST", f"/agents/{agent['id']}/approve", {})
     since = now()
     made = api(
@@ -153,10 +172,12 @@ def refused() -> None:
     """A peer that is not the proxy gets no answer at all."""
     try:
         status, _ = call("GET", "/health")
-    except (http.client.HTTPException, OSError):
+    except http.client.HTTPException, OSError:
         return
     sys.exit(f"FAIL  a peer that is not the proxy was answered {status}")
 
 
 if __name__ == "__main__":
-    {"admin": admin, "check": check, "survives": survives, "refused": refused}[sys.argv[1]](*sys.argv[2:])
+    {"admin": admin, "check": check, "survives": survives, "refused": refused}[
+        sys.argv[1]
+    ](*sys.argv[2:])

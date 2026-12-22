@@ -1,5 +1,6 @@
 # The front behind your own proxy (compose.yml, profile proxy). nginx's entrypoint fills in
-# ${PROXY_FROM}, your proxy's address on the network the two share.
+# ${PROXY_FROM}, your proxy's address on the network the two share, and
+# ${FRONT_SERVER_ADDRESS}, the server's on LuxSwirl's own.
 
 # The client address comes from your proxy alone. Any other container on its network could
 # otherwise choose the address the server's rate limits and audit see.
@@ -12,8 +13,9 @@ map $realip_remote_addr $from_proxy {
     default       0;
 }
 
+# By address, never by name: a container on your proxy's network could claim the name.
 upstream luxswirl_server {
-    server luxswirl_server:9000;
+    server ${FRONT_SERVER_ADDRESS}:9000;
 }
 
 # Public status pages (/status/{slug}) answer anyone, so each client address is limited

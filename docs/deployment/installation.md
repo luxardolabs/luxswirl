@@ -212,10 +212,10 @@ sudo ./setup.sh luxswirl.example.com
 
 Setup writes `.env` with generated secrets, makes a self-signed certificate, prepares the database, starts the server behind nginx, and prints the address and a one-time setup token. It needs nothing on the host but Docker.
 
-| Option (first run)       | What it does                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| `--port 443`             | Host port, 9000 by default. `127.0.0.1:9443` listens on that address alone                    |
-| `--ssl-dir DIR`          | Uses your `fullchain.pem` and `privkey.pem` in DIR                                            |
+| Option (first run)       | What it does                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `--port 443`             | Host port, 9000 by default. `127.0.0.1:9443` listens on that address alone                              |
+| `--ssl-dir DIR`          | Uses your `fullchain.pem` and `privkey.pem` in DIR                                                      |
 | `--proxy-network NAME` … | Runs behind a proxy you already have. See [Reverse proxy](../guides/nginx-ssl.md#behind-your-own-proxy) |
 
 **Keep `.env`, and keep it private.** The database's stored credentials cannot be read without its `SECURITY__FIELD_ENCRYPTION_KEY`. `./backup.sh` includes it.

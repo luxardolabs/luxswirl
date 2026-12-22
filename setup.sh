@@ -113,6 +113,19 @@ if [ -n "$proxy_network" ]; then
   keep PROXY_NETWORK "$proxy_network"
   keep PROXY_FROM "$proxy_from"
   [ -z "$proxy_address" ] || keep PROXY_ADDRESS "$proxy_address"
+  if [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
+    # nginx reaches the server at a fixed address (nginx/proxy.conf.template), so their network
+    # needs a range of its own: one Docker finds free, kept by naming it.
+    probe="luxswirl-front-range-$(random_hex 4)"
+    docker network create "$probe" >/dev/null
+    range=$(docker network inspect "$probe" --format '{{(index .IPAM.Config 0).Subnet}}')
+    docker network rm "$probe" >/dev/null
+    base=${range%.*}
+    put FRONT_SUBNET "$range"
+    # Docker gives other containers the upper half, so none takes the server's address.
+    put FRONT_IP_RANGE "$base.128/25"
+    put FRONT_SERVER_ADDRESS "$base.20"
+  fi
 elif [ "$(value COMPOSE_PROFILES)" != proxy ]; then
   keep COMPOSE_PROFILES nginx
   keep HTTP_PORT "${port:-${HTTP_PORT:-9000}}"
@@ -131,6 +144,8 @@ keep SECURITY__FIELD_ENCRYPTION_KEY "$(head -c 32 /dev/urandom | base64 | tr '+/
 keep ALLOWED_HOSTS "$domain,luxswirl_server"
 keep SERVER__CORS_ORIGINS "[\"$url\"]"
 keep SERVER__ENVIRONMENT production
+# compose names the test suite's image too, and warns on every command when nothing does.
+keep TEST_IMAGE unused
 
 if [ -n "$was" ] && [ "$was" != "$version" ]; then
   say "Upgrading from $was to $version. First, a backup:"
@@ -208,7 +223,8 @@ fi
 
 # ── migrate, then start ──────────────────────────────────────────────────────
 say "Preparing the database"
-docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head >/dev/null
+# With no fixed address: the running server has it, on an upgrade.
+FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head >/dev/null
 front=nginx; [ "$profile" = nginx ] || front=nginx_proxy
 say "Starting LuxSwirl $version"
 docker compose up -d --wait --wait-timeout 180 luxswirl_server
