@@ -282,15 +282,15 @@
         },
         {
           "rule": "fw.no_crud_imports_crud",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.1.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
           "unjudged": [],
-          "fix": "Cross-crud orchestration belongs in a service. A crud file may import `base_crud` and a `_`-prefixed helper module of the crud layer (`crud/_<domain>_<thing>.py`: pure query predicates or statement builders for the entity it serves), never a sibling `*_crud`.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2752,8 +2752,8 @@
         }
       ],
       "summary": {
-        "PASS": 181,
-        "FAIL": 1,
+        "PASS": 182,
+        "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 29
@@ -3206,15 +3206,15 @@
       },
       {
         "rule": "repo.guard_images_run_through_guard_run",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.389.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
         "unjudged": [],
-        "fix": "Run the guard as the guard-run block does: `@$(GUARD_RUN) $(LUXLINT)` (lint), `@$(GUARD_RUN) $(LUXLINT) --mypy`, `@$(GUARD_RUN) $(LUXARCH)`, `@$(GUARD_RUN) $(LUXAUDIT)`, with the guard's own arguments after the image (`@$(GUARD_RUN) $(LUXLINT) --format`). `$(GUARD_RUN)` already mounts the checkout at /repo, caps the container at HEAVY_MEMORY and labels it for the land queue; drop the recipe's own `docker run --rm -v \u2026` words. Paste the block above the recipes with `luxarch --emit guard-run` when the Makefile has none. A `guard-version-check` recipe is the emitted block: `luxarch --emit guard-version-check --update Makefile` puts it in place of a hand-written one. See --doc FLEET-MAKEFILE-STANDARD (the guard-run block) and --playbook guard-run.",
+        "fix": "",
         "example": ""
       },
       {
@@ -4103,20 +4103,20 @@
       }
     ],
     "summary": {
-      "PASS": 82,
-      "FAIL": 1,
+      "PASS": 83,
+      "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
       "INERT": 7
     }
   },
   "summary": {
-    "PASS": 272,
-    "FAIL": 2,
+    "PASS": 274,
+    "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 39
   },
-  "commit": "42d0c3f7ab98af5fd1254241b80f82ab7582f2ee",
-  "generated_at": "2026-12-22T14:11:44Z"
+  "commit": "65b6b30108d0f19845625a493af0f1a839102c66",
+  "generated_at": "2026-12-22T15:11:20Z"
 }
