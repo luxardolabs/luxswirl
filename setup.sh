@@ -206,6 +206,13 @@ say "Starting LuxSwirl $version"
 docker compose up -d --wait --wait-timeout 180 luxswirl_server
 # Made again each time: nginx reads its configuration, and the server's address, once.
 docker compose up -d --force-recreate --no-deps "$front"
+# "Started" is not listening yet, and the address printed below should answer.
+listen=9000; [ "$front" = nginx ] || listen=443
+for try in $(seq 1 30); do
+  if docker compose exec -T "$front" nc -z 127.0.0.1 "$listen" >/dev/null 2>&1 </dev/null; then break; fi
+  [ "$try" != 30 ] || { docker compose logs --tail 20 "$front" >&2; die "nginx did not start: its log is above"; }
+  sleep 1
+done
 [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
 
 say "" "LuxSwirl $version is running: $url"

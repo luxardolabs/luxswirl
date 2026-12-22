@@ -34,6 +34,7 @@ unset ENV
 cleanup() {
   status=$?
   trap - EXIT
+  cd /
   if [ "$status" != 0 ] && [ -d "$work/luxswirl" ]; then
     echo "--- the stack at the failure"
     docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --format '{{.Names}}  {{.Status}}' || :
