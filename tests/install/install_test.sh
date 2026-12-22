@@ -139,7 +139,7 @@ if [ "$mode" = proxy ]; then
   # Another container on it that answers to the server's own name: were nginx to look the server
   # up by name, this one would be sent people's sessions, and the steps below would fail.
   docker run -d --rm --name "luxswirl-decoy-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
-    --network "$proxy" --network-alias luxswirl_server nginx:1.31-alpine >/dev/null
+    --network "$proxy" --ip "${range%.*}.7" --network-alias luxswirl_server nginx:1.31-alpine >/dev/null
   subnet=${range%.*}
 fi
 
