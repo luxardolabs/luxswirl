@@ -243,7 +243,7 @@ neighbours)
 settings)
   git clone -q "$work/origin.git" "$work/luxswirl"
   cd "$work/luxswirl"
-  unset HTTP_PORT STACK_SUFFIX COMPOSE_PROJECT_NAME
+  unset HTTP_PORT STACK_SUFFIX
   resolves() { docker compose "$@" config -q; }
   if resolves 2>/dev/null; then fail "compose resolved with no TAG: it would run an unnamed version"; fi
   # `make prod-deploy` installs .env.prod on the node as .env, and nothing else.
