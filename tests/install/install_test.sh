@@ -404,6 +404,16 @@ settings)
   cp .env.example .env; settle c.example.com
   [ -z "$(find .env -perm /077)" ] || fail "other users can read .env"
 
+  # An image built in an install's directory is sent none of its secrets or data. (`tar` prints
+  # what the build was given.)
+  private=".env .env.prod env.prod.old before-upgrade.dump backups/b/env data/agent/key nginx/ssl/privkey.pem .install-test/x"
+  for f in $private; do mkdir -p "$(dirname "$f")"; echo secret > "$f"; done
+  printf 'FROM scratch\nCOPY . /\n' > "$work/context.Dockerfile"
+  docker build -q -f "$work/context.Dockerfile" --output "type=tar,dest=$work/context.tar" . >/dev/null
+  sent=$(tar -tf "$work/context.tar")
+  grep -qx apps/backend/app/main.py <<< "$sent" || fail "the build was sent no source, so this shows nothing"
+  for f in $private; do ! grep -qx "$f" <<< "$sent" || fail "an image build is sent $f"; done
+
   stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md docs | grep -v ":$(cat VERSION)\$" || :)
   [ -z "$stale" ] || { echo "$stale"; fail "the docs name an image of another release than VERSION"; }
   # Each service the docs start, stop or read the log of is one compose.yml has.
