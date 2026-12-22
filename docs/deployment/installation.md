@@ -720,7 +720,7 @@ sudo ./backup.sh restore backups/luxswirl-<time>
 
 A backup holds the database, `.env`, the bundled agent's credentials and nginx's site and self-signed certificate: all that a new machine needs. Keep it private, and copy it off this one. Your own certificate, in `--ssl-dir`, is not in it.
 
-A restore puts back all of that, and drops the live database only once the backup is in whole. It refuses a backup that is damaged or incomplete before it changes anything. It needs free disk for a second copy of the database.
+A restore puts back all of that but `.env`, and drops the live database only once the backup is in whole. It refuses a backup that is damaged or incomplete before it changes anything. It needs free disk for a second copy of the database. nginx's files as they were are kept in `nginx/before-restore-<time>/`, and a certificate of your own is left in place.
 
 **Every night**, keeping two weeks (`sudo crontab -e`):
 

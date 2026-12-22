@@ -389,15 +389,15 @@ docker compose logs luxswirl_agent | head -20
 The data volume holds the credentials and the key they are encrypted under (`agent_encryption.key`): back them up together, since one is useless without the other. Without a backup the agent can still register again.
 
 ```bash
-docker run --rm -v luxswirl_agent_data:/data -v $(pwd):/backup \
-  alpine tar czf /backup/agent-credentials-backup.tar.gz -C /data .
+docker compose run --rm -T --no-deps --entrypoint tar luxswirl_agent -czf - -C /app/data . > agent-credentials-backup.tar.gz
 ```
 
 **Restore credentials:**
 
 ```bash
-docker run --rm -v luxswirl_agent_data:/data -v $(pwd):/backup \
-  alpine tar xzf /backup/agent-credentials-backup.tar.gz -C /data
+docker compose stop luxswirl_agent
+docker compose run --rm -T --no-deps --entrypoint tar luxswirl_agent -xzf - -C /app/data < agent-credentials-backup.tar.gz
+docker compose up -d luxswirl_agent
 ```
 
 **Note:** A restored volume works on any host: the key travels with it (see [Agent Credential Encryption](../architecture/security-credentials.md)). Keep its backups as private as the credentials.
@@ -409,7 +409,7 @@ docker run --rm -v luxswirl_agent_data:/data -v $(pwd):/backup \
 docker compose stop luxswirl_agent
 
 # Remove credentials and their key
-docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
+docker compose run --rm --no-deps --entrypoint rm luxswirl_agent -f /app/data/agent_credentials.json /app/data/agent_encryption.key
 
 # Start agent (will re-register)
 docker compose up -d luxswirl_agent
@@ -444,9 +444,9 @@ docker exec luxswirl_agent curl -v https://server.example.com:9000/health
 docker exec luxswirl_agent env | grep SWIRL
 
 # Restart with fresh credentials
-docker compose --profile nginx down
-docker volume rm luxswirl_agent_data
-docker compose --profile nginx up -d
+docker compose stop luxswirl_agent
+docker compose run --rm --no-deps --entrypoint rm luxswirl_agent -f /app/data/agent_credentials.json /app/data/agent_encryption.key
+docker compose up -d luxswirl_agent
 ```
 
 ### Agent Not Reporting
@@ -495,7 +495,7 @@ or that the key file `cannot be read` / `does not hold a valid key`.
 
 ```bash
 docker compose stop luxswirl_agent
-docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
+docker compose run --rm --no-deps --entrypoint rm luxswirl_agent -f /app/data/agent_credentials.json /app/data/agent_encryption.key
 docker compose up -d luxswirl_agent
 ```
 

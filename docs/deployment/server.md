@@ -272,7 +272,7 @@ docker compose logs -f timescaledb
 docker compose logs --tail 100 luxswirl_server
 
 # Since timestamp
-docker compose logs --since 2024-01-01T00:00:00 server
+docker compose logs --since 2026-01-01T00:00:00 luxswirl_server
 ```
 
 ### Log Levels
@@ -492,8 +492,8 @@ docker exec luxswirl_timescaledb psql -U luxswirl luxswirl -c "
 **Check:**
 
 ```bash
-# Verify static files mounted correctly
-docker exec luxswirl_server ls /app/web/static/
+# The stylesheet, from the server itself
+docker compose exec luxswirl_server ls app/static/css
 
 # Check nginx configuration (if using)
 docker exec luxswirl_nginx nginx -t

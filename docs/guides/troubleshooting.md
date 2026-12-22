@@ -102,11 +102,11 @@ LUXSWIRL_SERVER_URL=https://server.example.com
 
 ```bash
 # Enable debug logging
-docker compose --profile nginx down
+docker compose down
 # Edit compose.yml, add:
 # environment:
 #   LOG_LEVEL: DEBUG
-docker compose --profile nginx up -d
+docker compose up -d
 
 # Watch logs in real-time
 docker logs -f luxswirl_agent
@@ -152,7 +152,7 @@ ______________________________________________________________________
 ```bash
 # Delete stored credentials and their key (agent will re-register)
 docker compose stop luxswirl_agent
-docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
+docker compose run --rm --no-deps --entrypoint rm luxswirl_agent -f /app/data/agent_credentials.json /app/data/agent_encryption.key
 
 # Start agent
 docker compose up -d luxswirl_agent
@@ -282,10 +282,10 @@ ______________________________________________________________________
 
 Before migrations run (`alembic upgrade head`) and again before the server serves anything, every check's target, `check_config` and connection string, and every maintenance job's parameters, are decrypted with `SECURITY__FIELD_ENCRYPTION_KEY`. If the key cannot decrypt one of them, the upgrade or the server stops with nothing written. The log line `Refused: stored encrypted values do not decrypt` names each value as `<table>.<column> id=<row>` (the first 20, then a count). A value stored before encryption reads under any key and is never named.
 
-A changed key reaches the server only when its container is recreated: after editing the env file, run `docker compose --profile nginx up -d`. `docker compose restart` keeps the old key.
+A changed key reaches the server only when its container is recreated: after editing the env file, run `docker compose up -d`. `docker compose restart` keeps the old key.
 
-- **"SECURITY\_\_FIELD_ENCRYPTION_KEY is not this database's key: none of the N stored encrypted values decrypt under it"**: set `SECURITY__FIELD_ENCRYPTION_KEY` to the key the server has always used, and run `docker compose --profile nginx up -d`. Nothing was changed. Remove no rows.
-- **"N stored encrypted values do not decrypt under SECURITY\_\_FIELD_ENCRYPTION_KEY (M do)"**: two keys wrote this database, typically because the server once ran under the wrong key. Neither the count nor the server can tell which key is right: only you know which key the server has always used. Set that one and run `docker compose --profile nginx up -d`. If it still names values, each was written or edited under the other key, which still reads it: a check named for one column (for example `checks.check_config`) may hold every other column under the right key.
+- **"SECURITY\_\_FIELD_ENCRYPTION_KEY is not this database's key: none of the N stored encrypted values decrypt under it"**: set `SECURITY__FIELD_ENCRYPTION_KEY` to the key the server has always used, and run `docker compose up -d`. Nothing was changed. Remove no rows.
+- **"N stored encrypted values do not decrypt under SECURITY\_\_FIELD_ENCRYPTION_KEY (M do)"**: two keys wrote this database, typically because the server once ran under the wrong key. Neither the count nor the server can tell which key is right: only you know which key the server has always used. Set that one and run `docker compose up -d`. If it still names values, each was written or edited under the other key, which still reads it: a check named for one column (for example `checks.check_config`) may hold every other column under the right key.
 
 #### Re-encrypt the values the other key wrote
 
@@ -293,7 +293,7 @@ With the right key set in the env file and the other key in a file of its own, r
 
 ```bash
 docker compose run --rm --no-deps -T luxswirl_server python -m app.scripts.reencrypt_fields < other-key.txt
-docker compose --profile nginx up -d
+docker compose up -d
 ```
 
 Each value the other key wrote is re-encrypted under `SECURITY__FIELD_ENCRYPTION_KEY` and named in the output, and any value still stored in plaintext is encrypted; values the configured key already reads are left as they are, so running it again changes nothing. A value neither key decrypts refuses the run with nothing changed, naming each one as `<table>.<column> id=<row>`: that is a third key, or a lost one. Delete `other-key.txt` afterwards.
@@ -307,7 +307,7 @@ docker compose exec timescaledb psql -U luxswirl -c "WITH gone AS (DELETE FROM c
 docker compose exec timescaledb psql -U luxswirl -c "DELETE FROM maintenance_jobs WHERE id = '<id>'"
 ```
 
-Then run `docker compose --profile nginx up -d`, and recreate any check you removed.
+Then run `docker compose up -d`, and recreate any check you removed.
 
 A running server whose processes hold different keys can also log `Maintenance queue stopped: this job's parameters do not decrypt`, naming a `job_id`: the job stays queued and nothing behind it starts. Start every process under the same key; the next start then judges that job as above.
 
@@ -1205,21 +1205,21 @@ ______________________________________________________________________
 
 **Symptoms**:
 
-- `docker compose --profile nginx down` fails
+- `docker compose down` fails
 - Error: "device or resource busy"
 
 **Solution**:
 
 ```bash
 # Force remove
-docker compose --profile nginx down -v
+docker compose down -v
 
 # If still fails:
 docker stop luxswirl_server
 docker rm -f luxswirl_server
 
 # Nuclear option (removes all volumes):
-docker compose --profile nginx down -v --remove-orphans
+docker compose down -v --remove-orphans
 ```
 
 ______________________________________________________________________
@@ -1235,9 +1235,9 @@ ______________________________________________________________________
 
 ```bash
 # Fix volume ownership
-docker compose --profile nginx down
+docker compose down
 sudo chown -R 1000:1000 ./data/agent
-docker compose --profile nginx up -d
+docker compose up -d
 ```
 
 ______________________________________________________________________

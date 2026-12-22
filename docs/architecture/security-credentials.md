@@ -103,7 +103,7 @@ The key file is damaged or unreadable. The agent stops rather than generating a 
 
    ```bash
    docker compose stop luxswirl_agent
-   docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_encryption.key /data/agent_credentials.json
+   docker compose run --rm --no-deps --entrypoint rm luxswirl_agent -f /app/data/agent_credentials.json /app/data/agent_encryption.key
    docker compose up -d luxswirl_agent
    ```
 
