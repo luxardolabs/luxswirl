@@ -1,6 +1,6 @@
 # Upstream for LuxSwirl Server API
-# TEMPLATE: setup.sh copies it to nginx/conf.d/luxswirl.conf (gitignored) with your
-# domain in it, once. That copy is yours: setup.sh never writes over it.
+# TEMPLATE: setup.sh copies it to nginx/conf.d/luxswirl.conf (gitignored) once.
+# That copy is yours: setup.sh never writes over it.
 upstream luxswirl_server {
     server luxswirl_server:9000;
 }
@@ -16,7 +16,8 @@ limit_req_zone $binary_remote_addr zone=luxswirl_status_pages:10m rate=2r/s;
 server {
     listen 9000 ssl;
     http2 on;
-    server_name luxswirl.example.com;
+    # Any name reaches the server, which answers only the ones in ALLOWED_HOSTS.
+    server_name _;
 
     # SSL configuration
     ssl_certificate /etc/nginx/ssl/fullchain.pem;

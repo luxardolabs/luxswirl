@@ -126,6 +126,8 @@ marketing/
 compose.sandbox.yaml
 nginx/conf.d/
 nginx/ssl/
+*.dump
+env.prod.old
 /backups/
 /.install-test/
 Makefile.local

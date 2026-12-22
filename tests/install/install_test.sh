@@ -4,40 +4,47 @@
 # It clones this commit into an empty directory and runs the README's own "Quick start"
 # commands, read from the README itself, so a step that is missing, out of order or renamed
 # fails here. drive.py then does what the README tells the user to do in the browser: create
-# the admin, make a registration key, approve the agent, create a check. The test passes when
+# the admin, make a registration key, approve the agent, create a check. An install passes when
 # that check has a successful result.
 #
-# The stack is the test's own: its containers, volumes, network and port are named for this
+# Every stack is the test's own: its containers, volumes, networks and ports are named for this
 # run, and all of them are removed at the end.
 #
-#   install_test.sh            the README's commands, as written
-#   install_test.sh proxy      the same, behind a proxy on its own Docker network
-#   install_test.sh settings   what the env files resolve to; starts nothing
+#   install_test.sh              the README's commands as written, a backup, a restore, a second run
+#   install_test.sh proxy        the same install, behind a proxy on its own Docker network
+#   install_test.sh operate      what goes wrong and what changes: a port in use, a damaged backup,
+#                                another domain
+#   install_test.sh neighbours   a second LuxSwirl beside the first, and a move behind a proxy
+#   install_test.sh settings     what .env and the docs hold; starts nothing
 #
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
-#   KEEP=1                             leave the stack and the clone in place, to look at
+#   KEEP=1                             leave the stacks and the clone in place, to look at
 set -euo pipefail
 
 mode=${1:-readme}
 repo=$(git rev-parse --show-toplevel)
 run="it$$$mode"
+second="${run}b"
+proxy="luxswirl-install-$run"
 work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-install.XXXXXX")
-domain=
+server_image="${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:-$(cat "$repo/VERSION")}"
+domain= via=host
 
 # Everything the stack names, made this run's own. A user sets none of these.
 export COMPOSE_PROJECT_NAME="luxswirl-install-$run" STACK_SUFFIX="_$run" VOLUME_PREFIX="${run}_"
-port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+port=$(free_port)
 export HTTP_PORT="127.0.0.1:$port"
-# A shell that sets ENV (some do, for sh's startup file) would name another env file.
-unset ENV
+
+fail() { echo "FAIL  $*"; exit 1; }
 
 cleanup() {
   status=$?
   trap - EXIT
   cd /
-  if [ "$status" != 0 ] && [ -d "$work/luxswirl" ]; then
+  if [ "$status" != 0 ] && [ "$mode" != settings ]; then
     echo "--- the stack at the failure"
-    docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --format '{{.Names}}  {{.Status}}' || :
+    docker ps -a --filter "name=$run" --format '{{.Names}}  {{.Status}}' || :
     for c in luxswirl_server luxswirl_agent luxswirl_nginx; do
       echo "--- $c"
       docker logs --tail 8 "$c$STACK_SUFFIX" 2>&1 | cut -c1-600 || :
@@ -48,22 +55,23 @@ cleanup() {
     exit "$status"
   fi
   # By this run's own names, so a failed or half-made stack goes too.
-  ids=$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
-  # shellcheck disable=SC2086  # a list of ids
-  [ -z "$ids" ] || docker rm -f $ids >/dev/null
-  for v in "luxswirl_${VOLUME_PREFIX}db_data" "luxswirl_${VOLUME_PREFIX}agent_reports"; do
+  for project in "$COMPOSE_PROJECT_NAME" "luxswirl-$second"; do
+    ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+    # shellcheck disable=SC2086  # a list of ids
+    [ -z "$ids" ] || docker rm -f $ids >/dev/null
+    for n in $(docker network ls -q --filter "label=com.docker.compose.project=$project"); do
+      docker network rm "$n" >/dev/null || :
+    done
+  done
+  for v in "luxswirl_${run}_db_data" "luxswirl_${run}_agent_reports" "luxswirl_${second}_db_data" "luxswirl_${second}_agent_reports"; do
     docker volume rm "$v" >/dev/null 2>&1 || :
   done
-  for n in $(docker network ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"); do
-    docker network rm "$n" >/dev/null || :
-  done
-  [ "$mode" != proxy ] || docker network rm "$proxy" >/dev/null 2>&1 || :
+  docker network rm "$proxy" >/dev/null 2>&1 || :
   # The agent's data belongs to the container's user, so a container removes it.
-  docker run --rm --user 0 --entrypoint rm -v "$work:/work" "$server_image" -rf /work/luxswirl >/dev/null 2>&1 || :
+  docker run --rm --user 0 --entrypoint rm -v "$work:/work" "$server_image" -rf /work/luxswirl /work/second >/dev/null 2>&1 || :
   rm -rf "$work" || :
   exit "$status"
 }
-server_image="${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:-$(cat "$repo/VERSION")}"
 trap cleanup EXIT
 
 # The README's clone URL answers with this commit.
@@ -86,7 +94,7 @@ block() {
 # drive.py, as the browser (or, behind a proxy, as that proxy at its address).
 drive() {
   local where=(--network host -e CONNECT=127.0.0.1 -e BASE="https://$domain:$port")
-  [ "$mode" != proxy ] || where=(--network "$proxy" --ip "${DRIVE_FROM:-$subnet.2}" -e CONNECT="$subnet.3" -e AS_PROXY=1 -e BASE="https://$domain:443")
+  [ "$via" != proxy ] || where=(--network "$proxy" --ip "${DRIVE_FROM:-$subnet.2}" -e CONNECT="$subnet.3" -e AS_PROXY=1 -e BASE="https://$domain:443")
   docker run --rm -i "${where[@]}" --entrypoint python "$server_image" -I - "$@" < "$repo/tests/install/drive.py"
 }
 
@@ -96,88 +104,201 @@ run_block() {
   ( cd "$2" && bash -euo pipefail -c "$1" </dev/null )
 }
 
-if [ "$mode" = settings ]; then
-  git clone -q "$work/origin.git" "$work/luxswirl"
-  cd "$work/luxswirl"
-  resolves() { docker compose "$@" config -q; }
-  if resolves 2>/dev/null; then echo "FAIL  compose resolved with no TAG: it would run an unnamed version"; exit 1; fi
-  # `make prod-deploy` installs .env.prod on the node as .env, and nothing else.
-  printf 'TAG=1\nPOSTGRES_PASSWORD=x\nCOMPOSE_PROFILES=nginx\n' > .env
-  resolves || { echo "FAIL  an env file installed as .env does not resolve"; exit 1; }
-  # An install set up by hand before setup.sh: .env.prod, naming itself.
-  { cat .env; echo ENV=prod; } > .env.prod; rm .env
-  resolves --env-file .env.prod --profile nginx || { echo "FAIL  an existing .env.prod install does not resolve"; exit 1; }
-  refuses() { if ./setup.sh "$1" >/dev/null 2>&1; then echo "FAIL  setup.sh $2"; exit 1; fi; }
-  refuses example.com "ran over an install set up by hand"
-  rm .env.prod
-  # A database whose password is not here: a new one would lock it.
-  docker volume create "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
-  refuses example.com "made new secrets over an existing database"
-  [ ! -e .env ] || { echo "FAIL  a refused setup left a .env"; exit 1; }
-  docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
-  # shellcheck disable=SC2016  # the text itself, never run
-  for bad in https://example.com example.com/x 'a b' '$(id)'; do refuses "$bad" "took $bad for a domain"; done
-  stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md docs | grep -v ":$(cat VERSION)\$" || :)
-  [ -z "$stale" ] || { echo "FAIL  the docs name an image of another release than VERSION:"; echo "$stale"; exit 1; }
-  # Each service the docs start, stop or read the log of is one compose.yml has.
-  known=" $(TAG=x POSTGRES_PASSWORD=x TEST_IMAGE=x docker compose --profile '*' config --services 2>/dev/null | tr '\n' ' ')"
-  for s in $(grep -rhoE 'docker compose[^`|&;]* (up -d|restart|stop|start|logs|exec|pull)( -[A-Za-z-]+)* [a-z][a-z_]+' README.md docs | awk '{ print $NF }' | sort -u); do
-    case "$known" in *" $s "*) ;; *) echo "FAIL  the docs name a compose service $s, and there is none"; exit 1;; esac
-  done
-  echo "PASS  every documented env file resolves, and setup refuses what it must"
-  exit 0
-fi
-
-if [ "$mode" = proxy ]; then
-  proxy="luxswirl-install-$run"
-  # A range Docker found free, kept by naming it, so the addresses can be pinned: the proxy
-  # is .2 there and LuxSwirl .3.
+# The proxy's network, with addresses that can be pinned: the proxy is .2 there and LuxSwirl .3.
+proxy_network() {
+  # A range Docker found free, kept by naming it.
   docker network create "$proxy" >/dev/null
   range=$(docker network inspect "$proxy" --format '{{(index .IPAM.Config 0).Subnet}}')
   docker network rm "$proxy" >/dev/null
   docker network create --subnet "$range" "$proxy" >/dev/null
+  subnet=${range%.*}
   # Another container on it that answers to the server's own name: were nginx to look the server
   # up by name, this one would be sent people's sessions, and the steps below would fail.
   docker run -d --rm --name "luxswirl-decoy-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
-    --network "$proxy" --ip "${range%.*}.7" --network-alias luxswirl_server nginx:1.31-alpine >/dev/null
-  subnet=${range%.*}
-fi
+    --network "$proxy" --ip "$subnet.7" --network-alias luxswirl_server nginx:1.31-alpine >/dev/null
+  behind="--proxy-network $proxy --proxy-from $subnet.2/24 --proxy-address $subnet.3"
+}
 
 first=$(block 1)
-second=$(block 2)
-[ -n "$first" ] && [ -n "$second" ] || { echo "FAIL  the README's Quick start has no two bash blocks"; exit 1; }
+second_block=$(block 2)
+[ -n "$first" ] && [ -n "$second_block" ] || fail "the README's Quick start has no two bash blocks"
 
-[ "$mode" != proxy ] || first=$(printf '%s\n' "$first" | sed "s/^\.\/setup\.sh .*/& --proxy-network $proxy --proxy-from $subnet.2 --proxy-address $subnet.3/")
-
-echo "== 1. start the server"
-run_block "$first" "$work" 2>&1 | tee "$work/first.log"
-domain=$(sed -nE 's#.*https://([A-Za-z0-9.-]+)(:[0-9]+)?.*#\1#p' "$work/first.log" | tail -1)
-token=$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)
-[ -n "$domain" ] && [ -n "$token" ] || { echo "FAIL  the quick start printed no address and setup token"; exit 1; }
-
-[ "$mode" != proxy ] || DRIVE_FROM="$subnet.9" drive refused
-
-echo "== 2. create the admin and a registration key, as the README says"
-key=$(drive admin "$token")
-
-echo "== 3. start the agent"
-[ "$second" != "${second//<paste-your-key-here>/}" ] || { echo "FAIL  the README's agent step takes no key"; exit 1; }
-run_block "${second//<paste-your-key-here>/$key}" "$work/luxswirl" | sed "s/$key/<key>/g"
-
-echo "== 4. approve it, create a check and wait for its result"
-drive check
-
-# The front has no part in a backup, so one of the two installs does this.
-if [ "$mode" = readme ]; then
-  echo "== 5. back up, restore, and find the check still there"
-  ( cd "$work/luxswirl" && ./backup.sh "$work/backups" && ./backup.sh restore "$work"/backups/luxswirl-* )
+# The README, from the clone to a check that reports.
+install() {
+  echo "== start the server"
+  run_block "$first" "$work" 2>&1 | tee "$work/first.log"
+  sign_up
+}
+sign_up() {
+  domain=$(sed -nE 's#.*https://([A-Za-z0-9.-]+)(:[0-9]+)?.*#\1#p' "$work/first.log" | tail -1)
+  token=$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)
+  [ -n "$domain" ] && [ -n "$token" ] || fail "the quick start printed no address and setup token"
+  [ "$via" != proxy ] || DRIVE_FROM="$subnet.9" drive refused
+  echo "== create the admin and a registration key, as the README says"
+  key=$(drive admin "$token")
+  echo "== start the agent"
+  [ "$second_block" != "${second_block//<paste-your-key-here>/}" ] || fail "the README's agent step takes no key"
+  run_block "${second_block//<paste-your-key-here>/$key}" "$work/luxswirl" 2>&1 | sed "s/$key/<key>/g"
+  echo "== approve it, create a check and wait for its result"
+  drive check
+}
+again() {
+  echo "== run setup again"
+  before=$(cksum < "$work/luxswirl/.env")
+  ( cd "$work/luxswirl" && ./setup.sh > "$work/again.log" )
+  [ "$before" = "$(cksum < "$work/luxswirl/.env")" ] || fail "a second run changed .env"
+  ! grep -q 'setup token' "$work/again.log" || fail "setup offered a token when there is already an admin"
   drive survives
-fi
+}
 
-echo "== 6. run setup again, as an upgrade does"
-before=$(cksum < "$work/luxswirl/.env")
-( cd "$work/luxswirl" && ./setup.sh >/dev/null )
-[ "$before" = "$(cksum < "$work/luxswirl/.env")" ] || { echo "FAIL  a second run changed .env"; exit 1; }
-drive survives
+case "$mode" in
+readme)
+  install
+  echo "== back up, restore, and find the check still there"
+  echo "# an operator's own line" >> "$work/luxswirl/nginx/conf.d/luxswirl.conf"
+  ( cd "$work/luxswirl" && ./backup.sh "$work/backups" )
+  [ -z "$(find "$work/backups" -type f -perm /077)" ] || fail "other users can read a backup"
+  sed -i '$d' "$work/luxswirl/nginx/conf.d/luxswirl.conf"
+  ( cd "$work/luxswirl" && ./backup.sh restore "$work"/backups/luxswirl-* )
+  grep -q "an operator's own line" "$work/luxswirl/nginx/conf.d/luxswirl.conf" || fail "the backup left out nginx's site"
+  drive survives
+  again
+  echo "PASS  the README installs LuxSwirl, its first check reports, and a backup restores"
+  ;;
 
-echo "PASS  the README installs LuxSwirl, and its first check reports"
+proxy)
+  via=proxy
+  proxy_network
+  first=$(printf '%s\n' "$first" | sed "s#^\./setup\.sh .*#& $behind#")
+  install
+  again
+  echo "PASS  LuxSwirl installs behind a proxy, and answers that proxy alone"
+  ;;
+
+operate)
+  echo "== the port is in use: the same command works once it is free"
+  docker run -d --rm --name "luxswirl-port-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" -p "$HTTP_PORT:80" nginx:1.31-alpine >/dev/null
+  if run_block "$first" "$work" > "$work/busy.log" 2>&1; then fail "setup said it started on a port in use"; fi
+  docker rm -f "luxswirl-port-$run" >/dev/null
+  # What the user has after that failure is a clone, so the clone step is behind them.
+  ( cd "$work/luxswirl" && bash -euo pipefail -c "$(printf '%s\n' "$first" | grep '^\./setup\.sh')" ) 2>&1 | tee "$work/first.log" >/dev/null
+  sign_up
+
+  echo "== a damaged backup is refused, and the install keeps running"
+  cd "$work/luxswirl"
+  ./backup.sh "$work/backups"
+  whole=$(echo "$work"/backups/luxswirl-*)
+  for lost in database.dump timescaledb-version agent.tar checksums; do
+    cp -r "$whole" "$work/part"; mv "$work/part/$lost" "$work/part/lost"
+    if ./backup.sh restore "$work/part" > "$work/restore.log" 2>&1; then fail "restored a backup with no $lost"; fi
+    rm -rf "$work/part"
+  done
+  cp -r "$whole" "$work/cut"
+  head -c 60000 "$whole/database.dump" > "$work/cut/database.dump"
+  if ./backup.sh restore "$work/cut" > "$work/restore.log" 2>&1; then fail "restored a backup cut short"; fi
+  drive survives
+  # Even one whose sums agree: the live database goes only once the other is in.
+  ( cd "$work/cut" && while read -r _ _ f; do cksum "$f"; done < "$whole/checksums" > checksums )
+  if ./backup.sh restore "$work/cut" > "$work/restore.log" 2>&1; then fail "restored a dump that ends early"; fi
+  grep -q 'the database is as it was' "$work/restore.log" || { cat "$work/restore.log"; fail "the restore stopped somewhere else"; }
+  timeout 60 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 2; done"
+  drive survives
+
+  echo "== another domain: the names, the address and the certificate follow, nothing else does"
+  secrets() { grep -E '^(POSTGRES_PASSWORD|DATABASE__URL|SECURITY__)' .env; }
+  before=$(secrets)
+  ./setup.sh moved.example.com > "$work/moved.log" 2>&1
+  [ "$before" = "$(secrets)" ] || fail "another domain changed the secrets"
+  domain=moved.example.com
+  docker run --rm -i --network none -v "$PWD/nginx/ssl:/ssl:ro" --user 0 --entrypoint python "$server_image" -I -c '
+import sys
+from cryptography import x509
+names = x509.load_pem_x509_certificate(open("/ssl/fullchain.pem", "rb").read()).extensions
+sys.exit("moved.example.com" not in str(names))' || fail "the certificate kept the old name"
+  drive survives
+  cd /
+  echo "PASS  a failed first run, a damaged backup and a new domain all end in a running install"
+  ;;
+
+neighbours)
+  install
+  echo "== a second LuxSwirl on the same machine leaves the first alone"
+  git clone -q https://github.com/luxardolabs/luxswirl.git "$work/second"
+  # A clone that was given no name is told how, and never to remove the first one's database.
+  if ( cd "$work/second" && ./setup.sh second.example.com ) > "$work/unnamed.log" 2>&1; then fail "a second clone took the first one's database"; fi
+  grep -q -- '--name' "$work/unnamed.log" || fail "a second clone was not told to take a name"
+  ! grep -q 'volume rm' "$work/unnamed.log" || fail "a second clone was told to remove the first one's database"
+  ( cd "$work/second" && unset COMPOSE_PROJECT_NAME STACK_SUFFIX VOLUME_PREFIX && HTTP_PORT="127.0.0.1:$(free_port)" ./setup.sh second.example.com --name "$second" ) > "$work/second.log" 2>&1 || { tail -20 "$work/second.log"; fail "a named second clone did not install"; }
+  docker inspect -f '{{.State.Health.Status}}' "luxswirl_server_$second" | grep -qx healthy || fail "the second server is not running"
+  drive survives
+
+  echo "== the first moves behind a proxy"
+  proxy_network
+  ( cd "$work/luxswirl" && unset HTTP_PORT && ./setup.sh $behind ) > "$work/moved.log" 2>&1 || { tail -20 "$work/moved.log"; fail "an install could not move behind a proxy"; }
+  via=proxy
+  drive survives
+  echo "PASS  two installs share a machine, and one moves behind a proxy"
+  ;;
+
+settings)
+  git clone -q "$work/origin.git" "$work/luxswirl"
+  cd "$work/luxswirl"
+  unset HTTP_PORT STACK_SUFFIX COMPOSE_PROJECT_NAME
+  resolves() { docker compose "$@" config -q; }
+  if resolves 2>/dev/null; then fail "compose resolved with no TAG: it would run an unnamed version"; fi
+  # `make prod-deploy` installs .env.prod on the node as .env, and nothing else.
+  printf 'TAG=1\nPOSTGRES_PASSWORD=x\nCOMPOSE_PROFILES=nginx\n' > .env
+  resolves || fail "an env file installed as .env does not resolve"
+  # An install set up by hand before setup.sh: .env.prod, naming itself.
+  { cat .env; echo ENV=prod; } > .env.prod; rm .env
+  resolves --env-file .env.prod --profile nginx || fail "an existing .env.prod install does not resolve"
+  refuses() { local why=$1; shift; if ./setup.sh "$@" --no-start >/dev/null 2>&1; then fail "setup.sh $why"; fi; }
+  refuses "ran over an install set up by hand" example.com
+  rm .env.prod
+  # A database whose password is not here: a new one would lock it.
+  docker volume create "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
+  refuses "made new secrets over an existing database" example.com
+  docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
+  # shellcheck disable=SC2016  # the text itself, never run
+  for bad in https://example.com example.com/x 'a b' '$(id)'; do refuses "took $bad for a domain" "$bad"; done
+  refuses "took a word for the proxy's address" example.com --proxy-network bridge --proxy-from traefik
+  refuses "took a missing certificate directory" example.com --ssl-dir ./nowhere
+  [ ! -e .env ] || fail "a refused setup left a .env"
+
+  is() { [ "$(sed -n "s/^$1=//p" .env)" = "$2" ] || fail "$3: $1 is $(sed -n "s/^$1=//p" .env)"; }
+  settle() { ./setup.sh "$@" --no-start >/dev/null || fail "setup.sh $* was refused"; }
+  settle; is HTTP_PORT 127.0.0.1:9000 "an install for this machine alone listens to others"; rm .env
+  # A shell's own ENV, which sh reads as a startup file, is not an environment's name.
+  ENV=/etc/shinit settle a.example.com
+  is HTTP_PORT 9000 "an install with a domain"
+  secret=$(grep ^POSTGRES_PASSWORD= .env)
+  settle b.example.com --port 9443
+  is ALLOWED_HOSTS b.example.com,luxswirl_server "a changed domain"
+  is SERVER__CORS_ORIGINS '["https://b.example.com:9443"]' "a changed domain and port"
+  [ "$secret" = "$(grep ^POSTGRES_PASSWORD= .env)" ] || fail "a changed domain made a new password"
+  sed -i -e 's/^ALLOWED_HOSTS=.*/ALLOWED_HOSTS=b.example.com,mine.example.com/' -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=nginx,chronosphere/' .env
+  settle; is ALLOWED_HOSTS b.example.com,mine.example.com,luxswirl_server "the agent's name for the server, left out"
+  settle --proxy-network bridge --proxy-from 172.17.0.9/16
+  is COMPOSE_PROFILES chronosphere,proxy "another profile beside the front"
+  is PROXY_FROM 172.17.0.9 "an address copied with its mask"
+  is SERVER__CORS_ORIGINS '["https://b.example.com"]' "an install moved behind a proxy"
+  mkdir certs && touch certs/fullchain.pem certs/privkey.pem
+  settle --ssl-dir certs; is NGINX_SSL_DIR "$PWD/certs" "a relative certificate directory"
+  # From the example, whose blanks setup fills.
+  cp .env.example .env; settle c.example.com
+  is DATABASE__URL "postgresql+asyncpg://luxswirl:$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)@timescaledb:5432/luxswirl" "a copy of .env.example"
+  is ALLOWED_HOSTS c.example.com,luxswirl_server "a copy of .env.example"
+  [ "$(sed -n 's/^POSTGRES_PASSWORD=//p' .env | wc -c)" -gt 40 ] || fail "a copy of .env.example got no password"
+  [ -z "$(find .env -perm /077)" ] || fail "other users can read .env"
+
+  stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md docs | grep -v ":$(cat VERSION)\$" || :)
+  [ -z "$stale" ] || { echo "$stale"; fail "the docs name an image of another release than VERSION"; }
+  # Each service the docs start, stop or read the log of is one compose.yml has.
+  known=" $(TAG=x POSTGRES_PASSWORD=x TEST_IMAGE=x docker compose --profile '*' config --services 2>/dev/null | tr '\n' ' ')"
+  for s in $(grep -rhoE 'docker compose[^`|&;]* (up -d|restart|stop|start|logs|exec|pull)( -[A-Za-z-]+)* [a-z][a-z_]+' README.md docs | awk '{ print $NF }' | sort -u); do
+    case "$known" in *" $s "*) ;; *) fail "the docs name a compose service $s, and there is none";; esac
+  done
+  echo "PASS  every documented env file resolves, setup writes what it says and refuses what it must"
+  ;;
+*) fail "no part $mode";;
+esac

@@ -4,64 +4,80 @@
 #   ./backup.sh [DIR]                 write DIR/luxswirl-<time>/ (default ./backups)
 #   ./backup.sh restore <that directory>
 #
-# A backup holds the database, .env (whose key the database's stored credentials need) and the
-# agent's credentials, so keep it private. KEEP_DAYS=14 also removes this script's own backups in
-# DIR older than that, once the new one is written. Every night, from cron:
+# A backup holds the database, .env (whose key the database's stored credentials need), the
+# agent's credentials, and nginx's site and self-signed certificate, so keep it private. KEEP_DAYS=14
+# also removes this script's own backups in DIR older than that, once the new one is written. Every
+# night, from cron:
 #
 #   0 2 * * * cd /opt/luxswirl && KEEP_DAYS=14 ./backup.sh /var/backups/luxswirl
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 umask 077
+# See setup.sh: a shell's own ENV would name another env file.
+unset ENV
 
 die() { printf 'backup: %s\n' "$*" >&2; exit 1; }
-value() { sed -n "s/^$1=//p" .env | tail -n 1; }
-# The image a service runs: NAME (SERVER_IMAGE, AGENT_IMAGE) or the published one, at TAG, as
-# compose.yml resolves it.
-image() {
-  local name=${!1:-}
-  [ -n "$name" ] || name=$(value "$1")
-  printf '%s:%s\n' "${name:-ghcr.io/luxardolabs/$2}" "$(tag)"
-}
-tag() { [ -n "${TAG:-}" ] && printf '%s' "$TAG" || value TAG; }
+# NAME's value in an env file, without the quotes compose allows around it.
+value() { sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"; }
 db() { docker compose exec -T timescaledb "$@"; }
 sql() { db psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d "$1" -tAc "$2" < /dev/null; }
-# The agent's directory belongs to the agent's user, so a container reads and writes it.
+# The agent's directory belongs to the agent's user, so a container reads and writes it: the
+# database's image, which is here whenever the database runs, whatever release is being installed.
 agent_data() {
   local data; data="data/$(value DATA_DIR)"; data="${data%/}/agent"
   mkdir -p "$data"
   docker run --rm -i --network none --user 0 --entrypoint tar -v "$PWD/$data:/data" \
-    "$(image AGENT_IMAGE luxswirl-agent)" "$@"
+    "$(docker inspect --format '{{.Image}}' "$(docker compose ps -q timescaledb)")" "$@"
 }
+files="database.dump timescaledb-version env agent.tar nginx.tar"
+sums() { ( cd "$1" && for f in $files; do cksum "$f"; done ); }
 
 if [ "${1:-}" = restore ]; then
   from=${2:-}
-  [ -f "$from/database.dump" ] && [ -f "$from/env" ] || die "give a directory backup.sh wrote: ./backup.sh restore backups/luxswirl-<time>"
+  [ -d "$from" ] || die "give a directory backup.sh wrote: ./backup.sh restore backups/luxswirl-<time>"
   from=$(cd "$from" && pwd)
+  # All of it, as it was written: part of a copy is found here, while the install still runs.
+  for f in $files checksums; do [ -f "$from/$f" ] || die "$from is not a whole backup: it has no $f. Nothing was changed"; done
+  [ "$(sums "$from")" = "$(cat "$from/checksums")" ] || die "$from is damaged: a file is not as it was written. Nothing was changed"
   [ -f .env ] || die "install first, with the backup's own settings: cp $from/env .env && ./setup.sh. Then run this again"
   # The key the backup's stored credentials were written under. A wrong one would lock them.
-  [ "$(value SECURITY__FIELD_ENCRYPTION_KEY)" = "$(sed -n 's/^SECURITY__FIELD_ENCRYPTION_KEY=//p' "$from/env" | tail -n 1)" ] || \
+  [ "$(value SECURITY__FIELD_ENCRYPTION_KEY)" = "$(value SECURITY__FIELD_ENCRYPTION_KEY "$from/env")" ] || \
     die "SECURITY__FIELD_ENCRYPTION_KEY in .env is not the one this backup was made under. Set it to the one in $from/env, then run this again"
-  # The release the backup's database belongs to: an older server refuses a newer one, and the
-  # other way round it needs its migrations first.
-  version=$(sed -n 's/^TAG=//p' "$from/env" | tail -n 1)
-  [ "$(tag)" = "$version" ] || die "this backup is of LuxSwirl $version and this is $(tag). Go to that release first: git checkout v$version && sed -i 's/^TAG=.*/TAG=$version/' .env"
-  docker compose stop luxswirl_server luxswirl_agent
+  version=$(value TAG "$from/env")
+  tag=${TAG:-$(value TAG)}
+  [ "$tag" = "$version" ] || die "this backup is of LuxSwirl $version and this is $tag. Go to that release first: git checkout v$version, and set TAG=$version in .env"
+
   docker compose up -d --wait timescaledb
+  docker compose stop luxswirl_server luxswirl_agent
+  # Beside the live database, which is dropped only once the backup is in whole. Until then a
+  # failure starts the server again on the data it had.
+  trap 'echo "backup: the restore failed, and the database is as it was. Starting the server again" >&2; docker compose start luxswirl_server >/dev/null 2>&1 || :' EXIT
+  new=luxswirl_restoring
+  sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
+  sql postgres "CREATE DATABASE $new OWNER luxswirl"
+  sql "$new" "DROP EXTENSION IF EXISTS timescaledb"
   # TimescaleDB restores into the version the dump was made with.
+  sql "$new" "CREATE EXTENSION timescaledb VERSION '$(cat "$from/timescaledb-version")'"
+  sql "$new" "SELECT timescaledb_pre_restore()" > /dev/null
+  db pg_restore -U luxswirl -d "$new" --exit-on-error < "$from/database.dump"
+  sql "$new" "SELECT timescaledb_post_restore()" > /dev/null
+  # A database in use cannot be renamed, and TimescaleDB's own workers use it.
+  sql postgres "ALTER DATABASE $new ALLOW_CONNECTIONS false"
+  sql postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$new'" > /dev/null
+  trap 'echo "backup: stopped while changing databases. Run the same restore again" >&2' EXIT
   sql postgres "DROP DATABASE IF EXISTS luxswirl WITH (FORCE)"
-  sql postgres "CREATE DATABASE luxswirl OWNER luxswirl"
-  sql luxswirl "DROP EXTENSION IF EXISTS timescaledb"
-  sql luxswirl "CREATE EXTENSION timescaledb VERSION '$(cat "$from/timescaledb-version")'"
-  sql luxswirl "SELECT timescaledb_pre_restore()" > /dev/null
-  db pg_restore -U luxswirl -d luxswirl --exit-on-error < "$from/database.dump"
-  sql luxswirl "SELECT timescaledb_post_restore()" > /dev/null
+  sql postgres "ALTER DATABASE $new RENAME TO luxswirl"
+  sql postgres "ALTER DATABASE luxswirl ALLOW_CONNECTIONS true"
   agent_data -C /data -xpf - < "$from/agent.tar"
-  # Starts what was running, on the restored data.
+  tar -xpf "$from/nginx.tar"
+  # Nothing to do where the backup is of this release's own schema.
+  FRONT_SERVER_ADDRESS='' docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head > /dev/null
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
   # nginx looks the server's address up once, when it starts.
-  case "$(value COMPOSE_PROFILES)" in proxy) front=nginx_proxy;; *) front=nginx;; esac
+  case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac
   docker compose up -d --force-recreate --no-deps "$front"
+  trap - EXIT
   echo "Restored $from"
   exit 0
 fi
@@ -80,13 +96,16 @@ trap 'rm -rf "$part"' EXIT
 docker compose up -d --wait timescaledb 2> /dev/null
 sql luxswirl "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" > "$part/timescaledb-version"
 # pg_dump warns of circular foreign keys among TimescaleDB's own tables; its documentation says
-# to ignore that..
+# to ignore that. The messages are shown when it fails.
 db pg_dump -U luxswirl -d luxswirl -Fc < /dev/null > "$part/database.dump" 2> "$part/messages" || { cat "$part/messages" >&2; die "pg_dump failed"; }
 rm "$part/messages"
 # Counted, not `grep -q`: that closes the pipe at its first match, and pg_restore then fails.
 [ "$(db pg_restore -l < "$part/database.dump" | grep -c 'TABLE DATA public checks ')" -gt 0 ] || die "the dump does not hold LuxSwirl's checks"
 cp .env "$part/env"
 agent_data -C /data -cf - . < /dev/null > "$part/agent.tar"
+mkdir -p nginx/conf.d nginx/ssl
+tar -cf "$part/nginx.tar" nginx/conf.d nginx/ssl
+sums "$part" > "$part/checksums"
 mv "$part" "$to"
 trap - EXIT
 [ "${KEEP_DAYS:-0}" = 0 ] || find "$dir" -maxdepth 1 -type d -name 'luxswirl-????????-??????' -mtime "+$KEEP_DAYS" -exec rm -rf {} +

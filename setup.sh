@@ -5,27 +5,34 @@
 #   ./setup.sh                            install for this machine alone (localhost), or upgrade
 #   ./setup.sh agent <registration key>   start the agent that comes with the server
 #
-# Options, at the first run:
+# Options. Give one again later, or another domain, to change the install:
 #   --port 9443            the host port (default 9000); 127.0.0.1:9443 listens on that address alone
 #   --ssl-dir DIR          a directory holding your fullchain.pem and privkey.pem
 #                          (default: a self-signed certificate, made in nginx/ssl)
 #   --proxy-network NAME   run behind your own proxy, with no host port: the Docker network it is on,
 #   --proxy-from IP        its address there (the only peer LuxSwirl then answers), and
 #   --proxy-address IP     the address LuxSwirl takes there (default: Docker picks one)
+#   --name NAME            a second LuxSwirl on this machine, from a clone of its own
+#   --no-start             write the settings and stop, to edit .env before the first start
 #
-# Everything is kept in .env, with the secrets it generates. Nothing already in .env is changed
-# but TAG, the version, on an upgrade. Keep .env: without SECURITY__FIELD_ENCRYPTION_KEY the
+# Everything is kept in .env, with the secrets it generates. A run changes nothing in it but what
+# its options name and TAG, the version. Keep .env: without SECURITY__FIELD_ENCRYPTION_KEY the
 # database's stored credentials cannot be read.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 umask 077
+# Some shells set ENV for a startup file of their own; compose.yml would read it as a file's name.
+unset ENV
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'setup: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; }
 
-# A value of .env, "" when it is not there.
-value() { [ -f .env ] || return 0; sed -n "s/^$1=//p" .env | tail -n 1; }
+# A value of .env, "" when it is not there, without the quotes compose allows around it.
+value() {
+  [ -f .env ] || return 0
+  sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+}
 # Adds NAME=VALUE to .env unless .env already gives NAME a value.
 keep() {
   [ -z "$(value "$1")" ] || return 0
@@ -35,12 +42,12 @@ keep() {
 # no character in it is read as syntax.
 put() {
   local tmp
+  [ "$(value "$1")" != "$2" ] || return 0
   tmp=$(mktemp .env.XXXXXX)
-  [ ! -f .env ] || NAME="$1" VALUE="$2" awk '
+  NAME="$1" VALUE="$2" awk '
     index($0, ENVIRON["NAME"] "=") == 1 { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"]; done = 1; next }
     { print }
     END { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"] }' .env > "$tmp"
-  [ -f .env ] || printf '%s=%s\n' "$1" "$2" > "$tmp"
   mv "$tmp" .env
 }
 # The image a service runs: NAME (SERVER_IMAGE, AGENT_IMAGE) or the published one, at TAG, as
@@ -48,14 +55,31 @@ put() {
 image() {
   local name=${!1:-}
   [ -n "$name" ] || name=$(value "$1")
-  printf '%s:%s\n' "${name:-ghcr.io/luxardolabs/$2}" "$(tag)"
+  printf '%s:%s\n' "${name:-ghcr.io/luxardolabs/$2}" "$TAG"
 }
-tag() { [ -n "${TAG:-}" ] && printf '%s' "$TAG" || value TAG; }
 random_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+# Whether .env's COMPOSE_PROFILES, a list, names a profile.
+has_profile() { case ",$(value COMPOSE_PROFILES)," in *",$1,"*) return 0;; esac; return 1; }
+# An IPv4 address, without the mask `docker network inspect` prints after it.
+address() {
+  local ip=${2%%/*}
+  printf '%s' "$ip" | grep -Eqx '([0-9]{1,3}\.){3}[0-9]{1,3}' || die "$1 is an IPv4 address: 172.20.0.2"
+  printf '%s' "$ip"
+}
+site() {
+  local port; port=$(value HTTP_PORT); port=${port##*:}
+  if has_profile proxy || [ "$port" = 443 ]; then printf 'https://%s' "$(value LUXSWIRL_DOMAIN)"
+  else printf 'https://%s:%s' "$(value LUXSWIRL_DOMAIN)" "$port"; fi
+}
 
 command -v docker >/dev/null || die "Docker is not installed: https://docs.docker.com/engine/install/"
-docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is not installed: https://docs.docker.com/compose/install/"
+compose=$(docker compose version --short 2>/dev/null) || die "Docker Compose v2 is not installed: https://docs.docker.com/compose/install/"
+compose=${compose#v}; minor=${compose#*.}; minor=${minor%%.*}
+if [ "${compose%%.*}" -lt 2 ] || { [ "${compose%%.*}" = 2 ] && [ "$minor" -lt 24 ]; }; then
+  die "Docker Compose is $compose, and LuxSwirl needs 2.24 or later: https://docs.docker.com/compose/install/"
+fi
 docker info >/dev/null 2>&1 || die "Docker is not running, or this user may not use it (try sudo)"
+[ -z "$(value ENV)" ] || die ".env sets ENV=$(value ENV), which makes the server read .env.$(value ENV) instead. Remove that line"
 
 # ── ./setup.sh agent <key> ───────────────────────────────────────────────────
 if [ "${1:-}" = agent ]; then
@@ -69,87 +93,130 @@ if [ "${1:-}" = agent ]; then
   exit 0
 fi
 
-# ── the options ──────────────────────────────────────────────────────────────
-domain= port= ssl_dir= proxy_network= proxy_from= proxy_address=
+# ── the options, each judged before anything is written ──────────────────────
+domain= port= ssl_dir= proxy_network= proxy_from= proxy_address= name= start=1
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0;;
-    --port|--ssl-dir|--proxy-network|--proxy-from|--proxy-address)
+    --no-start) start=; shift;;
+    --port|--ssl-dir|--proxy-network|--proxy-from|--proxy-address|--name)
       [ -n "${2:-}" ] || die "$1 needs a value"
-      name=${1#--}; printf -v "${name//-/_}" %s "$2"; shift 2;;
+      option=${1#--}; printf -v "${option//-/_}" %s "$2"; shift 2;;
     -*) die "unknown option $1 (./setup.sh --help)";;
     *) [ -z "$domain" ] || die "one domain, not two: $domain and $1"; domain=$1; shift;;
   esac
 done
 case "$domain" in *[!A-Za-z0-9.-]*) die "give the name alone, with no https://, port or path: luxswirl.example.com";; esac
-case "$port" in *[!0-9.:]*) die "--port is a port, or address:port";; esac
-if [ -n "$proxy_network$proxy_from$proxy_address" ]; then
-  [ -n "$proxy_network" ] && [ -n "$proxy_from" ] || die "behind a proxy, give both --proxy-network and --proxy-from"
-  docker network inspect "$proxy_network" >/dev/null 2>&1 || die "there is no Docker network $proxy_network: start your proxy first"
+domain=$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')
+[ -z "$port" ] || printf '%s' "$port" | grep -Eqx '([0-9.]+:)?[0-9]{1,5}' || die "--port is a port, or address:port"
+case "$name" in *[!a-z0-9-]*) die "--name holds lower-case letters, digits and - alone";; esac
+if [ -n "$ssl_dir" ]; then
+  # Kept whole: compose reads a bare name as a volume's, and a relative one from here.
+  ssl_dir=$(cd "$ssl_dir" 2>/dev/null && pwd) || die "--ssl-dir: this user cannot open that directory, or it is not there"
+  for file in fullchain.pem privkey.pem; do [ -f "$ssl_dir/$file" ] || die "$ssl_dir has no $file"; done
 fi
-
-installed=$(value LUXSWIRL_DOMAIN)
-if [ -n "$installed" ] && [ -n "$domain$port$ssl_dir$proxy_network" ] && [ "$domain$port$ssl_dir$proxy_network" != "$installed" ]; then
-  die "already installed for $installed. To change it, edit .env, then run ./setup.sh with no options"
+if [ -n "$proxy_network$proxy_from$proxy_address" ]; then
+  [ -z "$port" ] || die "behind a proxy there is no host port: leave out --port"
+  proxy_network=${proxy_network:-$(value PROXY_NETWORK)}
+  proxy_from=${proxy_from:-$(value PROXY_FROM)}
+  [ -n "$proxy_network" ] && [ -n "$proxy_from" ] || die "behind a proxy, give both --proxy-network and --proxy-from"
+  proxy_from=$(address --proxy-from "$proxy_from")
+  [ -z "$proxy_address" ] || proxy_address=$(address --proxy-address "$proxy_address")
+  docker network inspect "$proxy_network" >/dev/null 2>&1 || die "there is no Docker network $proxy_network: start your proxy first"
 fi
 if [ ! -f .env ] && [ -f .env.prod ]; then
   die "this checkout is set up by hand, in .env.prod. Upgrade it as docs/deployment/server.md says (\"Update Server\")"
 fi
+prefix=${VOLUME_PREFIX:-$(value VOLUME_PREFIX)}
+[ -z "$name" ] || prefix="${name}_"
+if [ -n "$name" ] && [ -n "$(value TAG)" ] && [ "$prefix" != "$(value VOLUME_PREFIX)" ]; then
+  die "this install already runs, and a name now would start it on an empty database. Use another clone"
+fi
 # A database keeps the password and the key it was made with. New ones would lock it.
 if [ -z "$(value POSTGRES_PASSWORD)" ] || [ -z "$(value SECURITY__FIELD_ENCRYPTION_KEY)" ]; then
-  volume="luxswirl_${VOLUME_PREFIX:-}db_data"
-  ! docker volume inspect "$volume" >/dev/null 2>&1 || die "there is already a LuxSwirl database here (volume $volume), and .env has not got its POSTGRES_PASSWORD and SECURITY__FIELD_ENCRYPTION_KEY. Put its .env back. If you do not want that database, remove it yourself: docker volume rm $volume"
+  volume="luxswirl_${prefix}db_data"
+  ! docker volume inspect "$volume" >/dev/null 2>&1 || die "this machine already has a LuxSwirl database (volume $volume), and the .env here has not got its password and key.
+  For a second LuxSwirl beside it, give this one a name:  ./setup.sh <domain> --name staging --port 9443
+  If this is that LuxSwirl, put its own .env back (backup.sh keeps a copy, as env)"
 fi
 
 # ── .env ─────────────────────────────────────────────────────────────────────
-domain=${installed:-${domain:-localhost}}
-version=${TAG:-$(cat VERSION)}
 was=$(value TAG)
 [ -f .env ] || printf '%s\n' "# LuxSwirl's settings, written by setup.sh. Keep this file, and keep it private." \
   "# .env.example says what each setting is, and lists the rest." > .env
-keep LUXSWIRL_DOMAIN "$domain"
-if [ -n "$proxy_network" ]; then
-  keep COMPOSE_PROFILES proxy
-  keep PROXY_NETWORK "$proxy_network"
-  keep PROXY_FROM "$proxy_from"
-  [ -z "$proxy_address" ] || keep PROXY_ADDRESS "$proxy_address"
-elif [ "$(value COMPOSE_PROFILES)" != proxy ]; then
-  keep COMPOSE_PROFILES nginx
-  keep HTTP_PORT "${port:-${HTTP_PORT:-9000}}"
+if [ -n "$name" ]; then
+  put COMPOSE_PROJECT_NAME "luxswirl-$name"
+  put STACK_SUFFIX "_$name"
+  put VOLUME_PREFIX "$prefix"
 fi
-keep NGINX_SSL_DIR "${ssl_dir:-./nginx/ssl}"
-profile=$(value COMPOSE_PROFILES)
-http_port=$(value HTTP_PORT)
-url="https://$domain"
-[ "$profile" = proxy ] || [ "${http_port##*:}" = 443 ] || url="$url:${http_port##*:}"
+old_domain=$(value LUXSWIRL_DOMAIN)
+keep COMPOSE_PROFILES nginx
+# With no domain this is for this machine alone, so nothing else is let in.
+if [ "${domain:-${old_domain:-localhost}}" = localhost ]; then keep HTTP_PORT "${HTTP_PORT:-127.0.0.1:9000}"
+else keep HTTP_PORT "${HTTP_PORT:-9000}"; fi
+old_site=; [ -z "$old_domain" ] || old_site=$(site)
+put LUXSWIRL_DOMAIN "${domain:-${old_domain:-localhost}}"
+domain=$(value LUXSWIRL_DOMAIN)
+[ -z "$port" ] || put HTTP_PORT "$port"
+# The front, among whatever other profiles the list names.
+others=$(value COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e nginx -e proxy | tr '\n' ',' || :)
+if [ -n "$proxy_network" ]; then
+  put COMPOSE_PROFILES "${others}proxy"
+  put PROXY_NETWORK "$proxy_network"
+  put PROXY_FROM "$proxy_from"
+  [ -z "$proxy_address" ] || put PROXY_ADDRESS "$proxy_address"
+elif [ -n "$port" ]; then
+  put COMPOSE_PROFILES "${others}nginx"
+fi
+if has_profile proxy; then front=nginx_proxy other=nginx; else front=nginx other=nginx_proxy; fi
+[ -z "$ssl_dir" ] || put NGINX_SSL_DIR "$ssl_dir"
+keep NGINX_SSL_DIR ./nginx/ssl
+ssl=$(value NGINX_SSL_DIR)
+case "$ssl" in /*|./*|../*) ;; *) ssl="./$ssl"; put NGINX_SSL_DIR "$ssl";; esac
 password=$(random_hex 24)
 keep POSTGRES_PASSWORD "$password"
 keep DATABASE__URL "postgresql+asyncpg://luxswirl:$(value POSTGRES_PASSWORD)@timescaledb:5432/luxswirl"
 # A Fernet key: 32 random bytes in URL-safe base64.
 keep SECURITY__FIELD_ENCRYPTION_KEY "$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n')"
-# The names the server answers: the one people open, and the one its own agent uses.
+# The names the server answers: the one people open, and the one its own agent uses. A changed
+# domain or port takes the old one's place, and anything else in these two stays.
+url=$(site)
 keep ALLOWED_HOSTS "$domain,luxswirl_server"
 keep SERVER__CORS_ORIGINS "[\"$url\"]"
+if [ -n "$old_site" ] && [ "$old_site" != "$url" ]; then
+  put SERVER__CORS_ORIGINS "$(value SERVER__CORS_ORIGINS | OLD="\"$old_site\"" NEW="\"$url\"" awk '{ i = index($0, ENVIRON["OLD"]); if (i) $0 = substr($0, 1, i - 1) ENVIRON["NEW"] substr($0, i + length(ENVIRON["OLD"])); print }')"
+  put ALLOWED_HOSTS "$(value ALLOWED_HOSTS | tr ',' '\n' | sed "s/^$(printf '%s' "$old_domain" | sed 's/\./\\./g')\$/$domain/" | tr '\n' ',' | sed 's/,$//')"
+fi
+for host in "$domain" luxswirl_server; do
+  case ",$(value ALLOWED_HOSTS)," in *",$host,"*) ;; *) put ALLOWED_HOSTS "$(value ALLOWED_HOSTS),$host";; esac
+done
 keep SERVER__ENVIRONMENT production
 # compose names the test suite's image too, and warns on every command when nothing does.
 keep TEST_IMAGE unused
+if [ -z "$start" ]; then
+  say "The settings are in .env. Edit them, then run ./setup.sh"
+  exit 0
+fi
 
+# ── the new version's images, and a backup before an upgrade ─────────────────
+version=${TAG:-$(cat VERSION)}
 if [ -n "$was" ] && [ "$was" != "$version" ]; then
   say "Upgrading from $was to $version. First, a backup:"
   ./backup.sh
 fi
-put TAG "$version"
-
-# ── the front's certificate and site ─────────────────────────────────────────
+# Until the database is migrated, .env goes on naming the version that runs.
+export TAG=$version
 docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
 server=$(image SERVER_IMAGE luxswirl-backend)
 agent=$(image AGENT_IMAGE luxswirl-agent)
 docker image inspect "$server" >/dev/null 2>&1 || die "could not pull $server"
 docker image inspect "$agent" >/dev/null 2>&1 || die "could not pull $agent"
 
-ssl=$(value NGINX_SSL_DIR)
-if [ ! -f "$ssl/fullchain.pem" ] || [ ! -f "$ssl/privkey.pem" ]; then
-  [ "$ssl" = ./nginx/ssl ] || die "$ssl must hold fullchain.pem and privkey.pem"
+# ── the front's certificate and site ─────────────────────────────────────────
+# Which certificate setup made, and for what name: one put in its place is not setup's to remake.
+made() { cksum < "$ssl/fullchain.pem"; printf '%s\n' "$1"; }
+if [ "$ssl" = ./nginx/ssl ] && { [ ! -f "$ssl/fullchain.pem" ] || \
+  { [ -f "$ssl/self-signed" ] && [ "$(cat "$ssl/self-signed")" != "$(made "$domain")" ] && [ "$(head -n 1 "$ssl/self-signed")" = "$(cksum < "$ssl/fullchain.pem")" ]; }; }; then
   mkdir -p "$ssl"
   # Made by the server's image, so the host needs no openssl.
   docker run --rm -i --network none --entrypoint python "$server" -I - "$domain" > "$ssl/both.pem" <<'PY'
@@ -193,17 +260,19 @@ PY
   sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' "$ssl/both.pem" > "$ssl/fullchain.pem"
   sed -n '/BEGIN PRIVATE KEY/,/END PRIVATE KEY/p' "$ssl/both.pem" > "$ssl/privkey.pem"
   rm -f "$ssl/both.pem"
+  made "$domain" > "$ssl/self-signed"
 fi
+[ -r "$ssl/fullchain.pem" ] && [ -r "$ssl/privkey.pem" ] || die "$ssl must hold fullchain.pem and privkey.pem, and this user must be able to read them (try sudo)"
 mkdir -p nginx/conf.d
-[ -f nginx/conf.d/luxswirl.conf ] || sed "s/luxswirl\.example\.com/$domain/" nginx/luxswirl.conf.example > nginx/conf.d/luxswirl.conf
+[ -f nginx/conf.d/luxswirl.conf ] || cp nginx/luxswirl.conf.example nginx/conf.d/luxswirl.conf
 # The front's workers read these as another user. The key stays private: nginx reads it as root.
 chmod 755 nginx nginx/conf.d; chmod 644 nginx/conf.d/luxswirl.conf nginx/nginx.conf nginx/proxy.conf.template
 
 # The agent runs as uid 1000 and keeps its credentials here. Docker would make the directory
 # root's, and the agent could not write to it.
 data="data/$(value DATA_DIR)"; data="${data%/}/agent"
-if [ ! -d "$data" ]; then
-  mkdir -p "$data"
+mkdir -p "$data"
+if [ -z "$(find "$data" -prune -user 1000)" ]; then
   docker run --rm --network none --user 0 --cap-drop ALL --cap-add CHOWN --entrypoint chown \
     -v "$PWD/$data:/data" "$agent" 1000:1000 /data
 fi
@@ -211,7 +280,7 @@ fi
 # Behind a proxy, nginx reaches the server at a fixed address (nginx/proxy.conf.template), so
 # their network needs a range of its own: one Docker finds free. Another stack can be given it
 # before this one is made, so the network is made at once, and another range tried if it was.
-if [ "$profile" = proxy ] && [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
+if [ "$front" = nginx_proxy ] && [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
   for try in 1 2 3 4 5; do
     probe="luxswirl-front-range-$(random_hex 4)"
     docker network create "$probe" >/dev/null
@@ -232,9 +301,12 @@ fi
 say "Preparing the database"
 # With no fixed address: the running server has it, on an upgrade.
 FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head >/dev/null
-front=nginx; [ "$profile" = nginx ] || front=nginx_proxy
+put TAG "$version"
 say "Starting LuxSwirl $version"
 docker compose up -d --wait --wait-timeout 180 luxswirl_server
+# The two fronts share a container name, so a change of front removes the old one.
+old=$(docker compose --profile nginx --profile proxy ps -aq "$other" 2>/dev/null || :)
+[ -z "$old" ] || docker rm -f "$old" >/dev/null
 # Made again each time: nginx reads its configuration, and the server's address, once.
 docker compose up -d --force-recreate --no-deps "$front"
 # "Started" is not listening yet, and the address printed below should answer.
@@ -247,8 +319,9 @@ done
 [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
 
 say "" "LuxSwirl $version is running: $url"
-[ "$ssl" != ./nginx/ssl ] || say "Its certificate is self-signed, so your browser warns once. To use your own, see docs/guides/nginx-ssl.md."
-token=$(docker compose logs --no-log-prefix luxswirl_server 2>/dev/null | sed -n 's/.*enter the token \([A-Za-z0-9_-]*\).*/\1/p' | tail -n 1)
-if [ -n "$token" ] && [ -z "$was" ]; then
+[ ! -f "$ssl/self-signed" ] || [ "$(cat "$ssl/self-signed")" != "$(made "$domain")" ] || say "Its certificate is self-signed, so your browser warns once. To use your own, see docs/guides/nginx-ssl.md."
+# /setup answers only while there is no user, whatever run of this script started the server.
+if docker compose exec -T luxswirl_server python -I -c 'import sys, urllib.request as r; r.urlopen(r.Request("http://127.0.0.1:9000/setup", headers={"Host": sys.argv[1]}))' "$domain" >/dev/null 2>&1 </dev/null; then
+  token=$(docker compose logs --no-log-prefix luxswirl_server 2>/dev/null | sed -n 's/.*enter the token \([A-Za-z0-9_-]*\).*/\1/p' | tail -n 1)
   say "Open it and create your admin account with this one-time setup token: $token"
 fi

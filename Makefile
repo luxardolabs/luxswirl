@@ -181,11 +181,11 @@ agent-image: ## Build the agent LOCALLY as luxswirl-agent:$(VERSION) (bare name 
 build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare names, no push)
 
 # The README's Quick start on a clean clone of this commit, by this checkout's own images
-# (tests/install/install_test.sh). The three parts share nothing, so they run at once; each
+# (tests/install/install_test.sh). The parts share nothing, so they run at once; each
 # one's log stays in .install-test/. The image tag is this checkout's, so two worktrees never
 # install each other's build.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := readme proxy settings
+INSTALL_TEST_PARTS := readme proxy operate neighbours settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \
