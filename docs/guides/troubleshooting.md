@@ -48,7 +48,7 @@ docker exec luxswirl_agent curl http://server:9000/health
 docker ps | grep server
 
 # If not running, start it
-docker compose up -d server
+docker compose up -d luxswirl_server
 ```
 
 #### 2. Wrong server URL
@@ -81,24 +81,13 @@ docker exec luxswirl_agent ls -la /app/data/agent_credentials.json
 
 # If missing or corrupted, delete it (and its key) and restart
 docker exec luxswirl_agent rm /app/data/agent_credentials.json /app/data/agent_encryption.key
-docker compose restart agent
+docker compose restart luxswirl_agent
 # Agent will re-register automatically
 ```
 
 #### 5. HTTPS certificate error
 
-```bash
-# Agent logs show: "SSL certificate verify failed"
-
-# Temporary workaround (testing only):
-docker compose --profile nginx down
-# Edit compose.yml, add:
-# environment:
-#   LUXSWIRL_VERIFY_SSL: "false"
-docker compose --profile nginx up -d
-
-# Proper fix: Use valid SSL certificate (Let's Encrypt)
-```
+The agent logs `certificate verify failed`: its machine does not trust the server's certificate. See [Agents and a private certificate](nginx-ssl.md#agents-and-a-private-certificate).
 
 #### 6. Server requires HTTPS but agent using HTTP
 
@@ -265,37 +254,16 @@ docker compose ps timescaledb
 
 # Check .env file credentials match
 cat .env | grep DATABASE
-# DATABASE__PASSWORD should match compose.yml POSTGRES_PASSWORD
+# The password in DATABASE__URL must be POSTGRES_PASSWORD, and the one the database was created with
 ```
 
 #### 3. Port 9000 already in use
 
-```bash
-# Error: "Address already in use"
+Set another `HTTP_PORT` in `.env`, and the same port in `SERVER__CORS_ORIGINS`. Then run `./setup.sh`.
 
-# Find process using port 9000
-sudo netstat -tlnp | grep :9000
-# OR
-sudo lsof -i :9000
+#### 4. Missing settings
 
-# Kill process or change LuxSwirl port
-# Edit compose.yml:
-# ports:
-#   - "9001:9000"  # Use external port 9001 instead
-```
-
-#### 4. Missing environment variables
-
-```bash
-# Error: a validation error naming security.field_encryption_key (missing, or
-# not a Fernet key)
-
-# Generate it once and keep it:
-python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
-
-# Add to .env.<env>:
-SECURITY__FIELD_ENCRYPTION_KEY=<the value>
-```
+The server names the setting it lacks. `./setup.sh` adds what `.env` is missing; it refuses to make a new `SECURITY__FIELD_ENCRYPTION_KEY` for a database that already exists, since that database needs its own. Restore `.env` from a [backup](../deployment/installation.md#backup-and-disaster-recovery).
 
 #### 5. Database schema not initialized
 
@@ -304,8 +272,8 @@ SECURITY__FIELD_ENCRYPTION_KEY=<the value>
 
 # Migrations run at deploy, never on the server's own start. Apply them in a
 # one-off container of the server image, then start the server again:
-docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-docker compose --env-file .env.prod up -d luxswirl_server
+docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose up -d luxswirl_server
 ```
 
 ______________________________________________________________________
@@ -568,8 +536,8 @@ Wait 5 minutes for first result
 ```bash
 # Server logs: "Validation error: check_id required"
 # Agent needs update (old version sending wrong format)
-docker compose pull agent
-docker compose up -d agent
+docker compose pull luxswirl_agent
+docker compose up -d luxswirl_agent
 ```
 
 #### 4. Check disabled
@@ -949,34 +917,7 @@ ______________________________________________________________________
 
 ### Self-Signed Certificate Errors
 
-**Symptoms**:
-
-- Agent logs: "SSL certificate verify failed"
-- Browser warning: "Your connection is not private"
-
-**Solutions**:
-
-#### 1. Use Let's Encrypt (recommended)
-
-```bash
-sudo certbot --nginx -d luxswirl.example.com
-```
-
-#### 2. Disable SSL verification (testing only)
-
-```yaml
-# compose.yml (agent)
-environment:
-  LUXSWIRL_VERIFY_SSL: "false"
-```
-
-#### 3. Add self-signed cert to trust store
-
-```bash
-# On agent host
-sudo cp server.crt /usr/local/share/ca-certificates/
-sudo update-ca-certificates
-```
+The browser's warning and an agent's `certificate verify failed` have one cause: the certificate `./setup.sh` makes is its own authority. [Use your own certificate](nginx-ssl.md#your-own-certificate), or [have the agent trust yours](nginx-ssl.md#agents-and-a-private-certificate).
 
 ______________________________________________________________________
 
@@ -1295,7 +1236,7 @@ ______________________________________________________________________
 ```bash
 # Fix volume ownership
 docker compose --profile nginx down
-sudo chown -R 1000:1000 ./data
+sudo chown -R 1000:1000 ./data/agent
 docker compose --profile nginx up -d
 ```
 

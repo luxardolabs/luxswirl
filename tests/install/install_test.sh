@@ -117,6 +117,13 @@ if [ "$mode" = settings ]; then
   docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
   # shellcheck disable=SC2016  # the text itself, never run
   for bad in https://example.com example.com/x 'a b' '$(id)'; do refuses "$bad" "took $bad for a domain"; done
+  stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md docs | grep -v ":$(cat VERSION)\$" || :)
+  [ -z "$stale" ] || { echo "FAIL  the docs name an image of another release than VERSION:"; echo "$stale"; exit 1; }
+  # Each service the docs start, stop or read the log of is one compose.yml has.
+  known=" $(docker compose --profile '*' config --services 2>/dev/null | tr '\n' ' ')"
+  for s in $(grep -rhoE 'docker compose[^`|&;]* (up -d|restart|stop|start|logs|exec|pull)( -[A-Za-z-]+)* [a-z][a-z_]+' README.md docs | awk '{ print $NF }' | sort -u); do
+    case "$known" in *" $s "*) ;; *) echo "FAIL  the docs name a compose service $s, and there is none"; exit 1;; esac
+  done
   echo "PASS  every documented env file resolves, and setup refuses what it must"
   exit 0
 fi

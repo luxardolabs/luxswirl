@@ -144,7 +144,7 @@ ______________________________________________________________________
 
 - ✅ Fastest deployment (15-30 minutes)
 - ✅ Isolated containers (no dependency conflicts)
-- ✅ Easy upgrades (`docker compose pull`, the one-off migration, then `docker compose --profile nginx up -d`)
+- ✅ Easy upgrades (`git pull && ./setup.sh`)
 - ✅ Portable across servers
 
 **Disadvantages**:
@@ -201,166 +201,42 @@ sudo usermod -aG docker $USER
 # Log out and back in for group change to take effect
 ```
 
-### Step 2: Clone Repository
+### Step 2: Install LuxSwirl
 
 ```bash
 cd /opt
 sudo git clone https://github.com/luxardolabs/luxswirl.git
 cd luxswirl
+sudo ./setup.sh luxswirl.example.com
 ```
 
-### Step 3: Configure Environment Variables
+Setup writes `.env` with generated secrets, makes a self-signed certificate, prepares the database, starts the server behind nginx, and prints the address and a one-time setup token. It needs nothing on the host but Docker.
 
-Create `.env` file:
+| Option (first run)       | What it does                                                                                  |
+| ------------------------ | --------------------------------------------------------------------------------------------- |
+| `--port 443`             | Host port, 9000 by default. `127.0.0.1:9443` listens on that address alone                    |
+| `--ssl-dir DIR`          | Uses your `fullchain.pem` and `privkey.pem` in DIR                                            |
+| `--proxy-network NAME` … | Runs behind a proxy you already have. See [Reverse proxy](../guides/nginx-ssl.md#behind-your-own-proxy) |
 
-```bash
-sudo nano .env
-```
+**Keep `.env`, and keep it private.** The database's stored credentials cannot be read without its `SECURITY__FIELD_ENCRYPTION_KEY`. `./backup.sh` includes it.
 
-**Production `.env` template**:
+### Step 3: Create the Admin and Start the Agent
 
-```env
-# Database. The app uses a single DATABASE__URL (SQLAlchemy/asyncpg DSN).
-# POSTGRES_PASSWORD is consumed by the timescaledb container AND interpolated
-# into DATABASE__URL — keep the two in sync.
-POSTGRES_PASSWORD=CHANGE_THIS_SECURE_PASSWORD_123
-DATABASE__URL=postgresql+asyncpg://luxswirl:CHANGE_THIS_SECURE_PASSWORD_123@timescaledb:5432/luxswirl
+1. Open the printed address. The browser warns once about the self-signed certificate.
+1. Create the admin account with the setup token, and sign in.
+1. **Settings → Registration Keys → Create Key**, then start the agent that comes with the server:
+   ```bash
+   sudo ./setup.sh agent <registration key>
+   ```
+1. Approve it on the **Agents** page.
 
-# Trusted hosts — REQUIRED: the public hostname, plus the in-network name the agent uses.
-ALLOWED_HOSTS=luxswirl.example.com,luxswirl_server
+Agents on other machines: see [the agent guide](agent.md). They check the server's certificate, so give the server [a real one](../guides/nginx-ssl.md#your-own-certificate) first.
 
-# CORS — MUST be the exact URL users type in the browser (JSON array).
-SERVER__CORS_ORIGINS=["https://luxswirl.example.com:9000"]
+### Changing Settings
 
-# Environment & logging
-SERVER__ENVIRONMENT=production
-LOG__LEVEL=INFO
+Edit `.env`, then run `sudo ./setup.sh`. [`.env.example`](../../.env.example) lists every setting. To change the domain, set `LUXSWIRL_DOMAIN`, `ALLOWED_HOSTS` and `SERVER__CORS_ORIGINS` there, and `server_name` in `nginx/conf.d/luxswirl.conf`.
 
-# Security (REQUIRED): the server refuses to start without a valid Fernet key.
-# Generate it once (below) and keep it: a new key cannot read the check
-# credentials stored under the old one.
-SECURITY__FIELD_ENCRYPTION_KEY=
-
-# Agent registration key — generate in the UI (Settings → Registration Keys)
-# after first login, then set this before starting the agent service.
-LUXSWIRL_AUTH_KEY=
-
-# Optional: SMTP for email notifications
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_USER=alerts@example.com
-SMTP_PASSWORD=smtp_password_here
-SMTP_FROM=noreply@example.com
-```
-
-**Generate secure secrets**:
-
-```bash
-# POSTGRES_PASSWORD: required, you choose the value
-openssl rand -base64 32
-
-# SECURITY__FIELD_ENCRYPTION_KEY: required, a Fernet key
-python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
-```
-
-### Step 4: Review the Compose Files (Optional)
-
-The repo ships ONE `compose.yml`; each environment is a `.env.<env>` file (`--env-file .env.prod`), not an overlay. The base file already defines `timescaledb`, `luxswirl_server`, `luxswirl_agent`, and an `nginx` reverse proxy. The published images are:
-
-- `ghcr.io/luxardolabs/luxswirl-backend` — server (`uvicorn app.main:app`)
-- `ghcr.io/luxardolabs/luxswirl-agent` — agent (`python -m app.main`)
-
-Each release is tagged `:<version>`. If you prefer not to pull, build both locally with the Makefile: `make build`.
-
-A trimmed view of the base `compose.yml` (no obsolete `version:` key — Compose v2 doesn't use one):
-
-```yaml
-services:
-  timescaledb:
-    image: timescale/timescaledb:latest-pg16
-    container_name: luxswirl_timescaledb
-    restart: unless-stopped
-    # PostgreSQL needs more than Docker's default 64MB /dev/shm for sort
-    # buffers, hash joins, and parallel query workers. Without this, larger
-    # queries throw `could not resize shared memory segment`.
-    shm_size: '1gb'
-    environment:
-      - POSTGRES_DB=luxswirl
-      - POSTGRES_USER=luxswirl
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-    volumes:
-      - luxswirl_db_data:/var/lib/postgresql/data
-    expose:
-      - "5432"   # The stack's network only; psql runs in the container (docker compose exec timescaledb psql -U luxswirl)
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U luxswirl"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  luxswirl_server:
-    image: ghcr.io/luxardolabs/luxswirl-backend:2026.09.0
-    container_name: luxswirl_server
-    restart: unless-stopped
-    # The image starts the server alone. Migrations run once per release, before
-    # it starts: `docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`.
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-    environment:
-      - DATABASE__URL=postgresql+asyncpg://luxswirl:${POSTGRES_PASSWORD}@timescaledb:5432/luxswirl
-      - SERVER__ENVIRONMENT=production
-      - LOG__LEVEL=INFO
-      # ALLOWED_HOSTS / SERVER__CORS_ORIGINS / SECURITY__* come from your .env file.
-    expose:
-      - "9000"   # Internal only; reach it via nginx
-
-  luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.09.0
-    container_name: luxswirl_agent
-    hostname: luxswirl_agent
-    command: ["python", "-m", "app.main"]
-    restart: unless-stopped
-    depends_on:
-      luxswirl_server:
-        condition: service_healthy
-    environment:
-      - LUXSWIRL_AGENT_ID=docker-agent
-      # Required — generated via Settings → Registration Keys after first login.
-      # Compose hard-fails this service if unset.
-      - LUXSWIRL_AUTH_KEY=${LUXSWIRL_AUTH_KEY:?must be set — generate via the server UI}
-      # The server's address, with no path.
-      - LUXSWIRL_SERVER_URL=http://luxswirl_server:9000
-    volumes:
-      - ./data/agent:/app/data
-
-  nginx:
-    image: nginx:alpine
-    container_name: luxswirl_nginx
-    restart: unless-stopped
-    depends_on:
-      luxswirl_server:
-        condition: service_healthy
-    ports:
-      - "9000:9000"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/conf.d:/etc/nginx/conf.d:ro
-      - /etc/ssl/certs/your-domain:/etc/nginx/ssl:ro
-
-volumes:
-  luxswirl_db_data:
-    name: luxswirl_db_data
-
-networks:
-  luxswirl-network:
-    driver: bridge
-```
-
-**Security notes**:
-
-- TimescaleDB and the server use `expose:` (internal-only); only nginx publishes a host port. The agent talks to the server over the internal Docker network.
-- Reverse proxy (next step) handles public HTTPS.
+Everything else is plain Docker Compose, run in this directory: `docker compose ps`, `docker compose logs -f luxswirl_server`, `docker compose down`.
 
 **Rootless Docker and Podman.** `compose.yml` gives each long-running service (`timescaledb`, `luxswirl_server`, `luxswirl_agent`, `luxswirl_agent_standalone`, `nginx`, `chronocollector`) `oom_score_adj: -500`, so under memory pressure the kernel kills a test or build container before the stack. Lowering a process's OOM score below its parent's needs `CAP_SYS_RESOURCE` in the host's namespace: a container without it is refused the same write (`echo -500 > /proc/self/oom_score_adj` gives `Permission denied`). Rootful Docker sets the value itself. A rootless Docker or Podman daemon runs without that capability, so it can refuse to start those containers or leave the value unset. On a rootless runtime, put a `compose.override.yml` beside `compose.yml` that sets the value back to the default:
 
@@ -373,53 +249,6 @@ services:
 ```
 
 Add the other services the same way if you run them. The stack then runs without the OOM ranking: give the host enough memory that nothing else on it competes with the database.
-
-### Step 5: Start Services
-
-Bring up the server first, then add the agent once you have a registration key (the agent service refuses to start without `LUXSWIRL_AUTH_KEY`):
-
-```bash
-# Start DB + server (+ nginx). Use the prod overlay for production CORS.
-sudo docker compose --env-file .env.prod up -d timescaledb
-# Apply the database migrations once (again after every upgrade, before `up`)
-sudo docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-sudo docker compose --env-file .env.prod --profile nginx up -d luxswirl_server nginx
-
-# Verify services are running
-sudo docker compose --env-file .env.prod ps
-
-# Check logs
-sudo docker compose --env-file .env.prod logs -f luxswirl_server
-```
-
-**Expected output**:
-
-```
-[+] Running 3/3
- ✔ Container luxswirl_timescaledb    Healthy
- ✔ Container luxswirl_server         Healthy
- ✔ Container luxswirl_nginx          Running
-```
-
-Then log in (Step below / setup wizard), create a registration key in **Settings → Registration Keys**, set `LUXSWIRL_AUTH_KEY` in `.env`, and start the agent:
-
-```bash
-sudo docker compose --env-file .env.prod up -d luxswirl_agent
-```
-
-### Step 6: Verify Installation
-
-```bash
-# Check server health
-curl http://localhost:9000/health
-# Expected: {"status":"healthy"}
-
-# Check agent connection (view logs)
-sudo docker compose --env-file .env.prod logs luxswirl_agent
-# The agent fetches its checks from GET /api/v1/agent/checks?agent_id=<id>
-```
-
-**Next step**: [Configure reverse proxy](#reverse-proxy-setup-https) for HTTPS access.
 
 ______________________________________________________________________
 
@@ -635,159 +464,9 @@ ______________________________________________________________________
 
 ## Reverse Proxy Setup (HTTPS)
 
-**Why reverse proxy?**
+The Docker Compose install serves HTTPS itself. For your own certificate, or to put it behind a proxy you already run, see [Certificates and reverse proxies](../guides/nginx-ssl.md).
 
-- SSL/TLS termination (HTTPS)
-- Let's Encrypt certificate automation
-- Rate limiting and DDoS protection
-- Load balancing (future)
-
-### Option A: nginx (Recommended)
-
-**Install nginx**:
-
-```bash
-sudo apt update
-sudo apt install -y nginx certbot python3-certbot-nginx
-```
-
-**Create nginx config** (`/etc/nginx/sites-available/luxswirl`):
-
-```nginx
-# Redirect HTTP to HTTPS
-server {
-    listen 80;
-    listen [::]:80;
-    server_name luxswirl.example.com;
-
-    location /.well-known/acme-challenge/ {
-        root /var/www/html;
-    }
-
-    location / {
-        return 301 https://$server_name$request_uri;
-    }
-}
-
-# HTTPS server
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name luxswirl.example.com;
-
-    # SSL certificates (managed by certbot)
-    ssl_certificate /etc/letsencrypt/live/luxswirl.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/luxswirl.example.com/privkey.pem;
-    ssl_trusted_certificate /etc/letsencrypt/live/luxswirl.example.com/chain.pem;
-
-    # SSL configuration (Mozilla Intermediate)
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384';
-    ssl_prefer_server_ciphers off;
-    ssl_session_timeout 1d;
-    ssl_session_cache shared:SSL:10m;
-    ssl_session_tickets off;
-
-    # Security headers
-    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
-    add_header X-Frame-Options DENY always;
-    add_header X-Content-Type-Options nosniff always;
-    add_header X-XSS-Protection "1; mode=block" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-
-    # Proxy settings
-    location / {
-        proxy_pass http://127.0.0.1:9000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        # WebSocket support (for HTMX live updates)
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-
-        # Timeouts
-        proxy_connect_timeout 60s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-    }
-
-    # Rate limiting (optional)
-    limit_req_zone $binary_remote_addr zone=luxswirl_limit:10m rate=10r/s;
-    limit_req zone=luxswirl_limit burst=20 nodelay;
-
-    # Access logs
-    access_log /var/log/nginx/luxswirl-access.log;
-    error_log /var/log/nginx/luxswirl-error.log;
-}
-```
-
-**Enable site and obtain SSL certificate**:
-
-```bash
-# Enable site
-sudo ln -s /etc/nginx/sites-available/luxswirl /etc/nginx/sites-enabled/
-
-# Test nginx config
-sudo nginx -t
-
-# Reload nginx
-sudo systemctl reload nginx
-
-# Obtain Let's Encrypt certificate
-sudo certbot --nginx -d luxswirl.example.com
-
-# Test certificate renewal
-sudo certbot renew --dry-run
-```
-
-**Auto-renewal** (certbot creates cron job automatically):
-
-```bash
-# Verify cron job exists
-sudo systemctl list-timers | grep certbot
-```
-
-### Option B: Traefik (Alternative)
-
-**Compose with Traefik** (no `version:` key needed):
-
-```yaml
-services:
-  traefik:
-    image: traefik:v2.10
-    command:
-      - "--api.insecure=false"
-      - "--providers.docker=true"
-      - "--providers.docker.exposedbydefault=false"
-      - "--entrypoints.web.address=:80"
-      - "--entrypoints.websecure.address=:443"
-      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
-      - "--certificatesresolvers.letsencrypt.acme.email=admin@example.com"
-      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - "/var/run/docker.sock:/var/run/docker.sock:ro"
-      - "traefik_letsencrypt:/letsencrypt"
-    restart: unless-stopped
-
-  luxswirl_server:
-    image: ghcr.io/luxardolabs/luxswirl-backend:2026.09.0
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.luxswirl.rule=Host(`luxswirl.example.com`)"
-      - "traefik.http.routers.luxswirl.entrypoints=websecure"
-      - "traefik.http.routers.luxswirl.tls.certresolver=letsencrypt"
-      - "traefik.http.services.luxswirl.loadbalancer.server.port=9000"
-    # ... rest of server config
-
-volumes:
-  traefik_letsencrypt:
-```
+A manual installation has no nginx of its own: point yours at `http://127.0.0.1:9000`, serve HTTPS (sign-in needs it), and send `Host`, `X-Forwarded-For $remote_addr` and `X-Forwarded-Proto https`. The server trusts `X-Forwarded-For` from loopback.
 
 ______________________________________________________________________
 
@@ -866,67 +545,7 @@ SELECT * FROM timescaledb_information.compressed_chunk_stats;
 
 ### Database Backups
 
-**Automated pg_dump backup** (cron job):
-
-Create backup script (`/opt/luxswirl/backup.sh`):
-
-```bash
-#!/bin/bash
-# pipefail: a pg_dump that fails fails the script, before any old backup is pruned
-set -euo pipefail
-
-BACKUP_DIR="/var/backups/swirl"
-DATE=$(date +%Y%m%d_%H%M%S)
-BACKUP_FILE="$BACKUP_DIR/luxswirl_backup_$DATE.sql.gz"
-
-# Create backup directory
-mkdir -p "$BACKUP_DIR"
-
-# Run pg_dump (compressed). Docker Compose: the database publishes no host port,
-# so pg_dump runs inside its container:
-cd /opt/luxswirl
-docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -d luxswirl | gzip > "$BACKUP_FILE"
-# Manual installation (PostgreSQL on this host) instead:
-# pg_dump -h localhost -U luxswirl -d luxswirl | gzip > "$BACKUP_FILE"
-
-# Refuse a dump that holds no table before pruning anything
-[ "$(gunzip -c "$BACKUP_FILE" | grep -c '^CREATE TABLE')" -gt 0 ] || { echo "Backup holds no table: $BACKUP_FILE" >&2; exit 1; }
-
-# Keep only last 7 days of backups
-find "$BACKUP_DIR" -name "luxswirl_backup_*.sql.gz" -mtime +7 -delete
-
-# Upload to S3 (optional)
-# aws s3 cp $BACKUP_FILE s3://my-bucket/luxswirl-backups/
-
-echo "Backup completed: $BACKUP_FILE"
-```
-
-**Schedule daily backups** (cron):
-
-```bash
-# Edit crontab
-sudo crontab -e
-
-# Add daily backup at 2 AM
-0 2 * * * /opt/luxswirl/backup.sh >> /var/log/luxswirl-backup.log 2>&1
-```
-
-**Restore from backup**:
-
-```bash
-# Stop services
-sudo systemctl stop luxswirl_server luxswirl-agent
-
-# Drop and recreate database
-sudo -u postgres psql -c "DROP DATABASE luxswirl;"
-sudo -u postgres psql -c "CREATE DATABASE luxswirl OWNER luxswirl;"
-
-# Restore from backup
-gunzip -c /var/backups/swirl/luxswirl_backup_20250115_020000.sql.gz | sudo -u postgres psql -d luxswirl
-
-# Restart services
-sudo systemctl start luxswirl_server luxswirl-agent
-```
+See [Backup and Disaster Recovery](#backup-and-disaster-recovery).
 
 ______________________________________________________________________
 
@@ -1090,41 +709,33 @@ ______________________________________________________________________
 
 ## Backup and Disaster Recovery
 
-### Backup Strategy
+```bash
+sudo ./backup.sh                                # writes backups/luxswirl-<time>/
+sudo ./backup.sh restore backups/luxswirl-<time>
+```
 
-**What to backup**:
+A backup holds the database, `.env` and the bundled agent's credentials: all that a new machine needs. Keep it private, and copy it off this one. Your own certificate, in `--ssl-dir`, is not in it.
 
-1. **Database**: PostgreSQL full backup (pg_dump)
-1. **Configuration**: `.env` file, compose files (`compose.yml` + overlays)
-1. **Agent credentials**: `/app/data/agent_credentials.json`
-1. **SSL certificates**: `/etc/letsencrypt` (if using Let's Encrypt)
+**Every night**, keeping two weeks (`sudo crontab -e`):
 
-**Backup frequency**:
+```
+0 2 * * * cd /opt/luxswirl && KEEP_DAYS=14 ./backup.sh /var/backups/luxswirl
+```
 
-- **Daily**: Database (incremental)
-- **Weekly**: Full database dump
-- **On change**: Configuration files
+**On a new machine**, with the backup copied to it:
 
-### Disaster Recovery Plan
+```bash
+sudo git clone https://github.com/luxardolabs/luxswirl.git /opt/luxswirl
+cd /opt/luxswirl
+sudo git checkout v<the backup's version>      # TAG in the backup's env file
+sudo cp <backup>/env .env
+sudo ./setup.sh
+sudo ./backup.sh restore <backup>
+```
 
-**Scenario: Complete server failure**
+Then point the name's DNS record at it. Agents keep their results while the server is away and send them when it is back.
 
-**Recovery steps**:
-
-1. **Provision new server** (same specs or better)
-1. **Install LuxSwirl** (follow installation guide)
-1. **Restore database**:
-   ```bash
-   gunzip -c backup.sql.gz | sudo -u postgres psql -d luxswirl
-   ```
-1. **Restore configuration**: Copy `.env` and the compose files
-1. **Restore SSL certificates**: Copy `/etc/letsencrypt` directory
-1. **Start services**: `sudo docker compose --env-file .env.prod --profile nginx up -d`
-1. **Verify**: Check web UI and agent connections
-
-**Recovery Time Objective (RTO)**: 30-60 minutes with good backups
-
-**Recovery Point Objective (RPO)**: 24 hours (with daily backups)
+A manual installation backs up with `pg_dump -Fc`, and its `.env`; restoring follows [TimescaleDB's procedure](https://docs.timescale.com/self-hosted/latest/backup-and-restore/logical-backup/).
 
 ______________________________________________________________________
 
@@ -1133,41 +744,21 @@ ______________________________________________________________________
 ### Docker Compose Upgrades
 
 ```bash
-# Stop services
 cd /opt/luxswirl
-sudo docker compose --profile nginx down
-
-# Backup database first (important!)
-sudo docker compose exec timescaledb pg_dump -U luxswirl luxswirl | gzip > backup_pre_upgrade.sql.gz
-
-# Pull latest images
-sudo docker compose pull
-
-# Apply the release's migrations once, then start the new images. The server
-# refuses to start on a database its migrations have not reached.
-sudo docker compose up -d timescaledb
-sudo docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-sudo docker compose --profile nginx up -d
-
-# Verify upgrade
-sudo docker compose logs -f server
+sudo git pull
+sudo ./setup.sh
 ```
 
-**Rollback** (if upgrade fails):
+This backs up, applies the release's migrations and restarts on the new version, the bundled agent included. **Upgrade every other agent in the same sitting**: an agent and its server run the same release.
+
+An install set up by hand with `.env.prod`, before `setup.sh`: see [Update Server](server.md#update-server).
+
+**Rollback**, with the backup the upgrade made:
 
 ```bash
-# Stop services
-sudo docker compose --profile nginx down
-
-# Restore database
-gunzip -c backup_pre_upgrade.sql.gz | sudo docker compose exec -T timescaledb psql -U luxswirl luxswirl
-
-# Use previous image version
-# Edit your compose file, pin a specific version tag:
-# image: ghcr.io/luxardolabs/luxswirl-backend:v1.0.0
-
-# Start with old version
-sudo docker compose --profile nginx up -d
+sudo git checkout v<old version>
+sudo sed -i 's/^TAG=.*/TAG=<old version>/' .env
+sudo ./backup.sh restore backups/luxswirl-<time>
 ```
 
 ### Manual Installation Upgrades

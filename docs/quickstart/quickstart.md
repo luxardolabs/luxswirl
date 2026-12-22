@@ -29,131 +29,46 @@ docker compose version
 
 ______________________________________________________________________
 
-## Step 1: Clone the Repository
+## Step 1: Install
 
 ```bash
 git clone https://github.com/luxardolabs/luxswirl.git
 cd luxswirl
+./setup.sh luxswirl.example.com
 ```
 
+Give the name you will open LuxSwirl at. With no name it installs for this machine alone, at `https://localhost:9000`.
+
+It ends like this:
+
 ```
-Cloning into 'luxswirl'...
+LuxSwirl is running: https://luxswirl.example.com:9000
+Its certificate is self-signed, so your browser warns once. ...
+Open it and create your admin account with this one-time setup token: ...
 ```
+
+**What it did**: wrote `.env` with generated secrets (keep that file), made a certificate, created the database, and started three containers. `docker compose ps` lists them; `docker compose logs luxswirl_server` shows the server's log.
 
 ______________________________________________________________________
 
-## Step 2: Start the Server with Docker Compose
+## Step 2: Create the Admin Account
 
-The published images are pulled from GitHub Container Registry:
+There are **no default credentials**. Open the printed address, accept the browser's warning about the self-signed certificate ([use your own](../guides/nginx-ssl.md#your-own-certificate)), paste the setup token, choose a username and password, and sign in.
 
-- `ghcr.io/luxardolabs/luxswirl-backend` (the server)
-- `ghcr.io/luxardolabs/luxswirl-agent` (the agent)
-
-The server needs `SECURITY__FIELD_ENCRYPTION_KEY` in its environment file and refuses to start without it. Generate it once and keep it (a new key cannot read what the old one stored):
-
-```bash
-python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
-```
-
-Bring up the server first (database + server). The agent is started later, once you have a registration key.
-
-```bash
-docker compose up -d timescaledb
-docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-docker compose --profile nginx up -d luxswirl_server nginx
-```
-
-The `run` applies the database migrations once, in a one-off container of the server image; run it again after every upgrade, before `up`. The server's own start never migrates.
-
-> The agent service requires a `LUXSWIRL_AUTH_KEY` and will refuse to start without one — you generate that key from the server UI in Step 4. A plain `docker compose up -d` would fail on the agent until then.
-
-**Build from source instead** (no published image): the repo ships a Makefile that builds both images locally.
-
-```bash
-make build      # builds luxswirl-backend + luxswirl-agent locally (bare names, never pushed)
-```
-
-**Expected output**:
-
-```
-[+] Running 3/3
- ✔ Network luxswirl-network        Created
- ✔ Container luxswirl_timescaledb  Started
- ✔ Container luxswirl_server       Started
-```
-
-**What this does**:
-
-- Starts TimescaleDB (PostgreSQL/TimescaleDB) — internal only
-- Starts LuxSwirl Server (API + web UI), exposed via nginx on port 9000
-- The one-off `run` applies the migrations (`alembic upgrade head`); the server then starts alone
-- Creates a persistent volume for database storage
-
-**Verify services are running**:
-
-```bash
-docker compose ps
-```
-
-**Expected output**:
-
-```
-NAME                   STATUS
-luxswirl_timescaledb   running (healthy)
-luxswirl_server        running (healthy)
-```
-
-**Check logs** (if something went wrong):
-
-```bash
-# Server logs
-docker compose logs luxswirl_server
-
-# Database logs
-docker compose logs timescaledb
-```
+Lost the token? `docker compose logs luxswirl_server | grep setup`.
 
 ______________________________________________________________________
 
-## Step 3: Access the Web UI
+## Step 3: Start the Agent
 
-Open your browser and navigate to:
+The agent runs the checks. It joins with a **registration key**:
 
-```
-http://localhost:9000
-```
-
-**First-time setup**:
-
-There are **no default credentials**. On first launch (no admin exists yet) the app sends you to a setup page to create your administrator account:
-
-1. Find the one-time setup token in the server log: `docker compose logs luxswirl_server | grep "setup"`.
-1. Open the URL above — you'll be redirected to **`/setup`**.
-1. Paste the token, choose an admin **username** and **password** (12+ characters), then submit.
-1. You're taken to the login page — sign in with the credentials you just set.
-
-Accounts are username + password only (no email).
-
-**Unattended / automation (optional)**: set `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD` in `.env` before first boot. The admin is created on that boot (only while there are no users) and a password change is forced at first sign-in. See [First admin and recovery](../reference/settings-reference.md#first-admin-and-recovery).
-
-______________________________________________________________________
-
-## Step 4: Create a Registration Key and Start the Agent
-
-The agent authenticates to the server with a **registration key**. You create that key in the UI after logging in, then hand it to the agent via the `LUXSWIRL_AUTH_KEY` environment variable. (The agent does not auto-connect on a plain `compose up` — the compose file hard-fails the agent service if this value is unset.)
-
-1. In the web UI, go to **Settings → Registration Keys**.
-1. Click **Create Key** and copy the generated key.
-1. Provide it to the agent service (e.g. in a `.env` file at the repo root):
+1. **Settings → Registration Keys → Create Key**, and copy it.
+1. Start the agent that comes with the server:
    ```bash
-   echo 'LUXSWIRL_AUTH_KEY=<paste-your-key-here>' >> .env
+   ./setup.sh agent <registration key>
    ```
-1. Start the agent:
-   ```bash
-   docker compose up -d luxswirl_agent
-   ```
-
-The bundled agent reaches the server over the internal Docker network at `http://luxswirl_server:9000` (the `LUXSWIRL_SERVER_URL` default).
+1. On the **Agents** page, **Approve** `docker-agent`.
 
 **Verify the agent connected**: navigate to the **Agents** page (sidebar).
 
@@ -168,11 +83,11 @@ The bundled agent reaches the server over the internal Docker network at `http:/
 
 1. Check agent logs: `docker compose logs luxswirl_agent`
 1. Look for connection errors or authentication failures (a bad/expired `LUXSWIRL_AUTH_KEY` is the most common cause)
-1. Verify server is accessible: `curl http://localhost:9000/health`
+1. Verify the server is up: `docker compose ps`
 
 ______________________________________________________________________
 
-## Step 5: Create Your First Check
+## Step 4: Create Your First Check
 
 Let's create a simple HTTP check to monitor a public API.
 
@@ -212,7 +127,7 @@ To add many checks at once, upload a JSON file with the agent card's **Import / 
 
 ______________________________________________________________________
 
-## Step 6: View Check Results
+## Step 5: View Check Results
 
 After creating the check, wait 60 seconds for the first result.
 
@@ -243,7 +158,7 @@ After creating the check, wait 60 seconds for the first result.
 
 ______________________________________________________________________
 
-## Step 7: Create More Checks (Examples)
+## Step 6: Create More Checks (Examples)
 
 ### Example 1: Ping Check (ICMP)
 
@@ -301,7 +216,7 @@ Interval: 300 seconds
 
 ______________________________________________________________________
 
-## Step 8: Set Up Notifications (Optional)
+## Step 7: Set Up Notifications (Optional)
 
 Get alerted when checks fail.
 
@@ -342,7 +257,7 @@ Body Template: (use default JSON payload)
 
 ______________________________________________________________________
 
-## Step 9: Create a Public Status Page (Optional)
+## Step 8: Create a Public Status Page (Optional)
 
 Share service health with customers.
 
@@ -371,7 +286,7 @@ Description: Real-time status of our production services
 **Access status page**:
 
 ```
-http://localhost:9000/status/public
+https://luxswirl.example.com:9000/status/public
 ```
 
 **Share with users**: Add link to your website footer or help center
@@ -380,7 +295,7 @@ http://localhost:9000/status/public
 
 ______________________________________________________________________
 
-## Step 10: Add More Agents (Optional)
+## Step 9: Add More Agents (Optional)
 
 Deploy agents in different regions or networks.
 
@@ -408,7 +323,7 @@ docker run -d \
   -e LUXSWIRL_SERVER_URL=https://server.example.com:9000 \
   -e LUXSWIRL_AUTH_KEY=your_registration_key_here \
   -v luxswirl_agent_data:/app/data \
-  ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+  ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
 ```
 
 3. **Verify connection**:
@@ -478,7 +393,7 @@ ______________________________________________________________________
 
 **Check**:
 
-1. Verify server is running: `curl http://localhost:9000/health`
+1. Verify the server is up: `docker compose ps`
 1. Check agent logs: `docker compose logs luxswirl_agent`
 1. Look for authentication errors (usually a missing or invalid `LUXSWIRL_AUTH_KEY`) or network issues
 
@@ -486,8 +401,8 @@ ______________________________________________________________________
 
 ```bash
 # Most failures are a bad/expired registration key. Create a fresh one in
-# Settings → Registration Keys, update LUXSWIRL_AUTH_KEY (e.g. in .env), then:
-docker compose up -d luxswirl_agent
+# Settings → Registration Keys, then:
+./setup.sh agent <registration key>
 ```
 
 ### Check Always Failing
@@ -539,17 +454,17 @@ ______________________________________________________________________
 
 ## Production Deployment
 
-This quick start uses Docker Compose on a single machine. For production deployments, see:
+The same install runs in production. See:
 
-- **[Installation](../deployment/installation.md)** - Step-by-step production setup
-- **[DEPLOYMENT.md](../guides/deployment.md)** - Cloud provider guides (AWS, GCP, Azure)
+- **[Installation](../deployment/installation.md)** - Options, backups and upgrades
+- **[Certificates and reverse proxies](../guides/nginx-ssl.md)**
 - **[SECURITY.md](../../SECURITY.md)** - Security hardening checklist
 
 **Key differences** (quick start vs production):
 
-- **HTTPS**: Use reverse proxy (nginx, Traefik) with Let's Encrypt SSL
+- **Certificate**: Use [your own](../guides/nginx-ssl.md), which agents on other machines need
 - **Authentication**: Strong passwords, agent and registration key rotation, 2FA (not currently supported)
-- **Database**: Separate database server with backups
+- **Database**: `./backup.sh` every night
 - **Monitoring**: Monitor LuxSwirl itself (Prometheus metrics)
 - **High availability**: Load balancer + multiple servers
 

@@ -30,10 +30,10 @@ Docker Compose is the quickest path:
 ```bash
 git clone https://github.com/luxardolabs/luxswirl.git
 cd luxswirl
-docker compose --profile nginx up -d
+./setup.sh luxswirl.example.com
 ```
 
-This starts TimescaleDB, the server (UI + API on port 9000), and one agent. Open http://localhost:9000.
+This starts TimescaleDB and the server, and prints its address and a one-time token to create your admin account with.
 
 See the [Quickstart](../quickstart/quickstart.md) for the full walkthrough.
 

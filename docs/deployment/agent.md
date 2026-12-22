@@ -9,6 +9,7 @@ The LuxSwirl agent is a lightweight monitoring agent that executes health checks
 - Docker Engine 20.10+ or Docker Desktop
 - Docker Compose 2.0+ (optional, but recommended)
 - Network access to LuxSwirl server (HTTPS required for external servers)
+- A server certificate this machine trusts ([why](../guides/nginx-ssl.md#agents-and-a-private-certificate))
 - Registration key from server (`LUXSWIRL_AUTH_KEY`)
 
 ## Quick Start
@@ -20,7 +21,7 @@ The published agent image is `ghcr.io/luxardolabs/luxswirl-agent` (tagged `:<ver
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent
     command: ["python", "-m", "app.main"]
     network_mode: host  # Recommended for stability
@@ -74,8 +75,10 @@ The agent authenticates with a registration key. Bring up the **server** first, 
 ### 3. Start the Agent
 
 ```bash
-docker compose --profile nginx up -d
+docker compose up -d
 ```
+
+The agent checks the server's certificate. With the self-signed one `setup.sh` makes, or a private authority's, see [Agents and a private certificate](../guides/nginx-ssl.md#agents-and-a-private-certificate).
 
 ### 4. Approve the Agent and Set Its Tags
 
@@ -107,7 +110,7 @@ In the server's web UI:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -137,7 +140,7 @@ services:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent_prod
     restart: unless-stopped
 
@@ -168,7 +171,7 @@ services:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -198,7 +201,7 @@ services:
 ```yaml
 services:
   luxswirl_agent_web:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent_web
     network_mode: bridge
     restart: unless-stopped
@@ -212,7 +215,7 @@ services:
       - agent_web_data:/app/data
 
   luxswirl_agent_db:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent_db
     network_mode: bridge
     restart: unless-stopped
@@ -272,7 +275,7 @@ volumes:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -341,7 +344,7 @@ environment:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -364,7 +367,7 @@ services:
 
 ### Updating to New Version
 
-Update the server first, then its agents: an agent needs a server from its own release or a later one. The agent believes a refusal (a 401 or 403) only when the server marks it as its own (header `X-LuxSwirl-Refused`); a server from before that header marks nothing, so an agent newer than its server treats every refusal as temporary and never recovers a regenerated key or replaces a revoked one by itself. See [Refusals the agent believes](../user-guide/agents.md#refusals-the-agent-believes).
+An agent and its server run the same release. Update the server, then every agent in the same sitting. The agent that comes with the server is updated with it, by `./setup.sh`. The agent believes a refusal (a 401 or 403) only when the server marks it as its own (header `X-LuxSwirl-Refused`); a server from before that header marks nothing, so an agent newer than its server treats every refusal as temporary and never recovers a regenerated key or replaces a revoked one by itself. See [Refusals the agent believes](../user-guide/agents.md#refusals-the-agent-believes).
 
 ```bash
 # Pull latest image
@@ -636,7 +639,7 @@ Run the agent with no capabilities, a read-only root filesystem and a memory and
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent
 
     dns:
@@ -657,7 +660,7 @@ networks:
 
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
     container_name: luxswirl_agent
 
     networks:
@@ -686,7 +689,7 @@ environment:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.11.0
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
 
     deploy:
       mode: global  # One agent per node

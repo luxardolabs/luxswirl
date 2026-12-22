@@ -34,132 +34,13 @@ The LuxSwirl server is a FastAPI application that receives check results from ag
 - 2GB+ RAM (4GB recommended)
 - 10GB+ disk space (for TimescaleDB)
 - SSL certificate (for production)
-- Ports 9000 and 5432 available
+- Port 9000 available (or another: `./setup.sh --port`)
 
-## Quick Start
+## Install
 
-### 1. Create compose.yml
+`./setup.sh <domain>` installs and starts the server: see the [Installation guide](installation.md). This page is the reference for what it set up.
 
-The published server image is `ghcr.io/luxardolabs/luxswirl-backend` (tagged `:<version>`). To build it from source instead, run `make build` at the repo root. Compose v2 does not use a `version:` key.
-
-```yaml
-services:
-  timescaledb:
-    image: timescale/timescaledb:latest-pg16
-    container_name: luxswirl_timescaledb
-    restart: unless-stopped
-
-    # PostgreSQL uses /dev/shm for parallel query workers, sort buffers, and
-    # hash joins. Docker's default is 64MB — too small for any non-trivial
-    # query (you'll see `could not resize shared memory segment` in the server
-    # logs when it happens). 1GB is a conservative floor.
-    shm_size: '1gb'
-
-    environment:
-      POSTGRES_DB: luxswirl
-      POSTGRES_USER: luxswirl
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-
-    volumes:
-      - timescale_data:/var/lib/postgresql/data
-
-    expose:
-      - "5432"   # Internal only
-
-    healthcheck:
-      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc 'select 1' >/dev/null"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  luxswirl_server:
-    image: ghcr.io/luxardolabs/luxswirl-backend:2026.11.0
-    container_name: luxswirl_server
-    restart: unless-stopped
-
-    # The image starts the server alone. Migrations run once per release, before
-    # it starts: `docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`.
-
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-
-    environment:
-      # Database — a single connection URL (SQLAlchemy/asyncpg DSN). Keep the
-      # password in sync with POSTGRES_PASSWORD above.
-      DATABASE__URL: postgresql+asyncpg://luxswirl:${POSTGRES_PASSWORD}@timescaledb:5432/luxswirl
-
-      # Server settings
-      SERVER__ENVIRONMENT: production
-
-      # Trusted hosts (REQUIRED) — public hostname + the agent's in-network name
-      ALLOWED_HOSTS: your-domain.com,luxswirl_server
-
-      # CORS (REQUIRED in production) — the exact URL users type in the browser
-      SERVER__CORS_ORIGINS: '["https://your-domain.com:9000"]'
-      SERVER__CORS_CREDENTIALS: "true"
-
-      # Security (REQUIRED, a Fernet key; generate once and keep it)
-      SECURITY__FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY}
-
-      # Logging
-      LOG__LEVEL: INFO
-
-    ports:
-      - "9000:9000"
-
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-
-volumes:
-  timescale_data:
-    driver: local
-```
-
-> `POSTGRES_PASSWORD` and `FIELD_ENCRYPTION_KEY` are read from a `.env` file (or the shell). The server refuses to start without `SECURITY__FIELD_ENCRYPTION_KEY`; see [.env File](#env-file-production-secrets) for how to generate it. Keep the field-encryption key: a new one cannot read the check credentials stored under the old one. A server that generated its own key keeps it in its data directory (`data/server/field_encryption_key` beside the compose file, or `/app/data` on its volume): set the setting from that file, never a new value. The server, and `alembic upgrade`, refuse to run under a key that cannot read every stored encrypted value, and name each row it cannot read (see [Troubleshooting](../guides/troubleshooting.md#server-refuses-to-start-encrypted-values-do-not-decrypt)).
-
-### 2. Start Services
-
-```bash
-# Start in background
-docker compose --profile nginx up -d
-
-# View logs
-docker compose logs -f
-```
-
-> Migrations run before the server starts, once per release: `docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`. In the upstream repo, `make prod-deploy` sends compose.yml and the env file to the prod node, migrates, recreates the stack and checks the live version.
-
-### 3. Access Web UI
-
-Navigate to: `http://localhost:9000`
-
-**First login:**
-
-There are **no default credentials**. On first launch the app redirects you to a setup page to create the admin account:
-
-1. Copy the one-time setup token the server printed in its log (`docker compose logs luxswirl_server | grep setup`).
-1. Open the URL above — you'll be redirected to **`/setup`**.
-1. Paste the token, choose an admin **username** and **password**, submit, then sign in. (Accounts are username + password only — no email.)
-
-**Unattended / automation (optional):** set `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD` in your `.env` before first boot; the admin is created on that boot and a password change is forced at first sign-in. **Locked out:** `docker compose exec luxswirl_server python -m app.cli reset-password <username>`. See [First admin and recovery](../reference/settings-reference.md#first-admin-and-recovery).
-
-### 4. Create Registration Key
-
-1. Login to web UI
-1. Navigate to **Settings → Registration Keys**
-1. Click **Create Key**
-1. Copy key for agent deployment
-
-### 5. Configure First Agent
-
-Use the registration key from step 4 in agent's `LUXSWIRL_AUTH_KEY` environment variable.
-
-See [Agent Docker Deployment](agent.md) for details.
+To create the first admin unattended, set `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD` in `.env` before the first run: the admin is created then, and changes the password at first sign-in. See [First admin and recovery](../reference/settings-reference.md#first-admin-and-recovery).
 
 ## Environment Variables Reference
 
@@ -219,303 +100,31 @@ SERVER__CORS_ORIGINS: '["https://server.example.com:9000", "https://monitoring.e
 LOG__MODULE_LEVELS: '{"luxswirl.services.check": "WARNING", "sqlalchemy": "WARNING"}'
 ```
 
-## Production Deployment
-
-### Complete compose.yml for Production
-
-(Compose v2 — no `version:` key. The upstream repo ships one `compose.yml`; the environment is `.env.prod`. Migrate, then start it: `docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`, then `docker compose --env-file .env.prod --profile nginx up -d`.)
-
-```yaml
-services:
-  timescaledb:
-    image: timescale/timescaledb:latest-pg16
-    container_name: luxswirl_timescaledb
-    restart: unless-stopped
-    shm_size: '1gb'
-
-    environment:
-      POSTGRES_DB: luxswirl
-      POSTGRES_USER: luxswirl
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}  # Use .env file
-
-    volumes:
-      - timescale_data:/var/lib/postgresql/data
-
-    # Only expose to internal network
-    networks:
-      - luxswirl_internal
-
-    # Remove port exposure for security
-    # ports:
-    #   - "5432:5432"
-
-    healthcheck:
-      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc 'select 1' >/dev/null"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-    # Resource limits
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
-
-  luxswirl_server:
-    image: ghcr.io/luxardolabs/luxswirl-backend:2026.11.0
-    container_name: luxswirl_server
-    restart: unless-stopped
-
-    # The image starts the server alone. Migrations run once per release, before
-    # it starts: `docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`.
-
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-
-    environment:
-      # Database — single DSN (sync the password with POSTGRES_PASSWORD)
-      DATABASE__URL: postgresql+asyncpg://luxswirl:${POSTGRES_PASSWORD}@timescaledb:5432/luxswirl
-
-      # Server
-      SERVER__ENVIRONMENT: production
-
-      # Trusted hosts (REQUIRED)
-      ALLOWED_HOSTS: monitoring.yourdomain.com,luxswirl_server
-
-      # CORS (YOUR DOMAIN!)
-      SERVER__CORS_ORIGINS: '["https://monitoring.yourdomain.com:9000"]'
-      SERVER__CORS_CREDENTIALS: "true"
-
-      # Security (REQUIRED, a Fernet key; generate once and keep it)
-      SECURITY__FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY}
-
-      # Logging
-      LOG__LEVEL: INFO
-
-    ports:
-      - "9000:9000"
-
-    networks:
-      - luxswirl_internal
-      - luxswirl_external
-
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-
-    # Resource limits
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 1G
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-
-    # Log rotation
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # Optional: Nginx reverse proxy for SSL termination
-  nginx:
-    image: nginx:alpine
-    container_name: luxswirl_nginx
-    restart: unless-stopped
-
-    ports:
-      - "443:443"
-      - "80:80"
-
-    volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./ssl:/etc/nginx/ssl:ro
-
-    networks:
-      - luxswirl_external
-
-    depends_on:
-      - luxswirl_server
-
-volumes:
-  timescale_data:
-    driver: local
-
-networks:
-  luxswirl_internal:
-    driver: bridge
-  luxswirl_external:
-    driver: bridge
-```
-
-### .env File (Production Secrets)
-
-```bash
-# .env - DO NOT COMMIT TO GIT!
-
-# Database password (used by the timescaledb container + DATABASE__URL)
-POSTGRES_PASSWORD=your_secure_db_password_here
-
-# Required: the field-encryption key. Generate it once and keep it:
-#   python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
-FIELD_ENCRYPTION_KEY=your_generated_fernet_key_here
-```
-
-### SSL/TLS Setup with Nginx
-
-**nginx.conf:**
-
-```nginx
-events {
-    worker_connections 1024;
-}
-
-http {
-    upstream luxswirl_server {
-        server luxswirl_server:9000;
-    }
-
-    # Redirect HTTP to HTTPS
-    server {
-        listen 80;
-        server_name monitoring.yourdomain.com;
-        return 301 https://$server_name$request_uri;
-    }
-
-    # HTTPS server
-    server {
-        listen 443 ssl http2;
-        server_name monitoring.yourdomain.com;
-
-        # SSL certificates
-        ssl_certificate /etc/nginx/ssl/fullchain.pem;
-        ssl_certificate_key /etc/nginx/ssl/privkey.pem;
-
-        # SSL security settings
-        ssl_protocols TLSv1.2 TLSv1.3;
-        ssl_ciphers HIGH:!aNULL:!MD5;
-        ssl_prefer_server_ciphers on;
-
-        # Security headers
-        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header X-Content-Type-Options "nosniff" always;
-
-        # Proxy settings
-        location / {
-            proxy_pass http://luxswirl_server;
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
-
-            # WebSocket support (if needed)
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection "upgrade";
-        }
-
-        # Increase timeouts for long-running requests
-        proxy_connect_timeout 60s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-    }
-}
-```
-
-**Trusted proxy configuration (required for accurate rate limiting and audit logs):**
+## Trusted Proxies
 
 The server reads the client's address from `X-Forwarded-For` only when the request comes from a trusted proxy. Without one it would see every client as the proxy, so they would share one rate-limit bucket and audit logs would record the proxy's address for every event.
 
 By default it trusts loopback and the addresses the name `nginx` resolves to, the proxy the shipped compose file runs, looked up again every 30 seconds:
 
-```yaml
-# compose.yml — luxswirl_server service environment:
-environment:
-  # Defaults shown; set these only if your proxy is not the compose service `nginx`.
-  SECURITY__TRUSTED_PROXY_HOSTS: '["nginx"]'
-  SECURITY__TRUSTED_PROXY_NETWORKS: '["127.0.0.0/8","::1/128"]'
+```bash
+# .env: the defaults. Both of setup.sh's fronts are named nginx, so an install needs neither.
+SECURITY__TRUSTED_PROXY_HOSTS=["nginx"]
+SECURITY__TRUSTED_PROXY_NETWORKS=["127.0.0.0/8","::1/128"]
 ```
 
 For a proxy with another name, list it in `SECURITY__TRUSTED_PROXY_HOSTS`; for one at a fixed address (e.g., AWS ALB on a known subnet), add that range to `SECURITY__TRUSTED_PROXY_NETWORKS`. If LuxSwirl is exposed directly with no proxy in front, set both to `[]`, so `X-Forwarded-For` is ignored entirely. See `docs/reference/settings-reference.md` for full details.
-
-**Directory structure:**
-
-```
-.
-├── compose.yml
-├── .env
-├── nginx.conf
-└── ssl/
-    ├── fullchain.pem
-    └── privkey.pem
-```
 
 ## Database Management
 
 ### Initial Setup
 
-Before the server first starts, the one-off migration (`alembic upgrade head`, above) builds the schema; the server's start then sets up TimescaleDB itself: hypertables, continuous aggregates, compression, and retention.
+`setup.sh` builds the schema with a one-off migration (`alembic upgrade head`) before the server starts; the server's start then sets up TimescaleDB itself: hypertables, continuous aggregates, compression, and retention.
 
 The admin account is created through the token-gated `/setup` page on first launch (or from `INITIAL_ADMIN_USERNAME`/`INITIAL_ADMIN_PASSWORD` on an empty install, for unattended installs) — there is **no** default admin user.
 
-### Database Backup
+### Backup and Restore
 
-**Automated backup script:**
-
-```bash
-#!/bin/bash
-# backup-server-db.sh
-
-BACKUP_DIR="/backups/luxswirl"
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-BACKUP_FILE="$BACKUP_DIR/luxswirl_backup_$TIMESTAMP.sql"
-
-mkdir -p $BACKUP_DIR
-
-# Backup database
-docker exec luxswirl_timescaledb pg_dump -U luxswirl luxswirl > $BACKUP_FILE
-
-# Compress
-gzip $BACKUP_FILE
-
-# Keep last 7 days
-find $BACKUP_DIR -name "luxswirl_backup_*.sql.gz" -mtime +7 -delete
-
-echo "Backup completed: ${BACKUP_FILE}.gz"
-```
-
-**Schedule with cron:**
-
-```bash
-# Run daily at 2 AM
-0 2 * * * /path/to/backup-server-db.sh
-```
-
-### Database Restore
-
-```bash
-# Stop server
-docker compose stop luxswirl_server
-
-# Restore database
-gunzip -c luxswirl_backup_20250111_020000.sql.gz | \
-  docker exec -i luxswirl_timescaledb psql -U luxswirl luxswirl
-
-# Start server
-docker compose start luxswirl_server
-```
+`./backup.sh` and `./backup.sh restore`: see [Backup and Disaster Recovery](installation.md#backup-and-disaster-recovery).
 
 ### Database Maintenance
 
@@ -579,20 +188,10 @@ docker exec luxswirl_timescaledb psql -U luxswirl luxswirl -c "
 
 ### Reset Forgotten Password
 
+An admin resets anyone's under **Settings → Users**. When no admin can sign in:
+
 ```bash
-# Access database
-docker exec -it luxswirl_timescaledb psql -U luxswirl luxswirl
-
-# Update password (hashed automatically by application)
-# For now, reset admin password to 'admin':
-UPDATE users SET password_hash = '$2b$12$...' WHERE username = 'admin';
-
-# Or use Python to generate bcrypt hash
-docker exec -it luxswirl_server python -c "
-from passlib.context import CryptContext
-pwd_context = CryptContext(schemes=['bcrypt'], deprecated='auto')
-print(pwd_context.hash('new_password_here'))
-"
+docker compose exec luxswirl_server python -m app.cli reset-password <username>
 ```
 
 ## Monitoring and Health Checks
@@ -602,7 +201,7 @@ print(pwd_context.hash('new_password_here'))
 **Server health:**
 
 ```bash
-curl http://localhost:9000/health
+curl https://luxswirl.example.com:9000/health
 # Response: {"status":"healthy","version":"1.0.0","commit":"<build commit>","environment":"production"}
 ```
 
@@ -618,7 +217,7 @@ curl http://localhost:9000/health
 **Metrics endpoint:**
 
 ```
-http://localhost:9000/metrics
+https://luxswirl.example.com:9000/metrics
 ```
 
 **Available metrics:**
@@ -727,48 +326,35 @@ services:
 
 ### Update Server
 
+`git pull && ./setup.sh`, and roll back, as [Upgrading](installation.md#upgrading) says.
+
+**An install set up by hand, with `.env.prod`**, keeps working as it is:
+
 ```bash
-# Pull latest images
-docker compose pull
+git pull
+sed -i 's/^TAG=.*/TAG='"$(cat VERSION)"'/' .env.prod
+docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -Fc luxswirl > before-upgrade.dump
+docker compose --env-file .env.prod pull
+docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose --env-file .env.prod --profile nginx up -d
+```
 
-# Recreate containers
-docker compose --profile nginx up -d
+**To hand it to `setup.sh`** and use the shorter commands from then on:
 
-# Verify update
-docker compose logs luxswirl_server | head -20
-
-# Check version
-curl http://localhost:9000/health | jq '.version'
+```bash
+docker compose --env-file .env.prod --profile nginx down     # the database volume stays
+grep -v '^ENV=' .env.prod > .env && chmod 600 .env
+mv .env.prod env.prod.old
+echo 'LUXSWIRL_DOMAIN=<the name people open>' >> .env
+./setup.sh
 ```
 
 ### Database Migration
 
-Migrations run once per release, before the server starts on the new image. The server never migrates itself: it refuses to start on a database its migrations have not reached, naming the command.
-
-**Migrate:**
+`setup.sh` applies a release's migrations before it starts the server. The server never migrates itself: it refuses to start on a database its migrations have not reached, and names the command:
 
 ```bash
-docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-```
-
-### Rollback
-
-**Server rollback:**
-
-```bash
-# Pin a specific version tag in your compose file, then:
-docker compose --profile nginx down
-docker pull ghcr.io/luxardolabs/luxswirl-backend:1.0.5
-docker compose --profile nginx up -d
-```
-
-**Database rollback:**
-
-```bash
-# Restore from backup
-docker compose stop luxswirl_server
-docker exec -i luxswirl_timescaledb psql -U luxswirl luxswirl < backup.sql
-docker compose start luxswirl_server
+docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
 ```
 
 ## Troubleshooting
@@ -922,84 +508,6 @@ docker exec luxswirl_nginx nginx -t
 - Check CORS settings
 - Verify reverse proxy configuration
 - Check server logs for errors
-
-## Production Best Practices
-
-### 1. Use SSL/TLS
-
-- ✅ Use Nginx/Caddy for SSL termination
-- ✅ Use Let's Encrypt for free certificates
-- ✅ Enforce HTTPS redirect
-- ✅ Enable HSTS headers
-
-### 2. Secure Database
-
-- ✅ Do NOT expose port 5432 externally
-- ✅ Use strong passwords (16+ chars)
-- ✅ Use internal Docker network
-- ✅ Enable connection encryption (SSL)
-
-### 3. Configure CORS Properly
-
-```yaml
-# Specific domains only (NOT '*')
-SERVER__CORS_ORIGINS: '["https://monitoring.yourdomain.com:9000"]'
-```
-
-### 4. Enable Security Features
-
-```yaml
-# Required; the server refuses to start without it.
-SECURITY__FIELD_ENCRYPTION_KEY: "<fernet-key>"
-```
-
-### 5. Set Resource Limits
-
-```yaml
-deploy:
-  resources:
-    limits:
-      cpus: '2.0'
-      memory: 2G
-```
-
-### 6. Configure Log Rotation
-
-```yaml
-logging:
-  driver: "json-file"
-  options:
-    max-size: "10m"
-    max-file: "3"
-```
-
-### 7. Automated Backups
-
-- Daily database backups
-- Retain 7-30 days
-- Test restore procedure
-- Store off-site
-
-### 8. Monitoring
-
-- Monitor server health endpoint
-- Alert on database issues
-- Track resource usage
-- Monitor agent connectivity
-
-### 9. Update Strategy
-
-- Test updates in staging
-- Backup before updating
-- Schedule maintenance windows
-- Have rollback plan
-
-### 10. Documentation
-
-- Document your deployment
-- Keep secrets in .env (not git)
-- Document custom configurations
-- Maintain runbooks
 
 ## Scaling Considerations
 

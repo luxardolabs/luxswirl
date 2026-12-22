@@ -37,11 +37,14 @@ if [ "${1:-}" = restore ]; then
   from=${2:-}
   [ -f "$from/database.dump" ] && [ -f "$from/env" ] || die "give a directory backup.sh wrote: ./backup.sh restore backups/luxswirl-<time>"
   from=$(cd "$from" && pwd)
-  [ -f .env ] || cp "$from/env" .env
-  for name in SECURITY__FIELD_ENCRYPTION_KEY TAG; do
-    [ "$(value "$name")" = "$(sed -n "s/^$name=//p" "$from/env" | tail -n 1)" ] || \
-      die "$name in .env is not the backup's, and the restored database needs it. Copy $from/env over .env (keep POSTGRES_PASSWORD and DATABASE__URL as they are if this database already exists), then run this again"
-  done
+  [ -f .env ] || die "install first, with the backup's own settings: cp $from/env .env && ./setup.sh. Then run this again"
+  # The key the backup's stored credentials were written under. A wrong one would lock them.
+  [ "$(value SECURITY__FIELD_ENCRYPTION_KEY)" = "$(sed -n 's/^SECURITY__FIELD_ENCRYPTION_KEY=//p' "$from/env" | tail -n 1)" ] || \
+    die "SECURITY__FIELD_ENCRYPTION_KEY in .env is not the one this backup was made under. Set it to the one in $from/env, then run this again"
+  # The release the backup's database belongs to: an older server refuses a newer one, and the
+  # other way round it needs its migrations first.
+  version=$(sed -n 's/^TAG=//p' "$from/env" | tail -n 1)
+  [ "$(tag)" = "$version" ] || die "this backup is of LuxSwirl $version and this is $(tag). Go to that release first: git checkout v$version && sed -i 's/^TAG=.*/TAG=$version/' .env"
   docker compose stop luxswirl_server luxswirl_agent
   docker compose up -d --wait timescaledb
   # TimescaleDB restores into the version the dump was made with.
@@ -55,7 +58,10 @@ if [ "${1:-}" = restore ]; then
   agent_data -C /data -xpf - < "$from/agent.tar"
   # Starts what was running, on the restored data.
   docker compose up -d --wait luxswirl_server
-  [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d luxswirl_agent
+  [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
+  # nginx looks the server's address up once, when it starts.
+  case "$(value COMPOSE_PROFILES)" in proxy) front=nginx_proxy;; *) front=nginx;; esac
+  docker compose up -d --force-recreate --no-deps "$front"
   echo "Restored $from"
   exit 0
 fi

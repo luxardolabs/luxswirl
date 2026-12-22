@@ -1,202 +1,81 @@
-# Nginx SSL Termination Setup
+# Certificates and Reverse Proxies
 
-## Overview
-
-LuxSwirl uses Nginx for SSL termination. This provides:
-
-- SSL/TLS encryption (HTTPS)
-- Security headers (HSTS, X-Frame-Options, etc.)
-- Proper proxy configuration
-- Real IP forwarding
-- Gzip compression
-- Health check endpoints
-
-## Architecture
+LuxSwirl is served over HTTPS only: browsers send its session cookie over nothing else. `./setup.sh` starts nginx in front of the server, with a self-signed certificate until you give it yours.
 
 ```
-Internet (HTTPS, 443)
-    ↓
-Nginx (SSL termination)
-    ↓
-LuxSwirl Server API (internal port 9000)
-    ↓
-TimescaleDB (internal port 5432)
+browser, agents ──HTTPS──▶ nginx (port 9000) ──▶ server ──▶ TimescaleDB
 ```
 
-## Configuration Files
+## Your Own Certificate
 
-### 1. Main Nginx Config (`nginx/nginx.conf`)
-
-- Worker process configuration
-- Logging format
-- Gzip compression
-- Includes site-specific configs from `conf.d/`
-
-### 2. Site Config (`nginx/conf.d/luxswirl.conf`)
-
-- **HTTPS** on port 9000 (nginx terminates SSL directly on 9000)
-- SSL certificate configuration
-- Security headers (HSTS, X-Frame-Options, etc.)
-- Upstream definition for server
-- Proxy configuration for all API endpoints
-
-## SSL Certificates
-
-Certificates are mounted from the host:
-
-```yaml
-volumes:
-  - /etc/ssl/certs/your-domain:/etc/nginx/ssl:ro
-```
-
-The nginx config expects:
-
-- `/etc/nginx/ssl/fullchain.pem` - Full certificate chain
-- `/etc/nginx/ssl/privkey.pem` - Private key
-
-Point these at your own TLS certificate and key (e.g. from Let's Encrypt or your CA).
-
-## Port Configuration
-
-**External access**: `https://luxswirl.example.com` (standard HTTPS on port 443).
-
-**Internal ports** (within the Docker network):
-
-- Nginx container: 9000 (HTTPS / SSL termination)
-- Server container: 9000 (HTTP, internal only)
-- TimescaleDB: 5432 (internal only)
-
-**Host port mapping** — map the host's standard HTTPS port to the nginx container so users reach it at `https://your-domain` with no port suffix:
-
-- `443:9000` — standard HTTPS (recommended for a dedicated host)
-
-> The bundled `compose.yml` maps `9000:9000` by default so it doesn't collide with other services already using 443 on a busy host. For a standard public deployment, change the host side to 443 (`443:9000`); access then drops the `:9000`.
-
-## Endpoints
-
-All endpoints are accessible via `https://luxswirl.example.com`:
-
-### Agent Endpoints
-
-Agents reach the server under `/api/v1/agent` (registration, heartbeats, their check list, result reports). Point each agent's `LUXSWIRL_SERVER_URL` at `https://luxswirl.example.com`.
-
-### Monitoring Endpoints
-
-- `GET /metrics` - Prometheus metrics
-- `GET /health` - Health check
-- `GET /api` - API information
-
-## Security Features
-
-### SSL/TLS Configuration
-
-- TLS 1.2 and 1.3 only
-- Modern cipher suites
-- 10-minute session timeout
-- 10MB shared session cache
-
-### Security Headers
-
-```nginx
-X-Frame-Options: SAMEORIGIN
-X-Content-Type-Options: nosniff
-X-XSS-Protection: 1; mode=block
-Referrer-Policy: no-referrer-when-downgrade
-Strict-Transport-Security: max-age=31536000; includeSubDomains
-```
-
-### Real IP Forwarding
-
-Nginx properly forwards the client's real IP to the backend:
-
-```nginx
-proxy_set_header X-Real-IP $remote_addr;
-proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-proxy_set_header X-Forwarded-Proto $scheme;
-```
-
-## Agent Configuration
-
-Agents should connect to the server via:
+At install, or in `.env` afterwards as `NGINX_SSL_DIR`:
 
 ```bash
-LUXSWIRL_SERVER_URL=https://luxswirl.example.com
+./setup.sh luxswirl.example.com --ssl-dir /etc/ssl/luxswirl
 ```
 
-**Note**: Internal Docker agents use the internal URL:
+The directory holds `fullchain.pem` (the certificate, then any intermediates) and `privkey.pem`.
+
+**Let's Encrypt.** Files in `/etc/letsencrypt/live/` are links that lead out of the directory, so nginx in its container cannot follow them. Copy them at each renewal, with a deploy hook, `/etc/letsencrypt/renewal-hooks/deploy/luxswirl.sh`:
 
 ```bash
-LUXSWIRL_SERVER_URL=http://luxswirl_server:9000
-```
-
-## Deployment
-
-### Start Services
-
-```bash
-docker compose --profile nginx up -d
-```
-
-### Check Nginx Status
-
-```bash
-docker logs luxswirl_nginx
-```
-
-### Test SSL Connection
-
-```bash
-curl -v https://luxswirl.example.com/health
-```
-
-### Reload Nginx Config (without downtime)
-
-```bash
+#!/bin/sh
+install -d -m 700 /etc/ssl/luxswirl
+cp -L /etc/letsencrypt/live/luxswirl.example.com/fullchain.pem /etc/letsencrypt/live/luxswirl.example.com/privkey.pem /etc/ssl/luxswirl/
 docker exec luxswirl_nginx nginx -s reload
 ```
 
-### View Nginx Access Logs
+### Agents and a Private Certificate
+
+An agent on another machine refuses a certificate its machine's authorities did not sign, the self-signed one included. A publicly trusted certificate is the simple answer. With a private authority, give the agent a file of every authority it should trust, yours and the public ones, and name it in `SSL_CERT_FILE`:
 
 ```bash
-docker exec luxswirl_nginx tail -f /var/log/nginx/access.log
+cat /etc/ssl/certs/ca-certificates.crt my-ca.pem > agent-ca.pem
+docker run -d ... -e SSL_CERT_FILE=/ca.pem -v "$PWD/agent-ca.pem:/ca.pem:ro" ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
 ```
+
+The agent's HTTPS checks trust the same file, which is why the public ones belong in it. The bundled agent talks to the server inside Docker and needs none of this.
+
+## Behind Your Own Proxy
+
+**A proxy that runs in Docker** (Traefik, nginx, Caddy, Nginx Proxy Manager). LuxSwirl joins the proxy's network and publishes no port:
+
+```bash
+docker network inspect <network>      # the proxy's address on it: IPv4Address
+./setup.sh luxswirl.example.com --proxy-network <network> --proxy-from <the proxy's address>
+```
+
+Point the proxy at `http://luxswirl_nginx:80`, or `https://luxswirl_nginx:443` for TLS on that hop too. LuxSwirl answers `--proxy-from` alone, and takes the client's address from its `X-Forwarded-For`. So:
+
+- Give the proxy a fixed address on that network (`ipv4_address`), or a restart can lock it out.
+- Have it set `X-Forwarded-For` to the client's address, and pass `Host` on.
+- `--proxy-address IP` gives LuxSwirl a fixed address there, for a proxy that routes by address.
+
+**A proxy on the host itself.** Publish LuxSwirl on loopback, and point the proxy at `https://127.0.0.1:9443` without verifying its self-signed certificate:
+
+```bash
+./setup.sh luxswirl.example.com --port 127.0.0.1:9443
+```
+
+Set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx`. Do that only while the port is on loopback, where nothing but this host can reach it.
+
+## Changing nginx's Configuration
+
+`nginx/conf.d/luxswirl.conf` is yours: setup makes it once and never writes over it. After a change:
+
+```bash
+docker exec luxswirl_nginx nginx -t && docker exec luxswirl_nginx nginx -s reload
+```
+
+`nginx/luxswirl.conf.example` is the current template, to compare with after an upgrade.
 
 ## Troubleshooting
 
-### Certificate Issues
-
-If you see SSL errors, verify certificates exist:
-
-```bash
-ls -la /etc/ssl/certs/your-domain/
-```
-
-Expected files:
-
-- `fullchain.pem`
-- `privkey.pem`
-
-### Nginx Won't Start
-
-Check configuration syntax:
-
-```bash
-docker exec luxswirl_nginx nginx -t
-```
-
-### Backend Connection Issues
-
-Verify server is healthy:
-
-```bash
-docker exec luxswirl_server curl http://localhost:9000/health
-```
-
-### Port Conflicts
-
-If port 9000 is in use, update compose.yml:
-
-```yaml
-ports:
-  - "9001:9000"  # Use different host port
-```
+| What you see                                    | Why                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------- |
+| `400 The plain HTTP request was sent to HTTPS port` | The address starts with `http://`. Use `https://`                           |
+| `400 Invalid host header`                       | The name is not in `ALLOWED_HOSTS`                                              |
+| `502` from your proxy                           | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env` |
+| `502` from LuxSwirl's nginx                     | The server is down: `docker compose logs luxswirl_server`                       |
+| Port already in use                             | Change `HTTP_PORT` in `.env`, and the port in `SERVER__CORS_ORIGINS`; run `./setup.sh` |
+| An agent logs `certificate verify failed`       | [Agents and a private certificate](#agents-and-a-private-certificate)           |
