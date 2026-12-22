@@ -6,8 +6,8 @@ FROM python:3.14-slim
 WORKDIR /app
 # The Poetry that writes this repo's locks (Makefile POETRY_VERSION, repo.poetry_version_consistent).
 ARG POETRY_VERSION=2.5.1
-# Poetry has a venv of its own, as in the runtime image: installing the app's packages over the
-# ones it is running from broke a build at random.
+# Poetry has a venv of its own, as in the runtime image: it installs in parallel, and must never
+# replace a package it is itself running from.
 RUN python -m venv /opt/poetry && \
     /opt/poetry/bin/pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
     python -m venv --without-pip /opt/venv
