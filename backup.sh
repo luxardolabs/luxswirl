@@ -99,6 +99,12 @@ if [ "${1:-}" = restore ]; then
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
   # nginx looks the server's address up once, when it starts.
   docker compose up -d --force-recreate --no-deps "$front"
+  # "Started" is not listening yet.
+  listen=9000; [ "$front" = nginx ] || listen=443
+  for _ in $(seq 1 30); do
+    if docker compose exec -T "$front" nc -z 127.0.0.1 "$listen" > /dev/null 2>&1 < /dev/null; then break; fi
+    sleep 1
+  done
   trap - EXIT
   echo "Restored $from. nginx's files from before it are in $kept"
   exit 0
