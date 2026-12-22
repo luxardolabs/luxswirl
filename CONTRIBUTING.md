@@ -95,7 +95,7 @@ Schema is managed by Alembic. Migrations live in `apps/backend/alembic/versions/
    - TimescaleDB-specific operations (hypertables, compression, retention, continuous aggregates — those live in `db/database.py`)
    - Custom SQLAlchemy `TypeDecorator` types (e.g. `EncryptedString`) — autogen references them by name and forgets to import. Replace with the underlying DB-level type (`sa.String`, `sa.Text`, etc.) since the DB doesn't see the decorator.
 1. Rename the file with a numeric prefix matching the next sequence: `001_<slug>.py`, `002_<slug>.py`. The internal `revision = '<hash>'` stays as autogen produced it.
-1. Restart the server. The container CMD chain runs `alembic upgrade head` before uvicorn, so the migration applies automatically. Failure exits the container loudly.
+1. Apply it: `make build && ./setup.sh`, which migrates before it starts the server. The server never migrates itself, and refuses to start on a database that is not at the newest migration.
 1. Test downgrade: `alembic downgrade -1` then `alembic upgrade head` should round-trip cleanly.
 
 **Local CLI access (without docker exec):** runs from `apps/backend/` (where `alembic.ini` lives; `PYTHONPATH=.` so alembic's `env.py` can import `app.*`, with `apps/shared` copied over `apps/backend/app/shared` as in "Run a component directly" above):

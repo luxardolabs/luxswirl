@@ -35,8 +35,9 @@
                 <p class="text-xs text-dark-text-muted mb-2">Prometheus scrape config:</p>
                 <pre class="text-xs text-dark-text-primary overflow-x-auto"><code>scrape_configs:
   - job_name: 'luxswirl'
+    scheme: https
     static_configs:
-      - targets: ['localhost:9000']
+      - targets: ['luxswirl.example.com:9000']
     bearer_token_file: /etc/prometheus/luxswirl-token.txt</code></pre>
             </div>
         </div>

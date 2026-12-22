@@ -53,16 +53,18 @@ async def get_metrics(
     ```yaml
     scrape_configs:
       - job_name: 'luxswirl'
+        scheme: https
         static_configs:
-          - targets: ['localhost:9000']
+          - targets: ['luxswirl.example.com:9000']
     ```
 
     Prometheus scrape config (Bearer token):
     ```yaml
     scrape_configs:
       - job_name: 'luxswirl'
+        scheme: https
         static_configs:
-          - targets: ['localhost:9000']
+          - targets: ['luxswirl.example.com:9000']
         bearer_token_file: /etc/prometheus/luxswirl-token.txt
     ```
 

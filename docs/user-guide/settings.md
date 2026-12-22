@@ -232,6 +232,7 @@ scrape_configs:
     static_configs:
       - targets: ['server.example.com:9000']
     metrics_path: '/metrics'
+    scheme: https
 ```
 
 **With authentication:**
@@ -242,6 +243,7 @@ scrape_configs:
     static_configs:
       - targets: ['server.example.com:9000']
     metrics_path: '/metrics'
+    scheme: https
     authorization:
       type: Bearer
       credentials: 'your-generated-bearer-token-here'

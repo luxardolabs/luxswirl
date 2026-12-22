@@ -83,14 +83,16 @@
             {% if metrics_settings.auth_required and metrics_settings.bearer_token %}
             <pre class="text-xs text-dark-text-muted overflow-x-auto"><code>scrape_configs:
   - job_name: 'luxswirl'
+    scheme: https
     static_configs:
-      - targets: ['localhost:9000']
+      - targets: ['luxswirl.example.com:9000']
     bearer_token_file: /etc/prometheus/luxswirl-token.txt</code></pre>
             {% else %}
             <pre class="text-xs text-dark-text-muted overflow-x-auto"><code>scrape_configs:
   - job_name: 'luxswirl'
+    scheme: https
     static_configs:
-      - targets: ['localhost:9000']</code></pre>
+      - targets: ['luxswirl.example.com:9000']</code></pre>
             {% endif %}
         </div>
     </details>
