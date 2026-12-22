@@ -436,7 +436,7 @@ docker compose logs luxswirl_agent | grep "GitHub API"
 1. Set retention: Settings → Database Health → Retention period 90 days
 1. Reduce check frequency: Edit checks, increase interval (60s → 120s)
 
-See [FAQ.md](../user-guide/faq.md#database-is-growing-too-fast-how-do-i-reduce-storage) for detailed troubleshooting
+See [Database Health](../user-guide/database-health.md#retention-policies) for what each policy does
 
 ### Web UI Slow
 
