@@ -21,12 +21,14 @@ from app.core.rate_limit import limiter
 from app.main import app
 from app.models.session_model import Session
 from app.models.user_model import User
+from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core import admin_bootstrap_core_service as bootstrap_module
 from app.services.core.admin_bootstrap_core_service import (
     AdminBootstrapCoreService,
     BootstrapOutcome,
     UnknownUserError,
 )
+from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
@@ -243,6 +245,23 @@ async def test_reset_password_ends_every_session_the_user_holds(
     kept = select(func.count()).select_from(Session).where(Session.user_id == other.id)
     assert await db.scalar(held) == 0
     assert await db.scalar(kept) == 1
+
+
+async def test_reset_password_ends_every_api_token_the_user_holds(
+    db: AsyncSession,
+) -> None:
+    """Whoever got in before a recovery holds nothing after it: a token acts as the user."""
+    owner, other = make_user(username="owner"), make_user(username="other")
+    db.add_all([owner, other])
+    await db.flush()
+    data = ApiTokenCreate(name="theirs", scopes=["*"])
+    _, taken = await ApiTokenCoreService.create_token(db, owner.id, data)
+    _, kept = await ApiTokenCoreService.create_token(db, other.id, data)
+
+    await AdminBootstrapCoreService().reset_password(db, "owner")
+
+    assert await ApiTokenCoreService.authenticate(db, taken) is None
+    assert await ApiTokenCoreService.authenticate(db, kept) is not None
 
 
 async def test_setup_refuses_a_password_the_app_policy_refuses(

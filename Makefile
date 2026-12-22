@@ -60,17 +60,17 @@ SMOKE_DEV_NAME := dev-luxswirl
 # Makefile.local (gitignored): copy Makefile.local.example -> Makefile.local and set it.
 # Contributors don't need it — lint/test and the import-linter contracts run without it.
 LUXARCH_REGISTRY ?=
-LUXARCH_VERSION := 0.388.1
+LUXARCH_VERSION := 0.389.0
 LUXARCH_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxarch:$(LUXARCH_VERSION)
 # Dependency-CVE guard (luxaudit) — same private registry as luxarch, mount-only.
 # Scans the pinned poetry.locks against the live advisory feed (see .luxaudit.toml).
-LUXAUDIT_VERSION := 0.22.3
+LUXAUDIT_VERSION := 0.23.0
 LUXAUDIT_IMAGE   ?= $(LUXARCH_REGISTRY)/luxardolabs/luxaudit:$(LUXAUDIT_VERSION)
 # Lint/type/test-standard guard (luxlint) — same private registry. Owns the fleet
 # ruff/mypy config byte-identical (see .luxlint.toml); ruff runs mount-only, mypy
 # runs as an in-repo tail (needs a current mypy for PEP 758 excepts — the baked
 # lint image freezes an older one, so the tail installs a fresh mypy).
-LUXLINT_VERSION := 0.87.0
+LUXLINT_VERSION := 0.88.0
 LUXLINT_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxlint:$(LUXLINT_VERSION)
 # The gitleaks asset reads the luxlint ref as $(LUXLINT).
 LUXLINT          = $(LUXLINT_IMAGE)
@@ -3103,13 +3103,13 @@ lint: ## luxlint: the canonical ruff set, format, tests and docs standard (mount
 	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
 		echo ">> luxlint skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; exit 0; \
 	fi
-	docker run --rm -v $(PWD):/repo $(LUXLINT_IMAGE)
+	@$(GUARD_RUN) $(LUXLINT_IMAGE)
 
 format: ## THE canonical fixer — `luxlint --format` (ruff fix+format AND markdown), in place. PATH_SCOPE=<substr> to scope.
 	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
 		echo ">> format skipped: LUXARCH_REGISTRY unset (see Makefile.local.example)"; exit 0; \
 	fi
-	docker run --rm -v $(PWD):/repo $(LUXLINT_IMAGE) --format $(if $(PATH_SCOPE),--path $(PATH_SCOPE),)
+	@$(GUARD_RUN) $(LUXLINT_IMAGE) --format $(if $(PATH_SCOPE),--path $(PATH_SCOPE),)
 
 # The shared SSOT (apps/shared) mounted over a leg's 0-byte placeholder package app/shared,
 # so mypy and the suite resolve `app.shared.*` to the real code ($(1) = the leg's app root
@@ -3122,32 +3122,49 @@ mypy: ## mypy for both components — `luxlint --mypy` (canonical config, fleet 
 	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
 		echo ">> mypy skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; exit 0; \
 	fi
-	docker run --rm -v $(PWD):/repo \
+	@$(GUARD_RUN) \
 	  $(call shared_overlay,/repo/apps/backend/app) \
 	  $(call shared_overlay,/repo/apps/agent/app) \
 	  $(LUXLINT_IMAGE) --mypy
 
-guard-version-check: ## FATAL: fail if any guard pin is behind the published latest
-	@rc=0; for g in luxarch luxlint luxaudit; do \
+# luxarch:guard-version-check asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-version-check`.
+# FATAL currency check, the first step of `make check`: fails when any guard pin is behind the
+# guard's published latest, so no agent works off a stale guard. `make guard-upgrade` clears it.
+# Every guard it runs goes through the guard-run block's `$(GUARD_RUN)` (`luxarch --emit guard-run`,
+# pasted above it), so each run is capped and labelled.
+# Latest is the registry's `:latest`, pulled first (a cached `:latest` may be behind, so a failed
+# pull fails the check), or with REGISTRY empty (guards loaded from the release tarball) the highest
+# released `<guard>:X.Y.Z` on this machine. A guard whose latest cannot be read fails the check, as
+# does a missing pin. A guard's own repo builds that guard from its source and holds no pin for it:
+# where a VERSION file sits beside a pyproject.toml whose [project] name is a guard's and that guard
+# has no pin, it is skipped with one line saying so.
+guard-version-check:  ## FATAL: fail if any guard pin is behind the published latest
+	@rc=0; self=; \
+	if [ -f VERSION ] && [ -f pyproject.toml ]; then self=$$(sed -n -E '/^\[project\][[:space:]]*$$/,/^\[/s/^name[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' pyproject.toml); fi; \
+	for g in luxarch luxlint luxaudit; do \
 	  pin=$$(case $$g in luxarch) echo $(LUXARCH_VERSION);; luxlint) echo $(LUXLINT_VERSION);; luxaudit) echo $(LUXAUDIT_VERSION);; esac); \
-	  if [ -n "$(LUXARCH_REGISTRY)" ]; then \
-	    docker pull -q $(LUXARCH_REGISTRY)/luxardolabs/$$g:latest >/dev/null 2>&1 || true; \
-	    latest=$$(docker run --rm $(LUXARCH_REGISTRY)/luxardolabs/$$g:latest --version 2>/dev/null | awk '{print $$2}'); \
+	  if [ -z "$$pin" ] && [ -n "$$self" ] && [ "$$g" = "$$self" ]; then echo "$$g: this repo builds $$g from its own source (VERSION, pyproject.toml [project] name), so it holds no pin for it — skipped"; continue; fi; \
+	  if [ -z "$$pin" ]; then printf '✗ %s: no pin in this makefile, so currency is NOT established\n' "$$g"; rc=1; continue; fi; \
+	  if [ -n "$(REGISTRY)" ]; then \
+	    if docker pull -q $(REGISTRY)/luxardolabs/$$g:latest >/dev/null 2>&1; then latest=$$($(GUARD_RUN) $(REGISTRY)/luxardolabs/$$g:latest --version 2>/dev/null | awk '{print $$2}'); \
+	    else printf '✗ %s: could not pull its latest, and a copy cached here may be behind, so currency is NOT established\n' "$$g"; rc=1; continue; fi; \
 	  else \
 	    latest=$$(docker images --format '{{.Tag}}' $$g 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1); \
 	  fi; \
 	  if [ -z "$$latest" ]; then \
-	    printf '\342\234\227 %s: could not read its latest, so currency is NOT established\n' "$$g"; rc=1; \
+	    printf '✗ %s: could not read its latest, so currency is NOT established\n' "$$g"; rc=1; \
 	  elif [ "$$latest" != "$$pin" ]; then \
-	    printf '\342\234\227 %s pinned %s, latest %s \342\200\224 behind. Preview: --new-rules --since %s; then make guard-upgrade\n' "$$g" "$$pin" "$$latest" "$$pin"; rc=1; \
+	    printf '✗ %s pinned %s, latest %s — behind. Preview: --new-rules --since %s; then make guard-upgrade\n' "$$g" "$$pin" "$$latest" "$$pin"; rc=1; \
 	  fi; done; exit $$rc
 
 # The guard-upgrade asset pulls from $(REGISTRY). Here REGISTRY is the PUBLIC app registry
 # (ghcr.io); the guards live on the private one, so this target reads that instead.
 guard-upgrade: REGISTRY = $(LUXARCH_REGISTRY)
-# luxarch:guard-upgrade asset v7 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-upgrade`.
+# luxarch:guard-upgrade asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-upgrade`.
 # Bumps each guard pin to its latest release and prints the rules the new luxarch adds (`--new-rules`).
-# The preview mounts `$(CURDIR)`, this makefile's directory, whatever directory `make -C` ran from.
+# Every guard it runs goes through the guard-run block's `$(GUARD_RUN)` (`luxarch --emit guard-run`,
+# pasted above it), so each run is capped and labelled, and the preview mounts `$(CURDIR)`, this
+# makefile's directory, whatever directory `make -C` ran from.
 # Latest is the registry's `:latest`, or with REGISTRY empty (guards loaded from the release tarball)
 # the highest released `<guard>:X.Y.Z` on this machine, never `:local`. The pin is rewritten with `sed`
 # into a temporary file beside the Makefile (its mode copied first), renamed over it (`mv`, one atomic
@@ -3167,7 +3184,7 @@ guard-upgrade:  ## Bump every guard pin to the published latest (prints what new
 	  if [ -z "$$old" ] && [ -n "$$self" ] && [ "$$g" = "$$self" ]; then echo "$$g: this repo builds $$g from its own source (VERSION, pyproject.toml [project] name), so it holds no pin for it — skipped"; continue; fi; \
 	  if [ -n "$(REGISTRY)" ]; then \
 	    img=$(REGISTRY)/luxardolabs/$$g; src="$$img:latest"; \
-	    if docker pull -q $$img:latest >/dev/null 2>&1; then latest=$$(docker run --rm $$img:latest --version 2>/dev/null | awk '{print $$2}'); \
+	    if docker pull -q $$img:latest >/dev/null 2>&1; then latest=$$($(GUARD_RUN) $$img:latest --version 2>/dev/null | awk '{print $$2}'); \
 	    else latest=; src="$$img:latest (the pull failed, and a copy cached here may be behind)"; fi; \
 	  else \
 	    img=$$g; src="a released $$g:X.Y.Z image on this machine (REGISTRY is empty)"; \
@@ -3181,7 +3198,7 @@ guard-upgrade:  ## Bump every guard pin to the published latest (prints what new
 	  new=$$(sed -n -E "s/^$$var[[:space:]]*:=[[:space:]]*//p" Makefile); \
 	  if [ "$$new" != "$$latest" ]; then echo "!! $$var did NOT change (still $$new)"; exit 1; fi; \
 	  if [ "$$old" != "$$latest" ]; then echo "$$var $$old -> $$latest"; bumped=1; fi; \
-	  [ "$$g" = luxarch ] && [ "$$old" != "$$latest" ] && docker run --rm -v '$(subst ','\'',$(CURDIR))':/repo $$img:$$latest --new-rules --since $$old || true; \
+	  [ "$$g" = luxarch ] && [ "$$old" != "$$latest" ] && $(GUARD_RUN) $$img:$$latest --new-rules --since $$old || true; \
 	done; \
 	if [ -n "$$bumped" ]; then echo "pins bumped — re-run make check"; fi; \
 	if [ -z "$$checked" ]; then echo "!! could not read any guard's latest (the registry, or with REGISTRY empty this machine's released images) — NO pin was checked; currency NOT established"; exit 1; fi; \
@@ -3193,13 +3210,13 @@ honest: ## HONESTY gate — a green `make check` must mean nothing was silently 
 		echo ">> honest skipped: LUXARCH_REGISTRY unset (see Makefile.local.example)"; exit 0; \
 	fi
 	@set +e; rc=0; \
-	docker run --rm -v $(PWD):/repo $(LUXARCH_IMAGE) --assert-scans; a=$$?; [ $$a -ne 0 ] && rc=1; \
-	docker run --rm -v $(PWD):/repo $(LUXLINT_IMAGE) --preflight;     l=$$?; [ $$l -ne 0 ] && rc=1; \
+	$(GUARD_RUN) $(LUXARCH_IMAGE) --assert-scans; a=$$?; [ $$a -ne 0 ] && rc=1; \
+	$(GUARD_RUN) $(LUXLINT_IMAGE) --preflight; l=$$?; [ $$l -ne 0 ] && rc=1; \
 	if [ $$rc -ne 0 ]; then echo "honest FAILED (assert-scans=$$a preflight=$$l)"; exit 1; fi
 
 arch: lint-build ## Architecture conformance via luxarch (private tooling) + import-linter contracts (in-repo)
 	@if [ -n "$(LUXARCH_REGISTRY)" ]; then \
-		docker run --rm -v $(PWD):/repo $(LUXARCH_IMAGE); \
+		$(GUARD_RUN) $(LUXARCH_IMAGE); \
 	else \
 		echo ">> luxarch skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; \
 	fi
@@ -3207,7 +3224,7 @@ arch: lint-build ## Architecture conformance via luxarch (private tooling) + imp
 
 audit: ## Dependency CVE scan (luxaudit, private tooling) — pinned locks vs the live advisory feed
 	@if [ -n "$(LUXARCH_REGISTRY)" ]; then \
-		docker run --rm -v $(PWD):/repo $(LUXAUDIT_IMAGE); \
+		$(GUARD_RUN) $(LUXAUDIT_IMAGE); \
 	else \
 		echo ">> luxaudit skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; \
 	fi
@@ -3217,18 +3234,18 @@ onboard-check: ## Prove all three guards are wired + HONEST (not green) — the 
 		echo ">> onboard-check skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; exit 0; \
 	fi
 	@set +e; fail=0; \
-	docker run --rm -v $(PWD):/repo $(LUXARCH_IMAGE)  --version   >/dev/null || { echo "luxarch not wired";  fail=1; }; \
-	docker run --rm -v $(PWD):/repo $(LUXLINT_IMAGE)  --version   >/dev/null || { echo "luxlint not wired";  fail=1; }; \
-	docker run --rm -v $(PWD):/repo $(LUXAUDIT_IMAGE) --version   >/dev/null || { echo "luxaudit not wired"; fail=1; }; \
-	docker run --rm -v $(PWD):/repo $(LUXLINT_IMAGE)  --preflight              || { echo "mypy tail NOT honest (luxlint --preflight)"; fail=1; }; \
-	docker run --rm -v $(PWD):/repo $(LUXAUDIT_IMAGE) 2>&1 | grep -q "scan could not run" && { echo "luxaudit can't scan — supply-chain blind"; fail=1; }; \
+	$(GUARD_RUN) $(LUXARCH_IMAGE)  --version   >/dev/null || { echo "luxarch not wired";  fail=1; }; \
+	$(GUARD_RUN) $(LUXLINT_IMAGE)  --version   >/dev/null || { echo "luxlint not wired";  fail=1; }; \
+	$(GUARD_RUN) $(LUXAUDIT_IMAGE) --version   >/dev/null || { echo "luxaudit not wired"; fail=1; }; \
+	$(GUARD_RUN) $(LUXLINT_IMAGE)  --preflight              || { echo "mypy tail NOT honest (luxlint --preflight)"; fail=1; }; \
+	$(GUARD_RUN) $(LUXAUDIT_IMAGE) 2>&1 | grep -q "scan could not run" && { echo "luxaudit can't scan — supply-chain blind"; fail=1; }; \
 	[ $$fail -eq 0 ] && echo "onboard-check: all three guards on + honest ✓" || { echo "onboard-check FAILED"; exit 1; }
 
 hooks: ## Activate the committed git hooks (hooks/) for this clone — run once after cloning
 	git config core.hooksPath hooks
 	@echo "git hooks active (hooks/): pre-commit = identity + gitleaks(staged), pre-push = gitleaks(full history + identity), commit-msg = no internal refs."
 
-# luxarch:gitleaks asset v34 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks`.
+# luxarch:gitleaks asset v35 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks`.
 # ── The privacy gate: EVERY surface a commit publishes ──────────────────────────────────────────
 # Emitted by `luxarch --emit gitleaks`. Drop in verbatim.
 #
@@ -3335,8 +3352,9 @@ override GITLEAKS_HISTORY_ENV := unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_
 # make's own flags are what MAKEFLAGS holds before ` -- `: a variable's value after it can read like a flag.
 # Every container a scan runs is capped at HEAVY_MEMORY from the guard-run block. The scan runs one
 # container at a time.
-# A makefile without the guard-run block has no caps to read, and its containers run uncapped.
-override gitleaks_caps = $(if $(value guard_caps),$(guard_caps))
+# A makefile without the guard-run block has no caps to read, and its containers run uncapped; one
+# that defines `guard_caps` and leaves it empty is refused.
+override gitleaks_caps = $(if $(strip $(value guard_caps)),$(guard_caps),$(if $(filter undefined,$(origin guard_caps)),,$(error REFUSING: guard_caps is defined and empty, so every scan container would run uncapped: re-emit luxarch --emit guard-run and do not set guard_caps again)))
 override gitleaks_space := $(subst x,,x x)
 override gitleaks_flags = $(subst :SP:, ,$(firstword $(subst :CUT:, ,$(subst $(gitleaks_space),:SP:,$(subst $(gitleaks_space)--$(gitleaks_space),:CUT:,x $(MAKEFLAGS))))))
 override gitleaks_refusals = $(foreach v,MAKEFLAGS GNUMAKEFLAGS,$(if $(filter command,$(origin $(v))),$(error REFUSING: $(v) is given as a command-line variable, so the scan would run under flags it never saw: pass make's flags as flags)))$(if $(or $(findstring i,$(filter-out -%,$(firstword $(MAKEFLAGS)))),$(findstring t,$(filter-out -%,$(firstword $(MAKEFLAGS))))),$(error REFUSING: make -i or -t would let a finding pass: run the scan without it))$(if $(filter --eval=% -I% --include-dir%,$(gitleaks_flags)),$(error REFUSING: --eval or -I adds makefile text from outside, which could set the identity allowance: run the scan without it))$(if $(strip $(MAKEFILES)),$(error REFUSING: MAKEFILES ($(MAKEFILES)) reads other makefiles before this one: unset it))$(foreach v,SHELL .SHELLFLAGS,$(if $(filter environment% command,$(origin $(v))),$(error REFUSING: $(v) comes from the $(origin $(v)), so the scan would run in another shell)))$(if $(filter environment% command,$(origin MAKEFILE_LIST)),$(error REFUSING: MAKEFILE_LIST comes from the $(origin MAKEFILE_LIST), so the identity pass would read other makefiles: unset it))$(if $(findstring n,$(filter-out -% %=%,$(firstword $(MAKEFLAGS)))),,$(if $(filter command,$(origin CURDIR)),$(error REFUSING: CURDIR is on the command line, so the scan would read another repository's history and report it as this one's: use make -C <dir>)))$(if $(filter 0,$(MAKELEVEL)),$(foreach v,LUXLINT LUXLINT_IMAGE,$(if $(filter environment% command,$(origin $(v))),$(error REFUSING: $(v) comes from the $(origin $(v)), so the caller chose the image that decides this scan: set it in the makefile or Makefile.local))))
@@ -3581,6 +3599,24 @@ if mode == "builds":
                     return posixpath.normpath(p[len(pre):].lstrip("/") or ".")
             return posixpath.normpath(p)
         return posixpath.normpath(posixpath.join(cwd, p))
+    def spelled(p):
+        # p (relative to the checkout) as its directories spell it. On a case-insensitive mount
+        # (Docker Desktop on macOS) `makefile` opens `Makefile`, as make finds it there; the mirror,
+        # on the container's case-sensitive filesystem, holds each file under its entry's own name
+        out = ""
+        for part in p.split("/"):
+            if part in ("", ".", ".."):
+                out = posixpath.join(out, part) if part else out
+                continue
+            try:
+                names = os.listdir(os.path.join(wr, out))
+            except OSError:
+                return p
+            if part not in names and os.path.lexists(os.path.join(wr, out, part)):
+                m = [n for n in names if n.casefold() == part.casefold()]
+                part = m[0] if len(m) == 1 else part
+            out = posixpath.join(out, part)
+        return posixpath.normpath(out) if out else p
     home = os.path.realpath(wr)
     def real(p):
         # a path through a symlink is the file or directory it reaches, which the build reads; one
@@ -4026,7 +4062,7 @@ if mode == "builds":
                 unread("")
                 return
             if a in ("-C", "--directory"):
-                base = rel_of(v, base)
+                base = spelled(rel_of(v, base))
             elif a in ("-f", "--file", "--makefile"):
                 raw.append(v)
             else:
@@ -4034,7 +4070,7 @@ if mode == "builds":
         if base is None:
             unread("")
             return
-        files = tuple(rel_of(f, base) for f in raw) or tuple(rel_of(n, base) for n in ents if os.path.lexists(os.path.join(wr, base, n)))[:1]
+        files = tuple(spelled(rel_of(f, base)) for f in raw) or tuple(spelled(rel_of(n, base)) for n in ents if os.path.lexists(os.path.join(wr, base, n)))[:1]
         g0 = global_env(p)
         got = g0 if blob is None else None
         if blob is not None:
@@ -4163,6 +4199,9 @@ unexport gitleaks_push_dir gitleaks_push_load gitleaks_push_objects
 unexport gitleaks_objects
 gitleaks: override export GITLEAKS_OBJECTS_AWK = $(or $(value gitleaks_objects_awk),$(error REFUSING: the gitleaks-objects block is missing, so no commit identity or tag message could be read: run `luxarch --emit gitleaks-objects` and paste it directly below the gitleaks block))
 gitleaks: override export GIT_NO_REPLACE_OBJECTS := 1
+# A scan's shell starts with no startup file: bash sources BASH_ENV before every recipe line.
+gitleaks gitleaks-push gitleaks-staged gitleaks-commit-msg: override export BASH_ENV :=
+gitleaks gitleaks-push gitleaks-staged gitleaks-commit-msg: override export ENV :=
 override define gitleaks_nl
 
 
@@ -4222,7 +4261,11 @@ gitleaks: ## secret scan over FULL HISTORY, what an image build sends, + the com
 	@# v12: what `gitleaks git` never reads. It scans git's PATCHES, and git prints no patch for a file it
 	@# treats as binary: a NUL byte, UTF-16 (a `Localizable.strings`), or a `binary` / `-diff` attribute.
 	@# A token in any of them reached the remote with "no leaks found". So every path git ever showed as
-	@# binary is re-read as text, NULs stripped, and scanned by path (the config's path allowlists hold).
+	@# binary is re-read as text, each added line as written (without the diff's `+`), and scanned by path
+	@# (the config's path allowlists hold). In a file holding NUL bytes, NULs are deleted (UTF-16 reads as
+	@# text), and each line that held one is added again with each run of NULs as one line break and no
+	@# empty line kept (a NUL-separated table keeps each entry's edges, at near its text's size). NULs are taken
+	@# out before sed reads a line: busybox sed cuts a line there.
 	@# Which paths are binary is read from an empty work tree, run there, as the history scan reads
 	@# them, so a `.gitattributes` in the checkout (committed or not) calls no file text here that the
 	@# scan saw no patch for.
@@ -4243,7 +4286,9 @@ gitleaks: ## secret scan over FULL HISTORY, what an image build sends, + the com
 	    git -c color.ui=never -c diff.noprefix=false --literal-pathspecs log --branches --tags HEAD \
 	      --format= -p --text --no-color --src-prefix=a/ --dst-prefix=b/ --root --diff-merges=first-parent \
 	      --no-ext-diff --no-textconv -- "$$f" > "$$D/p"; \
-	    LC_ALL=C grep -a '^+' "$$D/p" | LC_ALL=C tr -d '\000' > "$$D/t/$$f"; \
+	    { LC_ALL=C tr -d '\000' < "$$D/p" | LC_ALL=C sed -n 's/^+//p'; [ "$$(LC_ALL=C tr -cd '\000' < "$$D/p" | wc -c)" -eq 0 ] \
+	      || LC_ALL=C tr -s '\000' '\001' < "$$D/p" | LC_ALL=C sed -n 's/^+//p' | LC_ALL=C grep -a "$$(printf '\001')" \
+	      | LC_ALL=C tr '\001' '\n' | LC_ALL=C sed '/^$$/d'; } > "$$D/t/$$f"; \
 	  done < "$$D/binary"; \
 	  $(gitleaks_no_waiver) \
 	  docker run --rm $(gitleaks_caps) -v "$$D/t":/scan:ro -w /scan -v "$$D/none":/none:ro -v "$$C":/gl.toml:ro \
@@ -4502,7 +4547,9 @@ gitleaks-staged: ## secret scan of the STAGED changes (run by hooks/pre-commit)
 	  mkdir -p "$$D/t/$$(dirname "$$f")"; \
 	  git -c core.quotePath=false -c color.ui=never --literal-pathspecs diff --cached --text --no-color --no-ext-diff --no-textconv -U0 -- "$$f" \
 	    > "$$D/p"; \
-	  LC_ALL=C grep -a '^+' "$$D/p" | LC_ALL=C tr -d '\000' > "$$D/t/$$f"; \
+	  { LC_ALL=C tr -d '\000' < "$$D/p" | LC_ALL=C sed -n 's/^+//p'; [ "$$(LC_ALL=C tr -cd '\000' < "$$D/p" | wc -c)" -eq 0 ] \
+	    || LC_ALL=C tr -s '\000' '\001' < "$$D/p" | LC_ALL=C sed -n 's/^+//p' | LC_ALL=C grep -a "$$(printf '\001')" \
+	      | LC_ALL=C tr '\001' '\n' | LC_ALL=C sed '/^$$/d'; } > "$$D/t/$$f"; \
 	done; \
 	$(gitleaks_no_waiver) \
 	docker run --rm $(gitleaks_caps) -v "$$D/t":/scan:ro -w /scan -v "$$D/none":/none:ro -v "$$C":/gl.toml:ro \
@@ -4624,7 +4671,9 @@ gitleaks-push: ## secret + identity scan of what THIS push publishes (run by hoo
 	    git -c color.ui=never -c diff.noprefix=false --literal-pathspecs log $$RV \
 	      --format= -p --text --no-color --src-prefix=a/ --dst-prefix=b/ --root --diff-merges=first-parent \
 	      --no-ext-diff --no-textconv -- "$$f" > "$$D/p"; \
-	    LC_ALL=C grep -a '^+' "$$D/p" | LC_ALL=C tr -d '\000' > "$$D/t/$$f"; \
+	    { LC_ALL=C tr -d '\000' < "$$D/p" | LC_ALL=C sed -n 's/^+//p'; [ "$$(LC_ALL=C tr -cd '\000' < "$$D/p" | wc -c)" -eq 0 ] \
+	      || LC_ALL=C tr -s '\000' '\001' < "$$D/p" | LC_ALL=C sed -n 's/^+//p' | LC_ALL=C grep -a "$$(printf '\001')" \
+	      | LC_ALL=C tr '\001' '\n' | LC_ALL=C sed '/^$$/d'; } > "$$D/t/$$f"; \
 	  done < "$$D/binary"; \
 	  $(gitleaks_no_waiver) \
 	  docker run --rm $(gitleaks_caps) -v "$$D/t":/scan:ro -w /scan -v "$$D/none":/none:ro -v "$$C":/gl.toml:ro \
@@ -5707,7 +5756,7 @@ land-gate: check ## The close-out gate (and the land queue's): make check with o
 gitleaks-message: ## secret + denylist scan of one commit message (MSG=<file>; run by hooks/commit-msg)
 	@[ -n "$(MSG)" ] && [ -f "$(MSG)" ] || { echo "usage: make gitleaks-message MSG=<file>"; exit 2; }
 	@set -e; C=$$(mktemp); D=$$(mktemp -d); trap 'rm -rf "$$C" "$$D"' EXIT INT TERM; \
-	docker run --rm -v $(PWD):/repo $(LUXLINT) --emit-config gitleaks > "$$C"; \
+	$(GUARD_RUN) $(LUXLINT) --emit-config gitleaks > "$$C"; \
 	mkdir "$$D/t" "$$D/none"; cp "$(MSG)" "$$D/t/COMMIT_MSG"; \
 	docker run --rm -v "$$D/t":/scan:ro -w /scan -v "$$D/none":/none:ro -v "$$C":/gl.toml:ro \
 	  $(GITLEAKS_IMAGE) dir . -c /gl.toml --redact --no-banner --ignore-gitleaks-allow \
@@ -6845,7 +6894,7 @@ migration-check: test-build ## Verify alembic migrations match the models — `a
 # `|| true` on the run: --json exits non-zero when the repo is red — a red repo still has a
 # valid, committable status. `set -e` so a failed stamp aborts (never a false "wrote").
 STAMP = python3 -c 'import json,sys,os; d=json.load(open(sys.argv[1])); g=d.get("guard"); g==sys.argv[3] or sys.exit(f"status: {sys.argv[1]} holds {g!r} output, expected {sys.argv[3]!r}; refusing to stamp"); d["commit"]=os.environ["SHA"]; d["generated_at"]=os.environ["TS"]; json.dump(d,open(sys.argv[2],"w"),indent=2)'
-# luxarch:guard-run asset v19 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-run`.
+# luxarch:guard-run asset v20 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-run`.
 # ── GUARD_RUN: how every guard sees this checkout ───────────────────────────────────────────────────
 # Emitted by `luxarch --emit guard-run`; paste it above the targets that run the guards (`status:`, and
 # `arch:` / `lint:` / `audit:` where they run a guard image).
@@ -6918,7 +6967,8 @@ override GUARD_RUN = docker run --rm $(guard_caps) $${LUXARCH_LAND_RUN:+--label 
 # container keeps its own cap. The slice's unit file is in `luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`,
 # "Shared machine".
 override guard_machine = $(eval override guard_machine := $(shell docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null | awk '$$1 ~ /^[0-9]+$$/ && $$2 ~ /^[0-9]+$$/ { printf "%d %d\n", $$1, $$2 / 1048576; exit }'))$(guard_machine)
-override guard_size_mib = $(shell printf '%s\n' '$(subst ','\'',$($(1)))' | awk '{ v = tolower($$0); sub(/b$$/, "", v); sub(/i$$/, "", v); u = substr(v, length(v)); if (u ~ /^[kmgtp]$$/) v = substr(v, 1, length(v) - 1); else u = ""; sub(/ $$/, "", v); if (v !~ /^[0-9]+(\.[0-9]+)?$$/) { print "x"; exit } n = v + 0; if (u == "p") n *= 1073741824; else if (u == "t") n *= 1048576; else if (u == "g") n *= 1024; else if (u == "k") n /= 1024; else if (u == "") n /= 1048576; if (n < 1) n = 1; printf "%d\n", n; exit }')
+# A size of 0 is refused like any size docker cannot read: docker takes `--memory=0` as no limit.
+override guard_size_mib = $(shell printf '%s\n' '$(subst ','\'',$($(1)))' | awk '{ v = tolower($$0); sub(/b$$/, "", v); sub(/i$$/, "", v); u = substr(v, length(v)); if (u ~ /^[kmgtp]$$/) v = substr(v, 1, length(v) - 1); else u = ""; sub(/ $$/, "", v); if (v !~ /^[0-9]+(\.[0-9]+)?$$/) { print "x"; exit } n = v + 0; if (u == "p") n *= 1073741824; else if (u == "t") n *= 1048576; else if (u == "g") n *= 1024; else if (u == "k") n /= 1024; else if (u == "") n /= 1048576; if (n <= 0) { print "x"; exit } if (n < 1) n = 1; printf "%d\n", n; exit }')
 override guard_memory_mib = $(eval override guard_memory_mib := $(call guard_size_mib,HEAVY_MEMORY))$(if $(filter-out x,$(guard_memory_mib)),,$(error REFUSING: HEAVY_MEMORY is "$(HEAVY_MEMORY)", not a size docker reads (a number with k, m, g or t, as in 24g, 24GiB or 24576m): set it in Makefile.local))$(guard_memory_mib)
 override guard_default_memory = $(or $(shell set -- $(guard_machine); [ $$# = 2 ] || exit 0; awk -v m="$$2" 'BEGIN { k = int(m / 2); if (k < 1024) k = 1024; print k "m" }'),6g)
 HEAVY_MEMORY ?= $(guard_default_memory)

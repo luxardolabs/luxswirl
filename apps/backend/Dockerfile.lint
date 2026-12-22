@@ -6,11 +6,16 @@ FROM python:3.14-slim
 WORKDIR /app
 # The Poetry that writes this repo's locks (Makefile POETRY_VERSION, repo.poetry_version_consistent).
 ARG POETRY_VERSION=2.5.1
-RUN pip install --no-cache-dir "poetry==${POETRY_VERSION}" && poetry config virtualenvs.create false
+# Poetry has a venv of its own, as in the runtime image: installing the app's packages over the
+# ones it is running from broke a build at random.
+RUN python -m venv /opt/poetry && \
+    /opt/poetry/bin/pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
+    python -m venv --without-pip /opt/venv
+ENV VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH POETRY_VIRTUALENVS_CREATE=false
 
 # Deps (incl. dev group: ruff, mypy, import-linter) — cached on lock changes.
 COPY apps/backend/pyproject.toml apps/backend/poetry.lock* /app/
-RUN poetry install --no-root --with dev
+RUN /opt/poetry/bin/poetry install --no-root --with dev
 
 # Source. The shared SSOT is baked over the placeholder package app/shared (`app.shared.*`).
 COPY apps/backend/app /app/app

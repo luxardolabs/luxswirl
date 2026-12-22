@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap-crud asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
+# luxarch:admin-bootstrap-crud asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
 """The user-table half of the admin bootstrap. `luxarch --emit admin-bootstrap-crud`.
 
 Drop this in at `app/crud/admin_bootstrap_crud.py`. It is the ONLY module of the bootstrap that
@@ -33,6 +33,11 @@ user's rows under the lock instead (revoke or delete them). The lock protects th
 the sign-in takes it too, so the app's login calls `AdminBootstrapCoreService.sign_in`, which
 checks the password on the locked row; the unlocked read is `get_by_login_unlocked_not_for_sign_in`,
 named for what it must not back.
+
+An app holding credentials beside the session that act as the user (API tokens, app passwords)
+ends them in `_end_other_credentials`, which every password set runs after the sessions and device
+cookies end, in the same transaction under the user's row lock (§2.5: whoever got in before a
+recovery reset holds none of them after it).
 """
 
 from __future__ import annotations
@@ -44,11 +49,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 # isort: split
 # --- EDIT THIS: your user model. The fleet home is app/models/user_model.py, class User.
-from sqlalchemy import update
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.datetime_utils import utc_now
-from app.models.api_token_model import ApiToken
+from app.crud.api_token_crud import ApiTokenCRUD
 from app.models.enum_model import UserRole
 from app.models.session_model import Session
 from app.models.user_model import User
@@ -126,12 +130,6 @@ async def _end_sessions(db: AsyncSession, user: User) -> None:
     # that comes later waits for this reset and checks the new hash.
     await db.execute(select(User.id).where(User.id == user.id).with_for_update())
     await db.execute(delete(Session).where(Session.user_id == user.id))
-    # An API token signs in as the user too: it ends with the sessions.
-    await db.execute(
-        update(ApiToken)
-        .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
-        .values(revoked_at=utc_now())
-    )
 
 
 # --- EDIT THIS: revoke every device cookie of this user (the sign-in throttle's device-cookie
@@ -150,6 +148,18 @@ async def _revoke_devices(db: AsyncSession, user: User, at: Stamp) -> None:
             "of app/crud/admin_bootstrap_crud.py"
         )
     user.devices_valid_after = at
+
+
+# --- EDIT THIS: end every other credential of this user that acts as them: an API token, an app
+# password, a grant to another client (FLEET-AUTH-SESSION-STANDARD §2.5: a change to how the account
+# signs in ends the account's other sessions). Every password set (a recovery reset, a change) runs it
+# after `_end_sessions` and `_revoke_devices`, in the same transaction as the new hash, under the
+# user's row lock; a logout and a rehash do not. Revoke or delete the rows here:
+# `await db.execute(update(ApiToken).where(ApiToken.user_id == user.id,
+# ApiToken.revoked_at.is_(None)).values(revoked_at=func.clock_timestamp()))`. A raise here rolls the
+# password set back. The default is an app with no such credential.
+async def _end_other_credentials(db: AsyncSession, user: User) -> None:
+    await ApiTokenCRUD.revoke_all_for_user(db, user.id, utc_now())
 
 
 # --- EDIT THIS: the moment before which no device cookie of this user counts: the cut-off
@@ -281,9 +291,10 @@ async def set_password(
     must_change_password: bool,
     devices_revoked_at: Stamp,
 ) -> None:
-    """Store a new hash: every session ends and every device cookie of the account is revoked as
-    of `devices_revoked_at`, the core's clock."""
+    """Store a new hash: every session ends, every device cookie of the account is revoked as
+    of `devices_revoked_at`, the core's clock, and every other credential of the user ends."""
     _store_password(user, password_hash, must_change_password=must_change_password)
     await _end_sessions(db, user)
     await _revoke_devices(db, user, devices_revoked_at)
+    await _end_other_credentials(db, user)
     await db.flush()

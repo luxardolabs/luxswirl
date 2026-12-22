@@ -1,4 +1,4 @@
-# luxarch:exception-handler asset v11 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
+# luxarch:exception-handler asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
 # luxarch:exception-handler example v1 - emitted asset, re-emit to update; do not hand-edit.
 """Canonical fleet exception handler — ONE content-negotiating handler for UNEXPECTED errors.
 
@@ -71,7 +71,7 @@ An ``HTTPException`` (FastAPI's or Starlette's, a 404 for a path no route matche
 exception's headers: ``{"error": "<CODE>", "message": <its detail when that is text, else the status's
 phrase>, "errors": [], "request_id": ...}``, ``<CODE>`` named from the status (``NOT_FOUND``,
 ``TOO_MANY_REQUESTS``, ``HTTP_<status>`` for one with no name here). Off an API path it is the app's own
-web answer first: ``web_error`` (the one ``EDIT THIS`` region) returns the branded page, the sign-in
+web answer first: ``web_error`` (the first ``EDIT THIS`` region) returns the branded page, the sign-in
 redirect on a 401 or an HTMX toast, and returns ``None`` for what it leaves to the default, which is
 FastAPI's own handler, unchanged; so is a status that carries no body (204, 304). When slowapi is importable a
 ``RateLimitExceeded`` handler is registered by its exact type too, because slowapi's middleware looks
@@ -81,6 +81,14 @@ answers first; when it returns ``None`` the 429 negotiates like a 422: ``partial
 for an HTMX request, ``pages/errors/429.html`` otherwise, each given ``request_id`` and ``route``, and
 slowapi's own answer while the repo has neither template. ``web_error`` is never called for an API
 path, a 422 or a 500: those answers are the standard's.
+
+Every answer the handlers build (a 500, a 422, an ``HTTPException`` on an API path or off it, a status
+with no body, a 429) is then shown to ``on_error(request, exc, status, route)``, the second ``EDIT
+THIS`` region, once per request: ``status`` is the answer's own status and ``route`` the matched route's
+template (``(no route)`` for a path no route matches). It is where an app counts its errors
+(``exceptions_total{exception_type, endpoint}``); it returns nothing and cannot change the answer. An
+observer that raises is logged as ``error_observer_failed`` with its type only, and the answer still
+goes out; ``install_error_handlers`` refuses an ``async def on_error``.
 
 Every JSON error body, at 422, 429, 500 or any ``HTTPException`` status, has the same four keys:
 ``error``, ``message``, ``errors`` and ``request_id``. That is ``ErrorResponse`` in ``luxarch --emit
@@ -180,6 +188,13 @@ def web_error(request: Request, exc: Exception, status: int) -> Response | None:
     return answer
 
 
+# --- EDIT THIS: the app's observer of every error answer the handlers build (a counter such as
+# `exceptions_total{exception_type, endpoint}`, a span event); it returns nothing and cannot change the
+# answer. `route` is the matched route's template, never the request path. A plain `def`.
+def on_error(request: Request, exc: Exception, status: int, route: str) -> None:
+    return None
+
+
 def _chain_holds_input(exc: BaseException | None, seen: set[int]) -> bool:
     """Whether ``exc`` or anything in its cause/context chain (or exception group) quotes input."""
     if exc is None or id(exc) in seen:
@@ -226,6 +241,7 @@ _MOUNT_REMAINDER = re.compile(
 )  # the tail parameter Starlette adds to a mount
 _MOUNT_ATTR = "error_handler_mount_template"
 _LOGGED = "error_handler_logged"  # a flag in the request scope
+_OBSERVED = "error_handler_observed"  # a flag in the request scope
 _ROOT_ATTR = "error_handler_root"
 _UNWRAP_LIMIT = 16  # wrappers to look through for a mounted Starlette app
 
@@ -458,6 +474,23 @@ def _error_answer(request: Request, response: Response) -> Response:
     return _with_error_headers(_with_app_headers(request, response))
 
 
+def _observed(request: Request, exc: Exception, response: Response) -> Response:
+    """Tell the app's ``on_error`` about the answer, once per request: a 500 below a mount passes
+    through each app's handler on its way out. An observer that raises is logged by its type only (its
+    text can quote the request) and the answer still goes out."""
+    if request.scope.get(_OBSERVED):
+        return response
+    request.scope[_OBSERVED] = True
+    failure = None
+    try:
+        on_error(request, exc, response.status_code, _route_template(request))
+    except Exception as err:
+        failure = type(err).__qualname__
+    if failure is not None:
+        logger.error("error_observer_failed", extra={"failure": failure})
+    return response
+
+
 def _is_htmx(request: Request) -> bool:
     return request.headers.get("HX-Request") is not None
 
@@ -484,6 +517,10 @@ def _htmx_error(partial: Response) -> Response:
 
 async def general_exception_handler(request: Request, exc: Exception) -> Response:
     """Handle every UNEXPECTED exception once, at status 500, negotiating the body by request type."""
+    return _observed(request, exc, _general_answer(request, exc))
+
+
+def _general_answer(request: Request, exc: Exception) -> Response:
     request_id = _request_id(request)
     # An exception escaping a mounted sub-app reaches the handler of each app on its way out, with
     # the one request scope: the request is logged once.
@@ -739,6 +776,10 @@ async def validation_exception_handler(request: Request, exc: Exception) -> Resp
     and never echoing the submitted input."""
     if not isinstance(exc, RequestValidationError):
         raise exc
+    return _observed(request, exc, _validation_answer(request, exc))
+
+
+def _validation_answer(request: Request, exc: RequestValidationError) -> Response:
     errors = _safe_errors(request, exc)
     request_id = _request_id(request)
     route = _route_template(request)
@@ -839,6 +880,10 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
     handler for a status that carries no body); off one, the app's ``web_error``, else FastAPI's own."""
     if not isinstance(exc, StarletteHTTPException):
         raise exc
+    return _observed(request, exc, await _http_answer(request, exc))
+
+
+async def _http_answer(request: Request, exc: StarletteHTTPException) -> Response:
     if not _has_body(exc.status_code):
         return _with_app_headers(request, await fastapi_http_handler(request, exc))
     if _answers_json(request):
@@ -870,6 +915,10 @@ def rate_limit_exceeded_handler(request: Request, exc: Exception) -> Response:
     found = _slowapi()
     if found is None or not isinstance(exc, found[0]):
         raise exc
+    return _observed(request, exc, _rate_limit_answer(request, exc, found[1]))
+
+
+def _rate_limit_answer(request: Request, exc: Exception, own: Any) -> Response:
     response: Response
     custom = None if _answers_json(request) else web_error(request, exc, 429)
     if _answers_json(request):
@@ -899,9 +948,7 @@ def rate_limit_exceeded_handler(request: Request, exc: Exception) -> Response:
                 ),
             )
         if page is None:
-            return _with_app_headers(
-                request, typing.cast(Response, found[1](request, exc))
-            )
+            return _with_app_headers(request, typing.cast(Response, own(request, exc)))
         if htmx:
             page = _htmx_error(page)
         response = page
@@ -957,12 +1004,17 @@ def install_error_handlers(
     its 500. One that cannot be looked through within ``_UNWRAP_LIMIT`` wrappers (or loops) is listed
     in one warning. Templates are looked up when a request fails, on the sub-app and then on this
     app, so the order of ``app.state.templates`` and this call does not matter. Each sub-app also
-    records the template of its mount for the log line. It raises ``TypeError`` when ``web_error`` or
-    ``headers`` is an ``async def``, or ``headers`` is not callable."""
+    records the template of its mount for the log line. It raises ``TypeError`` when ``web_error``,
+    ``on_error`` or ``headers`` is an ``async def``, or ``headers`` is not callable."""
     if inspect.iscoroutinefunction(web_error):
         raise TypeError(
             "web_error must be a plain `def`: slowapi calls the 429 handler synchronously, so a "
             "coroutine would be returned as the response"
+        )
+    if _is_coroutine_callable(on_error):
+        raise TypeError(
+            "on_error must be a plain `def`: the handlers call it synchronously, so a coroutine "
+            "would never run and the answer would go uncounted"
         )
     if headers is not None and (
         not callable(headers) or _is_coroutine_callable(headers)

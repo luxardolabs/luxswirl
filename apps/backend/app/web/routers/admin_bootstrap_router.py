@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap-router asset v4 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-router`.
+# luxarch:admin-bootstrap-router asset v5 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-router`.
 """`/setup`: the first admin, claimed with the token from the server log.
 
 `luxarch --emit admin-bootstrap-router`. Drop this in at `app/web/routers/admin_bootstrap_router.py`
@@ -53,7 +53,7 @@ router = APIRouter(tags=["setup"])
 async def setup_page(
     request: Request, db: Annotated[AsyncSession, Depends(get_db, scope="function")]
 ) -> Response:
-    context = await AdminBootstrapViewService().setup_page(db)
+    context = await AdminBootstrapViewService().setup_page(request, db)
     if context is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     page: Response = templates.TemplateResponse(request, SETUP_TEMPLATE, context)

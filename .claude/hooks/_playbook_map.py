@@ -123,6 +123,7 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "fw.urls_from_route_names": ("url-in-view",),
     "fw.view_pagination": ("pagination",),
     "fw.views_dont_import_models": ("view-seam",),
+    "fw.views_open_no_session": ("view-seam",),
     "fw.web_routers_single_surface": ("api-contract",),
     "fw.worker_sessions_commit": ("db-mutations",),
     "library.file_size": ("file-size",),
@@ -141,6 +142,7 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "repo.compose_restarts_after_kill": ("compose-hygiene",),
     "repo.exceptions_reviewed": ("exceptions-review",),
     "repo.fleet_dep_floor": ("otel-instrumentors", "sqlalchemy-2-1"),
+    "repo.guard_images_run_through_guard_run": ("guard-run",),
     "repo.guard_status_current": ("guard-status",),
     "repo.images_on_fleet_line": ("postgres-major-upgrade",),
     "repo.log_fields_explicit": ("logging",),
@@ -152,6 +154,7 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "repo.migrations_run_at_deploy": ("alembic",),
     "repo.os_packages_refreshed": ("compose-hygiene",),
     "repo.otel_instrumentors_effective": ("otel-instrumentors", "sqlalchemy-2-1"),
+    "repo.prod_host_declared": ("prod-edge",),
     "repo.python_bytecode_compiled": ("python-bytecode",),
     "repo.runtime_user_cannot_write_code": ("compose-hygiene",),
 }
