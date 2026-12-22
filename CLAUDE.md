@@ -301,7 +301,7 @@ make install-test                 # all of it, from the README, on a clean clone
 - **Settings:** one `.env`, written by `setup.sh` with generated secrets, no `ENV` in it. `compose.yml` loads `.env${ENV:+.${ENV}}`, so only a checkout that holds several stacks names them (`.env.dev` with `ENV=dev`). `.env.example` lists every setting.
 - **Fronts are profiles**, chosen by `COMPOSE_PROFILES` in `.env`: `nginx` publishes `HTTP_PORT` with the site `nginx/conf.d/luxswirl.conf` (untracked, made once from `nginx/luxswirl.conf.example`), and `proxy` runs behind the operator's own proxy with no host port (`nginx/proxy.conf.template`, `--proxy-network`, `--proxy-from`, `--proxy-address`). The proxy front answers `PROXY_FROM` alone and proxies to the server by address (`FRONT_SERVER_ADDRESS`), never by name.
 - **A changed front is tried for real:** nginx judges its configuration first, and when it cannot start, `setup.sh` puts the previous `.env` back.
-- **The bundled agent** posts to `http://luxswirl_server:9000`, whatever `STACK_SUFFIX` is, so `ALLOWED_HOSTS` always lists `luxswirl_server`. Its data is `./data/agent` on the host.
+- **The bundled agent** posts to `http://luxswirl_server:9000`, whatever `STACK_SUFFIX` is, so `ALLOWED_HOSTS` always lists `luxswirl_server`. Its data is a host directory beside `compose.yml`, mounted at `/app/data`.
 - **`make prod-deploy`** (emitted; hosts in `Makefile.local`) puts a released version on a node `setup.sh` installed behind a proxy (`PROD_PROFILES := proxy`, `PROD_FILES`).
 - The image tags in the docs equal `VERSION`: the install test's `settings` part fails until a release bumps both. `make install-test-release` runs it on the published images, from the tag.
 
