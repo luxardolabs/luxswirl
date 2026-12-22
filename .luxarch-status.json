@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.388.1",
+  "guard_version": "0.389.0",
   "repo": "/repo",
   "targets": [
     {
@@ -16,6 +16,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -28,6 +29,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -40,6 +42,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -52,6 +55,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -64,6 +68,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -76,6 +81,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -88,6 +94,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -100,6 +107,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -112,6 +120,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -124,6 +133,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -136,6 +146,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -148,6 +159,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -160,6 +172,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -172,6 +185,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -184,6 +198,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -196,6 +211,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -208,6 +224,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -220,6 +237,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -232,6 +250,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -244,6 +263,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -256,19 +276,21 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
         {
           "rule": "fw.no_crud_imports_crud",
-          "status": "PASS",
+          "status": "FAIL",
           "since": "0.1.0",
-          "violations": 0,
+          "violations": 1,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "fix": "",
+          "unjudged": [],
+          "fix": "Cross-crud orchestration belongs in a service. A crud file may import `base_crud` and a `_`-prefixed helper module of the crud layer (`crud/_<domain>_<thing>.py`: pure query predicates or statement builders for the entity it serves), never a sibling `*_crud`.",
           "example": ""
         },
         {
@@ -280,6 +302,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -292,6 +315,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -304,6 +328,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -316,6 +341,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -328,6 +354,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -340,6 +367,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -352,6 +380,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -364,6 +393,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -376,6 +406,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -388,6 +419,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -400,6 +432,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -412,6 +445,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -424,6 +458,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -436,6 +471,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -448,6 +484,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -460,6 +497,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -472,6 +510,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -484,6 +523,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -496,6 +536,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -508,6 +549,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -520,6 +562,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -532,6 +575,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -544,6 +588,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -556,6 +601,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -568,6 +614,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -580,6 +627,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -592,6 +640,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -604,6 +653,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -616,6 +666,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -628,6 +679,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -640,6 +692,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -652,6 +705,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -664,6 +718,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -676,6 +731,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -688,6 +744,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -700,6 +757,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -712,6 +770,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -724,6 +783,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -736,6 +796,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:261 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -748,6 +809,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -760,6 +822,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "the fleet logging module (apps/agent/app/core/logging_config.py) is installed: a colliding `extra=` key is written under `attributes` by its own name instead of raising",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -772,6 +835,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -784,6 +848,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -796,6 +861,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -808,6 +874,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -820,6 +887,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -832,6 +900,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -844,6 +913,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -856,6 +926,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -868,6 +939,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -880,6 +952,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -892,6 +965,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -904,6 +978,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -916,6 +991,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -928,6 +1004,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -940,6 +1017,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -952,6 +1030,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -964,6 +1043,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -976,6 +1056,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -988,6 +1069,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1000,6 +1082,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1012,6 +1095,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1024,6 +1108,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1036,6 +1121,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1048,6 +1134,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1060,6 +1147,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1072,6 +1160,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1084,6 +1173,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1096,6 +1186,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1108,6 +1199,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1120,6 +1212,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1132,6 +1225,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1144,6 +1238,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1156,6 +1251,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1168,6 +1264,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1180,6 +1277,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1192,6 +1290,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1204,6 +1303,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1216,6 +1316,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1228,6 +1329,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1240,6 +1342,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1252,6 +1355,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1264,6 +1368,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1276,6 +1381,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "list the feature-gate dependency factories in [features].gate_names (e.g. require_feature) to flag a state-changing route whose ONLY authorization is a feature flag (feature-enabled is not permission \u2014 a mutating route needs a role gate or an ownership scope). See --playbook route-auth.",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1288,6 +1394,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "set [features].registry = 'app.core.features:Feature' \u2014 the canonical closed set \u2014 to enforce that every feature-key literal is a declared member (a typo silently locks everyone out of a surface, or hides a page). ADR-001 for feature keys. See --playbook route-auth.",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1300,6 +1407,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1312,6 +1420,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1324,6 +1433,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1336,6 +1446,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no crud class defines an `__init__`, so no construction pattern is declared here",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1348,6 +1459,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1360,6 +1472,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1372,6 +1485,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1384,6 +1498,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1396,6 +1511,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1408,6 +1524,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1420,6 +1537,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1432,6 +1550,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1444,6 +1563,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1456,6 +1576,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1468,6 +1589,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1480,6 +1602,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1492,6 +1615,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1504,6 +1628,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1516,6 +1641,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1528,6 +1654,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1540,6 +1667,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1552,6 +1680,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1564,6 +1693,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1576,6 +1706,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1588,6 +1719,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1600,6 +1732,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1612,6 +1745,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1624,6 +1758,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1636,6 +1771,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1648,6 +1784,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1660,6 +1797,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "0 mutating core methods take a user (actor, current_user, requesting_user, user or a `*User` type), so no permission check was judged. 11 mutating method(s) take a `user_id` instead, which this rule cannot read as an actor (it is as often an owner filter). NOT a clearance: an id-only actor is checked nowhere here.",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1672,6 +1810,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1684,6 +1823,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1696,6 +1836,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1708,6 +1849,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1720,6 +1862,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1732,6 +1875,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1744,6 +1888,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1756,6 +1901,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1768,6 +1914,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no key read here is client-chosen, but whom the server trusts for forwarded headers could not be read, so whether `request.client` is the real client is undecided: `docker compose run` in `Makefile` reads the compose file `-`, unread, so the Docker gateways its networks declare are unread; Makefile: a recipe hands `docker compose` the env file `$tmp` through a variable with no default, so the values it sets cannot be read: name the file, or give the variable a default; compose.yml: a network's `subnet: ${FRONT_SUBNET:-}` does not resolve to an address, so the Docker gateway it declares is unread",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1780,6 +1927,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1792,6 +1940,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1804,6 +1953,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1816,6 +1966,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1828,6 +1979,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1840,6 +1992,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1852,6 +2005,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1864,6 +2018,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1876,6 +2031,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1888,6 +2044,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1900,6 +2057,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1912,6 +2070,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1924,6 +2083,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1936,6 +2096,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1948,6 +2109,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1960,6 +2122,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1972,6 +2135,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1984,6 +2148,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -1996,6 +2161,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2008,6 +2174,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "a read/derive app proves its reads hold against dirty data only through the adversarial sweep, and it is off here. To turn it ON: set [adversarial].enabled = true, then emit `adversarial`, `adversarial-invariants` and `adversarial-sweep` (this rule then enforces they are wired). See --doc FLEET-ADVERSARIAL-TESTING-STANDARD.",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2020,6 +2187,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2032,6 +2200,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2044,6 +2213,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2056,6 +2226,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2068,6 +2239,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2080,6 +2252,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2092,6 +2265,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "target does not declare api_only = true \u2014 no attestation to check",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2104,6 +2278,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2116,6 +2291,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2128,6 +2304,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2140,6 +2317,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no [design] table declared: declare the app's written design decisions (`[design].neutral`) to hold its templates to them; off until then",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2152,6 +2330,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no [design] table declared: declare the app's written design decisions (`[design].hues_in`) to hold its templates to them; off until then",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2164,6 +2343,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no [design] table declared: declare the app's written design decisions (`[design].text_floor`) to hold its templates to them; off until then",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2176,6 +2356,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no [design] table declared: declare the app's written design decisions (`[design].flat`) to hold its templates to them; off until then",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2188,6 +2369,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no [design] table declared: declare the app's written design decisions (`[design].figure_filters`) to hold its templates to them; off until then",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2200,6 +2382,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no [design] table declared: declare the app's written design decisions (`[design].closed_vocab_macros`) to hold its templates to them; off until then",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2212,6 +2395,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no [design] table declared: declare `[design].chart_palette = \"<module>:<NAME>\"` to hold chart colours to one constant; off until then",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2224,6 +2408,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2236,6 +2421,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2248,6 +2434,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2260,6 +2447,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2272,6 +2460,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2284,6 +2473,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2296,6 +2486,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2308,6 +2499,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2320,6 +2512,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2332,6 +2525,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "the app registers a handler for an exception class the emitted handler does not answer (its own, or another library's) at apps/backend/app/main.py:328, apps/backend/app/main.py:348, apps/backend/app/main.py:367, apps/backend/app/main.py:380: whether it answers an API path, and in which shape, cannot be read without reading the handler. On the API surface raise HTTPException and let the emitted handler answer it; keep an own handler for the web surface only",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2344,6 +2538,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2356,6 +2551,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2368,6 +2564,20 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "opt-in ([auth].session_layer unset): the fleet's tiered sign-in standard is pending, and until it ships no app is required to move its sign-in onto the emitted layer. A target that has adopted the emitted set sets `[auth] session_layer = true` to have it judged here. NOT a clearance: the app's own sign-in is not read.",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "fw.views_open_no_session",
+          "status": "PASS",
+          "since": "0.389.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": false,
+          "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2380,6 +2590,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2392,6 +2603,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2404,6 +2616,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2416,6 +2629,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2428,6 +2642,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2440,6 +2655,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2452,6 +2668,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2464,6 +2681,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2476,6 +2694,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2488,6 +2707,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2500,6 +2720,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "[observability].signals here does not include 'traces' \u2014 N/A, this rule did not run (add 'traces' to enable it)",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2512,6 +2733,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2524,13 +2746,14 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         }
       ],
       "summary": {
         "PASS": 181,
-        "FAIL": 0,
+        "FAIL": 1,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 29
@@ -2549,6 +2772,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2561,6 +2785,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "this collector does not target InfluxDB (log-shipper / API-forwarder) \u2014 N/A, not checked",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2573,6 +2798,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2585,6 +2811,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2597,6 +2824,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2609,6 +2837,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2621,6 +2850,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2633,6 +2863,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no HTTP surface: this collector target builds no FastAPI/Starlette app that a launch surface serves, so there is no Host header to refuse",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2645,6 +2876,7 @@
           "deferred": false,
           "inert": true,
           "inert_reason": "no function, provider or class in this app holds a SQLAlchemy session, so there is no session to share",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2657,6 +2889,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2669,6 +2902,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2681,6 +2915,7 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
+          "unjudged": [],
           "fix": "",
           "example": ""
         }
@@ -2705,6 +2940,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2717,6 +2953,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2729,6 +2966,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2741,6 +2979,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2753,6 +2992,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2765,6 +3005,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2777,6 +3018,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2789,6 +3031,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2801,6 +3044,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2813,6 +3057,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2825,6 +3070,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2837,6 +3083,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2849,6 +3096,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2861,6 +3109,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2873,6 +3122,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2885,6 +3135,20 @@
         "deferred": false,
         "inert": true,
         "inert_reason": "`[agents] roles` declares 0 role(s): one agent lands one branch at a time, so no queue is needed",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
+        "rule": "repo.agent_roles_declared",
+        "status": "INERT",
+        "since": "0.389.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": true,
+        "inert_reason": "no native app tree with its own CLAUDE.md below the root (luxios's block, an Xcode project or a Swift package): one agent works here",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2897,6 +3161,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2909,6 +3174,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2921,6 +3187,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2933,7 +3200,21 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
+        "example": ""
+      },
+      {
+        "rule": "repo.guard_images_run_through_guard_run",
+        "status": "FAIL",
+        "since": "0.389.0",
+        "violations": 1,
+        "crashed": false,
+        "deferred": false,
+        "inert": false,
+        "inert_reason": "",
+        "unjudged": [],
+        "fix": "Run the guard as the guard-run block does: `@$(GUARD_RUN) $(LUXLINT)` (lint), `@$(GUARD_RUN) $(LUXLINT) --mypy`, `@$(GUARD_RUN) $(LUXARCH)`, `@$(GUARD_RUN) $(LUXAUDIT)`, with the guard's own arguments after the image (`@$(GUARD_RUN) $(LUXLINT) --format`). `$(GUARD_RUN)` already mounts the checkout at /repo, caps the container at HEAVY_MEMORY and labels it for the land queue; drop the recipe's own `docker run --rm -v \u2026` words. Paste the block above the recipes with `luxarch --emit guard-run` when the Makefile has none. A `guard-version-check` recipe is the emitted block: `luxarch --emit guard-version-check --update Makefile` puts it in place of a hand-written one. See --doc FLEET-MAKEFILE-STANDARD (the guard-run block) and --playbook guard-run.",
         "example": ""
       },
       {
@@ -2945,6 +3226,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2957,6 +3239,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2969,6 +3252,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2981,6 +3265,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -2993,6 +3278,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3005,6 +3291,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3017,6 +3304,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3029,6 +3317,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3041,6 +3330,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3053,6 +3343,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3065,6 +3356,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3077,6 +3369,7 @@
         "deferred": false,
         "inert": true,
         "inert_reason": "this run is WRITING the status files (`make status`), so the files on disk are the ones it is replacing \u2014 judging them would record a red about themselves in the committed snapshot. The next `make check` judges what was written",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3089,6 +3382,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3101,6 +3395,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3113,6 +3408,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3125,6 +3421,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3137,6 +3434,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3149,6 +3447,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3161,6 +3460,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3173,6 +3473,7 @@
         "deferred": false,
         "inert": true,
         "inert_reason": "no `scripts/ops/` directory beside any app package, so there is no one-off operator script to judge (a script kept elsewhere is not seen: its home is `<component>/scripts/ops/`)",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3185,6 +3486,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3197,6 +3499,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3209,6 +3512,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3221,6 +3525,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3233,6 +3538,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3245,6 +3551,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3257,6 +3564,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3269,6 +3577,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3281,6 +3590,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3293,6 +3603,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3305,6 +3616,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3317,6 +3629,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3329,6 +3642,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3341,6 +3655,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3353,6 +3668,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3365,6 +3681,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3377,6 +3694,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3389,6 +3707,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3401,6 +3720,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3413,6 +3733,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3425,6 +3746,7 @@
         "deferred": false,
         "inert": true,
         "inert_reason": "the deployed stack in the committed compose files runs no Jaeger \u2014 nothing to check",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3437,6 +3759,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3449,6 +3772,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3461,6 +3785,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3473,6 +3798,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3485,18 +3811,20 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
       {
         "rule": "repo.test_stack_parity",
-        "status": "PASS",
+        "status": "INERT",
         "since": "0.268.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
-        "inert": false,
-        "inert_reason": "",
+        "inert": true,
+        "inert_reason": "the deployed stack runs `chronocollector` (compose.yml: `gcr.io/chronosphereio/chronocollector:v0.112.0`), whose image cannot be read without the deployment's environment (its NAME is a variable, or its build's Dockerfile or base cannot be read) or names no backing-service family (a mirror's retag under another name), so whether it is a backing service the test stack must start is unknown. Write the image name literally, as its upstream names it (a registry, namespace, tag or digest may stay in a variable: `${REGISTRY:?\u2026}/<ns>/<name>:${TAG:?\u2026}`); the repo's own release is tagged `${TAG}`",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3509,6 +3837,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3521,6 +3850,20 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
+        "rule": "repo.prod_host_declared",
+        "status": "INERT",
+        "since": "0.389.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": true,
+        "inert_reason": "no `[prod_host]` declares that this repo's prod stack is a compose stack behind a prod host's edge (a prod on kustomize or a platform of its own is not judged). A compose prod stack on a fleet prod host declares it. Declare how the prod stack is reached, in `.luxarch.toml`: `[prod_host]` with `front` (\"nginx\": its own nginx takes the request, or \"app\": the app itself), `service` (the compose service the prod edge hands requests to), `network` (the prod host's edge network), `edge` (the edge's pinned address on it) and `address` (this front's pinned address, from infra's table). --doc FLEET-BUILD-DEPLOY-STANDARD, \"The prod edge\"",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3533,6 +3876,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3545,6 +3889,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3557,6 +3902,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3569,6 +3915,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3581,6 +3928,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3593,6 +3941,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3605,6 +3954,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3617,6 +3967,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3629,6 +3980,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3641,6 +3993,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3653,6 +4006,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3665,6 +4019,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3677,6 +4032,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3689,6 +4045,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3701,6 +4058,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3713,6 +4071,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3725,6 +4084,7 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3737,25 +4097,26 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
         "fix": "",
         "example": ""
       }
     ],
     "summary": {
-      "PASS": 83,
-      "FAIL": 0,
+      "PASS": 82,
+      "FAIL": 1,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 4
+      "INERT": 7
     }
   },
   "summary": {
-    "PASS": 273,
-    "FAIL": 0,
+    "PASS": 272,
+    "FAIL": 2,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 36
+    "INERT": 39
   },
-  "commit": "81195fdf8498cdf7efb4b76910228749f9cf89be",
-  "generated_at": "2026-12-17T18:33:06Z"
+  "commit": "42d0c3f7ab98af5fd1254241b80f82ab7582f2ee",
+  "generated_at": "2026-12-22T14:11:44Z"
 }
