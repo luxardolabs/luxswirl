@@ -8,7 +8,7 @@ browser, agents ──HTTPS──▶ nginx (port 9000) ──▶ server ──�
 
 ## Your Own Certificate
 
-At install, or in `.env` afterwards as `NGINX_SSL_DIR`:
+At install, or at any time after:
 
 ```bash
 ./setup.sh luxswirl.example.com --ssl-dir /etc/ssl/luxswirl
@@ -20,7 +20,7 @@ The directory holds `fullchain.pem` (the certificate, then any intermediates) an
 
 ```bash
 #!/bin/sh
-install -d -m 700 /etc/ssl/luxswirl
+install -d -m 700 /etc/ssl/luxswirl   # root's alone, so run setup.sh with sudo
 cp -L /etc/letsencrypt/live/luxswirl.example.com/fullchain.pem /etc/letsencrypt/live/luxswirl.example.com/privkey.pem /etc/ssl/luxswirl/
 docker exec luxswirl_nginx nginx -s reload
 ```
@@ -57,7 +57,7 @@ Point the proxy at `http://luxswirl_nginx:80`, or `https://luxswirl_nginx:443` f
 ./setup.sh luxswirl.example.com --port 127.0.0.1:9443
 ```
 
-Set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx`. Do that only while the port is on loopback, where nothing but this host can reach it.
+Then set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open, and run `./setup.sh`. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx`. Do that only while the port is on loopback, where nothing but this host can reach it.
 
 ## Changing nginx's Configuration
 
@@ -77,5 +77,5 @@ docker exec luxswirl_nginx nginx -t && docker exec luxswirl_nginx nginx -s reloa
 | `400 Invalid host header`                           | The name is not in `ALLOWED_HOSTS`                                                                |
 | `502` from your proxy                               | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env` |
 | `502` from LuxSwirl's nginx                         | The server is down: `docker compose logs luxswirl_server`                                         |
-| Port already in use                                 | Change `HTTP_PORT` in `.env`, and the port in `SERVER__CORS_ORIGINS`; run `./setup.sh`            |
+| Port already in use                                 | `./setup.sh --port <another>`                                                                     |
 | An agent logs `certificate verify failed`           | [Agents and a private certificate](#agents-and-a-private-certificate)                             |

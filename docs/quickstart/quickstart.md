@@ -8,7 +8,7 @@ ______________________________________________________________________
 
 **Required**:
 
-- Docker 20.10+ and Docker Compose 2.0+
+- Docker, with Compose 2.24 or later
 - 2 GB RAM minimum
 - 10 GB disk space
 
@@ -24,7 +24,7 @@ docker --version
 # Expected: Docker version 20.10.0 or higher
 
 docker compose version
-# Expected: Docker Compose version 2.0.0 or higher
+# Expected: Docker Compose version 2.24.0 or higher
 ```
 
 ______________________________________________________________________

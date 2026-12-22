@@ -59,7 +59,7 @@ ______________________________________________________________________
 
 **Dependencies**:
 
-- Docker 20.10+ and Docker Compose 2.0+
+- Docker 20.10+ and Docker Compose 2.24+
 - OR Python 3.14+ and PostgreSQL 14+ with TimescaleDB 2.11+
 
 **Network**:
@@ -212,11 +212,15 @@ sudo ./setup.sh luxswirl.example.com
 
 Setup writes `.env` with generated secrets, makes a self-signed certificate, prepares the database, starts the server behind nginx, and prints the address and a one-time setup token. It needs nothing on the host but Docker.
 
-| Option (first run)       | What it does                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `--port 443`             | Host port, 9000 by default. `127.0.0.1:9443` listens on that address alone                              |
-| `--ssl-dir DIR`          | Uses your `fullchain.pem` and `privkey.pem` in DIR                                                      |
-| `--proxy-network NAME` … | Runs behind a proxy you already have. See [Reverse proxy](../guides/nginx-ssl.md#behind-your-own-proxy) |
+| Option                                 | What it does                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `--port 443`                           | Host port, 9000 by default. `127.0.0.1:9443` listens on that address alone                              |
+| `--ssl-dir DIR`                        | Uses your `fullchain.pem` and `privkey.pem` in DIR                                                      |
+| `--proxy-network NAME --proxy-from IP` | Runs behind a proxy you already have. See [Reverse proxy](../guides/nginx-ssl.md#behind-your-own-proxy) |
+| `--name NAME`                          | A second LuxSwirl on this machine, from a clone of its own                                              |
+| `--no-start`                           | Writes `.env` and stops, to edit it before the first start                                              |
+
+It needs Docker Compose 2.24 or later. With no domain, LuxSwirl is for this machine alone, at `https://localhost:9000`.
 
 **Keep `.env`, and keep it private.** The database's stored credentials cannot be read without its `SECURITY__FIELD_ENCRYPTION_KEY`. `./backup.sh` includes it.
 
@@ -234,7 +238,7 @@ Agents on other machines: see [the agent guide](agent.md). They check the server
 
 ### Changing Settings
 
-Edit `.env`, then run `sudo ./setup.sh`. [`.env.example`](../../.env.example) lists every setting. To change the domain, set `LUXSWIRL_DOMAIN`, `ALLOWED_HOSTS` and `SERVER__CORS_ORIGINS` there, and `server_name` in `nginx/conf.d/luxswirl.conf`.
+Give setup the new domain or option, and the rest follows: `sudo ./setup.sh new.example.com`, or `sudo ./setup.sh --port 443`. For any other setting, edit `.env` ([`.env.example`](../../.env.example) lists them all), then run `sudo ./setup.sh`.
 
 Everything else is plain Docker Compose, run in this directory: `docker compose ps`, `docker compose logs -f luxswirl_server`, `docker compose down`.
 
@@ -714,7 +718,9 @@ sudo ./backup.sh                                # writes backups/luxswirl-<time>
 sudo ./backup.sh restore backups/luxswirl-<time>
 ```
 
-A backup holds the database, `.env` and the bundled agent's credentials: all that a new machine needs. Keep it private, and copy it off this one. Your own certificate, in `--ssl-dir`, is not in it.
+A backup holds the database, `.env`, the bundled agent's credentials and nginx's site and self-signed certificate: all that a new machine needs. Keep it private, and copy it off this one. Your own certificate, in `--ssl-dir`, is not in it.
+
+A restore puts back all of that, and drops the live database only once the backup is in whole. It refuses a backup that is damaged or incomplete before it changes anything. It needs free disk for a second copy of the database.
 
 **Every night**, keeping two weeks (`sudo crontab -e`):
 
@@ -727,7 +733,7 @@ A backup holds the database, `.env` and the bundled agent's credentials: all tha
 ```bash
 sudo git clone https://github.com/luxardolabs/luxswirl.git /opt/luxswirl
 cd /opt/luxswirl
-sudo git checkout v<the backup's version>      # TAG in the backup's env file
+sudo git checkout v<the backup's version>      # TAG in the backup's env file, 2026.12.1 or later
 sudo cp <backup>/env .env
 sudo ./setup.sh
 sudo ./backup.sh restore <backup>
@@ -745,7 +751,7 @@ ______________________________________________________________________
 
 ```bash
 cd /opt/luxswirl
-sudo git pull
+sudo git checkout main && sudo git pull
 sudo ./setup.sh
 ```
 
@@ -753,7 +759,7 @@ This backs up, applies the release's migrations and restarts on the new version,
 
 An install set up by hand with `.env.prod`, before `setup.sh`: see [Update Server](server.md#update-server).
 
-**Rollback**, with the backup the upgrade made:
+**Rollback**, with the backup the upgrade made, to 2026.12.1 or later (releases before it have no `setup.sh`):
 
 ```bash
 sudo git checkout v<old version>

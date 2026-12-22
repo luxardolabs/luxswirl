@@ -111,7 +111,7 @@ ______________________________________________________________________
 
 ## Quick start
 
-**You need:** Docker with Compose v2, about 2 GB of RAM and 10 GB of disk.
+**You need:** Docker with Compose 2.24 or later, about 2 GB of RAM and 10 GB of disk.
 
 ```bash
 git clone https://github.com/luxardolabs/luxswirl.git
@@ -129,7 +129,7 @@ Then make a registration key (**Settings → Registration Keys → Create Key**)
 
 Approve the agent on the **Agents** page, and create your first check. The [Quickstart](docs/quickstart/quickstart.md) walks through all of it.
 
-To upgrade, `git pull` and run `./setup.sh` again: it backs up, migrates and restarts. `./backup.sh` makes a backup at any time. To run behind a proxy you already have, see [Reverse proxy](docs/guides/nginx-ssl.md).
+To upgrade, `git checkout main && git pull` and run `./setup.sh` again: it backs up, migrates and restarts. `./backup.sh` makes a backup at any time. To run behind a proxy you already have, see [Reverse proxy](docs/guides/nginx-ssl.md).
 
 > Prefer to build from source instead of pulling published images? `make build` builds the backend and agent images locally.
 

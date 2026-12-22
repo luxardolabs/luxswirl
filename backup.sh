@@ -50,8 +50,8 @@ if [ "${1:-}" = restore ]; then
   docker compose up -d --wait timescaledb
   docker compose stop luxswirl_server luxswirl_agent
   # Beside the live database, which is dropped only once the backup is in whole. Until then a
-  # failure starts the server again on the data it had.
-  trap 'echo "backup: the restore failed, and the database is as it was. Starting the server again" >&2; docker compose start luxswirl_server >/dev/null 2>&1 || :' EXIT
+  # failure starts the server and its agent again on the data they had.
+  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; for s in luxswirl_server luxswirl_agent; do docker compose start "$s" >/dev/null 2>&1 || :; done' EXIT
   new=luxswirl_restoring
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"

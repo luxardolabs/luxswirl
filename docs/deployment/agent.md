@@ -7,7 +7,7 @@ The LuxSwirl agent is a lightweight monitoring agent that executes health checks
 ## Prerequisites
 
 - Docker Engine 20.10+ or Docker Desktop
-- Docker Compose 2.0+ (optional, but recommended)
+- Docker Compose 2.24+ (optional, but recommended)
 - Network access to LuxSwirl server (HTTPS required for external servers)
 - A server certificate this machine trusts ([why](../guides/nginx-ssl.md#agents-and-a-private-certificate))
 - Registration key from server (`LUXSWIRL_AUTH_KEY`)

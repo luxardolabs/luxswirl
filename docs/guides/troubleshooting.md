@@ -259,7 +259,7 @@ cat .env | grep DATABASE
 
 #### 3. Port 9000 already in use
 
-Set another `HTTP_PORT` in `.env`, and the same port in `SERVER__CORS_ORIGINS`. Then run `./setup.sh`.
+`./setup.sh --port 9443`, or any free port.
 
 #### 4. Missing settings
 

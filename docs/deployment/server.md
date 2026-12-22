@@ -30,7 +30,7 @@ The LuxSwirl server is a FastAPI application that receives check results from ag
 ## Prerequisites
 
 - Docker Engine 20.10+ or Docker Desktop
-- Docker Compose 2.0+
+- Docker Compose 2.24+
 - 2GB+ RAM (4GB recommended)
 - 10GB+ disk space (for TimescaleDB)
 - SSL certificate (for production)
@@ -326,11 +326,12 @@ services:
 
 ### Update Server
 
-`git pull && ./setup.sh`, and roll back, as [Upgrading](installation.md#upgrading) says.
+`git checkout main && git pull && ./setup.sh`, and roll back, as [Upgrading](installation.md#upgrading) says.
 
 **An install set up by hand, with `.env.prod`**, keeps working as it is:
 
 ```bash
+umask 077                       # the dump holds every stored credential
 git pull
 sed -i 's/^TAG=.*/TAG='"$(cat VERSION)"'/' .env.prod
 docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -Fc luxswirl > before-upgrade.dump
@@ -344,9 +345,8 @@ docker compose --env-file .env.prod --profile nginx up -d
 ```bash
 docker compose --env-file .env.prod --profile nginx down     # the database volume stays
 grep -v '^ENV=' .env.prod > .env && chmod 600 .env
-mv .env.prod env.prod.old
-echo 'LUXSWIRL_DOMAIN=<the name people open>' >> .env
-./setup.sh
+chmod 600 .env.prod && mv .env.prod env.prod.old
+./setup.sh <the name people open>
 ```
 
 ### Database Migration

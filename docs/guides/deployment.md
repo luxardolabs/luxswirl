@@ -1,6 +1,6 @@
 # Settings That Depend on Your Deployment
 
-`./setup.sh` writes these to `.env` for the name you give it. This page is for changing them, and for running more than one stack. To install, see the [Installation guide](../deployment/installation.md).
+`./setup.sh` writes these to `.env` for the name you give it, and changes them when you give it another. This page says what they are, and for running more than one stack. To install, see the [Installation guide](../deployment/installation.md).
 
 ## The Address
 
@@ -10,7 +10,7 @@
 | `SERVER__CORS_ORIGINS` | The exact address in the browser: scheme, name, and port if not 443 | `["https://luxswirl.example.com:9000"]` |
 | `HTTP_PORT`            | The host port nginx listens on, or `address:port`                   | `9000`                                  |
 
-Keep `luxswirl_server` in `ALLOWED_HOSTS`: the bundled agent uses that name. After a change, run `./setup.sh`.
+The bundled agent uses the name `luxswirl_server`. After an edit, run `./setup.sh`.
 
 ## The Session Cookie, When Apps Share a Name
 
@@ -22,17 +22,16 @@ SECURITY__SESSION_COOKIE_NAME=luxswirl_staging_session
 
 Apps on different names need nothing.
 
-## More Than One Stack From One Checkout
+## A Second LuxSwirl on One Machine
 
-An install is one checkout with one `.env`. A second stack is simplest as a second clone. From one checkout, name each environment's file `.env.<name>`, set `ENV=<name>` in it, and pass it every time:
+Give it a clone of its own, a name and a port:
 
 ```bash
-cp .env.example .env.staging     # set ENV=staging, TAG, the secrets, and the four below
-docker compose -p luxswirl-staging --env-file .env.staging run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-docker compose -p luxswirl-staging --env-file .env.staging --profile nginx up -d
+git clone https://github.com/luxardolabs/luxswirl.git luxswirl-staging && cd luxswirl-staging
+./setup.sh staging.example.com --name staging --port 9443
 ```
 
-`STACK_SUFFIX`, `VOLUME_PREFIX`, `DATA_DIR` and `HTTP_PORT` keep the two apart. Without `VOLUME_PREFIX` both use the same database.
+The name keeps its containers (`luxswirl_server_staging`), networks and database apart from the first one's.
 
 ## See Also
 
