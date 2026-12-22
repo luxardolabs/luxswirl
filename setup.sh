@@ -113,19 +113,6 @@ if [ -n "$proxy_network" ]; then
   keep PROXY_NETWORK "$proxy_network"
   keep PROXY_FROM "$proxy_from"
   [ -z "$proxy_address" ] || keep PROXY_ADDRESS "$proxy_address"
-  if [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
-    # nginx reaches the server at a fixed address (nginx/proxy.conf.template), so their network
-    # needs a range of its own: one Docker finds free, kept by naming it.
-    probe="luxswirl-front-range-$(random_hex 4)"
-    docker network create "$probe" >/dev/null
-    range=$(docker network inspect "$probe" --format '{{(index .IPAM.Config 0).Subnet}}')
-    docker network rm "$probe" >/dev/null
-    base=${range%.*}
-    put FRONT_SUBNET "$range"
-    # Docker gives other containers the upper half, so none takes the server's address.
-    put FRONT_IP_RANGE "$base.128/25"
-    put FRONT_SERVER_ADDRESS "$base.20"
-  fi
 elif [ "$(value COMPOSE_PROFILES)" != proxy ]; then
   keep COMPOSE_PROFILES nginx
   keep HTTP_PORT "${port:-${HTTP_PORT:-9000}}"
@@ -219,6 +206,26 @@ if [ ! -d "$data" ]; then
   mkdir -p "$data"
   docker run --rm --network none --user 0 --cap-drop ALL --cap-add CHOWN --entrypoint chown \
     -v "$PWD/$data:/data" "$agent" 1000:1000 /data
+fi
+
+# Behind a proxy, nginx reaches the server at a fixed address (nginx/proxy.conf.template), so
+# their network needs a range of its own: one Docker finds free. Another stack can be given it
+# before this one is made, so the network is made at once, and another range tried if it was.
+if [ "$profile" = proxy ] && [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
+  for try in 1 2 3 4 5; do
+    probe="luxswirl-front-range-$(random_hex 4)"
+    docker network create "$probe" >/dev/null
+    range=$(docker network inspect "$probe" --format '{{(index .IPAM.Config 0).Subnet}}')
+    docker network rm "$probe" >/dev/null
+    base=${range%.*}
+    # Docker gives other containers the upper half, so none takes the server's address.
+    export FRONT_SUBNET=$range FRONT_IP_RANGE=$base.128/25 FRONT_SERVER_ADDRESS=$base.20
+    if message=$(docker compose up --no-start --no-deps luxswirl_server 2>&1); then break; fi
+    [ "$try" != 5 ] || die "could not make the network nginx reaches the server on: $message"
+  done
+  put FRONT_SUBNET "$FRONT_SUBNET"
+  put FRONT_IP_RANGE "$FRONT_IP_RANGE"
+  put FRONT_SERVER_ADDRESS "$FRONT_SERVER_ADDRESS"
 fi
 
 # ── migrate, then start ──────────────────────────────────────────────────────
