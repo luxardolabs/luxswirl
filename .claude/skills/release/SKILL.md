@@ -48,3 +48,6 @@ The region that closes this file belongs to the repo, and no guard compares it. 
 Each step there says where it runs, by the fleet step it follows or precedes ("after step 3, before step 5: pull the product docs into `docs/product/` and commit them"), and is done as part of the release like any step above. It adds to the fleet steps and never replaces one: where the region disagrees with them, the fleet text wins. A fleet step this repo needs changed is an escalation to the guard maintainer, not a region edit.
 
 <!-- --- EDIT THIS: this repo's own release steps -->
+
+- **With step 2's `VERSION` bump:** set every image tag in the docs to the new `VERSION`. The install test's `settings` part fails until they match.
+- **After step 12's GitHub Release:** in a clean checkout of the tag, run `make install-test-release`. It installs, upgrades, backs up and restores with the published images, following the README. The release is done when every part passes; a failure is fixed in the next release, since a published version is immutable.
