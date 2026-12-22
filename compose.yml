@@ -387,8 +387,9 @@ services:
     # Compose never builds: `make test-build` bakes this checkout's own test image
     # (TEST_IMAGE, exported by make) fresh from on-disk source (the backend
     # Dockerfile's `test` stage: the production image plus the dev group; no
-    # registry dependency).
-    image: ${TEST_IMAGE}
+    # registry dependency). The default names no real build: it is there because
+    # compose reads every service, and an install without it would not resolve.
+    image: ${TEST_IMAGE:-luxswirl-backend:sha-0000000}
     container_name: luxswirl_tests
     depends_on:
       timescaledb-test:

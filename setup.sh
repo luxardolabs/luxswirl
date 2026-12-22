@@ -191,8 +191,6 @@ for host in "$domain" luxswirl_server; do
   case ",$(value ALLOWED_HOSTS)," in *",$host,"*) ;; *) put ALLOWED_HOSTS "$(value ALLOWED_HOSTS),$host";; esac
 done
 keep SERVER__ENVIRONMENT production
-# compose names the test suite's image too, and warns on every command when nothing does.
-keep TEST_IMAGE unused
 if [ -z "$start" ]; then
   say "The settings are in .env. Edit them, then run ./setup.sh"
   exit 0
