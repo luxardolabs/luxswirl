@@ -48,6 +48,8 @@ put() {
   tmp=$(mktemp "$file.XXXXXX")
   # Its owner and mode, which a run with sudo would otherwise make root's alone.
   cp -p "$file" "$tmp"
+  # One everybody could read was never meant to hold secrets: a copy of .env.example.
+  [ -z "$(find "$tmp" -prune -perm -004)" ] || chmod 600 "$tmp"
   NAME="$1" VALUE="$2" awk '
     index($0, ENVIRON["NAME"] "=") == 1 { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"]; done = 1; next }
     { print }
@@ -350,11 +352,16 @@ docker compose up -d --wait --wait-timeout 180 luxswirl_server
 # Starts the front .env names, in place of whichever runs, and waits until it listens: "started"
 # is not listening yet, and the address printed below should answer. Fails with nginx's reason.
 start_front() {
-  local front=nginx other=nginx_proxy listen=9000 old message
+  local front=nginx other=nginx_proxy listen=9000 old message want
   ! has_profile proxy || { front=nginx_proxy; other=nginx; listen=443; }
   # nginx judges its whole configuration, certificate and site included, before the front that
   # runs is touched.
   message=$(PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || { printf '%s\n' "$message" | grep -E 'emerg|rror' || printf '%s\n' "$message"; return 1; }
+  # A port the running front has not got is tried first, while that front still runs.
+  want=$(value HTTP_PORT)
+  if [ "$front" = nginx ] && ! docker compose --profile nginx port nginx 9000 2>/dev/null | grep -q ":${want##*:}\$"; then
+    message=$(docker run --rm -p "$want:9000" --entrypoint true nginx:1.31-alpine 2>&1) || { printf 'cannot listen on %s: %s\n' "$want" "$(printf '%s\n' "$message" | tail -n 1)"; return 1; }
+  fi
   # The two fronts share a container name.
   old=$(docker compose --profile nginx --profile proxy ps -aq "$other" 2>/dev/null || :)
   [ -z "$old" ] || docker rm -f "$old" >/dev/null

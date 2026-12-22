@@ -249,6 +249,8 @@ operate)
 change)
   install
   cd "$work/luxswirl"
+  # .env holds it now, and compose would take this one over what the steps below change.
+  unset HTTP_PORT
   echo "== another domain: the names, the address and the certificate follow, nothing else does"
   secrets() { grep -E '^(POSTGRES_PASSWORD|DATABASE__URL|SECURITY__)' .env; }
   before=$(secrets)
@@ -283,7 +285,11 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
   docker run -d --rm --name "luxswirl-port-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" -p "127.0.0.1:$busy:80" nginx:1.31-alpine >/dev/null
   refused "a port in use" --port "127.0.0.1:$busy"
   refused "an address this machine has not got" --port "203.0.113.5:$port"
-  # The same, written into .env by hand, is told and does not pass for running.
+  was=$before
+  sed -i "s/^HTTP_PORT=.*/HTTP_PORT=127.0.0.1:$busy/" .env; before=$(cksum < .env)
+  refused "a port in use, written into .env by hand"
+  sed -i "s/^HTTP_PORT=.*/HTTP_PORT=127.0.0.1:$port/" .env; before=$(cksum < .env)
+  [ "$was" = "$before" ] || fail "the test did not put .env back"
   echo 'nonsense;' >> nginx/conf.d/luxswirl.conf
   refused "a site nginx cannot read"
   sed -i '$d' nginx/conf.d/luxswirl.conf
@@ -389,7 +395,7 @@ settings)
   mkdir certs && touch certs/fullchain.pem certs/privkey.pem
   settle --ssl-dir certs; is NGINX_SSL_DIR "$PWD/certs" "a relative certificate directory"
   # From the example, whose blanks setup fills.
-  cp .env.example .env; settle c.example.com
+  cp .env.example .env; chmod 644 .env; settle c.example.com
   is DATABASE__URL "postgresql+asyncpg://luxswirl:$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)@timescaledb:5432/luxswirl" "a copy of .env.example"
   is ALLOWED_HOSTS c.example.com,luxswirl_server "a copy of .env.example"
   [ "$(sed -n 's/^POSTGRES_PASSWORD=//p' .env | wc -c)" -gt 40 ] || fail "a copy of .env.example got no password"
