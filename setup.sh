@@ -46,10 +46,12 @@ put() {
   # Where .env is a link, to a file kept elsewhere, that file is the one to change.
   [ ! -L .env ] || file=$(readlink -f .env)
   tmp=$(mktemp "$file.XXXXXX")
+  # Its owner and mode, which a run with sudo would otherwise make root's alone.
+  cp -p "$file" "$tmp"
   NAME="$1" VALUE="$2" awk '
     index($0, ENVIRON["NAME"] "=") == 1 { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"]; done = 1; next }
     { print }
-    END { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"] }' .env > "$tmp"
+    END { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"] }' "$file" > "$tmp"
   mv "$tmp" "$file"
 }
 # The image a service runs: NAME (SERVER_IMAGE, AGENT_IMAGE) or the published one, at TAG, as
@@ -65,7 +67,7 @@ has_profile() { case ",$(value COMPOSE_PROFILES)," in *",$1,"*) return 0;; esac;
 # An IPv4 address, without the mask `docker network inspect` prints after it.
 address() {
   local ip=${2%%/*}
-  printf '%s' "$ip" | grep -Eqx '([0-9]{1,3}\.){3}[0-9]{1,3}' || die "$1 is an IPv4 address: 172.20.0.2"
+  printf '%s' "$ip" | grep -Eqx '((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])' || die "$1 is an IPv4 address: 172.20.0.2"
   printf '%s' "$ip"
 }
 site() {
@@ -126,6 +128,7 @@ if [ -n "$proxy_network$proxy_from$proxy_address" ]; then
   [ -n "$proxy_network" ] && [ -n "$proxy_from" ] || die "behind a proxy, give both --proxy-network and --proxy-from"
   proxy_from=$(address --proxy-from "$proxy_from")
   [ -z "$proxy_address" ] || proxy_address=$(address --proxy-address "$proxy_address")
+  [ "$proxy_address" != "$proxy_from" ] || die "--proxy-address is LuxSwirl's own, and cannot be the proxy's"
   docker network inspect "$proxy_network" >/dev/null 2>&1 || die "there is no Docker network $proxy_network: start your proxy first"
 fi
 if [ ! -f .env ] && [ -f .env.prod ]; then
@@ -149,32 +152,10 @@ case "$given" in *[!A-Za-z0-9._~-]*)
   [ -n "$(value DATABASE__URL)" ] || die "POSTGRES_PASSWORD in .env goes into an address, so it holds letters, digits and . _ ~ - alone. Change it, or leave it empty for a generated one";;
 esac
 
-# What the front will run with: an option, or what .env holds. Each is tried in a container that
-# is gone at once, before anything is written or stopped, since a front that cannot start takes
-# a running install offline. What the running front already holds is not tried against itself.
-front_image=nginx:1.31-alpine
-certificate_works() {
-  printf 'events {}\nhttp { server { listen 443 ssl; ssl_certificate /ssl/fullchain.pem; ssl_certificate_key /ssl/privkey.pem; } }\n' |
-    docker run --rm -i --network none -v "$1:/ssl:ro" --entrypoint sh "$front_image" -c 'cat > /tmp/t.conf && nginx -t -q -c /tmp/t.conf' 2>&1
-}
-if [ -n "$start" ]; then
-  running=$(docker compose --profile nginx --profile proxy ps -q nginx nginx_proxy 2>/dev/null || :)
-  if [ -n "$proxy_network" ] || { [ -z "$port" ] && has_profile proxy; }; then
-    want=${proxy_address:-$(value PROXY_ADDRESS)} net=${proxy_network:-$(value PROXY_NETWORK)}
-    if [ -n "$want" ] && { [ -z "$running" ] || [ "$want $net" != "$(value PROXY_ADDRESS) $(value PROXY_NETWORK)" ]; }; then
-      message=$(docker run --rm --network "$net" --ip "$want" --entrypoint true "$front_image" 2>&1) || die "cannot take $want on the network $net: $message"
-    fi
-  else
-    want=${port:-$(value HTTP_PORT)}; want=${want:-${HTTP_PORT:-9000}}
-    if [ -z "$running" ] || [ "${want##*:}" != "$(value HTTP_PORT | sed 's/.*://')" ]; then
-      message=$(docker run --rm -p "$want:9000" --entrypoint true "$front_image" 2>&1) || die "cannot listen on port ${want##*:}. If another program has it, choose another: --port 9443.
-  $message"
-    fi
-  fi
-  if [ -n "$ssl_dir" ]; then
-    message=$(certificate_works "$ssl_dir") || die "nginx cannot use the certificate in $ssl_dir (links that lead out of the directory do not work: copy the files): $message"
-  fi
-fi
+# What a run changes is put back when nginx cannot start on it (below).
+running=$(docker compose --profile nginx --profile proxy ps -q nginx nginx_proxy 2>/dev/null || :)
+before=
+if [ -f .env ] && [ -n "$running" ]; then before=$(mktemp .env.before.XXXXXX); cat .env > "$before"; trap 'rm -f "$before"' EXIT; fi
 
 # ── .env ─────────────────────────────────────────────────────────────────────
 was=$(value TAG)
@@ -201,6 +182,9 @@ if [ -n "$port" ]; then
 elif [ "$old_domain" = localhost ] && ! local_only; then
   # Tried on this machine first, and now given the name others open.
   put HTTP_PORT "$(value HTTP_PORT | sed 's/^127\.0\.0\.1://')"
+  has_profile proxy || say "Port $(value HTTP_PORT) is now open to other machines. To keep it to this one: --port 127.0.0.1:$(value HTTP_PORT)"
+elif [ -n "$old_domain" ] && [ "$old_domain" != localhost ] && local_only; then
+  case "$(value HTTP_PORT)" in *:*) ;; *) put HTTP_PORT "127.0.0.1:$(value HTTP_PORT)";; esac
 fi
 # The front, among whatever other profiles the list names.
 others=$(value COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e nginx -e proxy | tr '\n' ',' || :)
@@ -310,7 +294,6 @@ PY
   made "$domain" > "$ssl/self-signed"
 fi
 [ -r "$ssl/fullchain.pem" ] && [ -r "$ssl/privkey.pem" ] || die "$ssl must hold fullchain.pem and privkey.pem, and this user must be able to read them (try sudo)"
-message=$(certificate_works "$(cd "$ssl" && pwd)") || die "nginx cannot use the certificate in $ssl: $message"
 mkdir -p nginx/conf.d
 [ -f nginx/conf.d/luxswirl.conf ] || cp nginx/luxswirl.conf.example nginx/conf.d/luxswirl.conf
 # The front's workers read these as another user. The key stays private: nginx reads it as root.
@@ -359,22 +342,63 @@ fi
 # ── migrate, then start ──────────────────────────────────────────────────────
 say "Preparing the database"
 # With no fixed address: the running server has it, on an upgrade.
-FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head >/dev/null
+message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || die "the database could not be migrated, and the version that ran before is still the one in .env:
+$(printf '%s\n' "$message" | tail -n 20)"
 put TAG "$version"
 say "Starting LuxSwirl $version"
 docker compose up -d --wait --wait-timeout 180 luxswirl_server
-# The two fronts share a container name, so a change of front removes the old one.
-old=$(docker compose --profile nginx --profile proxy ps -aq "$other" 2>/dev/null || :)
-[ -z "$old" ] || docker rm -f "$old" >/dev/null
-# Made again each time: nginx reads its configuration, and the server's address, once.
-docker compose up -d --force-recreate --no-deps "$front"
-# "Started" is not listening yet, and the address printed below should answer.
-listen=9000; [ "$front" = nginx ] || listen=443
-for try in $(seq 1 30); do
-  if docker compose exec -T "$front" nc -z 127.0.0.1 "$listen" >/dev/null 2>&1 </dev/null; then break; fi
-  [ "$try" != 30 ] || { docker compose logs --tail 20 "$front" >&2; die "nginx did not start: its log is above"; }
-  sleep 1
-done
+# Starts the front .env names, in place of whichever runs, and waits until it listens: "started"
+# is not listening yet, and the address printed below should answer. Fails with nginx's reason.
+start_front() {
+  local front=nginx other=nginx_proxy listen=9000 old message
+  ! has_profile proxy || { front=nginx_proxy; other=nginx; listen=443; }
+  # nginx judges its whole configuration, certificate and site included, before the front that
+  # runs is touched.
+  message=$(PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || { printf '%s\n' "$message" | grep -E 'emerg|rror' || printf '%s\n' "$message"; return 1; }
+  # The two fronts share a container name.
+  old=$(docker compose --profile nginx --profile proxy ps -aq "$other" 2>/dev/null || :)
+  [ -z "$old" ] || docker rm -f "$old" >/dev/null
+  # Made again each time: nginx reads its configuration, and the server's address, once.
+  message=$(docker compose up -d --force-recreate --no-deps "$front" 2>&1) || { printf '%s\n' "$message" | tail -n 2; return 1; }
+  for _ in $(seq 1 30); do
+    if docker compose exec -T "$front" nc -z 127.0.0.1 "$listen" >/dev/null 2>&1 </dev/null; then return 0; fi
+    sleep 1
+  done
+  docker compose logs --tail 20 "$front" 2>&1
+  return 1
+}
+if ! message=$(start_front); then
+  if [ -z "$before" ]; then
+    die "nginx could not start. Correct this, then run setup again with the right options:
+$message"
+  fi
+  if cmp -s .env "$before"; then
+    # Nothing here was changed: its own files were. The front that ran is still there unless
+    # it was the port or address that failed.
+    die "nginx could not start on its files or settings as they are now. Correct this, then run setup again:
+$message"
+  fi
+  cat "$before" > .env
+  put TAG "$version"
+  docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 || :
+  again=$(start_front) || die "nginx could not start on the new settings, nor on the ones before them, which are back in .env:
+$message
+$again"
+  die "nginx could not start on the new settings, so the ones before them are back, and LuxSwirl runs on those:
+$message"
+fi
+if has_profile proxy && [ -z "$(value PROXY_ADDRESS)" ]; then
+  # Docker picks an address again at each start, and could pick the proxy's while that is down.
+  # So the one it picked is kept.
+  picked=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$(value PROXY_NETWORK)\").IPAddress}}" "$(docker compose ps -q nginx_proxy)")
+  if [ "$picked" = "$(value PROXY_FROM)" ]; then
+    docker compose rm -sf nginx_proxy >/dev/null 2>&1
+    die "nothing holds the proxy's address, $picked, so Docker gave it to LuxSwirl. Start your proxy, or give LuxSwirl another: --proxy-address"
+  fi
+  put PROXY_ADDRESS "$picked"
+  # Some Docker versions pin no address on a network made without a range of its own.
+  start_front >/dev/null || { put PROXY_ADDRESS ""; message=$(start_front) || die "nginx could not start: $message"; }
+fi
 [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
 
 say "" "LuxSwirl $version is running: $url"

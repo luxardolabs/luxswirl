@@ -116,7 +116,11 @@ proxy_network() {
   # up by name, this one would be sent people's sessions, and the steps below would fail.
   docker run -d --rm --name "luxswirl-decoy-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
     --network "$proxy" --ip "$subnet.7" --network-alias luxswirl_server nginx:1.31-alpine >/dev/null
-  behind="--proxy-network $proxy --proxy-from $subnet.2/24 --proxy-address $subnet.3"
+  behind="--proxy-network $proxy --proxy-from $subnet.2/24"
+  # The proxy itself, holding its address while LuxSwirl is installed: with no address given,
+  # Docker gives LuxSwirl the next one, .3, and setup keeps it.
+  docker run -d --rm --name "luxswirl-proxy-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    --network "$proxy" --ip "$subnet.2" nginx:1.31-alpine >/dev/null
 }
 
 first=$(block 1)
@@ -133,7 +137,11 @@ sign_up() {
   domain=$(sed -nE 's#.*https://([A-Za-z0-9.-]+)(:[0-9]+)?.*#\1#p' "$work/first.log" | tail -1)
   token=$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)
   [ -n "$domain" ] && [ -n "$token" ] || fail "the quick start printed no address and setup token"
-  [ "$via" != proxy ] || DRIVE_FROM="$subnet.9" drive refused
+  if [ "$via" = proxy ]; then
+    docker rm -f "luxswirl-proxy-$run" >/dev/null
+    grep -qx "PROXY_ADDRESS=$subnet.3" "$work/luxswirl/.env" || fail "setup kept no address of its own behind the proxy"
+    DRIVE_FROM="$subnet.9" drive refused
+  fi
   echo "== create the admin and a registration key, as the README says"
   key=$(drive admin "$token")
   echo "== start the agent"
@@ -200,6 +208,7 @@ operate)
   # Even one whose sums agree: the live database goes only once the other is in.
   ( cd "$work/cut" && while read -r _ _ f; do cksum "$f"; done < "$whole/checksums" > checksums )
   if ./backup.sh restore "$work/cut" > "$work/restore.log" 2>&1; then fail "restored a dump that ends early"; fi
+  [ "$(docker compose exec -T timescaledb psql -U luxswirl -d postgres -tAc "SELECT count(*) FROM pg_database WHERE datname LIKE 'luxswirl%'" </dev/null)" = 1 ] || fail "a failed restore left its half database"
   grep -q 'the database is as it was' "$work/restore.log" || { cat "$work/restore.log"; fail "the restore stopped somewhere else"; }
   timeout 60 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 2; done"
   drive survives
@@ -217,11 +226,22 @@ operate)
   docker compose run --rm luxswirl_server alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the upgrade did not migrate"
   drive survives
 
+  echo "== a migration that fails says why"
+  version_is() { docker compose exec -T timescaledb psql -q -U luxswirl -d luxswirl -tAc "UPDATE alembic_version SET version_num = '$1'" </dev/null; }
+  head=$(docker compose exec -T timescaledb psql -U luxswirl -d luxswirl -tAc 'SELECT version_num FROM alembic_version' </dev/null)
+  version_is 999_unknown
+  if ./setup.sh > "$work/migrate.log" 2>&1; then fail "setup ran on a database of another release"; fi
+  grep -q '999_unknown' "$work/migrate.log" || { cat "$work/migrate.log"; fail "a failed migration did not say why"; }
+  version_is "$head"
+
   echo "== old backups go, through a link to where they are kept"
   mkdir -p "$work/disk/luxswirl-20200101-000000" "$work/disk/luxswirl-20200102-000000.partial" "$work/disk/mine"
+  mkdir "$work/disk/luxswirl-database-backup" "$work/disk/luxswirl-20200103-000000"
+  touch "$work/disk/luxswirl-20200101-000000/checksums"
   touch -d '2020-01-02' "$work"/disk/*; ln -s "$work/disk" "$work/link"
   KEEP_DAYS=14 ./backup.sh "$work/link" >/dev/null
-  [ "$(find "$work/disk" -mindepth 1 -maxdepth 1 | wc -l)" = 2 ] && [ -d "$work/disk/mine" ] || { ls "$work/disk"; fail "KEEP_DAYS kept old backups, or removed something else"; }
+  # Left: the new one, and three this script did not write.
+  [ "$(find "$work/disk" -mindepth 1 -maxdepth 1 | wc -l)" = 4 ] && [ -d "$work/disk/mine" ] && [ -d "$work/disk/luxswirl-database-backup" ] && [ -d "$work/disk/luxswirl-20200103-000000" ] || { ls "$work/disk"; fail "KEEP_DAYS kept old backups, or removed something else"; }
   cd /
   echo "PASS  a failed first run, a damaged backup and an upgrade all end in a running install"
   ;;
@@ -247,7 +267,7 @@ sys.exit("moved.example.com" not in str(names))' || fail "the certificate kept t
   refused() {
     local why=$1; shift
     if ./setup.sh "$@" > "$work/refused.log" 2>&1; then fail "setup took $why"; fi
-    [ "$before" = "$(cksum < .env)" ] || fail "setup refused $why and still changed .env"
+    [ "$before" = "$(cksum < .env)" ] || fail "setup refused $why and left .env changed"
     drive survives
   }
   mkdir "$work/links" "$work/pair"
@@ -262,6 +282,12 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
   busy=$(free_port)
   docker run -d --rm --name "luxswirl-port-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" -p "127.0.0.1:$busy:80" nginx:1.31-alpine >/dev/null
   refused "a port in use" --port "127.0.0.1:$busy"
+  refused "an address this machine has not got" --port "203.0.113.5:$port"
+  # The same, written into .env by hand, is told and does not pass for running.
+  echo 'nonsense;' >> nginx/conf.d/luxswirl.conf
+  refused "a site nginx cannot read"
+  sed -i '$d' nginx/conf.d/luxswirl.conf
+  [ -z "$(find . -maxdepth 1 -name '.env.*' ! -name .env.example ! -name .env.test)" ] || fail "setup left copies of .env"
 
   echo "== a restore keeps the files it replaces, and an operator's own certificate"
   ./backup.sh "$work/backups"
@@ -295,9 +321,17 @@ neighbours)
 
   echo "== the first moves behind a proxy"
   proxy_network
+  # shellcheck disable=SC2086  # options and their values
   ( cd "$work/luxswirl" && unset HTTP_PORT && ./setup.sh $behind ) > "$work/moved.log" 2>&1 || { tail -20 "$work/moved.log"; fail "an install could not move behind a proxy"; }
   via=proxy
+  docker rm -f "luxswirl-proxy-$run" >/dev/null
   drive survives
+  # An address or a port the front cannot take leaves it where it was, whatever .env says.
+  for bad in "--proxy-from $subnet.256" "--proxy-address $subnet.7"; do
+    # shellcheck disable=SC2086  # an option and its value
+    if ( cd "$work/luxswirl" && unset HTTP_PORT && ./setup.sh $bad ) > "$work/bad.log" 2>&1; then fail "setup took $bad"; fi
+    drive survives
+  done
   echo "PASS  two installs share a machine, and one moves behind a proxy"
   ;;
 
@@ -331,7 +365,8 @@ settings)
   settle() { ./setup.sh "$@" --no-start >/dev/null || fail "setup.sh $* was refused"; }
   settle; is HTTP_PORT 127.0.0.1:9000 "an install for this machine alone"
   settle --port 9443; is HTTP_PORT 127.0.0.1:9443 "an install for this machine alone, on another port"
-  settle a.example.com; is HTTP_PORT 9443 "an install tried on this machine, then given a name"; rm .env
+  settle a.example.com; is HTTP_PORT 9443 "an install tried on this machine, then given a name"
+  settle localhost; is HTTP_PORT 127.0.0.1:9443 "an install taken back to this machine alone"; rm .env
   # A shell's own ENV, which sh reads as a startup file, is not an environment's name.
   ENV=/etc/shinit settle a.example.com
   is HTTP_PORT 9000 "an install with a domain"
@@ -347,7 +382,9 @@ settings)
   is PROXY_FROM 172.17.0.9 "an address copied with its mask"
   is SERVER__CORS_ORIGINS '["https://b.example.com"]' "an install moved behind a proxy"
   mkdir elsewhere && mv .env elsewhere/settings && ln -s elsewhere/settings .env
-  settle d.example.com; [ -L .env ] && grep -qx LUXSWIRL_DOMAIN=d.example.com elsewhere/settings || fail "a linked .env was replaced"
+  chmod 640 elsewhere/settings
+  settle d.example.com; [ "$(stat -c %a elsewhere/settings)" = 640 ] || fail "setup changed who can read .env"
+  [ -L .env ] && grep -qx LUXSWIRL_DOMAIN=d.example.com elsewhere/settings || fail "a linked .env was replaced"
   rm .env && mv elsewhere/settings .env
   mkdir certs && touch certs/fullchain.pem certs/privkey.pem
   settle --ssl-dir certs; is NGINX_SSL_DIR "$PWD/certs" "a relative certificate directory"

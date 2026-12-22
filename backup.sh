@@ -60,7 +60,7 @@ if [ "${1:-}" = restore ]; then
   docker compose stop luxswirl_server luxswirl_agent
   # Beside the live database, which is dropped only once the backup is in whole. Until then a
   # failure starts the server and its agent again on the data they had.
-  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; for s in luxswirl_server luxswirl_agent; do docker compose start "$s" >/dev/null 2>&1 || :; done; docker compose restart "$front" >/dev/null 2>&1 || :' EXIT
+  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; sql postgres "DROP DATABASE IF EXISTS luxswirl_restoring WITH (FORCE)" >/dev/null 2>&1 || :; for s in luxswirl_server luxswirl_agent; do docker compose start "$s" >/dev/null 2>&1 || :; done; docker compose restart "$front" >/dev/null 2>&1 || :' EXIT
   new=luxswirl_restoring
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"
@@ -94,15 +94,22 @@ if [ "${1:-}" = restore ]; then
     sleep 1
   done
   # Nothing to do where the backup is of this release's own schema.
-  FRONT_SERVER_ADDRESS='' docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head > /dev/null
+  trap 'echo "backup: the database is restored, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right" >&2' EXIT
+  message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || { printf '%s\n' "$message" | tail -n 20 >&2; exit 1; }
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
   # nginx looks the server's address up once, when it starts.
+  # The backup's site may be one nginx refuses. The one that was here is then put back.
+  if ! message=$(PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 < /dev/null); then
+    printf "backup: nginx refuses the backup's own files, so the ones from before the restore stay:\n%s\n" "$(printf '%s\n' "$message" | grep emerg || :)" >&2
+    cp -pR "$kept/conf.d" "$kept/ssl" nginx/
+  fi
   docker compose up -d --force-recreate --no-deps "$front"
   # "Started" is not listening yet.
   listen=9000; [ "$front" = nginx ] || listen=443
-  for _ in $(seq 1 30); do
+  for try in $(seq 1 30); do
     if docker compose exec -T "$front" nc -z 127.0.0.1 "$listen" > /dev/null 2>&1 < /dev/null; then break; fi
+    [ "$try" != 30 ] || { docker compose logs --tail 20 "$front" >&2; exit 1; }
     sleep 1
   done
   trap - EXIT
@@ -136,6 +143,13 @@ tar -cf "$part/nginx.tar" nginx/conf.d nginx/ssl
 sums "$part" > "$part/checksums"
 mv "$part" "$to"
 trap - EXIT
-# With the slash, so a DIR that is a link is followed. A part left by a run that was killed goes too.
-[ "${KEEP_DAYS:-0}" = 0 ] || find "$dir/" -maxdepth 1 -type d \( -name 'luxswirl-????????-??????' -o -name 'luxswirl-????????-??????.partial' \) -mtime "+$KEEP_DAYS" -exec rm -rf {} +
+if [ "${KEEP_DAYS:-0}" != 0 ]; then
+  # With the slash, so a DIR that is a link is followed. Only what this script wrote goes: its
+  # name is a time, and it holds the checksums, or is a part left by a run that was killed.
+  n='[0-9][0-9][0-9][0-9]'; stamp="luxswirl-$n$n-$n[0-9][0-9]"
+  find "$dir/" -maxdepth 1 -type d \( -name "$stamp" -o -name "$stamp.partial" \) -mtime "+$KEEP_DAYS" | while read -r old; do
+    case "$old" in *.partial) ;; *) [ -f "$old/checksums" ] || continue;; esac
+    rm -rf "$old"
+  done
+fi
 echo "Backed up to $to ($(du -sh "$to" | cut -f1))"
