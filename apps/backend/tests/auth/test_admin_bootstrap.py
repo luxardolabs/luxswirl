@@ -255,13 +255,15 @@ async def test_reset_password_ends_every_api_token_the_user_holds(
     db.add_all([owner, other])
     await db.flush()
     data = ApiTokenCreate(name="theirs", scopes=["*"])
-    _, taken = await ApiTokenCoreService.create_token(db, owner.id, data)
-    _, kept = await ApiTokenCoreService.create_token(db, other.id, data)
+    await ApiTokenCoreService.create_token(db, owner.id, data)
+    await ApiTokenCoreService.create_token(db, other.id, data)
 
     await AdminBootstrapCoreService().reset_password(db, "owner")
 
-    assert await ApiTokenCoreService.authenticate(db, taken) is None
-    assert await ApiTokenCoreService.authenticate(db, kept) is not None
+    # The rows themselves: a user who must change their password is refused by any
+    # token, so a token left alive would only show once they had changed it.
+    assert await ApiTokenCoreService.list_tokens(db, owner.id) == []
+    assert len(await ApiTokenCoreService.list_tokens(db, other.id)) == 1
 
 
 async def test_setup_refuses_a_password_the_app_policy_refuses(
