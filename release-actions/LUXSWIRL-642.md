@@ -1,0 +1,10 @@
+# LUXSWIRL-642: one install path, `setup.sh`, with backup and restore
+
+- **New installs:** `./setup.sh <domain>` writes `.env` with generated secrets and a self-signed certificate, applies the migrations and starts the stack; `./setup.sh agent <key>` starts the bundled agent. After `git pull`, `./setup.sh` upgrades, with a backup first.
+- **Docker Compose 2.24 or later is required.** Check with `docker compose version` before upgrading.
+- **An install set up by hand with `.env.prod` keeps working as it is**, with the commands it uses now: docs/deployment/server.md, "Update Server". The same section hands it to `setup.sh` in four commands; that stops the stack for a few minutes and keeps the database volume.
+- **A stack that sets `STACK_SUFFIX`:** its bundled agent now posts to `http://luxswirl_server:9000`, with no suffix. Add plain `luxswirl_server` to `ALLOWED_HOSTS` before upgrading, or the server answers that agent 400 (it keeps its results and sends them once the name is listed).
+- **nginx:** the site's template moved from `nginx/conf.d/luxswirl.conf.example` to `nginx/luxswirl.conf.example`, and `nginx/conf.d/` is untracked. Your `nginx/conf.d/luxswirl.conf` is left alone. Compare it with the new template: every location now overwrites `X-Forwarded-For`, where the old one passed a client's own through on `/docs`, `/redoc` and `/openapi.json`.
+- **Backups:** `./backup.sh` replaces a hand-written `pg_dump` cron on an install made with `setup.sh`. It also keeps `.env`, without which the database's stored credentials cannot be read, so keep the backup private.
+- **Rollback:** a release before 2026.12.1 has no `setup.sh`. Going back to one means that release's own hand-written steps and a dump taken before the upgrade.
+- **`make prod-deploy`** now starts the front that runs behind a proxy (`PROD_PROFILES := proxy`, was `nginx`). A node that publishes port 9000 itself needs `PROD_PROFILES=nginx` on the command line, and `.env.prod` leaves `ENV` unset, since the deploy installs it as `.env`.

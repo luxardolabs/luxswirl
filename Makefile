@@ -3235,8 +3235,8 @@ guard-upgrade:  ## Bump every guard pin to the published latest (prints what new
 honest: ## HONESTY gate — a green `make check` must mean nothing was silently unchecked
 	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
 		echo ">> honest skipped: LUXARCH_REGISTRY unset (see Makefile.local.example)"; exit 0; \
-	fi
-	@set +e; rc=0; \
+	fi; \
+	set +e; rc=0; \
 	$(GUARD_RUN) $(LUXARCH_IMAGE) --assert-scans; a=$$?; [ $$a -ne 0 ] && rc=1; \
 	$(GUARD_RUN) $(LUXLINT_IMAGE) --preflight; l=$$?; [ $$l -ne 0 ] && rc=1; \
 	if [ $$rc -ne 0 ]; then echo "honest FAILED (assert-scans=$$a preflight=$$l)"; exit 1; fi
@@ -3259,8 +3259,8 @@ audit: ## Dependency CVE scan (luxaudit, private tooling) — pinned locks vs th
 onboard-check: ## Prove all three guards are wired + HONEST (not green) — the fleet onboard gate
 	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
 		echo ">> onboard-check skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; exit 0; \
-	fi
-	@set +e; fail=0; \
+	fi; \
+	set +e; fail=0; \
 	$(GUARD_RUN) $(LUXARCH_IMAGE)  --version   >/dev/null || { echo "luxarch not wired";  fail=1; }; \
 	$(GUARD_RUN) $(LUXLINT_IMAGE)  --version   >/dev/null || { echo "luxlint not wired";  fail=1; }; \
 	$(GUARD_RUN) $(LUXAUDIT_IMAGE) --version   >/dev/null || { echo "luxaudit not wired"; fail=1; }; \
@@ -7020,8 +7020,8 @@ override guard_slot = :
 status: ## Regenerate committed guard-status files (.lux*-status.json) — commit them
 	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
 		echo ">> status skipped: LUXARCH_REGISTRY unset (see Makefile.local.example)"; exit 0; \
-	fi
-	@set -e; export SHA=$$(git rev-parse HEAD) TS=$$(date -u +%FT%TZ); \
+	fi; \
+	set -e; export SHA=$$(git rev-parse HEAD) TS=$$(date -u +%FT%TZ); \
 	J=$$(mktemp); trap 'rm -f "$$J"' EXIT INT TERM; \
 	$(GUARD_RUN) $(LUXLINT_IMAGE)  --json > "$$J" || true; $(STAMP) "$$J" .luxlint-status.json luxlint; \
 	$(GUARD_RUN) -e LUXARCH_STATUS_WRITE=1 $(LUXARCH_IMAGE) --json > "$$J" || true; $(STAMP) "$$J" .luxarch-status.json luxarch; \

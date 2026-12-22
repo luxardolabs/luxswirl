@@ -32,14 +32,16 @@ make poetry-install
 **Option 1: Full stack on your machine (recommended)** — everything in docker, the published front on port 9000:
 
 ```bash
-make build                                                 # both images, built locally
-docker compose --env-file .env.dev --profile nginx up -d   # .env.dev from .env.example, naming those images
-docker compose --env-file .env.dev logs -f
-docker compose --env-file .env.dev exec timescaledb psql -U luxswirl -d luxswirl
-docker compose --env-file .env.dev --profile nginx down     # stop (DB volume preserved)
+make build               # both images, built locally
+./setup.sh --no-start    # writes .env
+printf '%s\n' SERVER_IMAGE=luxswirl-backend AGENT_IMAGE=luxswirl-agent >> .env
+./setup.sh               # migrates and starts it at https://localhost:9000
+docker compose logs -f
+docker compose exec timescaledb psql -U luxswirl -d luxswirl
+docker compose down      # stop (DB volume preserved)
 ```
 
-The stack runs **baked images** (no source mounts), so a code change reaches it through a new build. The maintainers' own dev stack runs on their dev host instead: `make dev-deploy` publishes the commit there and the `make dev-*` targets (`dev-up`, `dev-logs`, `dev-shell`, `dev-down`) reach it over ssh (`DEV_HOST` in the Makefile), so they need that host.
+The stack runs **baked images** (no source mounts), so a code change reaches it through `make build && ./setup.sh`. The maintainers' own dev stack runs on their dev host instead: `make dev-deploy` publishes the commit there and the `make dev-*` targets (`dev-up`, `dev-logs`, `dev-shell`, `dev-down`) reach it over ssh (`DEV_HOST` in the Makefile), so they need that host.
 
 **Option 2: Run a component directly** (without the full stack) — from its dir, with Poetry on the host:
 
@@ -70,9 +72,9 @@ LUXSWIRL_SERVER_URL=http://localhost:9000 \
 
 **Access:**
 
-- Web UI: http://localhost:9000
-- API docs: http://localhost:9000/docs (Swagger UI)
-- Database: `psql -h localhost -U luxswirl -d luxswirl` against the database started as above, with the password you gave it
+- Web UI: https://localhost:9000 with option 1 (a self-signed certificate), http://localhost:9000 with option 2
+- API docs: `/docs` there (Swagger UI), outside production (`SERVER__ENVIRONMENT`)
+- Database, option 2: `psql -h localhost -U luxswirl -d luxswirl` against the database started as above, with the password you gave it
 
 ### Database migrations
 

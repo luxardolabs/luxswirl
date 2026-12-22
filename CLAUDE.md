@@ -111,7 +111,10 @@ apps/                                # one self-contained component per dir (lux
 
 VERSION                              # version source of truth (NOT derived from path)
 Makefile                             # build/dev/prod/lint/test — everything runs in docker
-compose*.yaml                        # base + dev/prod/agent/test overlays
+compose.yml                          # the one compose file; stacks differ by env file and profile
+setup.sh, backup.sh                  # what a user runs: install/upgrade, backup/restore
+nginx/                               # the published front (site made from luxswirl.conf.example) + proxy front
+tests/install/                       # installs from the README on a clean clone (make install-test)
 ```
 
 Each component is its own deployable: `apps/backend/app/` and `apps/agent/app/` are both the **`app` package**, so imports are **`app.`-prefixed** (`from app.models.foo import ...`). Shared code is imported as **`app.shared.*`**: each leg carries the 0-byte placeholder package `app/shared/` (its `__init__.py`), and the real `apps/shared` (the `[shared]` SSOT in `.luxarch.toml` and `.luxlint.toml`) is overlaid on it, baked by both images (each Dockerfile's `code` stage copies it to `app/shared` at 644/755, and production copies the code from there root-owned) and mounted by `make lint`'s mypy run and `make test` (the Makefile's `shared_overlay`). Modules inside `apps/shared` import each other relatively. Because both components use the name `app`, they have separate pyprojects/pytest configs and **cannot** share one test run. One Dockerfile per component.
@@ -268,7 +271,7 @@ The agent includes several reliability features in `agent/core.py`:
 
 ### Dev stack
 
-The dev stack runs on the fleet's dev host (`DEV_HOST := devhost`, an ssh alias each coding machine resolves): `dev-pin`, `smoke` and the `dev-*` targets reach its docker as `DOCKER_HOST=ssh://devhost`. Its front is `nginx_dev` (profile `dev-edge`, config `deploy/nginx-dev.conf`), pinned on the dev host's `dev-edge` network, where the dev edge sends `https://dev-luxswirl.<domain>`; no service publishes a host port, and psql runs in the container (`docker compose exec timescaledb psql -U luxswirl`). Self-hosted and prod stacks start the published front, profile `nginx` (`PROD_PROFILES`). `make dev-deploy` is the deploy: it publishes this commit (both images built, scanned and pushed to the private `REGISTRY` as `:sha-<commit>`), runs the migrations once in a throwaway container of the new server image (`DEV_MIGRATE`), pins `.env.dev` to it, brings the stack up and waits for every HEALTHCHECK, then runs `make smoke` against what it deployed. No start migrates: the server's image starts `python -m app.main` alone, its lifespan first waits for the database (`app/db/db_wait.py`) and refuses a database not at the migrations' head (`SchemaRevisionCoreService`), and its container healthcheck probes `/health/ready` (a database ping) through the emitted `scripts/healthcheck.py`; prod deploys a released version with the emitted `make prod-deploy` (hosts in `Makefile.local`, `PROD_MIGRATE`). A smoke FAIL fails the deploy. It refuses a dirty tree: commit first. The steps underneath stay separate, and `dev-up` does NOT build.
+The dev stack runs on the fleet's dev host (`DEV_HOST := devhost`, an ssh alias each coding machine resolves): `dev-pin`, `smoke` and the `dev-*` targets reach its docker as `DOCKER_HOST=ssh://devhost`. Its front is `nginx_dev` (profile `dev-edge`, config `deploy/nginx-dev.conf`), pinned on the dev host's `dev-edge` network, where the dev edge sends `https://dev-luxswirl.<domain>`; no service publishes a host port, and psql runs in the container (`docker compose exec timescaledb psql -U luxswirl`). `make dev-deploy` is the deploy: it publishes this commit (both images built, scanned and pushed to the private `REGISTRY` as `:sha-<commit>`), runs the migrations once in a throwaway container of the new server image (`DEV_MIGRATE`), pins `.env.dev` to it, brings the stack up and waits for every HEALTHCHECK, then runs `make smoke` against what it deployed. No start migrates: the server's image starts `python -m app.main` alone, its lifespan first waits for the database (`app/db/db_wait.py`) and refuses a database not at the migrations' head (`SchemaRevisionCoreService`), and its container healthcheck probes `/health/ready` (a database ping) through the emitted `scripts/healthcheck.py`; an install applies them in `setup.sh`, and `make prod-deploy` through `PROD_MIGRATE`. A smoke FAIL fails the deploy. It refuses a dirty tree: commit first. The steps underneath stay separate, and `dev-up` does NOT build.
 
 ```bash
 make dev-deploy    # publish-sha + dev-pin + smoke: the way to put a commit on the dev stack
@@ -283,6 +286,24 @@ make dev-down      # stop the stack (volume preserved)
 ```
 
 Dev runs **baked images** (code COPYd in — no source bind-mounts), so a code change reaches the stack only through a build: use `make dev-deploy`. `make dev-up` alone recreates the containers onto the tag `.env.dev` already pins, and `make dev-restart` just bounces them; both run the old code. `make dev-deploy` and `make publish-sha` need `REGISTRY` and `PRIVATE_REGISTRY` (REGISTRY's host, declared private because releases go to ghcr.io) as literals in `Makefile.local`, or they refuse. `make smoke` probes `https://dev-luxswirl.$(DEV_DOMAIN)` (`SMOKE_DEV_NAME`, committed) and needs `DEV_DOMAIN` in `Makefile.local` (see `Makefile.local.example`); its authenticated probe runs when `Makefile.local` sets `SMOKE_AUTH_PATH` (e.g. `/metrics` on a stack that requires the metrics token) and `SMOKE_AUTH_TOKEN` is in the environment. The `luxswirl_db_data` volume persists across `down`/`up`; only `make clean-all` (`down -v`) drops it.
+
+### Installing it (what a user runs)
+
+Prod is installed as any user installs it, and the docs name no other way with Docker:
+
+```bash
+./setup.sh luxswirl.example.com   # install; after `git pull`, ./setup.sh upgrades (backup first, then migrations)
+./setup.sh agent <key>            # start the bundled agent with a registration key
+./backup.sh [DIR]                 # database, .env, agent credentials, nginx's site; `restore <dir>` puts one back
+make install-test                 # all of it, from the README, on a clean clone (INSTALL_TEST_PARTS narrows it)
+```
+
+- **Settings:** one `.env`, written by `setup.sh` with generated secrets, no `ENV` in it. `compose.yml` loads `.env${ENV:+.${ENV}}`, so only a checkout that holds several stacks names them (`.env.dev` with `ENV=dev`). `.env.example` lists every setting.
+- **Fronts are profiles**, chosen by `COMPOSE_PROFILES` in `.env`: `nginx` publishes `HTTP_PORT` with the site `nginx/conf.d/luxswirl.conf` (untracked, made once from `nginx/luxswirl.conf.example`), and `proxy` runs behind the operator's own proxy with no host port (`nginx/proxy.conf.template`, `--proxy-network`, `--proxy-from`, `--proxy-address`). The proxy front answers `PROXY_FROM` alone and proxies to the server by address (`FRONT_SERVER_ADDRESS`), never by name.
+- **A changed front is tried for real:** nginx judges its configuration first, and when it cannot start, `setup.sh` puts the previous `.env` back.
+- **The bundled agent** posts to `http://luxswirl_server:9000`, whatever `STACK_SUFFIX` is, so `ALLOWED_HOSTS` always lists `luxswirl_server`. Its data is `./data/agent` on the host.
+- **`make prod-deploy`** (emitted; hosts in `Makefile.local`) puts a released version on a node `setup.sh` installed behind a proxy (`PROD_PROFILES := proxy`, `PROD_FILES`).
+- The image tags in the docs equal `VERSION`: the install test's `settings` part fails until a release bumps both. `make install-test-release` runs it on the published images, from the tag.
 
 ### Build & release
 
@@ -304,7 +325,8 @@ make api-contract  # the committed apps/backend/openapi.json is what the code ge
 make openapi       # regenerate apps/backend/openapi.json after an API change (commit it)
 make gitleaks      # secret scan (pre-push hook runs it on the pushed commits)
 make compileall    # fast syntax check (byte-compile) in docker
-make check         # lint + test (boutique-style pre-commit suite)
+make install-test  # install, upgrade, backup, restore and both fronts, as the README says
+make check         # every leg of CHECK_LEGS (make land-gate: those the change can reach)
 make poetry-lock   # regenerate poetry.lock for BOTH components (docker; no host poetry)
 ```
 
@@ -454,10 +476,10 @@ Agent credentials (`agent_id`, `api_key`, `recovery_secret`) are encrypted using
 **Docker usage:**
 
 ```yaml
-# docker-compose.yml
+# An agent of its own on another host: docs/deployment/agent.md
 services:
   agent:
-    image: luxswirl-agent:latest
+    image: ghcr.io/luxardolabs/luxswirl-agent:<version>
     volumes:
       - agent_data:/app/data  # Credentials and their key persist here
     environment:
@@ -489,7 +511,7 @@ volumes:
 ```bash
 # Restore /app/data/agent_encryption.key from the backup the credentials came from, or start over:
 docker compose stop luxswirl_agent
-docker run --rm -v luxswirl_agent_data:/data alpine rm -f /data/agent_credentials.json /data/agent_encryption.key
+docker compose run --rm --no-deps --entrypoint rm luxswirl_agent -f /app/data/agent_credentials.json /app/data/agent_encryption.key
 docker compose up -d luxswirl_agent
 # Agent registers again; approve it in the server UI
 ```
@@ -502,7 +524,7 @@ docker exec luxswirl_agent cat /app/data/agent_credentials.json
 # Output: gAAAAABpEjRErHp5IaxG... (Fernet-encrypted binary)
 
 # Temporarily disable encryption for debugging (NOT for production)
-docker-compose up agent -e LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION=true
+docker compose run --rm -e LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION=true luxswirl_agent
 ```
 
 **Future enhancements:**
