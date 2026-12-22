@@ -269,7 +269,7 @@ docker compose logs -f luxswirl_server
 docker compose logs -f timescaledb
 
 # Last 100 lines
-docker compose logs --tail 100 server
+docker compose logs --tail 100 luxswirl_server
 
 # Since timestamp
 docker compose logs --since 2024-01-01T00:00:00 server

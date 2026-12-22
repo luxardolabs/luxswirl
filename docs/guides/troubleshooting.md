@@ -226,7 +226,7 @@ ______________________________________________________________________
 
 ```bash
 # View startup logs
-docker compose logs server | tail -100
+docker compose logs luxswirl_server | tail -100
 ```
 
 **Common Causes & Solutions**:
@@ -721,7 +721,7 @@ docker exec luxswirl_timescaledb psql -U luxswirl -c "
 "
 
 # If consistently high (>50): Restart server
-docker compose restart server
+docker compose restart luxswirl_server
 ```
 
 ______________________________________________________________________

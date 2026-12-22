@@ -672,7 +672,7 @@ ______________________________________________________________________
 
 ```
 Check Type: http
-Target: http://localhost:9000/health
+Target: http://luxswirl_server:9000/health
 Expected Status: 200
 Interval: 60 seconds
 ```
@@ -690,7 +690,7 @@ Interval: 300 seconds
 
 ```
 Check Type: http
-Target: http://localhost:9000/health
+Target: http://luxswirl_server:9000/health
 Expected: 200 status (validates the server is responding)
 Interval: 120 seconds
 ```
@@ -806,7 +806,7 @@ ______________________________________________________________________
 
 ```bash
 # Docker Compose
-sudo docker compose logs server
+sudo docker compose logs luxswirl_server
 
 # systemd
 sudo journalctl -u luxswirl_server -f
