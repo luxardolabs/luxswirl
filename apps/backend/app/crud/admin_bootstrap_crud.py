@@ -49,10 +49,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 # isort: split
 # --- EDIT THIS: your user model. The fleet home is app/models/user_model.py, class User.
+from sqlalchemy import update
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.datetime_utils import utc_now
-from app.crud.api_token_crud import ApiTokenCRUD
+from app.models.api_token_model import ApiToken
 from app.models.enum_model import UserRole
 from app.models.session_model import Session
 from app.models.user_model import User
@@ -159,7 +160,11 @@ async def _revoke_devices(db: AsyncSession, user: User, at: Stamp) -> None:
 # ApiToken.revoked_at.is_(None)).values(revoked_at=func.clock_timestamp()))`. A raise here rolls the
 # password set back. The default is an app with no such credential.
 async def _end_other_credentials(db: AsyncSession, user: User) -> None:
-    await ApiTokenCRUD.revoke_all_for_user(db, user.id, utc_now())
+    await db.execute(
+        update(ApiToken)
+        .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
+        .values(revoked_at=utc_now())
+    )
 
 
 # --- EDIT THIS: the moment before which no device cookie of this user counts: the cut-off

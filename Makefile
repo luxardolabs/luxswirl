@@ -3122,10 +3122,7 @@ mypy: ## mypy for both components — `luxlint --mypy` (canonical config, fleet 
 	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
 		echo ">> mypy skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; exit 0; \
 	fi
-	@$(GUARD_RUN) \
-	  $(call shared_overlay,/repo/apps/backend/app) \
-	  $(call shared_overlay,/repo/apps/agent/app) \
-	  $(LUXLINT_IMAGE) --mypy
+	@$(GUARD_RUN) -v $(SHARED_HOST)/.:/repo/apps/backend/app/shared:ro -v $(SHARED_HOST)/.:/repo/apps/agent/app/shared:ro $(LUXLINT_IMAGE) --mypy
 
 # luxarch:guard-version-check asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-version-check`.
 # FATAL currency check, the first step of `make check`: fails when any guard pin is behind the
