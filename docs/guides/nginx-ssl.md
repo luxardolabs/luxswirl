@@ -47,9 +47,9 @@ docker network inspect <network>      # the proxy's address on it: IPv4Address
 
 Point the proxy at `http://luxswirl_nginx:80`, or `https://luxswirl_nginx:443` for TLS on that hop too. LuxSwirl answers `--proxy-from` alone, and takes the client's address from its `X-Forwarded-For`. So:
 
-- Give the proxy a fixed address on that network (`ipv4_address`), or a restart can lock it out.
+- Give the proxy a fixed address on that network (`ipv4_address`), or a restart can lock it out. Have it running when you run setup.
 - Have it set `X-Forwarded-For` to the client's address, and pass `Host` on.
-- `--proxy-address IP` gives LuxSwirl a fixed address there, for a proxy that routes by address.
+- LuxSwirl keeps the address it is given at the first start. `--proxy-address IP` names one, for a proxy that routes by address.
 
 **A proxy on the host itself.** Publish LuxSwirl on loopback, and point the proxy at `https://127.0.0.1:9443` without verifying its self-signed certificate:
 
@@ -58,6 +58,10 @@ Point the proxy at `http://luxswirl_nginx:80`, or `https://luxswirl_nginx:443` f
 ```
 
 Then set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open, and run `./setup.sh`. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx`. Do that only while the port is on loopback, where nothing but this host can reach it.
+
+## When a Change Does Not Work
+
+Setup makes a change to the domain, port, certificate or proxy, and puts the settings before it back if nginx cannot start on it, with nginx's reason. LuxSwirl then runs as it did.
 
 ## Changing nginx's Configuration
 
