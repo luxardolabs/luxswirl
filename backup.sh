@@ -15,6 +15,14 @@ umask 077
 
 die() { printf 'backup: %s\n' "$*" >&2; exit 1; }
 value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+# The image a service runs: NAME (SERVER_IMAGE, AGENT_IMAGE) or the published one, at TAG, as
+# compose.yml resolves it.
+image() {
+  local name=${!1:-}
+  [ -n "$name" ] || name=$(value "$1")
+  printf '%s:%s\n' "${name:-ghcr.io/luxardolabs/$2}" "$(tag)"
+}
+tag() { [ -n "${TAG:-}" ] && printf '%s' "$TAG" || value TAG; }
 db() { docker compose exec -T timescaledb "$@"; }
 sql() { db psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d "$1" -tAc "$2" < /dev/null; }
 # The agent's directory belongs to the agent's user, so a container reads and writes it.
@@ -22,7 +30,7 @@ agent_data() {
   local data; data="data/$(value DATA_DIR)"; data="${data%/}/agent"
   mkdir -p "$data"
   docker run --rm -i --network none --user 0 --entrypoint tar -v "$PWD/$data:/data" \
-    "$(docker compose config --images luxswirl_agent | grep -m 1 agent)" "$@"
+    "$(image AGENT_IMAGE luxswirl-agent)" "$@"
 }
 
 if [ "${1:-}" = restore ]; then
@@ -69,7 +77,8 @@ sql luxswirl "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'"
 # to ignore that..
 db pg_dump -U luxswirl -d luxswirl -Fc < /dev/null > "$part/database.dump" 2> "$part/messages" || { cat "$part/messages" >&2; die "pg_dump failed"; }
 rm "$part/messages"
-db pg_restore -l < "$part/database.dump" | grep -q 'TABLE DATA public checks ' || die "the dump does not hold LuxSwirl's checks"
+# Counted, not `grep -q`: that closes the pipe at its first match, and pg_restore then fails.
+[ "$(db pg_restore -l < "$part/database.dump" | grep -c 'TABLE DATA public checks ')" -gt 0 ] || die "the dump does not hold LuxSwirl's checks"
 cp .env "$part/env"
 agent_data -C /data -cf - . < /dev/null > "$part/agent.tar"
 mv "$part" "$to"

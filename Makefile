@@ -180,6 +180,33 @@ agent-image: ## Build the agent LOCALLY as luxswirl-agent:$(VERSION) (bare name 
 
 build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare names, no push)
 
+# The README's Quick start on a clean clone of this commit, by this checkout's own images
+# (tests/install/install_test.sh). The three parts share nothing, so they run at once; each
+# one's log stays in .install-test/. The image tag is this checkout's, so two worktrees never
+# install each other's build.
+INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
+INSTALL_TEST_PARTS := readme proxy settings
+# $(call run_install_test,<the images to install, as environment settings>)
+define run_install_test
+mkdir -p .install-test; \
+for part in $(INSTALL_TEST_PARTS); do \
+  { $(1) timeout 600 tests/install/install_test.sh $$part > .install-test/$$part.log 2>&1; echo $$? > .install-test/$$part.exit; } & \
+done; wait; red=0; \
+for part in $(INSTALL_TEST_PARTS); do \
+  if [ "$$(cat .install-test/$$part.exit)" = 0 ]; then tail -n 1 .install-test/$$part.log; \
+  else red=1; echo "--- install test: $$part"; cat .install-test/$$part.log; fi; \
+done; exit $$red
+endef
+
+install-test: ## Install LuxSwirl from the README on a clean clone, with images built from this checkout
+	docker build --target production -f $(backend_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(backend_IMAGE_NAME)):$(INSTALL_TEST_TAG) .
+	docker build --target production -f $(agent_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(agent_IMAGE_NAME)):$(INSTALL_TEST_TAG) .
+	@$(call run_install_test,SERVER_IMAGE=$(notdir $(backend_IMAGE_NAME)) AGENT_IMAGE=$(notdir $(agent_IMAGE_NAME)) TAG=$(INSTALL_TEST_TAG))
+
+install-test-release: ## The same, with the PUBLISHED :$(VERSION) images: run it on the tag after `make release`
+	@[ "$$(git rev-parse HEAD)" = "$$(git rev-parse -q --verify 'refs/tags/v$(VERSION)^{commit}')" ] || { echo "REFUSING: check out v$(VERSION) first, so the README tested is the one released"; exit 1; }
+	@$(call run_install_test,)
+
 # luxarch:buildx-setup asset v3 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit buildx-setup`.
 BUILDX_BUILDER ?= luxardo-builder
 # v3: every value this target splices into its shell goes through `bx_sq` (one single-quoted word),
@@ -5522,8 +5549,9 @@ endef
 unexport gitleaks_asker_py
 
 # Settings for the emitted gate and api-contract blocks (above them, never inside).
-# The gate's legs: the fleet's, plus the JSON API's contract (the api-contract block, at the end).
-CHECK_LEGS := lint mypy test db-verify arch audit gitleaks api-contract
+# The gate's legs: the fleet's, plus the JSON API's contract (the api-contract block, at the end)
+# and the README's install.
+CHECK_LEGS := lint mypy test db-verify arch audit gitleaks api-contract install-test
 # The backend serves the versioned JSON API: its spec and baselines live beside its app.
 backend_API_DIR := apps/backend
 

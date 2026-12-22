@@ -43,6 +43,14 @@ put() {
   [ -f .env ] || printf '%s=%s\n' "$1" "$2" > "$tmp"
   mv "$tmp" .env
 }
+# The image a service runs: NAME (SERVER_IMAGE, AGENT_IMAGE) or the published one, at TAG, as
+# compose.yml resolves it.
+image() {
+  local name=${!1:-}
+  [ -n "$name" ] || name=$(value "$1")
+  printf '%s:%s\n' "${name:-ghcr.io/luxardolabs/$2}" "$(tag)"
+}
+tag() { [ -n "${TAG:-}" ] && printf '%s' "$TAG" || value TAG; }
 random_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 command -v docker >/dev/null || die "Docker is not installed: https://docs.docker.com/engine/install/"
@@ -132,8 +140,8 @@ put TAG "$version"
 
 # ── the front's certificate and site ─────────────────────────────────────────
 docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
-server=$(docker compose config --images luxswirl_server | grep -m 1 -v timescale)
-agent=$(docker compose config --images luxswirl_agent | grep -m 1 agent)
+server=$(image SERVER_IMAGE luxswirl-backend)
+agent=$(image AGENT_IMAGE luxswirl-agent)
 docker image inspect "$server" >/dev/null 2>&1 || die "could not pull $server"
 docker image inspect "$agent" >/dev/null 2>&1 || die "could not pull $agent"
 

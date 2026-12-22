@@ -127,6 +127,7 @@ compose.sandbox.yaml
 nginx/conf.d/
 nginx/ssl/
 /backups/
+/.install-test/
 Makefile.local
 
 # Claude Code hook session state (luxarch --emit hooks)
