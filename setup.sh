@@ -105,7 +105,7 @@ if [ -n "$proxy_network" ]; then
   keep PROXY_NETWORK "$proxy_network"
   keep PROXY_FROM "$proxy_from"
   [ -z "$proxy_address" ] || keep PROXY_ADDRESS "$proxy_address"
-else
+elif [ "$(value COMPOSE_PROFILES)" != proxy ]; then
   keep COMPOSE_PROFILES nginx
   keep HTTP_PORT "${port:-${HTTP_PORT:-9000}}"
 fi

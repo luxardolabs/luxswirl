@@ -156,7 +156,8 @@ run_block "${second//<paste-your-key-here>/$key}" "$work/luxswirl" | sed "s/$key
 echo "== 4. approve it, create a check and wait for its result"
 drive check
 
-if [ -x "$work/luxswirl/backup.sh" ]; then
+# The front has no part in a backup, so one of the two installs does this.
+if [ "$mode" = readme ]; then
   echo "== 5. back up, restore, and find the check still there"
   ( cd "$work/luxswirl" && ./backup.sh "$work/backups" && ./backup.sh restore "$work"/backups/luxswirl-* )
   drive survives
