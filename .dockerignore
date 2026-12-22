@@ -139,8 +139,12 @@ data/
 **/id_ecdsa*
 **/id_ed25519*
 
-# Backups — local DB/volume snapshots, never belong in the image context
+# An install's own secrets and data, beside the images in the same checkout: backups, dumps,
+# an env file set aside, and what the install test writes
 backups/
+**/*.dump
+**/env.prod.old
+.install-test/
 
 # Build artifacts and editor caches
 .claude/
