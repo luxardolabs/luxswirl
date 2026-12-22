@@ -31,7 +31,7 @@ An agent on another machine refuses a certificate its machine's authorities did 
 
 ```bash
 cat /etc/ssl/certs/ca-certificates.crt my-ca.pem > agent-ca.pem
-docker run -d ... -e SSL_CERT_FILE=/ca.pem -v "$PWD/agent-ca.pem:/ca.pem:ro" ghcr.io/luxardolabs/luxswirl-agent:2026.12.0
+docker run -d ... -e SSL_CERT_FILE=/ca.pem -v "$PWD/agent-ca.pem:/ca.pem:ro" ghcr.io/luxardolabs/luxswirl-agent:2026.12.1
 ```
 
 The agent's HTTPS checks trust the same file, which is why the public ones belong in it. The bundled agent talks to the server inside Docker and needs none of this.

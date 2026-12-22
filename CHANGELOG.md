@@ -9,5 +9,7 @@ For the user-facing view of a release, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## Versions
 
+- [2026.12.1](apps/backend/app/change_logs/2026.12.1.md) — one-command install, upgrade, backup and restore
+- [2026.12.0](apps/backend/app/change_logs/2026.12.0.md) — alerts decided in the background, agent identity and liveness, and a whole-platform security audit
 - [2026.11.0](apps/backend/app/change_logs/2026.11.0.md) — admin API, AI-assistant access (MCP), and a security hardening pass
 - [1.0.21](apps/backend/app/change_logs/1.0.21.md) — initial public release (legacy SemVer)

@@ -774,7 +774,8 @@ sudo ./backup.sh restore backups/luxswirl-<time>
 sudo systemctl stop luxswirl_server luxswirl-agent
 
 # Backup database
-sudo -u postgres pg_dump swirl | gzip > /var/backups/swirl/pre_upgrade.sql.gz
+sudo mkdir -p -m 700 /var/backups/luxswirl
+sudo -u postgres pg_dump -Fc luxswirl | sudo tee /var/backups/luxswirl/pre_upgrade.dump > /dev/null
 
 # Pull latest code
 cd /opt/luxswirl
@@ -786,7 +787,7 @@ cd /opt/luxswirl
 source venv/bin/activate
 
 # Upgrade dependencies
-cd apps/backend && poetry update && cd ../..
+(cd apps/backend && poetry install --only main) && (cd apps/agent && poetry install --only main)
 
 # Re-copy shared code over the placeholders, then run migrations
 cp -r apps/shared/. apps/backend/app/shared/
