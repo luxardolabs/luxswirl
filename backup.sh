@@ -4,6 +4,7 @@
 #   ./backup.sh [DIR]                 write DIR/luxswirl-<time>/ (default ./backups)
 #   ./backup.sh restore <that directory>
 #
+# A restore puts back all of a backup but .env, and keeps nginx's files it replaces beside them.
 # A backup holds the database, .env (whose key the database's stored credentials need), the
 # agent's credentials, and nginx's site and self-signed certificate, so keep it private. KEEP_DAYS=14
 # also removes this script's own backups in DIR older than that, once the new one is written. Every
@@ -47,11 +48,19 @@ if [ "${1:-}" = restore ]; then
   tag=${TAG:-$(value TAG)}
   [ "$tag" = "$version" ] || die "this backup is of LuxSwirl $version and this is $tag. Go to that release first: git checkout v$version, and set TAG=$version in .env"
 
-  docker compose up -d --wait timescaledb
+  # Asked itself, not by its health: that needs the database named luxswirl, which a restore
+  # stopped halfway may have left without.
+  docker compose up -d timescaledb
+  for try in $(seq 1 60); do
+    if sql postgres "SELECT 1" > /dev/null 2>&1; then break; fi
+    [ "$try" != 60 ] || die "the database did not start: docker compose logs timescaledb. Nothing was changed"
+    sleep 1
+  done
+  case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac
   docker compose stop luxswirl_server luxswirl_agent
   # Beside the live database, which is dropped only once the backup is in whole. Until then a
   # failure starts the server and its agent again on the data they had.
-  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; for s in luxswirl_server luxswirl_agent; do docker compose start "$s" >/dev/null 2>&1 || :; done' EXIT
+  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; for s in luxswirl_server luxswirl_agent; do docker compose start "$s" >/dev/null 2>&1 || :; done; docker compose restart "$front" >/dev/null 2>&1 || :' EXIT
   new=luxswirl_restoring
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"
@@ -69,16 +78,29 @@ if [ "${1:-}" = restore ]; then
   sql postgres "ALTER DATABASE $new RENAME TO luxswirl"
   sql postgres "ALTER DATABASE luxswirl ALLOW_CONNECTIONS true"
   agent_data -C /data -xpf - < "$from/agent.tar"
-  tar -xpf "$from/nginx.tar"
+  # The files it replaces are kept: they may be newer than the backup, a private key among them.
+  kept="nginx/before-restore-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$kept" nginx/conf.d nginx/ssl
+  cp -pR nginx/conf.d nginx/ssl "$kept/"
+  tar -xpf "$from/nginx.tar" nginx/conf.d
+  # The certificate only over one setup made, and for the same name: any other is the operator's,
+  # or is for the name .env has now.
+  if [ "$(head -n 1 nginx/ssl/self-signed 2>/dev/null)" = "$(cksum < nginx/ssl/fullchain.pem 2>/dev/null)" ] && \
+    [ "$(value LUXSWIRL_DOMAIN)" = "$(value LUXSWIRL_DOMAIN "$from/env")" ]; then tar -xpf "$from/nginx.tar" nginx/ssl; fi
+  # The database's own health check runs every ten seconds, and the server waits for it.
+  id=$(docker compose ps -q timescaledb)
+  for _ in $(seq 1 60); do
+    [ "$(docker inspect --format '{{.State.Health.Status}}' "$id")" != healthy ] || break
+    sleep 1
+  done
   # Nothing to do where the backup is of this release's own schema.
   FRONT_SERVER_ADDRESS='' docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head > /dev/null
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
   # nginx looks the server's address up once, when it starts.
-  case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac
   docker compose up -d --force-recreate --no-deps "$front"
   trap - EXIT
-  echo "Restored $from"
+  echo "Restored $from. nginx's files from before it are in $kept"
   exit 0
 fi
 
@@ -108,5 +130,6 @@ tar -cf "$part/nginx.tar" nginx/conf.d nginx/ssl
 sums "$part" > "$part/checksums"
 mv "$part" "$to"
 trap - EXIT
-[ "${KEEP_DAYS:-0}" = 0 ] || find "$dir" -maxdepth 1 -type d -name 'luxswirl-????????-??????' -mtime "+$KEEP_DAYS" -exec rm -rf {} +
+# With the slash, so a DIR that is a link is followed. A part left by a run that was killed goes too.
+[ "${KEEP_DAYS:-0}" = 0 ] || find "$dir/" -maxdepth 1 -type d \( -name 'luxswirl-????????-??????' -o -name 'luxswirl-????????-??????.partial' \) -mtime "+$KEEP_DAYS" -exec rm -rf {} +
 echo "Backed up to $to ($(du -sh "$to" | cut -f1))"

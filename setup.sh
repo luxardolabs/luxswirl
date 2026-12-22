@@ -41,14 +41,16 @@ keep() {
 # Sets NAME=VALUE, in place where the line is there. The value goes through the environment, so
 # no character in it is read as syntax.
 put() {
-  local tmp
+  local tmp file=.env
   [ "$(value "$1")" != "$2" ] || return 0
-  tmp=$(mktemp .env.XXXXXX)
+  # Where .env is a link, to a file kept elsewhere, that file is the one to change.
+  [ ! -L .env ] || file=$(readlink -f .env)
+  tmp=$(mktemp "$file.XXXXXX")
   NAME="$1" VALUE="$2" awk '
     index($0, ENVIRON["NAME"] "=") == 1 { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"]; done = 1; next }
     { print }
     END { if (!done) print ENVIRON["NAME"] "=" ENVIRON["VALUE"] }' .env > "$tmp"
-  mv "$tmp" .env
+  mv "$tmp" "$file"
 }
 # The image a service runs: NAME (SERVER_IMAGE, AGENT_IMAGE) or the published one, at TAG, as
 # compose.yml resolves it.
@@ -108,7 +110,9 @@ while [ $# -gt 0 ]; do
 done
 case "$domain" in *[!A-Za-z0-9.-]*) die "give the name alone, with no https://, port or path: luxswirl.example.com";; esac
 domain=$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')
-[ -z "$port" ] || printf '%s' "$port" | grep -Eqx '([0-9.]+:)?[0-9]{1,5}' || die "--port is a port, or address:port"
+if [ -n "$port" ]; then
+  printf '%s' "$port" | grep -Eqx '([0-9.]+:)?[0-9]{1,5}' && [ "${port##*:}" -ge 1 ] && [ "${port##*:}" -le 65535 ] || die "--port is a port, 1 to 65535, or address:port"
+fi
 case "$name" in *[!a-z0-9-]*) die "--name holds lower-case letters, digits and - alone";; esac
 if [ -n "$ssl_dir" ]; then
   # Kept whole: compose reads a bare name as a volume's, and a relative one from here.
@@ -140,6 +144,38 @@ if [ -z "$(value POSTGRES_PASSWORD)" ] || [ -z "$(value SECURITY__FIELD_ENCRYPTI
   If this is that LuxSwirl, put its own .env back (backup.sh keeps a copy, as env)"
 fi
 
+given=$(value POSTGRES_PASSWORD)
+case "$given" in *[!A-Za-z0-9._~-]*)
+  [ -n "$(value DATABASE__URL)" ] || die "POSTGRES_PASSWORD in .env goes into an address, so it holds letters, digits and . _ ~ - alone. Change it, or leave it empty for a generated one";;
+esac
+
+# What the front will run with: an option, or what .env holds. Each is tried in a container that
+# is gone at once, before anything is written or stopped, since a front that cannot start takes
+# a running install offline. What the running front already holds is not tried against itself.
+front_image=nginx:1.31-alpine
+certificate_works() {
+  printf 'events {}\nhttp { server { listen 443 ssl; ssl_certificate /ssl/fullchain.pem; ssl_certificate_key /ssl/privkey.pem; } }\n' |
+    docker run --rm -i --network none -v "$1:/ssl:ro" --entrypoint sh "$front_image" -c 'cat > /tmp/t.conf && nginx -t -q -c /tmp/t.conf' 2>&1
+}
+if [ -n "$start" ]; then
+  running=$(docker compose --profile nginx --profile proxy ps -q nginx nginx_proxy 2>/dev/null || :)
+  if [ -n "$proxy_network" ] || { [ -z "$port" ] && has_profile proxy; }; then
+    want=${proxy_address:-$(value PROXY_ADDRESS)} net=${proxy_network:-$(value PROXY_NETWORK)}
+    if [ -n "$want" ] && { [ -z "$running" ] || [ "$want $net" != "$(value PROXY_ADDRESS) $(value PROXY_NETWORK)" ]; }; then
+      message=$(docker run --rm --network "$net" --ip "$want" --entrypoint true "$front_image" 2>&1) || die "cannot take $want on the network $net: $message"
+    fi
+  else
+    want=${port:-$(value HTTP_PORT)}; want=${want:-${HTTP_PORT:-9000}}
+    if [ -z "$running" ] || [ "${want##*:}" != "$(value HTTP_PORT | sed 's/.*://')" ]; then
+      message=$(docker run --rm -p "$want:9000" --entrypoint true "$front_image" 2>&1) || die "cannot listen on port ${want##*:}. If another program has it, choose another: --port 9443.
+  $message"
+    fi
+  fi
+  if [ -n "$ssl_dir" ]; then
+    message=$(certificate_works "$ssl_dir") || die "nginx cannot use the certificate in $ssl_dir (links that lead out of the directory do not work: copy the files): $message"
+  fi
+fi
+
 # ── .env ─────────────────────────────────────────────────────────────────────
 was=$(value TAG)
 [ -f .env ] || printf '%s\n' "# LuxSwirl's settings, written by setup.sh. Keep this file, and keep it private." \
@@ -157,11 +193,21 @@ else keep HTTP_PORT "${HTTP_PORT:-9000}"; fi
 old_site=; [ -z "$old_domain" ] || old_site=$(site)
 put LUXSWIRL_DOMAIN "${domain:-${old_domain:-localhost}}"
 domain=$(value LUXSWIRL_DOMAIN)
-[ -z "$port" ] || put HTTP_PORT "$port"
+local_only() { [ "$domain" = localhost ]; }
+if [ -n "$port" ]; then
+  # For this machine alone means that, whatever the port.
+  case "$port" in *:*) ;; *) ! local_only || port="127.0.0.1:$port";; esac
+  put HTTP_PORT "$port"
+elif [ "$old_domain" = localhost ] && ! local_only; then
+  # Tried on this machine first, and now given the name others open.
+  put HTTP_PORT "$(value HTTP_PORT | sed 's/^127\.0\.0\.1://')"
+fi
 # The front, among whatever other profiles the list names.
 others=$(value COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e nginx -e proxy | tr '\n' ',' || :)
 if [ -n "$proxy_network" ]; then
   put COMPOSE_PROFILES "${others}proxy"
+  # An address belongs to its network.
+  [ -n "$proxy_address" ] || [ "$proxy_network" = "$(value PROXY_NETWORK)" ] || [ -z "$(value PROXY_ADDRESS)" ] || put PROXY_ADDRESS ""
   put PROXY_NETWORK "$proxy_network"
   put PROXY_FROM "$proxy_from"
   [ -z "$proxy_address" ] || put PROXY_ADDRESS "$proxy_address"
@@ -183,8 +229,11 @@ keep SECURITY__FIELD_ENCRYPTION_KEY "$(head -c 32 /dev/urandom | base64 | tr '+/
 url=$(site)
 keep ALLOWED_HOSTS "$domain,luxswirl_server"
 keep SERVER__CORS_ORIGINS "[\"$url\"]"
+swap_origin() { put SERVER__CORS_ORIGINS "$(value SERVER__CORS_ORIGINS | OLD="\"$1\"" NEW="\"$2\"" awk '{ i = index($0, ENVIRON["OLD"]); if (i) $0 = substr($0, 1, i - 1) ENVIRON["NEW"] substr($0, i + length(ENVIRON["OLD"])); print }')"; }
 if [ -n "$old_site" ] && [ "$old_site" != "$url" ]; then
-  put SERVER__CORS_ORIGINS "$(value SERVER__CORS_ORIGINS | OLD="\"$old_site\"" NEW="\"$url\"" awk '{ i = index($0, ENVIRON["OLD"]); if (i) $0 = substr($0, 1, i - 1) ENVIRON["NEW"] substr($0, i + length(ENVIRON["OLD"])); print }')"
+  swap_origin "$old_site" "$url"
+  # The address without a port, set by hand for a proxy on this host (docs/guides/nginx-ssl.md).
+  [ "$old_domain" = "$domain" ] || swap_origin "https://$old_domain" "https://$domain"
   put ALLOWED_HOSTS "$(value ALLOWED_HOSTS | tr ',' '\n' | sed "s/^$(printf '%s' "$old_domain" | sed 's/\./\\./g')\$/$domain/" | tr '\n' ',' | sed 's/,$//')"
 fi
 for host in "$domain" luxswirl_server; do
@@ -261,6 +310,7 @@ PY
   made "$domain" > "$ssl/self-signed"
 fi
 [ -r "$ssl/fullchain.pem" ] && [ -r "$ssl/privkey.pem" ] || die "$ssl must hold fullchain.pem and privkey.pem, and this user must be able to read them (try sudo)"
+message=$(certificate_works "$(cd "$ssl" && pwd)") || die "nginx cannot use the certificate in $ssl: $message"
 mkdir -p nginx/conf.d
 [ -f nginx/conf.d/luxswirl.conf ] || cp nginx/luxswirl.conf.example nginx/conf.d/luxswirl.conf
 # The front's workers read these as another user. The key stays private: nginx reads it as root.
@@ -277,22 +327,33 @@ fi
 
 # Behind a proxy, nginx reaches the server at a fixed address (nginx/proxy.conf.template), so
 # their network needs a range of its own: one Docker finds free. Another stack can be given it
-# before this one is made, so the network is made at once, and another range tried if it was.
-if [ "$front" = nginx_proxy ] && [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
-  for try in 1 2 3 4 5; do
-    probe="luxswirl-front-range-$(random_hex 4)"
-    docker network create "$probe" >/dev/null
-    range=$(docker network inspect "$probe" --format '{{(index .IPAM.Config 0).Subnet}}')
-    docker network rm "$probe" >/dev/null
-    base=${range%.*}
-    # Docker gives other containers the upper half, so none takes the server's address.
-    export FRONT_SUBNET=$range FRONT_IP_RANGE=$base.128/25 FRONT_SERVER_ADDRESS=$base.20
+# before this one is made, or while this one is down, so the network is made at once, and another
+# range taken if it was.
+project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}
+if [ "$front" = nginx_proxy ] && ! { [ -n "$(value FRONT_SERVER_ADDRESS)" ] && docker network inspect "${project:-luxswirl}_luxswirl-front" >/dev/null 2>&1; }; then
+  for try in 1 2 3 4 5 6; do
+    if [ "$try" != 1 ] || [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
+      probe="luxswirl-front-range-$(random_hex 4)"
+      docker network create "$probe" >/dev/null
+      range=$(docker network inspect "$probe" --format '{{(index .IPAM.Config 0).Subnet}}')
+      docker network rm "$probe" >/dev/null
+      base=${range%/*}
+      if [ "${range#*/}" -le 24 ]; then
+        # Docker gives other containers the upper half, so none takes the server's address.
+        export FRONT_SUBNET=$range FRONT_IP_RANGE=${base%.*}.128/25 FRONT_SERVER_ADDRESS=${base%.*}.20
+      else
+        # A small range: Docker gives addresses from its start, and only nginx asks for one.
+        export FRONT_SUBNET=$range FRONT_IP_RANGE='' FRONT_SERVER_ADDRESS=${base%.*}.$((${base##*.} + 10))
+      fi
+    fi
     if message=$(docker compose up --no-start --no-deps luxswirl_server 2>&1); then break; fi
-    [ "$try" != 5 ] || die "could not make the network nginx reaches the server on: $message"
+    [ "$try" != 6 ] || die "could not make the network nginx reaches the server on: $message"
   done
-  put FRONT_SUBNET "$FRONT_SUBNET"
-  put FRONT_IP_RANGE "$FRONT_IP_RANGE"
-  put FRONT_SERVER_ADDRESS "$FRONT_SERVER_ADDRESS"
+  if [ -n "${FRONT_SUBNET:-}" ]; then
+    put FRONT_SUBNET "$FRONT_SUBNET"
+    put FRONT_IP_RANGE "$FRONT_IP_RANGE"
+    put FRONT_SERVER_ADDRESS "$FRONT_SERVER_ADDRESS"
+  fi
 fi
 
 # ── migrate, then start ──────────────────────────────────────────────────────

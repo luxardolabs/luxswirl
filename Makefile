@@ -185,7 +185,7 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # one's log stays in .install-test/. The image tag is this checkout's, so two worktrees never
 # install each other's build.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := readme proxy operate neighbours settings
+INSTALL_TEST_PARTS := readme proxy operate change neighbours settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \

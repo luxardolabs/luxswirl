@@ -126,6 +126,7 @@ marketing/
 compose.sandbox.yaml
 nginx/conf.d/
 nginx/ssl/
+nginx/before-restore-*/
 *.dump
 env.prod.old
 /backups/

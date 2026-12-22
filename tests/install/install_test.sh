@@ -12,8 +12,8 @@
 #
 #   install_test.sh              the README's commands as written, a backup, a restore, a second run
 #   install_test.sh proxy        the same install, behind a proxy on its own Docker network
-#   install_test.sh operate      what goes wrong and what changes: a port in use, a damaged backup,
-#                                another domain
+#   install_test.sh operate      a port in use, a damaged backup, an upgrade
+#   install_test.sh change       another domain, options that cannot work, an interrupted restore
 #   install_test.sh neighbours   a second LuxSwirl beside the first, and a move behind a proxy
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
@@ -204,6 +204,31 @@ operate)
   timeout 60 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 2; done"
   drive survives
 
+  echo "== an upgrade: a backup under the old version, then the new schema"
+  # An older release's install: its name in .env, and its schema, one migration short of this one's.
+  new=$(sed -n 's/^TAG=//p' .env)
+  docker compose stop luxswirl_server 2>/dev/null
+  docker compose run --rm luxswirl_server alembic -c /app/alembic.ini downgrade -1 >/dev/null 2>&1
+  sed -i 's/^TAG=.*/TAG=0.0.1/' .env
+  ./setup.sh > "$work/upgrade.log" 2>&1 || { tail -20 "$work/upgrade.log"; fail "the upgrade failed"; }
+  grep -q "Upgrading from 0.0.1 to $new" "$work/upgrade.log" || fail "setup did not see an upgrade"
+  grep -qx 'TAG=0.0.1' backups/luxswirl-*/env || fail "the upgrade made no backup under the old version"
+  grep -qx "TAG=$new" .env || fail "the upgrade did not write its version"
+  docker compose run --rm luxswirl_server alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the upgrade did not migrate"
+  drive survives
+
+  echo "== old backups go, through a link to where they are kept"
+  mkdir -p "$work/disk/luxswirl-20200101-000000" "$work/disk/luxswirl-20200102-000000.partial" "$work/disk/mine"
+  touch -d '2020-01-02' "$work"/disk/*; ln -s "$work/disk" "$work/link"
+  KEEP_DAYS=14 ./backup.sh "$work/link" >/dev/null
+  [ "$(find "$work/disk" -mindepth 1 -maxdepth 1 | wc -l)" = 2 ] && [ -d "$work/disk/mine" ] || { ls "$work/disk"; fail "KEEP_DAYS kept old backups, or removed something else"; }
+  cd /
+  echo "PASS  a failed first run, a damaged backup and an upgrade all end in a running install"
+  ;;
+
+change)
+  install
+  cd "$work/luxswirl"
   echo "== another domain: the names, the address and the certificate follow, nothing else does"
   secrets() { grep -E '^(POSTGRES_PASSWORD|DATABASE__URL|SECURITY__)' .env; }
   before=$(secrets)
@@ -216,8 +241,44 @@ from cryptography import x509
 names = x509.load_pem_x509_certificate(open("/ssl/fullchain.pem", "rb").read()).extensions
 sys.exit("moved.example.com" not in str(names))' || fail "the certificate kept the old name"
   drive survives
+
+  echo "== an option that cannot work is refused, and the install keeps running"
+  before=$(cksum < .env)
+  refused() {
+    local why=$1; shift
+    if ./setup.sh "$@" > "$work/refused.log" 2>&1; then fail "setup took $why"; fi
+    [ "$before" = "$(cksum < .env)" ] || fail "setup refused $why and still changed .env"
+    drive survives
+  }
+  mkdir "$work/links" "$work/pair"
+  ln -s "$PWD/nginx/ssl/fullchain.pem" "$PWD/nginx/ssl/privkey.pem" "$work/links/"
+  refused "a certificate nginx cannot reach" --ssl-dir "$work/links"
+  cp nginx/ssl/fullchain.pem "$work/pair/"
+  docker run --rm -i --network none --entrypoint python "$server_image" -I -c '
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives import serialization as s
+print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()).decode())' > "$work/pair/privkey.pem"
+  refused "a key that is not the certificate's" --ssl-dir "$work/pair"
+  busy=$(free_port)
+  docker run -d --rm --name "luxswirl-port-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" -p "127.0.0.1:$busy:80" nginx:1.31-alpine >/dev/null
+  refused "a port in use" --port "127.0.0.1:$busy"
+
+  echo "== a restore keeps the files it replaces, and an operator's own certificate"
+  ./backup.sh "$work/backups"
+  rm nginx/ssl/self-signed; own=$(cksum < nginx/ssl/privkey.pem)
+  echo '# newer than the backup' >> nginx/conf.d/luxswirl.conf
+  # As one stopped between dropping the old database and naming the new one leaves it, a minute on.
+  docker compose stop luxswirl_server luxswirl_agent 2>/dev/null
+  for q in "ALTER DATABASE luxswirl ALLOW_CONNECTIONS false" "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'luxswirl'" "ALTER DATABASE luxswirl RENAME TO luxswirl_restoring"; do
+    docker compose exec -T timescaledb psql -q -v ON_ERROR_STOP=1 -U luxswirl -d postgres -tAc "$q" >/dev/null </dev/null
+  done
+  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_timescaledb$STACK_SUFFIX)\" = unhealthy ]; do sleep 1; done"
+  ./backup.sh restore "$work"/backups/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "an interrupted restore could not be run again"; }
+  [ "$own" = "$(cksum < nginx/ssl/privkey.pem)" ] || fail "a restore replaced the operator's own key"
+  grep -q 'newer than the backup' nginx/before-restore-*/conf.d/luxswirl.conf || fail "a restore kept no copy of nginx's site"
+  drive survives
   cd /
-  echo "PASS  a failed first run, a damaged backup and a new domain all end in a running install"
+  echo "PASS  a new domain takes, options that cannot work are refused, and an interrupted restore can be run again"
   ;;
 
 neighbours)
@@ -263,11 +324,14 @@ settings)
   for bad in https://example.com example.com/x 'a b' '$(id)'; do refuses "took $bad for a domain" "$bad"; done
   refuses "took a word for the proxy's address" example.com --proxy-network bridge --proxy-from traefik
   refuses "took a missing certificate directory" example.com --ssl-dir ./nowhere
+  refuses "took a port there is not" example.com --port 99999
   [ ! -e .env ] || fail "a refused setup left a .env"
 
   is() { [ "$(sed -n "s/^$1=//p" .env)" = "$2" ] || fail "$3: $1 is $(sed -n "s/^$1=//p" .env)"; }
   settle() { ./setup.sh "$@" --no-start >/dev/null || fail "setup.sh $* was refused"; }
-  settle; is HTTP_PORT 127.0.0.1:9000 "an install for this machine alone listens to others"; rm .env
+  settle; is HTTP_PORT 127.0.0.1:9000 "an install for this machine alone"
+  settle --port 9443; is HTTP_PORT 127.0.0.1:9443 "an install for this machine alone, on another port"
+  settle a.example.com; is HTTP_PORT 9443 "an install tried on this machine, then given a name"; rm .env
   # A shell's own ENV, which sh reads as a startup file, is not an environment's name.
   ENV=/etc/shinit settle a.example.com
   is HTTP_PORT 9000 "an install with a domain"
@@ -282,6 +346,9 @@ settings)
   is COMPOSE_PROFILES chronosphere,proxy "another profile beside the front"
   is PROXY_FROM 172.17.0.9 "an address copied with its mask"
   is SERVER__CORS_ORIGINS '["https://b.example.com"]' "an install moved behind a proxy"
+  mkdir elsewhere && mv .env elsewhere/settings && ln -s elsewhere/settings .env
+  settle d.example.com; [ -L .env ] && grep -qx LUXSWIRL_DOMAIN=d.example.com elsewhere/settings || fail "a linked .env was replaced"
+  rm .env && mv elsewhere/settings .env
   mkdir certs && touch certs/fullchain.pem certs/privkey.pem
   settle --ssl-dir certs; is NGINX_SSL_DIR "$PWD/certs" "a relative certificate directory"
   # From the example, whose blanks setup fills.
@@ -289,6 +356,9 @@ settings)
   is DATABASE__URL "postgresql+asyncpg://luxswirl:$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)@timescaledb:5432/luxswirl" "a copy of .env.example"
   is ALLOWED_HOSTS c.example.com,luxswirl_server "a copy of .env.example"
   [ "$(sed -n 's/^POSTGRES_PASSWORD=//p' .env | wc -c)" -gt 40 ] || fail "a copy of .env.example got no password"
+  printf 'POSTGRES_PASSWORD=p@ss/word\n' > .env
+  refuses "took a password that breaks the database's address" example.com
+  cp .env.example .env; settle c.example.com
   [ -z "$(find .env -perm /077)" ] || fail "other users can read .env"
 
   stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md docs | grep -v ":$(cat VERSION)\$" || :)
