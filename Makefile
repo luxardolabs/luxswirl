@@ -3154,9 +3154,9 @@ guard-version-check:  ## FATAL: fail if any guard pin is behind the published la
 	    printf '✗ %s pinned %s, latest %s — behind. Preview: --new-rules --since %s; then make guard-upgrade\n' "$$g" "$$pin" "$$latest" "$$pin"; rc=1; \
 	  fi; done; exit $$rc
 
-# The guard-upgrade asset pulls from $(REGISTRY). Here REGISTRY is the PUBLIC app registry
-# (ghcr.io); the guards live on the private one, so this target reads that instead.
-guard-upgrade: REGISTRY = $(LUXARCH_REGISTRY)
+# The guard-upgrade and guard-version-check assets pull from $(REGISTRY), which here is where the
+# app's own builds go. The guards are read from LUXARCH_REGISTRY, which may be the only one set.
+guard-upgrade guard-version-check: REGISTRY = $(LUXARCH_REGISTRY)
 # luxarch:guard-upgrade asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-upgrade`.
 # Bumps each guard pin to its latest release and prints the rules the new luxarch adds (`--new-rules`).
 # Every guard it runs goes through the guard-run block's `$(GUARD_RUN)` (`luxarch --emit guard-run`,
