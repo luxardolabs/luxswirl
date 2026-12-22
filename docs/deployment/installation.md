@@ -681,7 +681,7 @@ Interval: 60 seconds
 
 ```
 Check Type: postgres
-Target: postgresql://luxswirl:password@localhost:5432/luxswirl
+Target: postgresql://luxswirl:password@timescaledb:5432/luxswirl
 Query: SELECT COUNT(*) FROM check_results WHERE timestamp > NOW() - INTERVAL '5 minutes'
 Interval: 300 seconds
 ```

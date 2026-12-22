@@ -41,10 +41,11 @@ DEV_MIGRATE_SERVICE   := luxswirl_server
 PROD_MIGRATE          := alembic -c /app/alembic.ini upgrade head
 PROD_MIGRATE_SERVICE  := luxswirl_server
 # The tracked files a prod service bind-mounts, sent beside compose.yml by prod-sync.
-PROD_FILES            := nginx/nginx.conf
-# Prod's front is the published nginx, a profile of compose.yml (the dev stack starts its
-# own front instead, below).
-PROD_PROFILES         := nginx
+PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template
+# Which front prod runs is the node's own setting, COMPOSE_PROFILES in .env.prod: `nginx`
+# (published) or `proxy` (behind the node's edge). The node is installed with ./setup.sh, as
+# any other, which also makes what stays there: nginx/conf.d, the certificate, data/agent.
+PROD_PROFILES         :=
 # The dev stack runs on the fleet's dev host (an ssh alias every coding machine resolves),
 # where its front `nginx_dev` (profile dev-edge) is reached through the dev edge and no
 # service publishes a host port (FLEET-BUILD-DEPLOY-STANDARD, "The dev host").
