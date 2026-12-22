@@ -10,12 +10,17 @@
 # The stack is the test's own: its containers, volumes, network and port are named for this
 # run, and all of them are removed at the end.
 #
+#   install_test.sh            the README's commands, as written
+#   install_test.sh proxy      the same, behind a proxy on its own Docker network
+#   install_test.sh settings   what the env files resolve to; starts nothing
+#
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
 #   KEEP=1                             leave the stack and the clone in place, to look at
 set -euo pipefail
 
+mode=${1:-readme}
 repo=$(git rev-parse --show-toplevel)
-run="it$$"
+run="it$$$mode"
 work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-install.XXXXXX")
 domain=
 
@@ -34,7 +39,7 @@ cleanup() {
     docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --format '{{.Names}}  {{.Status}}' || :
     for c in luxswirl_server luxswirl_agent luxswirl_nginx; do
       echo "--- $c"
-      docker logs --tail 25 "$c$STACK_SUFFIX" 2>&1 | cut -c1-400 || :
+      docker logs --tail 8 "$c$STACK_SUFFIX" 2>&1 | cut -c1-600 || :
     done
   fi
   if [ -n "${KEEP:-}" ]; then
@@ -51,6 +56,7 @@ cleanup() {
   for n in $(docker network ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"); do
     docker network rm "$n" >/dev/null || :
   done
+  [ "$mode" != proxy ] || docker network rm "$proxy" >/dev/null 2>&1 || :
   # The agent's data belongs to the container's user, so a container removes it.
   docker run --rm --user 0 --entrypoint rm -v "$work:/work" "$server_image" -rf /work/luxswirl >/dev/null 2>&1 || :
   rm -rf "$work" || :
@@ -76,9 +82,11 @@ block() {
     take { print }' "$repo/README.md"
 }
 
+# drive.py, as the browser (or, behind a proxy, as that proxy at its address).
 drive() {
-  docker run --rm -i --network host --entrypoint python \
-    -e BASE="https://$domain:$port" "$server_image" -I - "$@" < "$repo/tests/install/drive.py"
+  local where=(--network host -e CONNECT=127.0.0.1 -e BASE="https://$domain:$port")
+  [ "$mode" != proxy ] || where=(--network "$proxy" --ip "${DRIVE_FROM:-$subnet.2}" -e CONNECT="$subnet.3" -e AS_PROXY=1 -e BASE="https://$domain:443")
+  docker run --rm -i "${where[@]}" --entrypoint python "$server_image" -I - "$@" < "$repo/tests/install/drive.py"
 }
 
 run_block() {
@@ -87,15 +95,55 @@ run_block() {
   ( cd "$2" && bash -euo pipefail -c "$1" </dev/null )
 }
 
+if [ "$mode" = settings ]; then
+  git clone -q "$work/origin.git" "$work/luxswirl"
+  cd "$work/luxswirl"
+  resolves() { docker compose "$@" config -q; }
+  if resolves 2>/dev/null; then echo "FAIL  compose resolved with no TAG: it would run an unnamed version"; exit 1; fi
+  # `make prod-deploy` installs .env.prod on the node as .env, and nothing else.
+  printf 'TAG=1\nPOSTGRES_PASSWORD=x\nCOMPOSE_PROFILES=nginx\n' > .env
+  resolves || { echo "FAIL  an env file installed as .env does not resolve"; exit 1; }
+  # An install set up by hand before setup.sh: .env.prod, naming itself.
+  { cat .env; echo ENV=prod; } > .env.prod; rm .env
+  resolves --env-file .env.prod --profile nginx || { echo "FAIL  an existing .env.prod install does not resolve"; exit 1; }
+  refuses() { if ./setup.sh "$1" >/dev/null 2>&1; then echo "FAIL  setup.sh $2"; exit 1; fi; }
+  refuses example.com "ran over an install set up by hand"
+  rm .env.prod
+  # A database whose password is not here: a new one would lock it.
+  docker volume create "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
+  refuses example.com "made new secrets over an existing database"
+  [ ! -e .env ] || { echo "FAIL  a refused setup left a .env"; exit 1; }
+  docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
+  # shellcheck disable=SC2016  # the text itself, never run
+  for bad in https://example.com example.com/x 'a b' '$(id)'; do refuses "$bad" "took $bad for a domain"; done
+  echo "PASS  every documented env file resolves, and setup refuses what it must"
+  exit 0
+fi
+
+if [ "$mode" = proxy ]; then
+  proxy="luxswirl-install-$run"
+  # A range Docker found free, kept by naming it, so the addresses can be pinned: the proxy
+  # is .2 there and LuxSwirl .3.
+  docker network create "$proxy" >/dev/null
+  range=$(docker network inspect "$proxy" --format '{{(index .IPAM.Config 0).Subnet}}')
+  docker network rm "$proxy" >/dev/null
+  docker network create --subnet "$range" "$proxy" >/dev/null
+  subnet=${range%.*}
+fi
+
 first=$(block 1)
 second=$(block 2)
 [ -n "$first" ] && [ -n "$second" ] || { echo "FAIL  the README's Quick start has no two bash blocks"; exit 1; }
+
+[ "$mode" != proxy ] || first=$(printf '%s\n' "$first" | sed "s/^\.\/setup\.sh .*/& --proxy-network $proxy --proxy-from $subnet.2 --proxy-address $subnet.3/")
 
 echo "== 1. start the server"
 run_block "$first" "$work" 2>&1 | tee "$work/first.log"
 domain=$(sed -nE 's#.*https://([A-Za-z0-9.-]+)(:[0-9]+)?.*#\1#p' "$work/first.log" | tail -1)
 token=$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)
 [ -n "$domain" ] && [ -n "$token" ] || { echo "FAIL  the quick start printed no address and setup token"; exit 1; }
+
+[ "$mode" != proxy ] || DRIVE_FROM="$subnet.9" drive refused
 
 echo "== 2. create the admin and a registration key, as the README says"
 key=$(drive admin "$token")

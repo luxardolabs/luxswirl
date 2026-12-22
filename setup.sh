@@ -56,7 +56,7 @@ if [ "${1:-}" = agent ]; then
   [ -n "$key" ] || die "give the registration key: Settings > Registration Keys > Create Key, then ./setup.sh agent <key>"
   case "$key" in *[!A-Za-z0-9_-]*) die "that is not a registration key: it holds letters, digits, - and _ alone";; esac
   put LUXSWIRL_AUTH_KEY "$key"
-  docker compose up -d luxswirl_agent
+  docker compose up -d --no-deps luxswirl_agent
   say "" "The agent is starting. Approve it on the Agents page, then create your first check."
   exit 0
 fi
@@ -120,7 +120,7 @@ keep DATABASE__URL "postgresql+asyncpg://luxswirl:$(value POSTGRES_PASSWORD)@tim
 # A Fernet key: 32 random bytes in URL-safe base64.
 keep SECURITY__FIELD_ENCRYPTION_KEY "$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n')"
 # The names the server answers: the one people open, and the one its own agent uses.
-keep ALLOWED_HOSTS "$domain,luxswirl_server${STACK_SUFFIX:-}"
+keep ALLOWED_HOSTS "$domain,luxswirl_server"
 keep SERVER__CORS_ORIGINS "[\"$url\"]"
 keep SERVER__ENVIRONMENT production
 
@@ -206,7 +206,7 @@ say "Starting LuxSwirl $version"
 docker compose up -d --wait --wait-timeout 180 luxswirl_server
 # Made again each time: nginx reads its configuration, and the server's address, once.
 docker compose up -d --force-recreate --no-deps "$front"
-[ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d luxswirl_agent
+[ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
 
 say "" "LuxSwirl $version is running: $url"
 [ "$ssl" != ./nginx/ssl ] || say "Its certificate is self-signed, so your browser warns once. To use your own, see docs/guides/nginx-ssl.md."

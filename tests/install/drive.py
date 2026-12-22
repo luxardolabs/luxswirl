@@ -20,7 +20,9 @@ import urllib.parse
 BASE = urllib.parse.urlsplit(os.environ["BASE"])
 USER, PASSWORD = "installer", "Install-Test-9-Quiet-Harbour"
 CHECK = "The server itself"
-WAIT_SECONDS = 180
+WAIT_SECONDS = 60
+# Behind a proxy, this is the proxy: it says which client it speaks for.
+PROXY_HEADERS = {"X-Forwarded-For": "203.0.113.7"} if os.environ.get("AS_PROXY") else {}
 cookies: dict[str, str] = {}
 
 
@@ -28,7 +30,7 @@ class Local(http.client.HTTPSConnection):
     """The README's name, reached on this machine: the test has no DNS record for it."""
 
     def connect(self) -> None:
-        name, self.host = self.host, "127.0.0.1"
+        name, self.host = self.host, os.environ["CONNECT"]
         try:
             http.client.HTTPConnection.connect(self)
         finally:
@@ -43,7 +45,7 @@ class Local(http.client.HTTPSConnection):
 def call(method: str, path: str, body: str | None = None, **headers: str) -> tuple[int, str]:
     connection = Local(str(BASE.hostname), BASE.port, timeout=30)
     origin = f"https://{BASE.netloc}"
-    sent = {"Host": BASE.netloc, "Origin": origin, **headers}
+    sent = {"Host": BASE.netloc, "Origin": origin, **PROXY_HEADERS, **headers}
     if cookies:
         sent["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
     connection.request(method, path, body, sent)
@@ -147,5 +149,14 @@ def survives() -> None:
     newer_result(token, found["id"], now())
 
 
+def refused() -> None:
+    """A peer that is not the proxy gets no answer at all."""
+    try:
+        status, _ = call("GET", "/health")
+    except (http.client.HTTPException, OSError):
+        return
+    sys.exit(f"FAIL  a peer that is not the proxy was answered {status}")
+
+
 if __name__ == "__main__":
-    {"admin": admin, "check": check, "survives": survives}[sys.argv[1]](*sys.argv[2:])
+    {"admin": admin, "check": check, "survives": survives, "refused": refused}[sys.argv[1]](*sys.argv[2:])

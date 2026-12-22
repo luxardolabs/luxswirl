@@ -164,7 +164,9 @@ services:
       # be required here: compose reads the whole file to start any one service.
       # Without it the agent does not register, and says so. `./setup.sh agent <key>`.
       LUXSWIRL_AUTH_KEY: ${LUXSWIRL_AUTH_KEY:-}
-      LUXSWIRL_SERVER_URL: http://luxswirl_server${STACK_SUFFIX:-}:9000
+      # The service's name, whatever STACK_SUFFIX is: the agent takes plain HTTP to
+      # this name alone, and it answers on this stack's own network.
+      LUXSWIRL_SERVER_URL: http://luxswirl_server:9000
     restart: unless-stopped
     oom_score_adj: -500
     networks:
@@ -384,7 +386,7 @@ services:
     # (TEST_IMAGE, exported by make) fresh from on-disk source (the backend
     # Dockerfile's `test` stage: the production image plus the dev group; no
     # registry dependency).
-    image: ${TEST_IMAGE}
+    image: ${TEST_IMAGE:-}
     container_name: luxswirl_tests
     depends_on:
       timescaledb-test:
