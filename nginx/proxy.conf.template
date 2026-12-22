@@ -1,0 +1,70 @@
+# The front behind your own proxy (compose.yml, profile proxy). nginx's entrypoint fills in
+# ${PROXY_FROM}, your proxy's address on the network the two share.
+
+# The client address comes from your proxy alone. Any other container on its network could
+# otherwise choose the address the server's rate limits and audit see.
+real_ip_header X-Forwarded-For;
+set_real_ip_from ${PROXY_FROM};
+
+# `$realip_remote_addr` is the TCP peer, before the client address is restored.
+map $realip_remote_addr $from_proxy {
+    ${PROXY_FROM} 1;
+    default       0;
+}
+
+upstream luxswirl_server {
+    server luxswirl_server:9000;
+}
+
+# Public status pages (/status/{slug}) answer anyone, so each client address is limited
+# before a request reaches the server, at the server's own per-address limit.
+limit_req_zone $binary_remote_addr zone=luxswirl_status_pages:10m rate=2r/s;
+
+ssl_certificate /etc/nginx/ssl/fullchain.pem;
+ssl_certificate_key /etc/nginx/ssl/privkey.pem;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_session_cache shared:SSL:10m;
+ssl_session_timeout 10m;
+
+server {
+    listen 443 ssl default_server;
+    listen 80 default_server;
+    http2 on;
+    server_name _;
+    server_tokens off;
+
+    if ($from_proxy = 0) {
+        return 444;
+    }
+
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer-when-downgrade" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    # An artifact upload (a synthetic check's trace) is the largest body an agent sends.
+    client_max_body_size 10M;
+
+    # Your proxy serves LuxSwirl over HTTPS on 443: sign-in needs it, since the session cookie
+    # is sent over HTTPS only. The server is told so whichever port your proxy reaches here.
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Port 443;
+    proxy_connect_timeout 60s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 60s;
+
+    location /status/ {
+        limit_req zone=luxswirl_status_pages burst=20 nodelay;
+        limit_req_status 429;
+        proxy_pass http://luxswirl_server;
+    }
+
+    location / {
+        proxy_pass http://luxswirl_server;
+    }
+}

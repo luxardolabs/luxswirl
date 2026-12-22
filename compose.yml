@@ -2,19 +2,24 @@
 # The one compose file. Nothing is built here — `make build-dev` / `make release`
 # build the images outside compose; compose only runs a tag.
 #
-# Environments differ by .env.<env>, never by an overlay file:
-#   docker compose --env-file .env.prod --profile nginx up -d    # a server and its published front
+# Install or upgrade with ./setup.sh: it writes .env, which this file reads, and
+# everything after that is plain `docker compose` (README.md, "Quick start").
+#
+# Environments differ by their env file, never by an overlay file. An install has
+# one, .env. A checkout that runs several names each: .env.<env> holding ENV=<env>,
+# passed with --env-file .env.<env>.
 #   make dev-deploy        # the dev stack, on the fleet's dev host (profile dev-edge)
 #
 # Variant STACKS are profiles, not files. A service carrying `profiles:` is
 # inert for a normal `up` and starts only when its profile is named:
 #   docker compose --profile nginx up -d                  # the published front (port 9000)
+#   docker compose --profile proxy up -d                  # a front behind your own proxy (no host port)
 #   docker compose --profile dev-edge up -d               # the dev host's front (no host port)
 #   docker compose --profile test up -d timescaledb-test  # make test
 #   docker compose --profile standalone-agent up -d       # an agent-only node
 #
-# Copy .env.example to .env.<env> and fill it in — every interpolated value is
-# documented there.
+# setup.sh writes COMPOSE_PROFILES to .env, so a plain `docker compose up -d` there
+# starts the right front. Every value is documented in .env.example.
 ####
 
 name: luxswirl
@@ -65,7 +70,7 @@ services:
     environment:
       - POSTGRES_DB=luxswirl
       - POSTGRES_USER=luxswirl
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.${ENV}}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?run ./setup.sh or set POSTGRES_PASSWORD in the env file}
     # PostgreSQL uses /dev/shm for parallel query workers, large sorts, and hash
     # joins. The Docker default of 64MB is enough for trivial workloads but any
     # multi-status notification_logs scan or TimescaleDB chunk aggregation will
@@ -93,7 +98,7 @@ services:
 
   luxswirl_server:
     logging: *logging
-    image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?set TAG in .env.${ENV}}
+    image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?run ./setup.sh or set TAG in the env file}
     container_name: luxswirl_server${STACK_SUFFIX:-}
     # The image's CMD starts the server alone (`python -m app.main`, PID 1). Migrations are not
     # run here: the deploy applies them once before the server restarts on a new
@@ -108,7 +113,9 @@ services:
     # entry wins over env_file, which is how a dev LOG__LEVEL used to be
     # ignored).
     env_file:
-      - .env.${ENV:?set ENV in .env.<env> — it names the file to load}
+      # .env, or .env.<env> where the env file sets ENV=<env>. `make prod-deploy`
+      # installs the env file on the node as .env, so .env.prod leaves ENV unset.
+      - .env${ENV:+.${ENV}}
     restart: unless-stopped
     oom_score_adj: -500
     networks:
@@ -134,7 +141,7 @@ services:
 
   luxswirl_agent:
     logging: *logging
-    image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?set TAG in .env.${ENV}}
+    image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?run ./setup.sh or set TAG in the env file}
     container_name: luxswirl_agent${STACK_SUFFIX:-}
     # Keep it stable: an agent upgraded from a release that derived its
     # encryption key from the hostname opens its old files with it once, on its
@@ -153,9 +160,10 @@ services:
     # No env_file: see x-agent-environment above.
     environment:
       <<: *agent-environment
-      # Required: generate via Settings → Registration Keys in the server UI
-      # after first login, then set this value in .env.<env>.
-      LUXSWIRL_AUTH_KEY: ${LUXSWIRL_AUTH_KEY:?must be set — generate via server UI after first admin login}
+      # Made in the running server (Settings → Registration Keys), so it cannot
+      # be required here: compose reads the whole file to start any one service.
+      # Without it the agent does not register, and says so. `./setup.sh agent <key>`.
+      LUXSWIRL_AUTH_KEY: ${LUXSWIRL_AUTH_KEY:-}
       LUXSWIRL_SERVER_URL: http://luxswirl_server${STACK_SUFFIX:-}:9000
     restart: unless-stopped
     oom_score_adj: -500
@@ -167,8 +175,8 @@ services:
 
   # ── profile: nginx ───────────────────────────────────────────────────────
   # The published front: TLS on the host's port HTTP_PORT (9000), configured by
-  # nginx/conf.d/luxswirl.conf (from its .example). Start it with the stack:
-  # `docker compose --env-file .env.prod --profile nginx up -d`.
+  # nginx/conf.d/luxswirl.conf, which setup.sh makes from nginx/luxswirl.conf.example.
+  # HTTP_PORT may carry an address, to listen on it alone: 127.0.0.1:9000.
   nginx:
     profiles: ["nginx"]
     logging: *logging
@@ -178,7 +186,7 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       # Host directory holding fullchain.pem + privkey.pem for this environment.
-      - ${NGINX_SSL_DIR:?set NGINX_SSL_DIR in .env.${ENV}}:/etc/nginx/ssl:ro
+      - ${NGINX_SSL_DIR:-./nginx/ssl}:/etc/nginx/ssl:ro
     ports:
       - "${HTTP_PORT:-9000}:9000"
     networks:
@@ -186,6 +194,40 @@ services:
     depends_on:
       luxswirl_server:
         condition: service_healthy
+    restart: unless-stopped
+    oom_score_adj: -500
+
+  # ── profile: proxy ───────────────────────────────────────────────────────
+  # The front behind a proxy of your own that runs in Docker: no host port. It
+  # joins that proxy's network (PROXY_NETWORK, which exists already) at
+  # PROXY_ADDRESS, and answers there on 443 (TLS, the certificate in
+  # NGINX_SSL_DIR) and on 80. It takes a client's address from PROXY_FROM alone
+  # and refuses every other peer. `./setup.sh <domain> --proxy-network ...`.
+  nginx_proxy:
+    profiles: ["proxy"]
+    logging: *logging
+    image: nginx:1.31-alpine
+    container_name: luxswirl_nginx${STACK_SUFFIX:-}
+    environment:
+      PROXY_FROM: ${PROXY_FROM:-}
+    volumes:
+      # The image's entrypoint fills in PROXY_FROM.
+      - ./nginx/proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${NGINX_SSL_DIR:-./nginx/ssl}:/etc/nginx/ssl:ro
+    networks:
+      luxswirl-network:
+        # The name the server trusts for X-Forwarded-For (security.trusted_proxy_hosts).
+        aliases: [nginx]
+      proxy:
+        ipv4_address: ${PROXY_ADDRESS:-}
+    depends_on:
+      luxswirl_server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nginx", "-t", "-q"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
     oom_score_adj: -500
 
@@ -207,7 +249,7 @@ services:
       # mount of the file keeps the old one.
       - ./deploy:/etc/luxswirl-nginx:ro
       # Host directory holding fullchain.pem + privkey.pem for the dev name.
-      - ${NGINX_SSL_DIR:?set NGINX_SSL_DIR in .env.${ENV}}:/etc/nginx/ssl:ro
+      - ${NGINX_SSL_DIR:-./nginx/ssl}:/etc/nginx/ssl:ro
     networks:
       luxswirl-front:
         ipv4_address: ${FRONT_NGINX_ADDRESS:-}
@@ -238,7 +280,7 @@ services:
   luxswirl_agent_standalone:
     logging: *logging
     profiles: ["standalone-agent"]
-    image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?set TAG in .env.${ENV}}
+    image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?run ./setup.sh or set TAG in the env file}
     container_name: luxswirl_agent
     hostname: luxswirl_agent
     # On the host network the node's own net.ipv4.ping_group_range decides
@@ -250,7 +292,7 @@ services:
     # No env_file: see x-agent-environment above.
     environment:
       <<: *agent-environment
-      LUXSWIRL_AUTH_KEY: ${LUXSWIRL_AUTH_KEY:?must be set — generate via server UI}
+      LUXSWIRL_AUTH_KEY: ${LUXSWIRL_AUTH_KEY:-}
       # The remote server's address, from this node's .env.<env>. It cannot be
       # a required `:?` variable: compose interpolates every service in the
       # file, so a required value here would break `up` for the dev, prod and
@@ -389,6 +431,10 @@ networks:
       config:
         - subnet: ${FRONT_SUBNET:-}
           ip_range: ${FRONT_IP_RANGE:-}
+  proxy:
+    # Your own proxy's network (profile proxy alone).
+    name: ${PROXY_NETWORK:-luxswirl-proxy}
+    external: true
   dev-edge:
     # The fleet dev host's edge network (profile dev-edge alone): its edge routes
     # each dev name to a pinned address on it.

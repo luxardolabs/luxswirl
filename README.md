@@ -111,31 +111,25 @@ ______________________________________________________________________
 
 ## Quick start
 
-**Prerequisites:** Docker 20.10+ and Docker Compose 2.0+, ~2 GB RAM, ~10 GB disk.
+**You need:** Docker with Compose v2, about 2 GB of RAM and 10 GB of disk.
 
 ```bash
 git clone https://github.com/luxardolabs/luxswirl.git
 cd luxswirl
-
-# Start the database, apply the migrations once, then start the server. The
-# agent needs a registration key first, so it's started in the next step.
-docker compose up -d timescaledb
-docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
-docker compose --profile nginx up -d luxswirl_server nginx
+./setup.sh luxswirl.example.com
 ```
 
-Run the same `run … upgrade head` after every upgrade, before `up`: the server refuses to start on a database its migrations have not reached.
+Give the name you will open it at, or leave it out to try LuxSwirl on this machine alone. Setup writes `.env` with generated secrets, prepares the database, starts the server, and prints its address and a one-time setup token. Open the address (the certificate is self-signed until you [add your own](docs/guides/nginx-ssl.md), so the browser warns once), create your admin account with the token, and sign in.
 
-Open `http://localhost:9000`. There are **no default credentials** — on first launch you're redirected to **`/setup`** to create your admin account: paste the one-time setup token from the server log (`docker compose logs luxswirl_server | grep setup`), then choose a username and password. Then sign in.
-
-Next, create a registration key (**Settings → Registration Keys → Create Key**), hand it to the agent, and start it:
+Then make a registration key (**Settings → Registration Keys → Create Key**) and start the agent with it:
 
 ```bash
-echo 'LUXSWIRL_AUTH_KEY=<paste-your-key-here>' >> .env
-docker compose up -d luxswirl_agent
+./setup.sh agent <paste-your-key-here>
 ```
 
-Approve the agent on the **Agents** page, then create your first check. The full walkthrough — including creating checks, notifications, and status pages — is in the [Quickstart](docs/quickstart/quickstart.md).
+Approve the agent on the **Agents** page, and create your first check. The [Quickstart](docs/quickstart/quickstart.md) walks through all of it.
+
+To upgrade, `git pull` and run `./setup.sh` again: it backs up, migrates and restarts. `./backup.sh` makes a backup at any time. To run behind a proxy you already have, see [Reverse proxy](docs/guides/nginx-ssl.md).
 
 > Prefer to build from source instead of pulling published images? `make build` builds the backend and agent images locally.
 
