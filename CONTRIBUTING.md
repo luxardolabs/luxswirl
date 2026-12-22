@@ -2,7 +2,7 @@
 
 LuxSwirl is released as an open-source give-back. Contributions are welcome but not expected, and they aren't actively solicited. This file exists mainly so anyone who finds the tool useful can run it locally and understand how it's put together before changing it.
 
-If you do send a patch: fork, branch, open a PR. A good PR is small, focused, has a clear description of what changed and why, keeps the existing layering (below), and passes `make check`. That's it — no templates to fill out.
+If you do send a patch: fork, branch, open a PR. A good PR is small, focused, has a clear description of what changed and why, keeps the existing layering (below), and passes the [checks you can run](#checks). The maintainers run the rest on it. That's it — no templates to fill out.
 
 ______________________________________________________________________
 
@@ -103,29 +103,27 @@ cd apps/backend
 PYTHONPATH=. DATABASE__URL=postgresql+asyncpg://luxswirl:<POSTGRES_PASSWORD>@localhost:5432/luxswirl poetry run alembic upgrade head
 ```
 
-### Tests, lint, and the full check
+### Checks
 
-Everything runs in docker via the Makefile — no host tools needed.
+These need Docker and nothing else:
 
 ```bash
-make test     # backend test suite against an isolated test DB (spun up + torn down)
-make lint     # ruff check + format-check + mypy, for BOTH components
-make format   # ruff auto-fix + format (writes changes back to the tree)
-make arch     # architecture guards (grep tests + import-linter contracts)
-make check    # the full pre-commit suite: lint + types + tests
+make arch           # the layering contracts (import-linter)
+make compileall     # every file parses
+make install-test   # builds both images and installs LuxSwirl from the README, to a first check result
 ```
 
-Run one test file with `make test TEST=tests/test_checks.py`.
+The test suite (`make test`), lint, types and the secret scan are run by private images, so `make check` runs only for the maintainers. They run it on every pull request before merging.
 
 ______________________________________________________________________
 
 ## Coding Standards
 
-Linting and formatting are enforced by `make lint` / `make format` (ruff + mypy). Type hints are required; line length and quote style are whatever ruff is configured for — run `make format` and don't fight it.
+Type hints are required. The maintainers lint, format and type-check (ruff, mypy) each pull request, so don't fight line length or quote style.
 
 ### Layered architecture
 
-The backend is split into layers, and the boundaries are **enforced in CI** by import-linter contracts (`[tool.importlinter]` in `apps/backend/pyproject.toml`) and by the grep-based guards in `apps/backend/tests/test_architecture.py`. Both run under `make arch` / `make check`. There are zero exemptions — a violation fails the build.
+The backend is split into layers, and the boundaries are **enforced** by import-linter contracts (`[tool.importlinter]` in `apps/backend/pyproject.toml`), which `make arch` runs. There are zero exemptions — a violation fails the build.
 
 The layering, from outermost to innermost:
 

@@ -6,9 +6,9 @@
 # pattern as .env.<env> and the nginx confs (committed *.example templates;
 # real files git-ignored). All three guards read this one var (LUXARCH_REGISTRY).
 #
-# Contributors without registry access: `make test` and the import-linter contracts
-# inside `make arch` still run; luxarch/luxlint/luxaudit (and thus the ruff+mypy of
-# `make lint`) are simply skipped with a notice.
+# Contributors without registry access: `make arch` runs the import-linter contracts, and
+# `make install-test` installs LuxSwirl from the README with Docker alone. `make test`,
+# `make check` and the lint and secret checks need these images (CONTRIBUTING.md).
 #
 # LUXARCH_REGISTRY := your.registry.example:5000
 

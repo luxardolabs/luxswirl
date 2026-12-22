@@ -3127,16 +3127,18 @@ lint-build: ## Build BOTH lint images (ruff + mypy) from current source
 	DOCKER_BUILDKIT=1 docker build $(NO_CACHE_FLAG) -f apps/agent/Dockerfile.lint -t $(AGENT_LINT) .
 
 lint: ## luxlint: the canonical ruff set, format, tests and docs standard (mount-only)
-	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
-		echo ">> luxlint skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; exit 0; \
+	@if [ -n "$(LUXARCH_REGISTRY)" ]; then \
+		$(GUARD_RUN) $(LUXLINT_IMAGE); \
+	else \
+		echo ">> luxlint skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; \
 	fi
-	@$(GUARD_RUN) $(LUXLINT_IMAGE)
 
 format: ## THE canonical fixer — `luxlint --format` (ruff fix+format AND markdown), in place. PATH_SCOPE=<substr> to scope.
-	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
-		echo ">> format skipped: LUXARCH_REGISTRY unset (see Makefile.local.example)"; exit 0; \
+	@if [ -n "$(LUXARCH_REGISTRY)" ]; then \
+		$(GUARD_RUN) $(LUXLINT_IMAGE) --format $(if $(PATH_SCOPE),--path $(PATH_SCOPE),); \
+	else \
+		echo ">> format skipped: LUXARCH_REGISTRY unset (see Makefile.local.example)"; \
 	fi
-	@$(GUARD_RUN) $(LUXLINT_IMAGE) --format $(if $(PATH_SCOPE),--path $(PATH_SCOPE),)
 
 # The shared SSOT (apps/shared) mounted over a leg's 0-byte placeholder package app/shared,
 # so mypy and the suite resolve `app.shared.*` to the real code ($(1) = the leg's app root
@@ -3146,10 +3148,11 @@ SHARED_HOST ?= $(abspath apps/shared)
 shared_overlay = -v $(SHARED_HOST)/.:$(1)/shared:ro
 
 mypy: ## mypy for both components — `luxlint --mypy` (canonical config, fleet libraries baked, mount-only)
-	@if [ -z "$(LUXARCH_REGISTRY)" ]; then \
-		echo ">> mypy skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; exit 0; \
+	@if [ -n "$(LUXARCH_REGISTRY)" ]; then \
+		$(GUARD_RUN) -v $(SHARED_HOST)/.:/repo/apps/backend/app/shared:ro -v $(SHARED_HOST)/.:/repo/apps/agent/app/shared:ro $(LUXLINT_IMAGE) --mypy; \
+	else \
+		echo ">> mypy skipped: LUXARCH_REGISTRY unset (internal tooling — see Makefile.local.example)"; \
 	fi
-	@$(GUARD_RUN) -v $(SHARED_HOST)/.:/repo/apps/backend/app/shared:ro -v $(SHARED_HOST)/.:/repo/apps/agent/app/shared:ro $(LUXLINT_IMAGE) --mypy
 
 # luxarch:guard-version-check asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-version-check`.
 # FATAL currency check, the first step of `make check`: fails when any guard pin is behind the
