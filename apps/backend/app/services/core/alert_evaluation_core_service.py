@@ -911,6 +911,8 @@ class AlertEvaluationCoreService:
         De-duplication strategy:
         - Snoozed alert-check pair → skip
         - Hash key changed (or legacy `check_result.success` changed) → fresh send
+        - Same outage state, but the outage told of ended while the alert did not
+          cover the check → fresh send
         - Same state, no resend interval configured → skip
         - Same state, resend interval elapsed, under max_resends → resend
         """
@@ -935,6 +937,30 @@ class AlertEvaluationCoreService:
             db, alert, check_result, last_notification, view=view
         ):
             # State changed — not a resend, restart the resend counter
+            return SendDecision(send=True, is_resend=False, resend_count=0)
+
+        breach_key = AlertEvaluationCoreService._breach_key(alert)
+        if (
+            breach_key is not None
+            and last_notification.check_result_timestamp is not None
+            and AlertEvaluationCoreService._comparable_key(
+                alert, last_notification.notification_hash
+            )
+            == breach_key
+            and await CheckOutageCoreService.ended_unwatched(
+                db,
+                alert.id,
+                check,
+                check_result,
+                last_notification.created_at,
+                last_notification.check_result_timestamp,
+                threshold=(
+                    alert.trigger_config or {}
+                    if alert.trigger_type == AlertTriggerType.THRESHOLD
+                    else None
+                ),
+            )
+        ):
             return SendDecision(send=True, is_resend=False, resend_count=0)
 
         return AlertEvaluationCoreService.resend_decision(alert, last_notification)

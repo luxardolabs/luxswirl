@@ -139,7 +139,7 @@ Specific: "Customer Portal Down"  · Status Change, 1 failure  · PagerDuty, Ema
 **What a global alert covers.** Every check, those that exist when it is created or enabled and those made later, by any path. It is decided when each result is evaluated, from the check as it is then. Two things narrow it:
 
 - **Check filters** (`check_filters`, set through the [admin API](admin-api.md#alerts) or MCP; the form does not show them and keeps them on save): agents, check types, names (`*` and `?` are wildcards) and tags. A check must match every filter given, and have all the tags named. A check that gains or loses a tag comes under the alert, or leaves it, at its next result.
-- **One check switched off:** untick the alert on the check's form, when creating, cloning or editing it (the bulk URL form switches it off for every check it makes). It stays off for that check until ticked again. A snooze is per check in the same way.
+- **One check switched off:** untick the alert on the check's form, when creating, cloning or editing it (the bulk URL form switches it off for every check it makes). It stays off for that check until ticked again. A snooze is per check in the same way; a check switched off cannot be snoozed, and ticking it again starts with no snooze.
 
 The check forms show every global alert ticked unless it is switched off for the check. One with filters is ticked too, and says which: whether it applies depends on the check as it is saved. An alert created while a form was open is not switched off by saving it.
 
@@ -209,7 +209,7 @@ Every check result the server stores is evaluated against all applicable alerts:
 **Rules:**
 
 1. **Always send on a status change** (down → up or up → down).
-1. **A new outage is a change too:** once the check came back, the next outage or breach is announced, whether or not the recovery was (`notify_on_recovery` off). A recovery that is not announced is logged as **Suppressed** with *Recovered; recovery not announced*.
+1. **A new outage is a change too:** once the check came back, the next outage or breach is announced, whether or not the recovery was (`notify_on_recovery` off). A recovery that is not announced is logged as **Suppressed** with *Recovered; recovery not announced*. The same holds for an outage that ended while the alert was disabled, or switched off for the check: one that began since is announced once the alert covers the check again, while one still going on is not repeated.
 1. **For the same status:** never resend if `resend_interval_minutes` is blank; otherwise resend after the interval elapses. `max_resends` caps the resends.
 
 ```

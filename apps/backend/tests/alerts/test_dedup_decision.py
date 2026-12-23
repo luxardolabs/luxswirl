@@ -61,6 +61,7 @@ def _prior(
         sent_at=sent_at or datetime.now(UTC),
         resend_count=resend_count,
         check_result_id=check_result_id or uuid4(),
+        check_result_timestamp=None,
     )
 
 

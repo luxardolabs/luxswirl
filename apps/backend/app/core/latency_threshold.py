@@ -1,7 +1,18 @@
 """A latency threshold alert's comparison: its value, and whether a latency
 meets it."""
 
+import operator
+from collections.abc import Callable
 from typing import Any
+
+# Each comparison a threshold can name, on numbers or on a column.
+COMPARISONS: dict[str, Callable[[Any, Any], Any]] = {
+    ">": operator.gt,
+    ">=": operator.ge,
+    "<": operator.lt,
+    "<=": operator.le,
+    "==": operator.eq,
+}
 
 
 def threshold_value(config: dict[str, Any] | None) -> float | None:
@@ -25,16 +36,5 @@ def latency_breaches(latency_ms: float | None, config: dict[str, Any] | None) ->
     threshold = threshold_value(config)
     if threshold is None or latency_ms is None:
         return False
-    current = float(latency_ms)
-    operator = (config or {}).get("operator", ">")
-    if operator == ">":
-        return current > threshold
-    if operator == ">=":
-        return current >= threshold
-    if operator == "<":
-        return current < threshold
-    if operator == "<=":
-        return current <= threshold
-    if operator == "==":
-        return current == threshold
-    return False
+    compare = COMPARISONS.get((config or {}).get("operator", ">"))
+    return compare is not None and bool(compare(float(latency_ms), threshold))
