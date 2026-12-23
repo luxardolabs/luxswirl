@@ -119,10 +119,16 @@ async def test_a_pair_switched_back_on_is_not_silenced_by_an_old_snooze(
             task = asyncio.create_task(snooze())
             for _ in range(200):
                 async with worker_db() as s:
+                    # The server's sessions are every test worker's.
                     if await s.scalar(
                         select(func.count())
-                        .select_from(text("pg_locks"))
-                        .where(text("NOT granted"))
+                        .select_from(text("pg_stat_activity"))
+                        .where(
+                            text(
+                                "wait_event_type = 'Lock'"
+                                " AND datname = current_database()"
+                            )
+                        )
                     ):
                         break
                 await asyncio.sleep(0.02)

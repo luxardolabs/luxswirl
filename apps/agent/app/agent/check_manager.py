@@ -470,7 +470,8 @@ class CheckManager:
         except CheckConfigError as e:
             self.logger.warning(
                 "Check cannot be loaded: it reports a failed result",
-                extra={"check_name": check_name, "reason": str(e)},
+                extra={"check_name": check_name, "error_type": type(e).__name__},
+                exc_info=True,
             )
             return UnloadableCheck(
                 check_cfg,

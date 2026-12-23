@@ -31,6 +31,7 @@ from app.main import app
 from app.models.check_result_model import CheckResult
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.base_schema import (
+    MAX_JSON_DEPTH,
     IpAddressText,
     StorableText,
     canonical_ip,
@@ -406,6 +407,41 @@ async def test_a_result_with_unstorable_metrics_is_refused_on_its_own(
         headers={"Authorization": f"Bearer {token}"},
     )
     assert read.status_code == 200, read.text
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("depth", [MAX_JSON_DEPTH + 1, 300, 900])
+async def test_a_result_with_deeply_nested_metrics_is_refused_on_its_own(
+    client: AsyncClient, db: AsyncSession, depth: int
+) -> None:
+    agent = make_agent(approval_status="pending")
+    db.add(agent)
+    await db.flush()
+    _, key = await AgentCoreService.approve_agent(db, agent.id, actor_is_admin=True)
+    check = make_check(agent_id=agent.id)
+    db.add(check)
+    await db.flush()
+    deep = json.dumps(_result(str(check.id), {"x": "DEEP"})).replace(
+        '"DEEP"', _nested_json(depth)
+    )
+    good = json.dumps(_result(str(check.id), {"x": "ok"}))
+    report = (
+        f'{{"agent_id": "{agent.id}", "timestamp": "{utc_now().isoformat()}",'
+        f' "checks": [{deep}, {good}]}}'
+    )
+
+    resp = await client.post(
+        "/api/v1/agent/reports",
+        content=report.encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+
+    assert resp.status_code == 202, resp.text[:500]
+    assert api_body(resp)["results_failed"] == 1
+    stored = await db.scalars(
+        select(CheckResult.metrics).where(CheckResult.check_id == check.id)
+    )
+    assert [json.loads(m)["x"] for m in stored if m] == ["ok"]
 
 
 async def _admin_headers(db: AsyncSession) -> dict[str, str]:

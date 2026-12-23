@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from app.core.liveness import MAX_MISSED_INTERVALS
 from app.models.enum_model import AlertTriggerType, CheckType
+from app.schemas.base_schema import StorableText
 
 _STRICT = ConfigDict(extra="forbid", strict=True)
 
@@ -31,12 +32,12 @@ class CheckFilters(BaseModel):
     check_types: list[CheckType] | None = Field(
         None, max_length=50, description="Checks of one of these types"
     )
-    check_names: list[str] | None = Field(
+    check_names: list[StorableText] | None = Field(
         None,
         max_length=100,
         description="Checks whose name matches one of these; * and ? are wildcards",
     )
-    tags: list[str] | None = Field(
+    tags: list[StorableText] | None = Field(
         None, max_length=100, description="Checks that have all of these tags"
     )
 

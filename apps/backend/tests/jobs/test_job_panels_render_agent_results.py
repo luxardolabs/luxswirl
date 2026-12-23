@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from app.core.scan_panel import panel_result, quick_checks
+from app.core.scan_panel import build_scan_view, panel_result, quick_checks
 from app.services.core.network_discover_core_service import NetworkDiscoverCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
 from app.web.templates import templates
@@ -141,17 +141,18 @@ def _scan_html(result: dict[str, Any]) -> str:
         expected_status=200,
         verify_ssl=False,
     )
+    view = build_scan_view(enriched, set())
     return templates.env.get_template("partials/jobs/network_scan_detail.html").render(
         job=SimpleNamespace(
             result=enriched, agent_id="a", duration_seconds=1, job_type="network_scan"
         ),
         job_result=panel_result("network_scan", enriched),
-        scan_response_pct=1,
+        scan_response_pct=view["scan_response_pct"],
         scan_hosts=hosts,
         scan_new_count=1,
         scan_monitored_count=0,
-        scan_chunks_with_findings=[],
-        scan_chunks_without_findings=[],
+        scan_chunks_with_findings=view["scan_chunks_with_findings"],
+        scan_chunks_without_findings=view["scan_chunks_without_findings"],
         existing_checks=set(),
         available_check_tags=[],
         agents=[],
@@ -233,3 +234,57 @@ def test_a_scan_that_ran_out_of_time_names_the_ports_it_did_not_try() -> None:
     assert "1 host(s) have ports that were not tried" in html
     assert "4 address(es) were not asked" in html
     assert "Not tried: 22, 8000-8100" in html
+
+
+def test_an_interface_with_no_gateway_shows_a_dash() -> None:
+    other = {**DISCOVER["interfaces"][0], "ip": "10.9.9.9", "cidr": "10.9.9.0/24"}
+    html = _discover_html({**DISCOVER, "interfaces": [other]})
+
+    assert "10.9.9.9" in html
+    assert re.search(r"<td[^>]*>-</td>", html)
+
+
+def _chunk(**figures: Any) -> dict[str, Any]:
+    return {
+        "subnet": "10.0.0.0/25",
+        "duration_seconds": 2.5,
+        "hosts_scanned": 126,
+        "hosts_found": 1,
+        **figures,
+    }
+
+
+def test_a_chunked_scan_draws_each_chunk() -> None:
+    html = _scan_html(
+        {
+            **_scan_result([80], chunks=2),
+            "chunk_metrics": [_chunk(), _chunk(subnet="10.0.0.128/25", hosts_found=0)],
+        }
+    )
+
+    assert "10.0.0.0/25" in html
+    assert "10.0.0.128/25" in html
+    assert "2.50s" in html
+
+
+@pytest.mark.parametrize("bad", ["soon", None, True, ["1"], {"s": 1}])
+@pytest.mark.parametrize(
+    "figure", ["scan_duration_seconds", "hosts_scanned", "hosts_responding"]
+)
+def test_a_scan_figure_that_is_no_number_does_not_break_the_panel(
+    figure: str, bad: object
+) -> None:
+    assert "10.0.0.1" in _scan_html({**_scan_result([80]), figure: bad})
+
+
+@pytest.mark.parametrize("bad", ["soon", None, True, ["1"], {"s": 1}])
+@pytest.mark.parametrize("figure", ["duration_seconds", "hosts_scanned", "hosts_found"])
+def test_a_chunk_figure_that_is_no_number_does_not_break_the_panel(
+    figure: str, bad: object
+) -> None:
+    result = {
+        **_scan_result([80], chunks=2),
+        "chunk_metrics": [_chunk(**{figure: bad}), _chunk(subnet="10.0.0.128/25")],
+    }
+
+    assert "10.0.0.0/25" in _scan_html(result)

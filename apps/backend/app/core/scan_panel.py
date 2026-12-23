@@ -47,8 +47,19 @@ _SCAN_PANEL_KEYS = (
     "scan_duration_seconds",
     "summary",
 )
+# The figures the panel does arithmetic on or formats, of a scan and of a chunk.
+_SCAN_FIGURES = ("hosts_responding", "hosts_scanned", "scan_duration_seconds")
+_CHUNK_FIGURES = ("duration_seconds", "hosts_found", "hosts_scanned")
 # A scan's categories, of which it reports only those its ports asked about.
 _SCAN_CATEGORIES = (*PORT_CATEGORIES, OTHER)
+
+
+def _figure(value: object) -> int | float:
+    """`value` when it is a number, else 0: the agent writes the result, and a
+    figure that is text would break the whole panel."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return value
+    return 0
 
 
 def panel_result(job_type: str, result: dict[str, Any] | None) -> dict[str, Any]:
@@ -61,6 +72,7 @@ def panel_result(job_type: str, result: dict[str, Any] | None) -> dict[str, Any]
         return {
             **dict.fromkeys(_SCAN_PANEL_KEYS),
             **result,
+            **{key: _figure(result.get(key)) for key in _SCAN_FIGURES},
             "categorized_hosts": {
                 **{category: [] for category in _SCAN_CATEGORIES},
                 **categorized,
@@ -69,11 +81,11 @@ def panel_result(job_type: str, result: dict[str, Any] | None) -> dict[str, Any]
     return result
 
 
-def _pct(part: int | None, whole: int | None) -> float | None:
+def _pct(part: float, whole: float) -> float | None:
     """`part` as a percentage of `whole`, or None when there is no whole."""
     if not whole:
         return None
-    return round((part or 0) / whole * 100, 1)
+    return round(part / whole * 100, 1)
 
 
 # The button title for each category's quick-create check.
@@ -166,19 +178,17 @@ def build_scan_view(
 
     chunks = result.get("chunk_metrics") or []
     for chunk in chunks:
-        chunk["found_pct"] = _pct(chunk.get("hosts_found"), chunk.get("hosts_scanned"))
+        chunk.update({key: _figure(chunk.get(key)) for key in _CHUNK_FIGURES})
+        chunk["found_pct"] = _pct(chunk["hosts_found"], chunk["hosts_scanned"])
 
     return {
         "scan_hosts": hosts,
         "scan_new_count": len(hosts) - monitored,
         "scan_monitored_count": monitored,
         "scan_response_pct": _pct(
-            result.get("hosts_responding"), result.get("hosts_scanned")
+            _figure(result.get("hosts_responding")),
+            _figure(result.get("hosts_scanned")),
         ),
-        "scan_chunks_with_findings": [
-            c for c in chunks if (c.get("hosts_found") or 0) > 0
-        ],
-        "scan_chunks_without_findings": [
-            c for c in chunks if not (c.get("hosts_found") or 0)
-        ],
+        "scan_chunks_with_findings": [c for c in chunks if c["hosts_found"] > 0],
+        "scan_chunks_without_findings": [c for c in chunks if c["hosts_found"] <= 0],
     }
