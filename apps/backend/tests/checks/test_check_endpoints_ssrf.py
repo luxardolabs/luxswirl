@@ -160,10 +160,10 @@ async def test_a_postgres_url_cannot_hide_a_metadata_host(
     ("check_type", "fields"),
     [
         ("http", {"target": f"http://[::ffff:{METADATA_IP}]/latest/"}),
-        ("tcp", {"target": "::ffff:a9fe:a9fe"}),
+        ("tcp", {"target": "[::ffff:a9fe:a9fe]:80"}),
         ("dns", {"nameserver": f"::ffff:{METADATA_IP}"}),
-        ("tcp", {"target": "64:ff9b::a9fe:a9fe"}),
-        ("tcp", {"target": "2002:a9fe:a9fe::1"}),
+        ("tcp", {"target": "[64:ff9b::a9fe:a9fe]:80"}),
+        ("tcp", {"target": "[2002:a9fe:a9fe::1]:80"}),
     ],
     ids=["http-mapped", "tcp-mapped-hex", "dns-mapped", "tcp-nat64", "tcp-6to4"],
 )
@@ -367,7 +367,7 @@ async def test_a_change_of_type_alone_judges_the_address_it_keeps(
     db.add(agent)
     await db.flush()
     check = await CheckCoreService.create_check(
-        db, agent.id, _create("tcp").model_copy(update={"target": target})
+        db, agent.id, _create("ping").model_copy(update={"target": target})
     )
 
     with pytest.raises(CheckTargetBlockedError):

@@ -15,8 +15,8 @@ from app.shared.tcp_target import join_host_port, split_host_port, split_stored
 # after the schema has measured what was sent.
 _TARGET_MAX = 512
 
-# What no host name holds: a URL's parts, or a user before an `@`.
-_NOT_HOST = frozenset("/@?#[]")
+# Left in a host only when brackets were not around an IPv6 address.
+_BRACKETS = frozenset("[]")
 
 _PORT_ELSEWHERE: dict[str, str] = {
     CheckType.HTTP: "write the port in the target URL (https://host:8443/)",
@@ -63,7 +63,7 @@ def tcp_target(target: str, port: int | None, *, stored: bool = False) -> str:
         raise ValidationException(
             f"Invalid TCP target: {e}; {_NAME_THE_PORT}"
         ) from None
-    if not host or not _NOT_HOST.isdisjoint(host) or any(c.isspace() for c in host):
+    if not host or not _BRACKETS.isdisjoint(host) or any(c.isspace() for c in host):
         raise ValidationException(
             f"Invalid TCP target: it must be a host and a port alone; {_NAME_THE_PORT}"
         )

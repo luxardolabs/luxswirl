@@ -3,6 +3,7 @@ bulk import gives a check, a bulk failure's text, and the MCP audit row."""
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from urllib.parse import urlparse
@@ -197,7 +198,7 @@ async def test_the_web_flow_keeps_webhooks_apart(db: AsyncSession) -> None:
     agent = make_agent()
     db.add(agent)
     await db.flush()
-    urls = [f"tcp://hooks.example.com:{port}/services/T0/B0/k" for port in (1, 2)]
+    urls = [f"tcp://hooks.example.com:{port}" for port in (1, 2)]
     urls += [f"https://hooks.slack.com/services/T0/B0/k{i}" for i in range(3)]
     previews = await CheckPreviewCoreService.bulk_preview_checks(db, urls)
     names = [preview["generated_name"] for preview in previews]
@@ -215,6 +216,39 @@ async def test_the_web_flow_keeps_webhooks_apart(db: AsyncSession) -> None:
     stored = [r.display_name for r in made.results]
     assert made.succeeded == len(urls) + 1
     assert len(set(stored)) == len(stored), stored
+
+
+@pytest.mark.integration
+async def test_a_tcp_url_with_a_path_is_refused_and_its_path_told_to_nobody(
+    db: AsyncSession,
+    app_logs: list[logging.LogRecord],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A tcp check has no use for a path, and a path can be a credential: the item is
+    refused, not cut to its host and port, and neither the preview, the item's error
+    nor the log says what the path was."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    url = f"tcp://hooks.example.com:443/services/{SECRET}"
+    # Quiet by default (`LoggingSettings`); an operator can turn it up.
+    caplog.set_level(logging.DEBUG, logger="luxswirl.services.check")
+
+    (row,) = await CheckPreviewCoreService.bulk_preview_checks(db, [url])
+    made = await CheckCoreService.bulk_create_checks(
+        db, agent.id, [BulkCheckCreateRequest(url=url)]
+    )
+
+    assert row["validation_status"] == "error"
+    (refused,) = made.results
+    assert (made.succeeded, refused.check_id) == (0, None)
+    for said in (row["validation_message"], refused.error or ""):
+        assert "host and a port alone" in said
+        assert SECRET not in said
+    failed = [r for r in app_logs if r.getMessage().startswith("Failed to create")]
+    assert [vars(r)["url"] for r in failed] == ["tcp://hooks.example.com:443"]
+    assert SECRET not in repr([vars(r) for r in app_logs])
+    assert await CheckCoreService.list_checks_for_agent(db, agent.id) == []
 
 
 @pytest.mark.integration

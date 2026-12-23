@@ -141,8 +141,9 @@ def test_a_tcp_target_is_stored_as_host_and_port(
         (f"{HOST}:http", None, "from 1 to 65535"),
         ("[nope]:22", None, "IPv6 address"),
         (":22", None, "host and a port alone"),
-        ("http://h/", 80, "from 1 to 65535"),
-        ("u:s3cret@h", 80, "from 1 to 65535"),
+        ("http://h/", 80, "host and a port alone"),
+        ("u:s3cret@h", 80, "host and a port alone"),
+        ("tcp://h:80/s3cret", None, "host and a port alone"),
         ("u@h:80", None, "host and a port alone"),
         ("a" * 510, 8007, "over 512 characters"),
     ],
@@ -289,6 +290,13 @@ async def test_an_mcp_client_is_told_the_fix_and_its_port_is_kept(
             {"check_type": "tcp", "target": f"{HOST}:80"},
             f"{HOST}:80",
         ),
+        # A bare IPv6 address is that address: nothing of it is a port.
+        (
+            {"check_type": "ping", "target": "2001:db8::1:22"},
+            {"check_type": "tcp", "port": 8007},
+            "[2001:db8::1:22]:8007",
+        ),
+        ({"target": "2001:db8::a9fe"}, {"port": 8007}, "[2001:db8::a9fe]:8007"),
     ],
 )
 async def test_an_edit_stores_the_port_in_the_target(
@@ -323,6 +331,12 @@ async def test_an_edit_stores_the_port_in_the_target(
         ),
         ({"check_type": "ping", "target": HOST}, {"port": 80}, "not used by a ping"),
         ({}, {"check_type": "ping", "port": 80}, "not used by a ping"),
+        # A ping check's `h:22` never was a port the agent used.
+        (
+            {"check_type": "ping"},
+            {"check_type": "tcp", "port": 8007},
+            "send one of them",
+        ),
     ],
 )
 async def test_an_edit_that_would_lose_the_port_is_refused(

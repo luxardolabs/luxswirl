@@ -33,6 +33,7 @@ from app.core.synthetic_guard import (
     require_admin_actor,
     validate_script,
 )
+from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.models.agent_model import Agent
@@ -1369,7 +1370,7 @@ class CheckCoreService:
                 # Record failure
                 logger.warning(
                     "Failed to create check for URL",
-                    extra={"url": req.url},
+                    extra={"url": target_origin(req.url)},
                     exc_info=True,
                 )
                 results.append(

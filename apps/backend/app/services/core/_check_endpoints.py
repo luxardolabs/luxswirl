@@ -61,7 +61,9 @@ def _settle_update(check: Check, update_data: MutableMapping[str, Any]) -> None:
     target = check.target if sent is None else sent
     if port is None and target == check.target and check_type == check.check_type:
         return
-    update_data["target"] = tcp_target(target, port, stored=sent is None)
+    # Only a tcp check's own target is one the agent has been reading as a tcp one.
+    stored = sent is None and check.check_type == CheckType.TCP
+    update_data["target"] = tcp_target(target, port, stored=stored)
 
 
 def clone_endpoint(
@@ -77,7 +79,7 @@ def clone_endpoint(
     check_type = overrides.get("check_type", source.check_type)
     target = overrides.get("target", source.target)
     port = overrides.get("port")
-    if check_type == CheckType.TCP and "target" not in overrides:
+    if check_type == source.check_type == CheckType.TCP and "target" not in overrides:
         return tcp_target(target, port, stored=True), None
     if "port" not in overrides and check_type == source.check_type == CheckType.DNS:
         port = source.port
