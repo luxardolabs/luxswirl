@@ -5,6 +5,8 @@ job.params expects {
     "update_fields": {...},           # CheckUpdate fields (interval, timeout, etc.)
     "new_agent_id": "uuid" | None,    # reassign to another agent
     "alert_id": "uuid" | "__clear__" | None,
+    "add_tags": ["tag", ...],         # absent: none
+    "remove_tags": ["tag", ...],      # absent: none
 }.
 """
 
@@ -19,6 +21,7 @@ from app.background.maintenance_handlers._job_owner import (
 )
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.check_schema import CheckUpdate
+from app.services.core._check_tags import TagEdit
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.shared.logger import get_logger
@@ -51,6 +54,10 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
         update_data=update_data,
         new_agent_id=UUID(new_agent_id) if new_agent_id else None,
         actor_is_admin=await acts_as_admin(db, job),
+        tag_edit=TagEdit(
+            tuple(job.params.get("add_tags") or ()),
+            tuple(job.params.get("remove_tags") or ()),
+        ),
     )
 
     # Alerts go on the checks the modify changed: never on one it refused.

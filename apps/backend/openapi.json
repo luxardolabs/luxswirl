@@ -1074,6 +1074,23 @@
         "additionalProperties": false,
         "description": "What a bulk modify changes on every check it names: at least one field.",
         "properties": {
+          "add_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tags to add, the check's others kept; not with `tags`",
+            "title": "Add Tags"
+          },
           "agent_id": {
             "anyOf": [
               {
@@ -1123,6 +1140,23 @@
             ],
             "title": "Interval Seconds"
           },
+          "remove_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tags to take off, the check's others kept; not with `tags`",
+            "title": "Remove Tags"
+          },
           "retry_attempts": {
             "anyOf": [
               {
@@ -1135,6 +1169,23 @@
               }
             ],
             "title": "Retry Attempts"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace every tag with these",
+            "title": "Tags"
           },
           "timeout_seconds": {
             "anyOf": [
@@ -2165,6 +2216,23 @@
         "description": "A change to a check: only the fields sent, none of them cleared if required.",
         "example": {},
         "properties": {
+          "add_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tags to add, the check's others kept; not with `tags`",
+            "title": "Add Tags"
+          },
           "agent_selector": {
             "anyOf": [
               {
@@ -2377,6 +2445,23 @@
                 "type": "null"
               }
             ]
+          },
+          "remove_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tags to take off, the check's others kept; not with `tags`",
+            "title": "Remove Tags"
           },
           "resend_notification_after": {
             "anyOf": [
@@ -5596,6 +5681,28 @@
         "title": "CheckArtifactType",
         "type": "string"
       },
+      "CheckCounts": {
+        "description": "How many checks match a filter, and the tags they carry, most used first.",
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagCount"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "tags"
+        ],
+        "title": "CheckCounts",
+        "type": "object"
+      },
       "CheckErrorType": {
         "description": "The broad category of a failed check result, the six values every release\ntakes: the agent sends each `CheckFailureKind`'s category beside it.",
         "enum": [
@@ -6891,6 +6998,18 @@
           "data"
         ],
         "title": "DataResponse[CheckArtifactResponse]",
+        "type": "object"
+      },
+      "DataResponse_CheckCounts_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CheckCounts"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[CheckCounts]",
         "type": "object"
       },
       "DataResponse_CheckExportDocument_": {
@@ -9098,6 +9217,25 @@
           "has_next"
         ],
         "title": "StatusPagePage",
+        "type": "object"
+      },
+      "TagCount": {
+        "description": "A tag, and how many checks carry it.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "count"
+        ],
+        "title": "TagCount",
         "type": "object"
       },
       "UserPage": {
@@ -12137,6 +12275,169 @@
           }
         },
         "summary": "Admin Bulk Modify Checks",
+        "tags": [
+          "Admin API: Checks"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/count": {
+      "get": {
+        "description": "How many checks the list's filters match, and how many of those carry each\ntag, most used first.",
+        "operationId": "admin_count_checks_api_v1_admin_checks_count_get",
+        "parameters": [
+          {
+            "description": "Filter by agent id",
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by agent id",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "description": "Filter by check type",
+            "in": "query",
+            "name": "check_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CheckType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by check type",
+              "title": "Check Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "enabled_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Enabled Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Filter by tag",
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by tag",
+              "title": "Tag"
+            }
+          },
+          {
+            "description": "Search text",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Search text",
+              "title": "Search"
+            }
+          },
+          {
+            "description": "Filter by health (up/down/unknown)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CheckHealthStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by health (up/down/unknown)",
+              "title": "Status"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CheckCounts_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Count Checks",
         "tags": [
           "Admin API: Checks"
         ]

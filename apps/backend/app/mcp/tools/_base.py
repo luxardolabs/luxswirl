@@ -114,6 +114,45 @@ def _inlined(node: Any, defs: dict[str, Any]) -> Any:
     return whole
 
 
+def fields_property(schema: type[BaseModel]) -> dict[str, Any]:
+    """The `fields` argument of a tool that returns `schema` objects: which of their
+    fields to return. Read it with `fields_arg` and answer with `selected_response`."""
+    return {
+        "fields": {
+            "type": "array",
+            "items": {"type": "string", "enum": list(schema.model_fields)},
+            "description": (
+                "Return only these fields of each object, and its id. All of them "
+                "when absent, which is long: name the ones you will read."
+            ),
+        }
+    }
+
+
+def fields_arg(
+    arguments: dict[str, Any], schema: type[BaseModel]
+) -> frozenset[str] | None:
+    """The fields of `schema` the caller asked for, `id` always with them, or None for
+    all; one `schema` does not have is refused, naming those it does."""
+    value = arguments.get("fields")
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(isinstance(f, str) for f in value):
+        raise MCPValidationError("fields must be a list of field names")
+    unknown = sorted(set(value) - set(schema.model_fields))
+    if unknown:
+        raise MCPValidationError(
+            f"Unknown fields: {', '.join(unknown)}. "
+            f"Must be among: {', '.join(schema.model_fields)}"
+        )
+    return frozenset({"id", *value})
+
+
+def without(arguments: dict[str, Any], *names: str) -> dict[str, Any]:
+    """`arguments` without the tool's own, leaving its route's body."""
+    return {key: value for key, value in arguments.items() if key not in names}
+
+
 # On every tool that removes something, ends access or replaces a secret: an MCP client
 # asks its person before it calls one. It is a hint to the client, never the gate, which
 # is the registry's.

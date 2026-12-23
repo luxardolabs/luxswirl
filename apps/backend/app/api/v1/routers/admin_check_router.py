@@ -4,8 +4,8 @@ Admin API check router - checks, addressed by their own id.
 Reads take any API token; writes take an editor's or an admin's. A synthetic
 check is an admin's alone, which the core service enforces.
 
-The bulk routes are declared before the `/{check_id}/...` ones, which would
-otherwise take `bulk` as a check id.
+The count and the bulk routes are declared before the `/{check_id}/...` ones, which would
+otherwise take `count` or `bulk` as a check id.
 """
 
 from typing import Annotated
@@ -34,6 +34,7 @@ from app.schemas.admin_check_schema import (
     AdminCheckDependents,
     AdminCheckUpdate,
     BulkCheckResult,
+    CheckCounts,
     CheckPage,
     DependentsChange,
 )
@@ -77,6 +78,39 @@ async def admin_list_checks(
             principal.user.role,
             page=page,
             per_page=per_page,
+            agent_id=agent_id,
+            check_type=check_type,
+            enabled_only=enabled_only,
+            tag=tag,
+            search=search,
+            status=status,
+        )
+    )
+
+
+@router.get(
+    "/count",
+    response_model=DataResponse[CheckCounts],
+    name="api.admin.checks.count",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_count_checks(
+    request: Request,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    agent_id: AgentIdFilter = None,
+    check_type: CheckTypeFilter = None,
+    enabled_only: bool = False,
+    tag: TagFilter = None,
+    search: SearchFilter = None,
+    status: HealthStatusFilter = None,
+) -> DataResponse[CheckCounts]:
+    """How many checks the list's filters match, and how many of those carry each
+    tag, most used first."""
+    return DataResponse(
+        data=await AdminCheckCoreService.count_checks(
+            db,
+            principal.user.role,
             agent_id=agent_id,
             check_type=check_type,
             enabled_only=enabled_only,

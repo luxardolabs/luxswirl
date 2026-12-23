@@ -683,6 +683,48 @@ class CheckCRUD:
         ], total
 
     @staticmethod
+    async def count_with_tags(
+        db: AsyncSession,
+        *,
+        agent_id: UUID | None = None,
+        check_type: str | None = None,
+        enabled_only: bool = False,
+        tag: str | None = None,
+        search: str | None = None,
+        search_full_target: bool = False,
+        status: CheckHealthStatus | None = None,
+    ) -> tuple[int, list[tuple[str, int]]]:
+        """How many checks `list_page_with_health` would list in all, and how many
+        of them carry each tag, most used first."""
+        clauses = await CheckCRUD._list_filters(
+            db,
+            agent_id=agent_id,
+            check_type=check_type,
+            enabled_only=enabled_only,
+            tag=tag,
+            search=search,
+            search_full_target=search_full_target,
+        )
+        matching = select(Check.id, Check.tags).where(*clauses)
+        if status is not None:
+            current = current_result()
+            matching = matching.outerjoin(current, true()).where(
+                health_condition(current, status)
+            )
+        found = matching.cte("found")
+        total = (await db.execute(select(func.count()).select_from(found))).scalar_one()
+        carried = select(found.c.id, func.unnest(found.c.tags).label("tag")).subquery(
+            "carried"
+        )
+        count = func.count(carried.c.id.distinct())
+        tags = await db.execute(
+            select(carried.c.tag, count)
+            .group_by(carried.c.tag)
+            .order_by(count.desc(), carried.c.tag)
+        )
+        return total, [(name, number) for name, number in tags.all()]
+
+    @staticmethod
     async def _list_filters(
         db: AsyncSession,
         *,

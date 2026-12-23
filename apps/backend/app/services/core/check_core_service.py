@@ -63,6 +63,7 @@ from app.services.core._check_series_names import (
     require_own_series_for_move,
     require_own_series_for_update,
 )
+from app.services.core._check_tags import NO_TAG_EDIT, TagEdit
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_dependency_core_service import (
@@ -605,9 +606,10 @@ class CheckCoreService:
         skip_config_update: bool = False,
         guarded: bool = True,
         agent_id: UUID | None = None,
+        tag_edit: TagEdit = NO_TAG_EDIT,
     ) -> Check:
-        """Update a check. `skip_config_update` leaves the agent's
-        checks_updated_at to the caller (`mark_checks_changed`); `guarded=False`
+        """Update a check. `tag_edit` applies to its tags as its held row has
+        them. `skip_config_update` leaves the agent's checks_updated_at to the caller (`mark_checks_changed`); `guarded=False`
         leaves the synthetic guard to a caller that judged the check on its
         row, locked, or holds the guard already (bulk modify, an import).
         `agent_id` (with `guarded=False`) is the agent whose guard or names the
@@ -681,6 +683,8 @@ class CheckCoreService:
                 db, update_data["depends_on_check_id"], own_check_id=check.id
             )
 
+        if tag_edit:
+            update_data["tags"] = tag_edit.after(check)
         # The check type after this update, which decides which config fields apply.
         check_type = update_data.get("check_type", check.check_type)
 
@@ -1118,6 +1122,7 @@ class CheckCoreService:
         new_agent_id: UUID | None = None,
         *,
         actor_is_admin: bool,
+        tag_edit: TagEdit = NO_TAG_EDIT,
     ) -> dict[str, Any]:
         """
         Bulk modify multiple checks.
@@ -1126,7 +1131,8 @@ class CheckCoreService:
             db: Database session
             check_ids: List of check UUIDs to modify
             update_data: CheckUpdate with fields to modify
-            new_agent_name: Optional new agent name (will update agent_id to preserve historical data)
+            new_agent_id: Optional agent to move them to (the check keeps its id and history)
+            tag_edit: Tags each check gains and loses, its others kept
 
         Returns:
             Dict with success/failure counts
@@ -1235,9 +1241,11 @@ class CheckCoreService:
                     )
                     await require_own_series_for_move(db, check, new_agent.id)
                     old_agent = check.agent
+                    tags = tag_edit.after(check) if tag_edit else check.tags
                     # Each check is written in its own savepoint, so a name the
                     # target took meanwhile refuses this check alone.
                     async with CheckCRUD.savepoint(db):
+                        check.tags = tags
                         CheckCoreService._move_check_to_agent(
                             check, new_agent, update_data
                         )
@@ -1256,6 +1264,7 @@ class CheckCoreService:
                             actor_is_admin=actor_is_admin,
                             guarded=False,
                             skip_config_update=True,
+                            tag_edit=tag_edit,
                         )
                     affected_agents.add(check.agent)
 
@@ -1272,30 +1281,15 @@ class CheckCoreService:
                 failure_count += 1
 
         # Update checks_updated_at for all affected agents to trigger config reload
-        if affected_agents:
-            for agent in affected_agents:
-                agent.checks_updated_at = utc_now()
-                attributes.flag_modified(agent, "checks_updated_at")
-            logger.info(
-                "Bulk modify complete",
-                extra={
-                    "success_count": success_count,
-                    "failure_count": failure_count,
-                    "affected_agent_count": len(affected_agents),
-                },
-            )
-        else:
-            logger.info(
-                "Bulk modify complete",
-                extra={"success_count": success_count, "failure_count": failure_count},
-            )
-
-        return {
-            "success_count": success_count,
-            "failure_count": failure_count,
-            "errors": errors,
-            "changed_ids": changed,
-        }
+        for agent in affected_agents:
+            agent.checks_updated_at = utc_now()
+            attributes.flag_modified(agent, "checks_updated_at")
+        counts = {"success_count": success_count, "failure_count": failure_count}
+        logger.info(
+            "Bulk modify complete",
+            extra={**counts, "affected_agent_count": len(affected_agents)},
+        )
+        return {**counts, "errors": errors, "changed_ids": changed}
 
     @staticmethod
     def _move_check_to_agent(
@@ -1308,19 +1302,18 @@ class CheckCoreService:
         """
         check.agent_id = new_agent.id
 
-        # Also apply any other updates from update_data
-        if update_data.interval_seconds is not None:
-            check.interval_seconds = update_data.interval_seconds
-        if update_data.timeout_seconds is not None:
-            check.timeout_seconds = update_data.timeout_seconds
-        if update_data.retry_attempts is not None:
-            check.retry_attempts = update_data.retry_attempts
-        if update_data.enabled is not None:
-            check.enabled = update_data.enabled
-        if update_data.tags is not None:
-            check.tags = update_data.tags
-        if update_data.description is not None:
-            check.description = update_data.description
+        # The other fields a bulk modify changes; one left out, or null, is kept.
+        for field in (
+            "interval_seconds",
+            "timeout_seconds",
+            "retry_attempts",
+            "enabled",
+            "tags",
+            "description",
+        ):
+            value = getattr(update_data, field)
+            if value is not None:
+                setattr(check, field, value)
 
     @staticmethod
     async def bulk_create_checks(

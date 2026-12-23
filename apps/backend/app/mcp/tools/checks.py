@@ -1,4 +1,4 @@
-"""Check tools: list, read, results, history and summary; create, edit, clone, enable, disable.
+"""Check tools: list, count, read, results, history and summary; create, edit, clone, enable, disable.
 
 Each wraps the call the matching /api/v1/admin/checks route makes, with the caller's
 role, so a viewer reads every credential masked and a synthetic check stays an
@@ -11,15 +11,18 @@ from typing import Any
 from mcp.types import TextContent, Tool
 
 from app.mcp.context import get_db
-from app.mcp.formatting import json_response
+from app.mcp.formatting import json_response, selected_response
 from app.mcp.tools._base import (
     PAGE_PROPERTIES,
     body_schema,
     bool_arg,
     choice,
+    fields_arg,
+    fields_property,
     page_args,
     principal,
     text_arg,
+    without,
 )
 from app.mcp.validators import (
     MCPValidationError,
@@ -34,6 +37,7 @@ from app.schemas.admin_check_schema import (
     AdminCheckCreate,
     AdminCheckUpdate,
 )
+from app.schemas.check_schema import CheckResponse
 from app.services.core.admin_check_core_service import AdminCheckCoreService
 from app.services.core.admin_check_result_core_service import (
     AdminCheckResultCoreService,
@@ -64,6 +68,39 @@ def _when(value: Any, field_name: str) -> datetime | None:
         ) from None
 
 
+_FIELDS = fields_property(CheckResponse)
+_CREATE_BODY = body_schema(AdminCheckCreate)
+_FILTERS: dict[str, Any] = {
+    "agent_id": {
+        "type": "string",
+        "description": "Only this agent's checks",
+    },
+    "check_type": {
+        "type": "string",
+        "enum": [t.value for t in CheckType],
+        "description": "Only checks of this type",
+    },
+    "enabled_only": {
+        "type": "boolean",
+        "description": "Only enabled checks",
+    },
+    "tag": {
+        "type": "string",
+        "maxLength": 100,
+        "description": "Only checks with this tag",
+    },
+    "search": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Match the check's name or target",
+    },
+    "status": {
+        "type": "string",
+        "enum": [s.value for s in CheckHealthStatus],
+        "description": "Only checks of this health",
+    },
+}
+
 TOOLS: list[Tool] = [
     Tool(
         name="list_checks",
@@ -71,49 +108,32 @@ TOOLS: list[Tool] = [
             "One page of monitoring checks, filtered by agent, type, tag, enabled, "
             "health or a name/target search. Returns each check's id, type, target, "
             "settings and health: latest_status (up, down, or unknown when it has no "
-            "current result), latest_latency_ms and success_rate_24h."
+            "current result), latest_latency_ms and success_rate_24h. A whole check is "
+            "long: pass `fields`. To count checks, use count_checks."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 **PAGE_PROPERTIES,
-                "agent_id": {
-                    "type": "string",
-                    "description": "Only this agent's checks",
-                },
-                "check_type": {
-                    "type": "string",
-                    "enum": [t.value for t in CheckType],
-                    "description": "Only checks of this type",
-                },
-                "enabled_only": {
-                    "type": "boolean",
-                    "description": "Only enabled checks",
-                },
-                "tag": {
-                    "type": "string",
-                    "maxLength": 100,
-                    "description": "Only checks with this tag",
-                },
-                "search": {
-                    "type": "string",
-                    "maxLength": 255,
-                    "description": "Match the check's name or target",
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [s.value for s in CheckHealthStatus],
-                    "description": "Only checks of this health",
-                },
+                **_FILTERS,
+                **_FIELDS,
             },
         },
+    ),
+    Tool(
+        name="count_checks",
+        description=(
+            "How many checks match list_checks' filters (all of them with none), and "
+            "the tags those checks carry with how many carry each, most used first."
+        ),
+        inputSchema={"type": "object", "properties": _FILTERS},
     ),
     Tool(
         name="get_check",
         description="One check: its type, target, schedule, alerts and settings.",
         inputSchema={
             "type": "object",
-            "properties": _CHECK_ID,
+            "properties": {**_CHECK_ID, **_FIELDS},
             "required": ["check_id"],
         },
     ),
@@ -165,19 +185,30 @@ TOOLS: list[Tool] = [
         name="create_check",
         description=(
             "Create a check on an agent: the same body as POST /api/v1/admin/checks. "
-            "A synthetic check is an admin's."
+            "A synthetic check is an admin's. Returns the check; pass `fields` for a "
+            "short reply. For many checks, use bulk_create_checks or import_checks."
         ),
-        inputSchema=body_schema(AdminCheckCreate),
+        inputSchema={
+            **_CREATE_BODY,
+            "properties": {**_CREATE_BODY["properties"], **_FIELDS},
+        },
     ),
     Tool(
         name="update_check",
         description=(
             "Change a check: `changes` is the same body as PATCH "
-            "/api/v1/admin/checks/{id}, and a field left out is unchanged."
+            "/api/v1/admin/checks/{id}, and a field left out is unchanged. `tags` "
+            "replaces every tag; add_tags and remove_tags change only those named. "
+            "Returns the check; pass `fields` for a short reply. For the same change "
+            "to many checks, use bulk_update_checks."
         ),
         inputSchema={
             "type": "object",
-            "properties": {**_CHECK_ID, "changes": body_schema(AdminCheckUpdate)},
+            "properties": {
+                **_CHECK_ID,
+                "changes": body_schema(AdminCheckUpdate),
+                **_FIELDS,
+            },
             "required": ["check_id", "changes"],
         },
     ),
@@ -189,7 +220,11 @@ TOOLS: list[Tool] = [
         ),
         inputSchema={
             "type": "object",
-            "properties": {**_CHECK_ID, "changes": body_schema(AdminCheckClone)},
+            "properties": {
+                **_CHECK_ID,
+                "changes": body_schema(AdminCheckClone),
+                **_FIELDS,
+            },
             "required": ["check_id"],
         },
     ),
@@ -198,7 +233,7 @@ TOOLS: list[Tool] = [
         description="Turn a check on: its agent runs it from its next config fetch.",
         inputSchema={
             "type": "object",
-            "properties": _CHECK_ID,
+            "properties": {**_CHECK_ID, **_FIELDS},
             "required": ["check_id"],
         },
     ),
@@ -207,41 +242,60 @@ TOOLS: list[Tool] = [
         description="Turn a check off: its agent stops running it.",
         inputSchema={
             "type": "object",
-            "properties": _CHECK_ID,
+            "properties": {**_CHECK_ID, **_FIELDS},
             "required": ["check_id"],
         },
     ),
 ]
 
 
+def _filters(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The filters list_checks and count_checks take, as their core calls name them."""
+    check_type = choice(arguments.get("check_type"), CheckType, "check_type")
+    return {
+        "agent_id": validate_optional_uuid(arguments.get("agent_id"), "agent_id"),
+        "check_type": check_type.value if check_type else None,
+        "enabled_only": bool_arg(
+            arguments.get("enabled_only"), "enabled_only", default=False
+        ),
+        "tag": text_arg(arguments.get("tag"), "tag", max_length=100),
+        "search": text_arg(arguments.get("search"), "search", max_length=255),
+        "status": choice(arguments.get("status"), CheckHealthStatus, "status"),
+    }
+
+
 async def handle_list_checks(arguments: dict[str, Any]) -> list[TextContent]:
     page, per_page = page_args(arguments)
-    check_type = choice(arguments.get("check_type"), CheckType, "check_type")
-    return json_response(
+    fields = fields_arg(arguments, CheckResponse)
+    return selected_response(
         await AdminCheckCoreService.list_checks(
             get_db(),
             principal().user.role,
             page=page,
             per_page=per_page,
-            agent_id=validate_optional_uuid(arguments.get("agent_id"), "agent_id"),
-            check_type=check_type.value if check_type else None,
-            enabled_only=bool_arg(
-                arguments.get("enabled_only"), "enabled_only", default=False
-            ),
-            tag=text_arg(arguments.get("tag"), "tag", max_length=100),
-            search=text_arg(arguments.get("search"), "search", max_length=255),
-            status=choice(arguments.get("status"), CheckHealthStatus, "status"),
+            **_filters(arguments),
+        ),
+        fields,
+    )
+
+
+async def handle_count_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await AdminCheckCoreService.count_checks(
+            get_db(), principal().user.role, **_filters(arguments)
         )
     )
 
 
 async def handle_get_check(arguments: dict[str, Any]) -> list[TextContent]:
-    return json_response(
+    fields = fields_arg(arguments, CheckResponse)
+    return selected_response(
         await AdminCheckCoreService.get_check(
             get_db(),
             principal().user.role,
             validate_uuid(arguments.get("check_id"), "check_id"),
-        )
+        ),
+        fields,
     )
 
 
@@ -289,56 +343,64 @@ async def handle_get_check_summary(arguments: dict[str, Any]) -> list[TextConten
 
 
 async def handle_create_check(arguments: dict[str, Any]) -> list[TextContent]:
-    data = parse_body(AdminCheckCreate, arguments)
-    return json_response(
+    fields = fields_arg(arguments, CheckResponse)
+    data = parse_body(AdminCheckCreate, without(arguments, "fields"))
+    return selected_response(
         await AdminCheckCoreService.create_check(
             get_db(),
             principal().user.role,
             data,
             actor_is_admin=principal().actor_is_admin,
-        )
+        ),
+        fields,
     )
 
 
 async def handle_update_check(arguments: dict[str, Any]) -> list[TextContent]:
+    fields = fields_arg(arguments, CheckResponse)
     check_id = validate_uuid(arguments.get("check_id"), "check_id")
     data = parse_body(AdminCheckUpdate, arguments.get("changes") or {})
-    return json_response(
+    return selected_response(
         await AdminCheckCoreService.update_check(
             get_db(),
             principal().user.role,
             check_id,
             data,
             actor_is_admin=principal().actor_is_admin,
-        )
+        ),
+        fields,
     )
 
 
 async def handle_clone_check(arguments: dict[str, Any]) -> list[TextContent]:
+    fields = fields_arg(arguments, CheckResponse)
     check_id = validate_uuid(arguments.get("check_id"), "check_id")
     data = parse_body(AdminCheckClone, arguments.get("changes") or {})
-    return json_response(
+    return selected_response(
         await AdminCheckCoreService.clone_check(
             get_db(),
             principal().user.role,
             check_id,
             data,
             actor_is_admin=principal().actor_is_admin,
-        )
+        ),
+        fields,
     )
 
 
 async def _set_enabled(
     arguments: dict[str, Any], *, enabled: bool
 ) -> list[TextContent]:
-    return json_response(
+    fields = fields_arg(arguments, CheckResponse)
+    return selected_response(
         await AdminCheckCoreService.set_enabled(
             get_db(),
             principal().user.role,
             validate_uuid(arguments.get("check_id"), "check_id"),
             enabled=enabled,
             actor_is_admin=principal().actor_is_admin,
-        )
+        ),
+        fields,
     )
 
 
@@ -352,6 +414,7 @@ async def handle_disable_check(arguments: dict[str, Any]) -> list[TextContent]:
 
 HANDLERS = {
     "list_checks": handle_list_checks,
+    "count_checks": handle_count_checks,
     "get_check": handle_get_check,
     "get_check_results": handle_get_check_results,
     "get_check_history": handle_get_check_history,

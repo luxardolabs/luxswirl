@@ -41,7 +41,25 @@ def text_response(text: str) -> list[TextContent]:
 
 
 def json_response(payload: Any) -> list[TextContent]:
-    """Wrap a structured payload as pretty-printed JSON."""
-    return [
-        TextContent(type="text", text=json.dumps(payload, indent=2, default=_fallback))
-    ]
+    """Wrap a structured payload as JSON, without the whitespace a person would want:
+    the reader is a model, and indentation is about a quarter of a long result."""
+    text = json.dumps(payload, separators=(",", ":"), default=_fallback)
+    return [TextContent(type="text", text=text)]
+
+
+def selected_response(payload: Any, fields: frozenset[str] | None) -> list[TextContent]:
+    """`payload`, one object, a list of them or a page (its `items`), each object cut
+    to `fields`; whole when that is None (`fields_arg` in tools/_base.py)."""
+    if fields is None:
+        return json_response(payload)
+    document = json.loads(json.dumps(payload, default=_fallback))
+    if isinstance(document, list):
+        return json_response([_cut_to(item, fields) for item in document])
+    if isinstance(document.get("items"), list):
+        items = [_cut_to(item, fields) for item in document["items"]]
+        return json_response({**document, "items": items})
+    return json_response(_cut_to(document, fields))
+
+
+def _cut_to(item: dict[str, Any], fields: frozenset[str]) -> dict[str, Any]:
+    return {name: value for name, value in item.items() if name in fields}

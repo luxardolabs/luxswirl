@@ -28,6 +28,8 @@ from app.models.check_model import Check
 from app.models.enum_model import UserRole
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.mcp_tool_call_model import MCPToolCall
+from app.schemas.check_schema import CheckResponse
+from app.schemas.import_export_schema import CheckExport
 from app.services.core.mcp_audit_core_service import masked_arguments
 from fixtures.factories import make_agent, make_alert, make_check
 from mcp_server.test_mcp_wire import (
@@ -135,6 +137,7 @@ async def _audited(db: AsyncSession, tool: str) -> MCPToolCall:
 
 
 GATES = {
+    "count_checks": (("checks:read",), UserRole.VIEWER),
     "delete_check": (("checks:write",), UserRole.EDITOR),
     "list_check_dependents": (("checks:read",), UserRole.VIEWER),
     "set_check_dependents": (("checks:write",), UserRole.EDITOR),
@@ -546,7 +549,7 @@ async def test_a_bad_entry_is_named_and_queues_nothing(db: AsyncSession) -> None
 
 
 async def test_the_sizes_the_descriptions_give_are_true(db: AsyncSession) -> None:
-    """1,500 checks as exported, and 10,000 URLs or ids, fit in one body."""
+    """2,500 checks as exported, and 10,000 URLs or ids, fit in one body."""
     token = await _token(db, "admin", ["*"])
     agent_id = (await _agent(db)).id
     await _checks(
@@ -561,14 +564,14 @@ async def test_the_sizes_the_descriptions_give_are_true(db: AsyncSession) -> Non
     response = await _post(token, "export_checks", {"agent_id": str(agent_id)})
     (entry,) = _payload(response)["checks"]
     shown = len(_result(response)["content"][0]["text"])
-    assert 700 < shown < 1100
+    assert 300 < shown < 600
 
     item = {
         "url": "https://web-server-01.example.test/health",
         "display_name": "web-server-01 api",
     }
     for tool, arguments in (
-        ("import_checks", {"agent_id": str(agent_id), "checks": [entry] * 1500}),
+        ("import_checks", {"agent_id": str(agent_id), "checks": [entry] * 2500}),
         ("bulk_create_checks", {"agent_id": str(agent_id), "items": [item] * 10_000}),
         ("bulk_delete_checks", {"check_ids": [str(uuid4())] * 10_000}),
     ):
@@ -658,3 +661,148 @@ async def test_an_import_s_and_a_bulk_create_s_secrets_stay_out_of_the_audit(
         assert row.success is True
         assert "db-main" in kept
         assert SECRET not in kept
+
+
+# ── Less to read ────────────────────────────────────────────────────────────
+
+
+async def test_fields_cut_a_check_wherever_one_is_returned(db: AsyncSession) -> None:
+    token = await _token(db, "editor", ["*"])
+    agent_id = (await _agent(db)).id
+    first, second = await _checks(db, agent_id, 2, tags=["a"])
+    wanted = {"fields": ["tags"]}
+    one = {"check_id": str(first), **wanted}
+
+    page = _payload(await _post(token, "list_checks", wanted))
+    assert page["total"] == 2
+    assert sorted(page["items"], key=lambda c: c["id"]) == sorted(
+        ({"id": str(i), "tags": ["a"]} for i in (first, second)), key=lambda c: c["id"]
+    )
+
+    for tool, arguments in (
+        ("get_check", one),
+        ("enable_check", one),
+        ("disable_check", one),
+        ("update_check", {**one, "changes": {"interval_seconds": 90}}),
+    ):
+        assert _payload(await _post(token, tool, arguments)) == {
+            "id": str(first),
+            "tags": ["a"],
+        }, tool
+    made = {
+        "agent_id": str(agent_id),
+        "display_name": "made",
+        "check_type": "ping",
+        "target": "h",
+        **wanted,
+    }
+    assert set(_payload(await _post(token, "create_check", made))) == {"id", "tags"}
+    cloned = {
+        "check_id": str(first),
+        "changes": {"display_name": "clone"},
+        **wanted,
+    }
+    assert set(_payload(await _post(token, "clone_check", cloned))) == {"id", "tags"}
+
+    await _post(
+        token,
+        "set_check_dependents",
+        {"check_id": str(first), "dependent_ids": [str(second)]},
+    )
+    assert _payload(await _post(token, "list_check_dependents", one)) == [
+        {"id": str(second), "tags": ["a"]}
+    ]
+
+
+async def test_a_check_is_whole_unless_fields_are_named(db: AsyncSession) -> None:
+    token = await _token(db, "editor", ["*"])
+    (check_id,) = await _checks(db, (await _agent(db)).id, 1)
+    one = {"check_id": str(check_id)}
+
+    for tool in ("get_check", "enable_check"):
+        assert set(_payload(await _post(token, tool, one))) == set(
+            CheckResponse.model_fields
+        )
+
+    refused = await _refusal(token, "disable_check", {**one, "fields": ["nmae"]})
+    assert "Unknown fields: nmae" in refused and "display_name" in refused
+    # Refused before anything is changed.
+    assert _payload(await _post(token, "get_check", one))["enabled"] is True
+
+
+async def test_an_export_without_nulls_imports_as_the_whole_one(
+    db: AsyncSession,
+) -> None:
+    """Over a check that has a parent: a null `depends_on` unlinks it, so it stays."""
+    token = await _token(db, "admin", ["*"])
+    source = (await _agent(db)).id
+    await _checks(db, source, 1, display_name="web", target="new.test")
+    exports = {
+        nulls: _payload(
+            await _post(
+                token,
+                "export_checks",
+                {"agent_id": str(source), "include_nulls": nulls},
+            )
+        )["checks"]
+        for nulls in (False, True)
+    }
+    assert set(exports[True][0]) == set(CheckExport.model_fields)
+    assert None not in {v for k, v in exports[False][0].items() if k != "depends_on"}
+    assert len(json.dumps(exports[False])) < len(json.dumps(exports[True])) * 0.6
+
+    results = []
+    for checks in exports.values():
+        target = (await _agent(db)).id
+        (parent,) = await _checks(db, target, 1, display_name="parent")
+        await _checks(
+            db, target, 1, display_name="web", depends_on_check_id=parent, tags=["x"]
+        )
+        job = _payload(
+            await _post(
+                token,
+                "import_checks",
+                {"agent_id": str(target), "mode": "replace", "checks": checks},
+            )
+        )
+        await _run(db, bulk_check_import, job)
+        (web,) = [c for c in await _on(db, target) if c.display_name == "web"]
+        results.append((web.target, web.depends_on_check_id, web.tags))
+    assert results[0] == results[1] == ("new.test", None, None)
+
+
+# ── Tags and counts ─────────────────────────────────────────────────────────
+
+
+async def test_one_call_tags_many_checks_and_one_counts_them(db: AsyncSession) -> None:
+    token = await _token(db, "editor", ["*"])
+    agent_id = (await _agent(db)).id
+    ids = await _checks(db, agent_id, 110, tags=["prod", "old"])
+    await _checks(db, agent_id, 1)
+
+    job = _payload(
+        await _post(
+            token,
+            "bulk_update_checks",
+            {
+                "check_ids": [str(i) for i in ids],
+                "add_tags": ["fn-network"],
+                "remove_tags": ["old"],
+            },
+        )
+    )
+    await _run(db, bulk_check_modify, job)
+
+    assert _payload(await _post(token, "count_checks", {})) == {
+        "total": 111,
+        "tags": [{"tag": "fn-network", "count": 110}, {"tag": "prod", "count": 110}],
+    }
+    assert _payload(await _post(token, "count_checks", {"tag": "none"}))["total"] == 0
+
+    changes = {"add_tags": ["edge"], "remove_tags": ["prod"]}
+    updated = await _post(
+        token,
+        "update_check",
+        {"check_id": str(ids[0]), "changes": changes, "fields": ["tags"]},
+    )
+    assert _payload(updated)["tags"] == ["fn-network", "edge"]

@@ -96,16 +96,17 @@ A missing, unknown, revoked or expired token gets `401` with `WWW-Authenticate: 
 
 A check is addressed by its own id. Reads take any token; writes take an editor's or an admin's. Any write to a synthetic check (create, change, clone, enable, disable, delete) is an admin's alone, with a token that grants `checks:admin` ([Scopes](#scopes)), and only a synthetic check keeps a `script_code`.
 
-| Method   | Path                                | Role   | Does                                                                               |
-| -------- | ----------------------------------- | ------ | ---------------------------------------------------------------------------------- |
-| `GET`    | `/api/v1/admin/checks`              | any    | One page of checks (see below)                                                     |
-| `GET`    | `/api/v1/admin/checks/{id}`         | any    | One check                                                                          |
-| `POST`   | `/api/v1/admin/checks`              | editor | Create a check: the check's fields plus `agent_id`; `201`                          |
-| `PATCH`  | `/api/v1/admin/checks/{id}`         | editor | Change the fields sent                                                             |
-| `DELETE` | `/api/v1/admin/checks/{id}`         | editor | Delete it; `204`                                                                   |
-| `POST`   | `/api/v1/admin/checks/{id}/clone`   | editor | Copy it; the body (optional) holds fields to change and a target `agent_id`; `201` |
-| `POST`   | `/api/v1/admin/checks/{id}/enable`  | editor | Enable it                                                                          |
-| `POST`   | `/api/v1/admin/checks/{id}/disable` | editor | Disable it                                                                         |
+| Method   | Path                                | Role   | Does                                                                                                          |
+| -------- | ----------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/checks`              | any    | One page of checks (see below)                                                                                |
+| `GET`    | `/api/v1/admin/checks/count`        | any    | How many checks the list's filters match, and the tags those carry with a count each                          |
+| `GET`    | `/api/v1/admin/checks/{id}`         | any    | One check                                                                                                     |
+| `POST`   | `/api/v1/admin/checks`              | editor | Create a check: the check's fields plus `agent_id`; `201`                                                     |
+| `PATCH`  | `/api/v1/admin/checks/{id}`         | editor | Change the fields sent; `add_tags` and `remove_tags` change only the tags they name, `tags` replaces them all |
+| `DELETE` | `/api/v1/admin/checks/{id}`         | editor | Delete it; `204`                                                                                              |
+| `POST`   | `/api/v1/admin/checks/{id}/clone`   | editor | Copy it; the body (optional) holds fields to change and a target `agent_id`; `201`                            |
+| `POST`   | `/api/v1/admin/checks/{id}/enable`  | editor | Enable it                                                                                                     |
+| `POST`   | `/api/v1/admin/checks/{id}/disable` | editor | Disable it                                                                                                    |
 
 The list takes `page` (from 1) and `per_page` (1-200, default 50), and filters `agent_id`, `check_type`, `tag`, `search` (name, or the target as the token is shown it: an editor's with its credentials masked, a viewer's by its scheme, host and port), `enabled_only` and `status` (`up`, `down` or `unknown`). A `tag` or `search` holding a control character (a NUL, an escape, a line break, a bidi override) is a `422` here and on every admin list's `search`; a zero-width joiner, a ZWNJ or a soft hyphen, which a stored name can hold, is searched for as written. An empty `tag` or `search` is no filter, as a form's blank field means.
 
@@ -133,12 +134,12 @@ A viewer's token reads `target`, `connection_string` and a DNS check's `nameserv
 
 Each takes `{"check_ids": [...]}`, 1 to 10,000 ids; a modify adds the fields to change.
 
-| Method | Path                                | Role   | Does                                                                                                                      |
-| ------ | ----------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/api/v1/admin/checks/bulk/enable`  | editor | Enable them now; returns `{"success_count", "failure_count", "errors"}`                                                   |
-| `POST` | `/api/v1/admin/checks/bulk/disable` | editor | Disable them now; same answer                                                                                             |
-| `POST` | `/api/v1/admin/checks/bulk/delete`  | editor | Delete them and their results in the background; `202` with the job                                                       |
-| `POST` | `/api/v1/admin/checks/bulk/modify`  | editor | Set `interval_seconds`, `timeout_seconds`, `retry_attempts`, move to `agent_id`, or assign `alert_id`; `202` with the job |
+| Method | Path                                | Role   | Does                                                                                                                                                                                              |
+| ------ | ----------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/v1/admin/checks/bulk/enable`  | editor | Enable them now; returns `{"success_count", "failure_count", "errors"}`                                                                                                                           |
+| `POST` | `/api/v1/admin/checks/bulk/disable` | editor | Disable them now; same answer                                                                                                                                                                     |
+| `POST` | `/api/v1/admin/checks/bulk/delete`  | editor | Delete them and their results in the background; `202` with the job                                                                                                                               |
+| `POST` | `/api/v1/admin/checks/bulk/modify`  | editor | Set `interval_seconds`, `timeout_seconds`, `retry_attempts`, change tags (`add_tags`, `remove_tags`, or `tags` to replace them all), move to `agent_id`, or assign `alert_id`; `202` with the job |
 
 The whole selection is judged before anything runs: an id no check has refuses it (`422`), and so does a synthetic check in the selection of anyone but an admin whose token grants `checks:admin` (`403`). Nothing is changed or queued. A modify must set at least one field, and none to `null`. An unknown `agent_id` or `alert_id` is a `404`, and moving checks to an agent awaiting approval, rejected or archived is a `422`.
 

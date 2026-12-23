@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import ImportMode
+from app.schemas.base_schema import TagList
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckCreate,
@@ -37,8 +38,33 @@ class AdminCheckCreate(CheckCreate):
         return CheckCreate(**self.model_dump(exclude={"agent_id"}, exclude_unset=True))
 
 
-class AdminCheckUpdate(CheckUpdate):
-    """A change to a check: only the fields sent, none of them cleared if required."""
+class TagChange(BaseModel):
+    """What a change does to a check's tags: `tags` replaces them all, `add_tags` and
+    `remove_tags` change only the ones they name."""
+
+    # Stripped as CheckUpdate strips, so a tag is added and removed as it is stored.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    tags: TagList | None = Field(None, description="Replace every tag with these")
+    add_tags: TagList | None = Field(
+        None, description="Tags to add, the check's others kept; not with `tags`"
+    )
+    remove_tags: TagList | None = Field(
+        None, description="Tags to take off, the check's others kept; not with `tags`"
+    )
+
+    @model_validator(mode="after")
+    def _tags_one_way(self) -> Self:
+        if "tags" in self.model_fields_set and (self.add_tags or self.remove_tags):
+            raise ValueError("Send tags, or add_tags and remove_tags, not both")
+        both = set(self.add_tags or ()) & set(self.remove_tags or ())
+        if both:
+            raise ValueError("The same tag is in add_tags and in remove_tags")
+        return self
+
+
+class _AdminCheckChange(CheckUpdate):
+    """Settings of a check to change: only those sent, none cleared if required."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -54,7 +80,17 @@ class AdminCheckUpdate(CheckUpdate):
         return self
 
 
-class AdminCheckClone(AdminCheckUpdate):
+class AdminCheckUpdate(_AdminCheckChange, TagChange):
+    """A change to a check: only the fields sent, none of them cleared if required."""
+
+    def settings(self) -> CheckUpdate:
+        """The change without `add_tags` and `remove_tags`, which are not settings."""
+        return CheckUpdate(
+            **self.model_dump(exclude={"add_tags", "remove_tags"}, exclude_unset=True)
+        )
+
+
+class AdminCheckClone(_AdminCheckChange):
     """What a clone changes from its source, and the agent it goes to."""
 
     agent_id: UUID | None = Field(
@@ -86,7 +122,7 @@ class AdminBulkChecks(BaseModel):
         return list(dict.fromkeys(self.check_ids))
 
 
-class AdminBulkModify(AdminBulkChecks):
+class AdminBulkModify(AdminBulkChecks, TagChange):
     """What a bulk modify changes on every check it names: at least one field."""
 
     interval_seconds: int | None = Field(None, gt=0, le=86400)
@@ -110,10 +146,29 @@ class AdminBulkModify(AdminBulkChecks):
         """The per-check field changes, as the bulk modify job applies them."""
         return CheckUpdate(
             **self.model_dump(
-                include={"interval_seconds", "timeout_seconds", "retry_attempts"},
+                include={
+                    "interval_seconds",
+                    "timeout_seconds",
+                    "retry_attempts",
+                    "tags",
+                },
                 exclude_unset=True,
             )
         )
+
+
+class TagCount(BaseModel):
+    """A tag, and how many checks carry it."""
+
+    tag: str
+    count: int
+
+
+class CheckCounts(BaseModel):
+    """How many checks match a filter, and the tags they carry, most used first."""
+
+    total: int
+    tags: list[TagCount]
 
 
 class BulkCheckResult(BaseModel):

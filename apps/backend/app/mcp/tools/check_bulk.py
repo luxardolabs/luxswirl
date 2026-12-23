@@ -11,8 +11,16 @@ from mcp.types import TextContent, Tool
 
 from app.mcp.authorization import require_tool_scope
 from app.mcp.context import get_db
-from app.mcp.formatting import json_response, text_response
-from app.mcp.tools._base import DESTRUCTIVE, body_schema, principal
+from app.mcp.formatting import json_response, selected_response, text_response
+from app.mcp.tools._base import (
+    DESTRUCTIVE,
+    body_schema,
+    bool_arg,
+    fields_arg,
+    fields_property,
+    principal,
+    without,
+)
 from app.mcp.validators import MCPValidationError, parse_body, validate_uuid
 from app.schemas.admin_check_schema import (
     AdminBulkChecks,
@@ -21,6 +29,8 @@ from app.schemas.admin_check_schema import (
     AdminCheckDependents,
     AdminCheckImport,
 )
+from app.schemas.check_schema import CheckResponse
+from app.schemas.import_export_schema import CheckExportDocument
 from app.services.core.admin_check_core_service import AdminCheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 
@@ -48,11 +58,6 @@ def _with_id(id_property: dict[str, Any], body: dict[str, Any]) -> dict[str, Any
     }
 
 
-def _body(arguments: dict[str, Any], id_name: str) -> dict[str, Any]:
-    """`arguments` without the id its route takes in the path."""
-    return {key: value for key, value in arguments.items() if key != id_name}
-
-
 _DEPENDENTS = body_schema(AdminCheckDependents)
 
 TOOLS: list[Tool] = [
@@ -77,7 +82,7 @@ TOOLS: list[Tool] = [
         ),
         inputSchema={
             "type": "object",
-            "properties": _CHECK_ID,
+            "properties": {**_CHECK_ID, **fields_property(CheckResponse)},
             "required": ["check_id"],
         },
     ),
@@ -122,8 +127,9 @@ TOOLS: list[Tool] = [
         name="bulk_update_checks",
         description=(
             "Make the same change to many checks: interval_seconds, timeout_seconds, "
-            "retry_attempts, agent_id (moves them to that agent) or alert_id (assigns "
-            f"that alert to them). {_WHOLE_SELECTION} {_READ_THE_JOB}"
+            "retry_attempts, agent_id (moves them to that agent), alert_id (assigns "
+            "that alert to them), add_tags and remove_tags (each check keeps its other "
+            f"tags) or tags (replaces every tag). {_WHOLE_SELECTION} {_READ_THE_JOB}"
         ),
         inputSchema=body_schema(AdminBulkModify),
     ),
@@ -143,12 +149,19 @@ TOOLS: list[Tool] = [
             "takes: pass its `checks` list on, to copy an agent's checks to another "
             "agent or another LuxSwirl server. It carries the checks' credentials "
             "(connection strings, URLs with passwords), so it is an admin's. The "
-            "result is whole, not paged, and about 900 bytes a check: about 100 KB for "
-            "110 checks."
+            "result is whole, not paged, and about 400 bytes a check: about 40 KB for "
+            "110 checks. A setting a check does not have is left out, which imports as "
+            "null does; include_nulls returns them too, as the admin API does."
         ),
         inputSchema={
             "type": "object",
-            "properties": _AGENT_ID,
+            "properties": {
+                **_AGENT_ID,
+                "include_nulls": {
+                    "type": "boolean",
+                    "description": "Return null settings too. Defaults to false.",
+                },
+            },
             "required": ["agent_id"],
         },
     ),
@@ -160,8 +173,8 @@ TOOLS: list[Tool] = [
             "target are required). mode `merge` skips a check whose name the agent "
             "has; `replace` overwrites it. depends_on names another check of the same "
             "agent or list. One bad entry refuses the call and names it. Takes up to "
-            "10,000 checks in at most 1 MiB: about 1,500 as exported, more without "
-            f"the null fields. {_BODY_LIMIT} {_READ_THE_JOB}"
+            "10,000 checks in at most 1 MiB: about 2,500 as exported. "
+            f"{_BODY_LIMIT} {_READ_THE_JOB}"
         ),
         inputSchema=_with_id(_AGENT_ID, body_schema(AdminCheckImport)),
         annotations=DESTRUCTIVE,
@@ -179,12 +192,14 @@ async def handle_delete_check(arguments: dict[str, Any]) -> list[TextContent]:
 
 
 async def handle_list_check_dependents(arguments: dict[str, Any]) -> list[TextContent]:
-    return json_response(
+    fields = fields_arg(arguments, CheckResponse)
+    return selected_response(
         await AdminCheckCoreService.list_dependents(
             get_db(),
             principal().user.role,
             validate_uuid(arguments.get("check_id"), "check_id"),
-        )
+        ),
+        fields,
     )
 
 
@@ -194,7 +209,7 @@ async def handle_set_check_dependents(arguments: dict[str, Any]) -> list[TextCon
     # call that forgot the list is told so instead.
     if "dependent_ids" not in arguments:
         raise MCPValidationError("dependent_ids is required ([] detaches them all)")
-    data = parse_body(AdminCheckDependents, _body(arguments, "check_id"))
+    data = parse_body(AdminCheckDependents, without(arguments, "check_id"))
     return json_response(
         await AdminCheckCoreService.set_dependents(
             get_db(), check_id, data, actor_is_admin=principal().actor_is_admin
@@ -257,17 +272,30 @@ async def handle_bulk_delete_checks(arguments: dict[str, Any]) -> list[TextConte
     )
 
 
+def _without_nulls(document: CheckExportDocument) -> dict[str, Any]:
+    """`document` without its checks' null settings, which an import reads as it reads
+    their absence. `depends_on` stays: an import that replaces a check leaves its parent
+    alone when the entry says nothing, and unlinks it on a null."""
+    whole = document.model_dump(mode="json", exclude={"checks"})
+    checks = []
+    for check in document.checks:
+        entry = check.model_dump(mode="json", exclude_none=True)
+        if "depends_on_check_id" not in entry:
+            entry["depends_on"] = check.depends_on
+        checks.append(entry)
+    return {**whole, "checks": checks}
+
+
 async def handle_export_checks(arguments: dict[str, Any]) -> list[TextContent]:
-    return json_response(
-        await CheckTransferCoreService.export_document(
-            get_db(), validate_uuid(arguments.get("agent_id"), "agent_id")
-        )
-    )
+    agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
+    whole = bool_arg(arguments.get("include_nulls"), "include_nulls", default=False)
+    document = await CheckTransferCoreService.export_document(get_db(), agent_id)
+    return json_response(document if whole else _without_nulls(document))
 
 
 async def handle_import_checks(arguments: dict[str, Any]) -> list[TextContent]:
     agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
-    data = parse_body(AdminCheckImport, _body(arguments, "agent_id"))
+    data = parse_body(AdminCheckImport, without(arguments, "agent_id"))
     return json_response(
         await CheckTransferCoreService.enqueue_import_checks(
             get_db(), principal().user.id, agent_id, data.mode, data.checks

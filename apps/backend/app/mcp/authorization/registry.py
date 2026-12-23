@@ -79,6 +79,7 @@ REGISTRY: dict[str, ToolGate] = {
     "bulk_enable_checks": ToolGate(("checks:write",), _EDITOR),
     "bulk_update_checks": ToolGate(("checks:write",), _EDITOR),
     "clone_check": ToolGate(("checks:write",), _EDITOR),
+    "count_checks": ToolGate(("checks:read",)),
     "create_check": ToolGate(("checks:write",), _EDITOR),
     "delete_check": ToolGate(("checks:write",), _EDITOR),
     "disable_check": ToolGate(("checks:write",), _EDITOR),

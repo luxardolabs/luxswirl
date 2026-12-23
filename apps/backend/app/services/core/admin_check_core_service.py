@@ -26,6 +26,7 @@ from app.core.credential_mask import mask_credentials
 from app.core.exceptions import ValidationException
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
 from app.core.target_origin import target_origin
+from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import CheckHealthStatus, MaintenanceJobKind, UserRole
 from app.schemas.admin_check_schema import (
@@ -36,12 +37,15 @@ from app.schemas.admin_check_schema import (
     AdminCheckDependents,
     AdminCheckUpdate,
     BulkCheckResult,
+    CheckCounts,
     CheckPage,
     DependentsChange,
+    TagCount,
 )
 from app.schemas.check_schema import CheckResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
+from app.services.core._check_tags import TagEdit
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -187,6 +191,35 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    async def count_checks(
+        db: AsyncSession,
+        role: UserRole,
+        *,
+        agent_id: UUID | None = None,
+        check_type: str | None = None,
+        enabled_only: bool = False,
+        tag: str | None = None,
+        search: str | None = None,
+        status: CheckHealthStatus | None = None,
+    ) -> CheckCounts:
+        """How many checks `list_checks` finds with these filters, and their tags.
+        A viewer's search matches only what a viewer is shown, as there."""
+        total, tags = await CheckCRUD.count_with_tags(
+            db,
+            agent_id=agent_id,
+            check_type=check_type,
+            enabled_only=enabled_only,
+            tag=tag,
+            search=search,
+            search_full_target=role != UserRole.VIEWER,
+            status=status,
+        )
+        return CheckCounts(
+            total=total,
+            tags=[TagCount(tag=name, count=count) for name, count in tags],
+        )
+
+    @staticmethod
     async def get_check(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> CheckResponse:
@@ -218,7 +251,11 @@ class AdminCheckCoreService:
         actor_is_admin: bool,
     ) -> CheckResponse:
         await CheckCoreService.update_check(
-            db, check_id, data, actor_is_admin=actor_is_admin
+            db,
+            check_id,
+            data.settings(),
+            actor_is_admin=actor_is_admin,
+            tag_edit=TagEdit(tuple(data.add_tags or ()), tuple(data.remove_tags or ())),
         )
         return await AdminCheckCoreService._reloaded(db, check_id, role)
 
@@ -350,6 +387,8 @@ class AdminCheckCoreService:
                 "update_fields": data.update_fields().model_dump(exclude_unset=True),
                 "new_agent_id": str(data.agent_id) if data.agent_id else None,
                 "alert_id": str(data.alert_id) if data.alert_id else None,
+                "add_tags": data.add_tags or [],
+                "remove_tags": data.remove_tags or [],
             },
             owner_id=owner_id,
             actor_is_admin=actor_is_admin,
