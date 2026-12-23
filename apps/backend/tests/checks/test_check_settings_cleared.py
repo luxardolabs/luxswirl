@@ -121,7 +121,7 @@ async def test_a_clone_with_null_leaves_the_setting_out(
     assert clone.check_config == _left(check_type, field)
 
 
-async def test_a_clone_with_null_leaves_a_column_empty_and_keeps_what_it_must_hold(
+async def test_a_clone_with_null_leaves_a_column_empty_and_refuses_one_it_must_hold(
     db: AsyncSession, api: AsyncClient, agent_id: UUID
 ) -> None:
     source = await _check(db, agent_id, "http")
@@ -134,13 +134,18 @@ async def test_a_clone_with_null_leaves_a_column_empty_and_keeps_what_it_must_ho
             "display_name": "clone",
             "tags": None,
             "resend_notification_after": None,
-            "retry_interval_seconds": None,
         },
     )
     assert made.status_code == 201, made.text
     body = api_body(made)
     assert (body["tags"], body["resend_notification_after"]) == (None, None)
     assert body["retry_interval_seconds"] == source.retry_interval_seconds
+
+    refused = await api.post(
+        f"{CHECKS}/{source.id}/clone",
+        json={"display_name": "second", "retry_interval_seconds": None},
+    )
+    assert refused.status_code == 422, refused.text
 
 
 async def test_a_patch_that_leaves_settings_out_keeps_them(
