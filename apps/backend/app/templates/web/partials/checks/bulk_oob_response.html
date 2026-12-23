@@ -3,7 +3,7 @@
    Renders both #status-summary and #check-rows out-of-band so the page
    refreshes after a bulk operation. #}
 {% from "macros/status.html" import status_row_compressed %}
-<div id="status-summary" hx-swap-oob="true">
+<div id="status-summary" hx-swap-oob="innerHTML">
     {% include "partials/status_summary.html" %}
 </div>
 <div id="check-rows" hx-swap-oob="true">

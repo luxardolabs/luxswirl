@@ -247,7 +247,8 @@ class PostgreSQLCheck(BaseCheck):
                         # leak worth seeing in the log.
                         logger.warning(
                             "Failed to close PostgreSQL connection after check",
-                            extra={"error": close_error},
+                            exc_info=True,
+                            extra={"error_type": type(close_error).__name__},
                         )
 
         # Create the result with PostgreSQL data in metrics

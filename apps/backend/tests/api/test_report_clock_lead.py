@@ -1082,7 +1082,8 @@ async def _hammer(
 ) -> dict[str, int]:
     """Four heartbeat-like writers take the agent row FOR NO KEY UPDATE,
     update it and commit, in a loop, beside two writers running `write` under
-    a 1 ms lock_timeout: any wait on the row lock in `write` fails. A
+    a 20 ms lock_timeout, less than half of how long the row is held: a wait
+    for it in `write` fails, and a busy machine's own delay does not. A
     heartbeat's own failure (a database-level deadlock or serialization
     failure between the load's transactions) is counted, never raised: the
     load only has to keep the row busy."""
@@ -1106,7 +1107,7 @@ async def _hammer(
                         .values(last_seen=utc_now())
                         .execution_options(synchronize_session=False)
                     )
-                    await asyncio.sleep(0.002)
+                    await asyncio.sleep(0.05)
                     await s.commit()
                 except DBAPIError:
                     await s.rollback()
@@ -1115,7 +1116,7 @@ async def _hammer(
     async def writer() -> None:
         while time.monotonic() < stop:
             async with worker_db() as s:
-                await s.execute(text("SET LOCAL lock_timeout = '1ms'"))
+                await s.execute(text("SET LOCAL lock_timeout = '20ms'"))
                 try:
                     ok = await write(s)
                     await s.commit()
@@ -1149,7 +1150,7 @@ async def test_a_plain_update_waits_under_the_same_load(
     worker_db: async_sessionmaker[AsyncSession],
 ) -> None:
     """Control: the same load makes an ordinary UPDATE of the row wait (its
-    1 ms lock_timeout fires), so the test above measures something."""
+    20 ms lock_timeout fires), so the test above measures something."""
     aid, _, _ = await seed_agent_with_checks(worker_db)
 
     async def plain(s: AsyncSession) -> bool:

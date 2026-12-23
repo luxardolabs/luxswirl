@@ -123,6 +123,9 @@ EXPECT_5XX: frozenset[str] = frozenset(
         # Readiness answers 503 while the database does not answer: the container
         # healthcheck's signal. tests/api/test_api_smoke.py drives it there on purpose.
         "/health/ready",
+        # A job's status poll while the database times out: the polling element must stay.
+        # tests/test_database_error_keeps_a_poll.py drives it there on purpose.
+        "/maintenance/{job_id}/status",
     }
 )
 

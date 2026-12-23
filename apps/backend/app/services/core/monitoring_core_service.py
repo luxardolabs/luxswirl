@@ -77,7 +77,11 @@ async def collect_database_metrics() -> dict[str, Any]:
                 for row in chunk_rows
             ]
         except Exception as e:
-            logger.warning("Failed to read hypertable chunk stats", extra={"error": e})
+            logger.warning(
+                "Failed to read hypertable chunk stats",
+                exc_info=True,
+                extra={"error_type": type(e).__name__},
+            )
             metrics["hypertable_chunks_error"] = str(e)
 
         # Check results count — TimescaleDB hypertable, must use approximate_row_count()
@@ -88,7 +92,9 @@ async def collect_database_metrics() -> dict[str, Any]:
             metrics["check_results_approx_rows"] = approx or 0
         except Exception as e:
             logger.warning(
-                "Failed to get check_results approximate count", extra={"error": e}
+                "Failed to get check_results approximate count",
+                exc_info=True,
+                extra={"error_type": type(e).__name__},
             )
             metrics["check_results_approx_rows"] = 0
 
@@ -153,7 +159,11 @@ async def collect_operational_metrics() -> dict[str, Any]:
                 s.value: int(job_summary.get(s.value, 0)) for s in JobStatus
             }
         except Exception as e:
-            logger.warning("Failed to collect job status counts", extra={"error": e})
+            logger.warning(
+                "Failed to collect job status counts",
+                exc_info=True,
+                extra={"error_type": type(e).__name__},
+            )
             operational["job_status_counts"] = {}
 
         # Notification log status counts
@@ -165,7 +175,9 @@ async def collect_operational_metrics() -> dict[str, Any]:
             }
         except Exception as e:
             logger.warning(
-                "Failed to collect notification status counts", extra={"error": e}
+                "Failed to collect notification status counts",
+                exc_info=True,
+                extra={"error_type": type(e).__name__},
             )
             operational["notification_status_counts"] = {}
 

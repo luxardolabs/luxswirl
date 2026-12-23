@@ -77,11 +77,7 @@ from app.services.core.scheduler_core_service import scheduler_service
 from app.services.core.schema_revision_core_service import SchemaRevisionCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
-from app.web.exception_handlers import (
-    general_exception_handler,
-    http_exception_handler,
-    install_error_handlers,
-)
+from app.web.exception_handlers import http_exception_handler, install_error_handlers
 from app.web.render import render_error_response, render_web_error
 from app.web.routers.admin_bootstrap_router import router as admin_bootstrap_router
 from app.web.routers.agents_router import router as agents_router
@@ -363,9 +359,16 @@ async def value_error_handler(request: Request, exc: ValueError) -> Response:
 async def database_exception_handler(
     request: Request, exc: SQLAlchemyError
 ) -> Response:
-    """A database error is an unexpected one: logged once, and answered with a 500 that
-    says nothing of it."""
-    return await general_exception_handler(request, exc)
+    """A database error is logged once and answered with a 500 that says nothing of it,
+    as any HTTPException is: an HTMX request's target stays as it was, so an element
+    that polls goes on polling."""
+    get_logger("luxswirl.server").error("Database error", exc_info=True)
+    return await http_exception_handler(
+        request,
+        HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, detail="A database error occurred"
+        ),
+    )
 
 
 # Mount static files (package-relative so it resolves regardless of CWD).
