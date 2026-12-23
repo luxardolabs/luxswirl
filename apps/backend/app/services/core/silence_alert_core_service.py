@@ -278,7 +278,9 @@ class SilenceAlertCoreService:
             # agent's once it can know: it learns at its next heartbeat after
             # the move, so it gets a full threshold from then.
             expected_from = last_result or check.created_at
-            moved_at = AgentAssignmentCoreService.handed_over_at(check, pool, now)
+            moved_at = AgentAssignmentCoreService.handed_over_at(
+                check, AgentAssignmentCoreService.runners(check, pool), now
+            )
             if moved_at is not None:
                 learned_by = moved_at + timedelta(seconds=heartbeat_interval(agents[0]))
                 expected_from = max(expected_from, learned_by)

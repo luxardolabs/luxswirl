@@ -8,6 +8,7 @@ after it is saved (a move, a tag, an older version put back).
 """
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -28,42 +29,57 @@ logger = get_logger("luxswirl.services.agent_features")
 _NAMED = 5
 
 
-def judged_where(check: Check, changes: Mapping[str, Any] | None = None) -> object:
-    """What decides who must judge a check and by what: its type, its statuses, and
-    where it runs, as `changes` leave them. A change that leaves it equal asks no
-    agent anything."""
+@dataclass(frozen=True)
+class Judging:
+    """What a check is judged by, and what decides the agents that judge it."""
+
+    statuses: frozenset[str]
+    agent: Agent
+    mode: str | None
+    selector: dict[str, Any] | None
+
+
+def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
+    """How a stored check is judged, once `changes` place it."""
     changes = changes or {}
-    return (
-        check.accepted_statuses,
-        *(
-            changes.get(field, getattr(check, field))
-            for field in ("check_type", "assignment_mode", "agent_selector")
-        ),
+    return Judging(
+        statuses=frozenset(check.accepted_statuses or ()),
+        agent=check.agent,
+        mode=changes.get("assignment_mode", check.assignment_mode),
+        selector=changes.get("agent_selector", check.agent_selector),
     )
 
 
-async def require_statuses_judged(
-    db: AsyncSession,
-    accepted_statuses: Sequence[str] | None,
-    *,
-    agent: Agent,
-    mode: str | None,
-    selector: dict[str, Any] | None,
+async def _judges(db: AsyncSession, judged: Judging) -> Sequence[Agent]:
+    """The agents that would run the check: its own for a manual one, each active
+    agent its selector matches for another."""
+    if judged.mode in (None, AssignmentMode.MANUAL):
+        return [judged.agent]
+    return AgentAssignmentCoreService.filter_agents_by_selector(
+        await AgentCRUD.list_active_unloaded(db), judged.selector
+    )
+
+
+async def require_judged(
+    db: AsyncSession, after: Judging, before: Judging | None = None
 ) -> None:
-    """Refuse `accepted_statuses` on a check that an agent too old for it would run:
-    `agent` for a manual check, each active agent its selector matches for another.
+    """Refuse several statuses on a check that an agent too old for them would run.
+
+    A change is judged by what it adds: one that leaves the statuses as they are
+    (in any order) asks only the agents it brings to the check, so one that brings
+    none (a selector spelled another way, a placed check's new owner, another field)
+    is never refused.
 
     Raises:
         ValidationException: One would. It names the agents to update.
     """
-    if not accepted_statuses:
+    if not after.statuses or after == before:
         return
-    runners: Sequence[Agent] = [agent]
-    if mode not in (None, AssignmentMode.MANUAL):
-        runners = AgentAssignmentCoreService.filter_agents_by_selector(
-            await AgentCRUD.list_active_unloaded(db), selector
-        )
-    old = [a for a in runners if not can_judge(a.features, accepted_statuses)]
+    judges = await _judges(db, after)
+    if before is not None and before.statuses == after.statuses:
+        known = {agent.id for agent in await _judges(db, before)}
+        judges = [agent for agent in judges if agent.id not in known]
+    old = [a for a in judges if not can_judge(a.features, list(after.statuses))]
     if not old:
         return
     names = ", ".join(a.agent_name or a.hostname or str(a.id) for a in old[:_NAMED])

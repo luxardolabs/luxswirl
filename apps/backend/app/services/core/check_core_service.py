@@ -5,6 +5,7 @@ Check service - business logic for check operations.
 # file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names) — 1590
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 from urllib.parse import ParseResult, urlparse
 from uuid import UUID
@@ -57,7 +58,7 @@ from app.schemas.check_schema import (
     CheckView,
 )
 from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
-from app.services.core._agent_features import judged_where, require_statuses_judged
+from app.services.core._agent_features import Judging, judging, require_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
@@ -334,12 +335,14 @@ class CheckCoreService:
         )
 
         check_config = pack_config(data, data.check_type)
-        await require_statuses_judged(
+        await require_judged(
             db,
-            check_config.get("accepted_statuses"),
-            agent=agent,
-            mode=data.assignment_mode,
-            selector=data.agent_selector,
+            Judging(
+                statuses=frozenset(check_config.get("accepted_statuses") or ()),
+                agent=agent,
+                mode=data.assignment_mode,
+                selector=data.agent_selector,
+            ),
         )
 
         if data.check_type == SYNTHETIC:
@@ -717,7 +720,7 @@ class CheckCoreService:
         )
 
         type_changes = check_type != check.check_type
-        judged_before = judged_where(check)
+        judged_before = judging(check)
         if config_updates or type_changes:
             # Merge into existing check_config; a new type drops the old one's fields.
             check.check_config = merged_config(
@@ -734,14 +737,7 @@ class CheckCoreService:
                 },
             )
 
-        if judged_where(check, update_data) != judged_before:
-            await require_statuses_judged(
-                db,
-                check.accepted_statuses,
-                agent=check.agent,
-                mode=update_data.get("assignment_mode", check.assignment_mode),
-                selector=update_data.get("agent_selector", check.agent_selector),
-            )
+        await require_judged(db, judging(check, update_data), judged_before)
 
         # A script is validated when it is set, and when a check becomes synthetic
         # with the script it already holds. A change that leaves a synthetic
@@ -1257,13 +1253,8 @@ class CheckCoreService:
                         db, new_agent.id, check.display_name, except_id=check.id
                     )
                     await require_own_series_for_move(db, check, new_agent.id)
-                    await require_statuses_judged(
-                        db,
-                        check.accepted_statuses,
-                        agent=new_agent,
-                        mode=check.assignment_mode,
-                        selector=check.agent_selector,
-                    )
+                    judged = judging(check)
+                    await require_judged(db, replace(judged, agent=new_agent), judged)
                     old_agent = check.agent
                     tags = tag_edit.after(check) if tag_edit else check.tags
                     # Each check is written in its own savepoint, so a name the

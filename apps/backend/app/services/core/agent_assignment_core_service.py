@@ -450,8 +450,9 @@ class AgentAssignmentCoreService:
         The same rules as `get_checks_for_agent`, read the other way round and
         limited to active agents: a check whose agents are all pending, paused,
         disabled or rejected has empty lists, since nothing is to run it. The
-        second list differs from the first only for a distributed check: it is
-        the check's whole pool, its owner among them.
+        second list is every agent its selector matches: a distributed check's
+        whole pool, its owner among them, and any agent too old to judge it, so an
+        agent's own outage and return are told whatever version it comes back on.
         """
         checks = await CheckCRUD.list_enabled(db)
         active_agents = await AgentCRUD.list_active(db)
@@ -468,10 +469,20 @@ class AgentAssignmentCoreService:
                 pool = agents
             elif check.assignment_mode == "replicate":
                 agents = AgentAssignmentCoreService.runners(check, active_agents)
-                pool = agents
+                pool = list(
+                    AgentAssignmentCoreService.filter_agents_by_selector(
+                        active_agents, check.agent_selector
+                    )
+                )
             elif check.assignment_mode == "distribute":
-                pool = AgentAssignmentCoreService.runners(check, active_agents)
-                chosen = AgentAssignmentCoreService.distribute_owner(check, pool, now)
+                pool = list(
+                    AgentAssignmentCoreService.filter_agents_by_selector(
+                        active_agents, check.agent_selector
+                    )
+                )
+                chosen = AgentAssignmentCoreService.distribute_owner(
+                    check, AgentAssignmentCoreService.runners(check, pool), now
+                )
                 agents = [chosen] if chosen else []
             assigned.append((check, agents, pool))
         return assigned

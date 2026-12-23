@@ -80,7 +80,12 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
         interval=_or(check.interval_seconds, 60),
         uses_agent_interval=check.interval_seconds is None,
         assignment_mode=check.assignment_mode,
-        agent_selector=check.agent_selector,
+        # A check made manual keeps the selector it had, which places it nowhere.
+        agent_selector=(
+            None
+            if check.assignment_mode == AssignmentMode.MANUAL
+            else check.agent_selector
+        ),
         timeout=_or(check.timeout_seconds, 5),
         retry_attempts=_or(check.retry_attempts, 2),
         enabled=check.enabled,
