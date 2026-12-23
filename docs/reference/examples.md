@@ -44,6 +44,7 @@ There are two surfaces with slightly different key names:
 | `http_method`       | string   | http, json      | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE`, `CONNECT` (any case) |
 | `verify_ssl`        | bool     | http, json      |                                                                                           |
 | `expected_status`   | int      | http, json      | 100–599                                                                                   |
+| `accepted_statuses` | list     | http, json      | Several statuses in place of `expected_status`: `["200", "401", "2xx"]`, at most 20       |
 | `json_path`         | string   | json            | JSONata expression                                                                        |
 | `expected_value`    | string   | json            | Compared against `json_path` result                                                       |
 | `record_type`       | string   | dns             | `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `PTR`, `SOA`, `SRV`, `CAA`                       |
@@ -54,7 +55,7 @@ There are two surfaces with slightly different key names:
 | `query`             | string   | mysql, postgres | Default `SELECT 1`                                                                        |
 | `script_code`       | string   | synthetic       | Python/Playwright script                                                                  |
 
-**Import/Export JSON** — uses `name` plus `interval`/`timeout` (instead of `display_name`/`interval_seconds`/`timeout_seconds`). Supported keys: `name`, `check_type`, `target`, `interval`, `timeout`, `retry_attempts`, `enabled`, `description`, `http_method`, `expected_status`, `json_path`, `expected_value`, `tags`.
+**Import/Export JSON** — uses `name` plus `interval`/`timeout` (instead of `display_name`/`interval_seconds`/`timeout_seconds`). Supported keys: `name`, `check_type`, `target`, `interval`, `timeout`, `retry_attempts`, `enabled`, `description`, `http_method`, `expected_status`, `accepted_statuses`, `json_path`, `expected_value`, `tags`.
 
 > **Note on JSON comparisons:** the agent supports a `comparison_type` (`equals`, `contains`, `regex`, `greater_than`/`gt`, `less_than`/`lt`, `not_equals`/`ne`) that defaults to `equals`. It is applied agent-side; the create/import schema does not persist a custom comparison, so JSON checks created through the form or an import use `equals`.
 

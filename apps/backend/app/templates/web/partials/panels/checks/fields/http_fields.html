@@ -14,8 +14,7 @@
         </div>
         <div>
             <label class="label" for="expected_status">Expected Status</label>
-            {%- set shown_status = ((check.accepted_statuses or [])|join(', ') or check.expected_status) if check else none %}
-            {{ input(id="expected_status", name="expected_status", value=shown_status or check_defaults.expected_status, placeholder="200", class="input") }}
+            {{ input(id="expected_status", name="expected_status", value=expected_status_text, placeholder="200", class="input") }}
             <p class="text-xs text-dark-text-muted mt-1">One status, or several: <code>200, 401</code>. <code>2xx</code> is any from 200 to 299</p>
         </div>
     </div>

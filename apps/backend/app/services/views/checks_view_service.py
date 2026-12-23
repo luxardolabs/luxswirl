@@ -37,6 +37,7 @@ from app.schemas.check_schema import (
     CheckCreate,
     CheckInDB,
     CheckUpdate,
+    CheckView,
 )
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.agent_core_service import AgentCoreService
@@ -132,12 +133,15 @@ class ChecksViewService:
         return checks, total
 
     @staticmethod
-    async def get_form_defaults(db: AsyncSession) -> dict[str, Any]:
+    async def get_form_defaults(
+        db: AsyncSession, check: CheckView | None = None
+    ) -> dict[str, Any]:
         """
         Get all defaults needed for check forms.
 
         Returns:
-            Dict with check_defaults, alert_defaults and http_methods
+            Dict with check_defaults, alert_defaults, http_methods, and the Expected
+            Status field's text: what `check` accepts, or the default
         """
         check_defaults = await SettingsCoreService.get_check_defaults(db)
         alert_defaults = await SettingsCoreService.get_alert_defaults(db)
@@ -146,6 +150,8 @@ class ChecksViewService:
             "check_defaults": check_defaults,
             "alert_defaults": alert_defaults,
             "http_methods": [method.value for method in HttpMethod],
+            "expected_status_text": ", ".join((check and check.accepted_statuses) or [])
+            or str((check and check.expected_status) or check_defaults.expected_status),
         }
 
     # ====================================================================
@@ -422,7 +428,7 @@ class ChecksViewService:
             "mode_title": mode_title,
             "mode_description": mode_description,
             "check_type_options": options_for(CheckType),
-            **(await ChecksViewService.get_form_defaults(db)),
+            **(await ChecksViewService.get_form_defaults(db, check)),
         }
 
     @staticmethod
@@ -456,7 +462,7 @@ class ChecksViewService:
                 db, check.agent_id, f"{check.display_name}-clone"
             ),
             "check_type_options": options_for(CheckType),
-            **(await ChecksViewService.get_form_defaults(db)),
+            **(await ChecksViewService.get_form_defaults(db, check)),
         }
 
     @staticmethod

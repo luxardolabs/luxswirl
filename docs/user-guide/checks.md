@@ -88,7 +88,7 @@ Monitor web endpoints, APIs, and HTTP services with advanced validation. **Use f
 
 - **Expected Status** (optional, default 200): one status, or every status the check passes on, separated by commas: `200, 401`. `2xx` is any status from 200 to 299, and codes and classes mix (`2xx, 401`), up to 20. A JSON check takes the same. A redirect is followed, so the status judged is the last answer's.
 
-  Several statuses need an agent that can judge them. While an agent that would run the check is too old, saving it is refused and the message names the agents to update. A check that comes to such an agent later (a new tag, an older version put back) is not sent to it: it reports nothing from there until the agent is updated.
+  Several statuses need an agent that can judge them. While an agent that would run the check is too old, setting them is refused and the message names the agents to update. An agent that comes to the check later (a new tag, an older version put back) is not sent it until it is updated: the other agents its selector matches run it, and with none that can, nothing does, which a No Data alert tells you.
 
 - **Verify SSL** (optional): the create form pre-checks this, so new HTTP/JSON checks verify SSL by default. The global `check.default_verify_ssl` setting (Settings → Checks) ships seeded **false** — it's the form that defaults a new check to on, not the global setting. Uncheck to allow self-signed certs (not recommended for production).
 

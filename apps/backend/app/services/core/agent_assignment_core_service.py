@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent_features import can_judge
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException, CheckBusyException
 from app.core.liveness import handed_off, handed_off_at
@@ -181,6 +182,18 @@ class AgentAssignmentCoreService:
             for agent in agents
             if AgentAssignmentCoreService.agent_matches_selector(agent, selector)
         ]
+
+    @staticmethod
+    def runners(check: Check, active_agents: Sequence[Agent]) -> list[Agent]:
+        """The agents of `active_agents` a check placed by selector runs on: those
+        its selector matches that can judge it, so one that cannot never takes it
+        from one that can. When none can, all of them: nothing runs it, and the
+        silence alerts name them."""
+        matched = AgentAssignmentCoreService.filter_agents_by_selector(
+            active_agents, check.agent_selector
+        )
+        able = [a for a in matched if can_judge(a.features, check.accepted_statuses)]
+        return able or list(matched)
 
     @staticmethod
     async def may_report_for_check(
@@ -385,13 +398,14 @@ class AgentAssignmentCoreService:
             ):
                 if active_agents is None:
                     active_agents = await AgentCRUD.list_active(db)
-                pool = AgentAssignmentCoreService.filter_agents_by_selector(
-                    active_agents, check.agent_selector
-                )
                 if not owned_only:
+                    pool = AgentAssignmentCoreService.filter_agents_by_selector(
+                        active_agents, check.agent_selector
+                    )
                     if any(member.id == agent.id for member in pool):
                         checks_to_run.append(check)
                     continue
+                pool = AgentAssignmentCoreService.runners(check, active_agents)
                 owner = AgentAssignmentCoreService.distribute_owner(check, pool, now)
                 if owner and owner.id == agent.id:
                     checks_to_run.append(check)
@@ -415,15 +429,12 @@ class AgentAssignmentCoreService:
     @staticmethod
     async def agents_running(db: AsyncSession, check: Check) -> list[UUID]:
         """The agents that currently run `check`, by the rules of
-        `get_checks_for_agent`: its own agent for a manual check, every active
-        agent its selector matches for a replicated one, and its owner for a
-        distributed one."""
+        `get_checks_for_agent`: its own agent for a manual check, its `runners`
+        for a replicated one, and its owner for a distributed one."""
         if check.assignment_mode == AssignmentMode.MANUAL:
             return [check.agent_id]
         active_agents = await AgentCRUD.list_active_unloaded(db)
-        pool = AgentAssignmentCoreService.filter_agents_by_selector(
-            active_agents, check.agent_selector
-        )
+        pool = AgentAssignmentCoreService.runners(check, active_agents)
         if check.assignment_mode == AssignmentMode.REPLICATE:
             return [agent.id for agent in pool]
         owner = AgentAssignmentCoreService.distribute_owner(check, pool, utc_now())
@@ -456,18 +467,10 @@ class AgentAssignmentCoreService:
                 agents = [owner] if owner else []
                 pool = agents
             elif check.assignment_mode == "replicate":
-                agents = list(
-                    AgentAssignmentCoreService.filter_agents_by_selector(
-                        active_agents, check.agent_selector
-                    )
-                )
+                agents = AgentAssignmentCoreService.runners(check, active_agents)
                 pool = agents
             elif check.assignment_mode == "distribute":
-                pool = list(
-                    AgentAssignmentCoreService.filter_agents_by_selector(
-                        active_agents, check.agent_selector
-                    )
-                )
+                pool = AgentAssignmentCoreService.runners(check, active_agents)
                 chosen = AgentAssignmentCoreService.distribute_owner(check, pool, now)
                 agents = [chosen] if chosen else []
             assigned.append((check, agents, pool))

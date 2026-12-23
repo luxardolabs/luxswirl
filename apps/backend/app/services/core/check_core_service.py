@@ -57,7 +57,7 @@ from app.schemas.check_schema import (
     CheckView,
 )
 from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
-from app.services.core._agent_features import require_statuses_judged
+from app.services.core._agent_features import judged_where, require_statuses_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
@@ -717,6 +717,7 @@ class CheckCoreService:
         )
 
         type_changes = check_type != check.check_type
+        judged_before = judged_where(check)
         if config_updates or type_changes:
             # Merge into existing check_config; a new type drops the old one's fields.
             check.check_config = merged_config(
@@ -733,9 +734,7 @@ class CheckCoreService:
                 },
             )
 
-        if {"assignment_mode", "agent_selector"} & update_data.keys() or (
-            config_updates or type_changes
-        ):
+        if judged_where(check, update_data) != judged_before:
             await require_statuses_judged(
                 db,
                 check.accepted_statuses,

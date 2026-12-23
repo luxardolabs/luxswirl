@@ -767,7 +767,7 @@ sudo sed -i 's/^TAG=.*/TAG=<old version>/' .env
 sudo ./backup.sh restore backups/luxswirl-<time>
 ```
 
-The database is then as it was at that backup: what was recorded since is gone. **To go back to 2026.12.1 and keep it**, undo the newer release's database changes first, while its version is still the one in `.env`:
+The database is then as it was at that backup: what was recorded since is gone. **To go back to 2026.12.1 and keep it**, first give every check with several expected statuses one (2026.12.1 judges such a check by 200), then undo the newer release's database changes first, while its version is still the one in `.env`:
 
 ```bash
 sudo docker compose stop luxswirl_server luxswirl_agent
@@ -814,7 +814,7 @@ sudo systemctl status luxswirl_server
 sudo journalctl -u luxswirl_server -f
 ```
 
-**Rollback** to 2026.12.1, keeping what was recorded since. The `downgrade` comes first, while the newer code is still in place:
+**Rollback** to 2026.12.1, keeping what was recorded since. First give every check with several expected statuses one: 2026.12.1 judges such a check by 200. The `downgrade` comes first, while the newer code is still in place:
 
 ```bash
 sudo systemctl stop luxswirl_server luxswirl-agent

@@ -7,25 +7,39 @@ it cannot judge it, and is never served to one: an agent can come to run a check
 after it is saved (a move, a tag, an older version put back).
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent_features import can_judge
 from app.core.exceptions import ValidationException
 from app.crud.agent_crud import AgentCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
-from app.shared.agent_protocol import FEATURE_ACCEPTED_STATUSES
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent_features")
 
 # How many agents a refusal names.
 _NAMED = 5
+
+
+def judged_where(check: Check, changes: Mapping[str, Any] | None = None) -> object:
+    """What decides who must judge a check and by what: its type, its statuses, and
+    where it runs, as `changes` leave them. A change that leaves it equal asks no
+    agent anything."""
+    changes = changes or {}
+    return (
+        check.accepted_statuses,
+        *(
+            changes.get(field, getattr(check, field))
+            for field in ("check_type", "assignment_mode", "agent_selector")
+        ),
+    )
 
 
 async def require_statuses_judged(
@@ -49,7 +63,7 @@ async def require_statuses_judged(
         runners = AgentAssignmentCoreService.filter_agents_by_selector(
             await AgentCRUD.list_active_unloaded(db), selector
         )
-    old = [a for a in runners if FEATURE_ACCEPTED_STATUSES not in (a.features or ())]
+    old = [a for a in runners if not can_judge(a.features, accepted_statuses)]
     if not old:
         return
     names = ", ".join(a.agent_name or a.hostname or str(a.id) for a in old[:_NAMED])
@@ -65,9 +79,7 @@ def judged_by(
 ) -> list[Check]:
     """The checks an agent with `features` can judge; each other is left out of what
     it is served, and logged."""
-    if FEATURE_ACCEPTED_STATUSES in features:
-        return list(checks)
-    kept = [check for check in checks if not check.accepted_statuses]
+    kept = [check for check in checks if can_judge(features, check.accepted_statuses)]
     if len(kept) < len(checks):
         logger.warning(
             "Checks not served: the agent cannot judge their accepted statuses",
