@@ -302,6 +302,7 @@ async def test_mcp_user_agent_is_cut_like_the_api_rows(db: AsyncSession) -> None
         principal=None,
         tool_name="long-ua-probe",
         arguments={},
+        input_schema={},
         success=True,
         error_message=None,
         duration_ms=1,

@@ -2,8 +2,8 @@
 MCP audit core service - the log of every tool call an AI agent makes over /mcp.
 
 Arguments are kept with every credential masked (a check's target or connection
-string carries them), each string cut to a length, and a synthetic script by its size
-alone, since the log is for seeing what an agent did, not for replaying it. Rows older
+string carries them), each string cut to a length, and a synthetic script, and whatever the
+tool's input schema does not name, by its size alone, since the log is for seeing what an agent did, not for replaying it. Rows older
 than the retention are pruned by the job purge task.
 """
 
@@ -25,6 +25,11 @@ from app.core.credential_mask import (
 )
 from app.core.datetime_utils import utc_now
 from app.core.default_settings import DEFAULT_SETTINGS
+from app.core.described_arguments import (
+    Schema,
+    described_arguments,
+    is_size_alone,
+)
 from app.core.provider_config_mask import (
     HEADER_FIELDS,
     HIDDEN,
@@ -87,7 +92,7 @@ def masked_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     `ARGUMENT_LENGTH`, a synthetic script by its size alone.
 
     This can take seconds over 4 MiB of short strings: callers on the event loop run it
-    through `_masked_off_the_loop`.
+    through `_audited_off_the_loop`.
     """
     names = KeyNames()
     secret_value = not _sets_a_plain_setting(arguments)
@@ -110,9 +115,19 @@ def _credentials_masked(text: str) -> str:
     return mask_credentials(_OWN_CREDENTIAL.sub("***", text))
 
 
-async def _masked_off_the_loop(arguments: dict[str, Any]) -> dict[str, Any]:
+def audited_arguments(
+    arguments: dict[str, Any], input_schema: Schema
+) -> dict[str, Any]:
+    """A call's arguments as its row keeps them: what the tool's input schema names
+    masked (`masked_arguments`), anything else by its name and size alone."""
+    return masked_arguments(described_arguments(arguments, input_schema))
+
+
+async def _audited_off_the_loop(
+    arguments: dict[str, Any], input_schema: Schema
+) -> dict[str, Any]:
     return await asyncio.get_running_loop().run_in_executor(
-        _MASKING, masked_arguments, arguments
+        _MASKING, audited_arguments, arguments, input_schema
     )
 
 
@@ -174,6 +189,8 @@ def _kept_address(name: str, text: str) -> str:
 
 
 def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object:
+    if is_size_alone(value):
+        return value
     name = storable_text(key) if isinstance(key, str) else ""
     if name == "script_code":
         # Masked again on read: a size already recorded is kept, not re-measured.
@@ -246,6 +263,7 @@ class MCPAuditCoreService:
         principal: ApiPrincipal | None,
         tool_name: str,
         arguments: dict[str, Any],
+        input_schema: Schema,
         success: bool,
         error_message: str | None,
         duration_ms: int,
@@ -253,13 +271,14 @@ class MCPAuditCoreService:
         ip_address: str | None,
         user_agent: str | None,
     ) -> None:
-        """Append one audit row for a call `principal` made."""
+        """Append one audit row for a call `principal` made of the tool whose
+        arguments `input_schema` describes."""
         await MCPToolCallCRUD.log_call(
             db,
             user_id=principal.user.id if principal else None,
             api_token_id=principal.token_id if principal else None,
             tool_name=storable_text(tool_name)[:TOOL_NAME_LENGTH],
-            arguments=await _masked_off_the_loop(arguments),
+            arguments=await _audited_off_the_loop(arguments, input_schema),
             success=success,
             error_message=(_kept(error_message) if error_message else None),
             duration_ms=duration_ms,

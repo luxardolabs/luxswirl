@@ -461,6 +461,7 @@ async def test_writing_a_large_call_leaves_the_event_loop_free(
         principal=None,
         tool_name="get_check",
         arguments={"extra": document},
+        input_schema={"properties": {"extra": {}}},
         success=True,
         error_message=None,
         duration_ms=1,

@@ -120,6 +120,10 @@ _INSTRUCTIONS = (
 
 mcp_server = Server("luxswirl", instructions=_INSTRUCTIONS)
 
+# What each tool's arguments are: the audit keeps no value a schema does not name. A
+# name no tool has names no argument.
+_INPUT_SCHEMAS = {tool.name: tool.inputSchema for tool in ALL_TOOLS}
+
 
 @mcp_server.list_tools()
 async def list_tools() -> list[Tool]:
@@ -255,6 +259,7 @@ async def _audit(
                 principal=principal,
                 tool_name=tool_name,
                 arguments=arguments,
+                input_schema=_INPUT_SCHEMAS.get(tool_name, {}),
                 success=success,
                 error_message=error_message,
                 duration_ms=int((time.monotonic() - start) * 1000),
