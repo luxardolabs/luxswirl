@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.390.0",
+  "guard_version": "0.389.0",
   "repo": "/repo",
   "targets": [
     {
@@ -789,13 +789,13 @@
         },
         {
           "rule": "fw.enum_dto_fields_enum_typed",
-          "status": "PASS",
+          "status": "INERT",
           "since": "0.2.0",
           "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": false,
-          "inert_reason": "",
+          "inert": true,
+          "inert_reason": "could not tell which DTO fields these writes to a model with an enum column carry: apps/backend/app/crud/check_result_crud.py:135 `rows[start:start + chunk_size]` written to CheckResult: its source could not be resolved; apps/backend/app/crud/notification_log_crud.py:261 `values` written to NotificationLog: its source could not be resolved; apps/backend/app/db/scheduler_init.py:26 `config_data` written to JobConfiguration: its source could not be resolved",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -1907,24 +1907,14 @@
         },
         {
           "rule": "fw.rate_limit_key_unspoofable",
-          "status": "PASS",
+          "status": "INERT",
           "since": "0.278.0",
           "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": false,
-          "inert_reason": "",
-          "unjudged": [
-            "nginx/proxy.conf.template:8",
-            ".",
-            "compose.yml",
-            "compose.yml",
-            "compose.yml",
-            "compose.yml",
-            "compose.yml",
-            "compose.yml",
-            "compose.yml"
-          ],
+          "inert": true,
+          "inert_reason": "no key read here is client-chosen, but whom the server trusts for forwarded headers could not be read, so whether `request.client` is the real client is undecided: `docker compose run` in `Makefile` reads the compose file `-`, unread, so the Docker gateways its networks declare are unread; Makefile: a recipe hands `docker compose` the env file `$tmp` through a variable with no default, so the values it sets cannot be read: name the file, or give the variable a default; compose.yml: a network's `subnet: ${FRONT_SUBNET:-}` does not resolve to an address, so the Docker gateway it declares is unread",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2060,15 +2050,15 @@
         },
         {
           "rule": "fw.admin_bootstrap_safe",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.280.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
           "unjudged": [],
-          "fix": "luxarch --doc FLEET-ADMIN-BOOTSTRAP-STANDARD is the standard; `luxarch --emit admin-bootstrap` (+ `-crud`, `-view`, `-router`, `-cli`, `-form`) is the implementation: no default password anywhere (the env-example key present but EMPTY), INITIAL_ADMIN_EMAIL (or _USERNAME) / INITIAL_ADMIN_PASSWORD(_FILE) applied only while the users table is empty and with must_change_password set, otherwise /setup gated by a one-time token from the log, recovery via `python -m app.cli reset-password <user>`, and login sends a must_change_password user to the change form. A red here is aligned, not waived.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2528,17 +2518,14 @@
         },
         {
           "rule": "fw.api_contract_errors",
-          "status": "PASS",
+          "status": "INERT",
           "since": "0.379.0",
           "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": false,
-          "inert_reason": "",
-          "unjudged": [
-            "apps/backend/app/main.py:330",
-            "apps/backend/app/main.py:364"
-          ],
+          "inert": true,
+          "inert_reason": "the app registers a handler for an exception class the emitted handler does not answer (its own, or another library's) at apps/backend/app/main.py:329, apps/backend/app/main.py:349, apps/backend/app/main.py:368, apps/backend/app/main.py:381: whether it answers an API path, and in which shape, cannot be read without reading the handler. On the API surface raise HTTPException and let the emitted handler answer it; keep an own handler for the web surface only",
+          "unjudged": [],
           "fix": "",
           "example": ""
         },
@@ -2576,7 +2563,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "opt-in ([auth].session_layer unset): no app is required to move its sign-in onto the emitted layer. A target that has adopted the emitted set sets `[auth] session_layer = true` to have it judged here. NOT a clearance: the app's own sign-in is not read.",
+          "inert_reason": "opt-in ([auth].session_layer unset): the fleet's tiered sign-in standard is pending, and until it ships no app is required to move its sign-in onto the emitted layer. A target that has adopted the emitted set sets `[auth] session_layer = true` to have it judged here. NOT a clearance: the app's own sign-in is not read.",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -2765,13 +2752,12 @@
         }
       ],
       "summary": {
-        "PASS": 184,
-        "FAIL": 1,
+        "PASS": 182,
+        "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
-        "INERT": 26
-      },
-      "unrendered_bodies": 306
+        "INERT": 29
+      }
     },
     {
       "kind": "collector",
@@ -3804,32 +3790,6 @@
         "example": ""
       },
       {
-        "rule": "repo.compose_file_mounts_fail_closed",
-        "status": "PASS",
-        "since": "0.390.0",
-        "violations": 0,
-        "crashed": false,
-        "deferred": false,
-        "inert": false,
-        "inert_reason": "",
-        "unjudged": [],
-        "fix": "",
-        "example": ""
-      },
-      {
-        "rule": "repo.front_upstream_pinned",
-        "status": "FAIL",
-        "since": "0.390.0",
-        "violations": 1,
-        "crashed": false,
-        "deferred": false,
-        "inert": false,
-        "inert_reason": "",
-        "unjudged": [],
-        "fix": "Pin the app on a network only it and its front join (`<app>_front`, the app at `.11`, the front at `.10`), proxy to that address, and take the front off any shared network it does not need. The form: --doc FLEET-BUILD-DEPLOY-STANDARD, \"The front network\". --playbook compose-hygiene",
-        "example": ""
-      },
-      {
         "rule": "repo.compose_pg_healthcheck_tcp",
         "status": "PASS",
         "since": "0.358.0",
@@ -3857,16 +3817,14 @@
       },
       {
         "rule": "repo.test_stack_parity",
-        "status": "PASS",
+        "status": "INERT",
         "since": "0.268.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
-        "inert": false,
-        "inert_reason": "",
-        "unjudged": [
-          "compose.yml"
-        ],
+        "inert": true,
+        "inert_reason": "the deployed stack runs `chronocollector` (compose.yml: `gcr.io/chronosphereio/chronocollector:v0.112.0`), whose image cannot be read without the deployment's environment (its NAME is a variable, or its build's Dockerfile or base cannot be read) or names no backing-service family (a mirror's retag under another name), so whether it is a backing service the test stack must start is unknown. Write the image name literally, as its upstream names it (a registry, namespace, tag or digest may stay in a variable: `${REGISTRY:?\u2026}/<ns>/<name>:${TAG:?\u2026}`); the repo's own release is tagged `${TAG}`",
+        "unjudged": [],
         "fix": "",
         "example": ""
       },
@@ -3913,19 +3871,6 @@
         "rule": "repo.test_block_wired",
         "status": "PASS",
         "since": "0.271.0",
-        "violations": 0,
-        "crashed": false,
-        "deferred": false,
-        "inert": false,
-        "inert_reason": "",
-        "unjudged": [],
-        "fix": "",
-        "example": ""
-      },
-      {
-        "rule": "repo.test_suite_parallel",
-        "status": "PASS",
-        "since": "0.390.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
@@ -4158,20 +4103,20 @@
       }
     ],
     "summary": {
-      "PASS": 86,
-      "FAIL": 1,
+      "PASS": 83,
+      "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 6
+      "INERT": 7
     }
   },
   "summary": {
-    "PASS": 279,
-    "FAIL": 2,
+    "PASS": 274,
+    "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 35
+    "INERT": 39
   },
-  "commit": "587d29f7319cbca7c0d083e74f7550c96a3cef14",
-  "generated_at": "2026-12-23T16:21:12Z"
+  "commit": "efc208e671cc199d421f7ee6303be9dfba7f8f86",
+  "generated_at": "2026-12-23T08:46:18Z"
 }
