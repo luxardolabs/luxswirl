@@ -29,7 +29,6 @@ from app.core.recovery_secret import recovery_secret_digest, recovery_secret_mat
 from app.core.synthetic_guard import require_admin_actor
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
-from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus
 from app.schemas.agent_schema import (
@@ -42,7 +41,7 @@ from app.schemas.agent_schema import (
     AgentUpdate,
     PendingAgent,
 )
-from app.schemas.base_schema import storable_tags
+from app.services.core._agent_heartbeat import apply_heartbeat, heartbeat_metric
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
@@ -647,10 +646,10 @@ class AgentCoreService:
             raise AgentNotFoundException(str(agent_id))
 
         received_at = utc_now()
-        AgentCoreService._apply_heartbeat(agent, heartbeat, received_at)
+        apply_heartbeat(agent, heartbeat, received_at)
         await AgentCRUD.save_agent(db, agent)
 
-        metric = AgentCoreService._heartbeat_metric(agent, heartbeat, received_at)
+        metric = heartbeat_metric(agent, heartbeat, received_at)
         await AgentCRUD.add_metric(db, metric)
 
         # Update Prometheus metrics in-memory (instant update on ingestion)
@@ -674,97 +673,6 @@ class AgentCoreService:
         )
 
         return agent
-
-    @staticmethod
-    def _apply_heartbeat(
-        agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime
-    ) -> None:
-        """Copy what a heartbeat reports about the agent onto its row.
-
-        Identity fields (hostname, ip, version) change only when the heartbeat
-        sends a value; health fields always take the latest report.
-
-        Tags decide which replicate and distribute checks an agent is handed
-        (and may report on), so they are admin-managed: the agent's declared
-        tags are taken only while it is pending, as the suggestion an admin
-        sees when approving. From approval on, only an admin changes them.
-        """
-        # Liveness: the heartbeat is the only writer of last_seen and the run
-        # id. last_seen is when the server heard from the agent, not the time
-        # the agent claims to have sent it.
-        agent.last_seen = received_at
-        if heartbeat.agent_run_id:
-            agent.agent_run_id = str(heartbeat.agent_run_id)
-
-        # Update agent fields from heartbeat
-        if heartbeat.hostname:
-            agent.hostname = heartbeat.hostname
-        if heartbeat.ip_address:
-            agent.ip_address = heartbeat.ip_address
-        if heartbeat.version:
-            agent.version = heartbeat.version
-        # Always the latest word: an older version put back names none.
-        agent.features = heartbeat.features
-        if heartbeat.tags and agent.approval_status == AgentApprovalStatus.PENDING:
-            tags = storable_tags(heartbeat.tags)
-            if tags is None:
-                logger.warning(
-                    "Declared tags not stored: over the tag limits",
-                    extra={"agent_id": str(agent.id), "tag_count": len(heartbeat.tags)},
-                )
-            else:
-                agent.tags = tags
-
-        # Update health fields
-        agent.status = heartbeat.status
-        agent.uptime_seconds = heartbeat.uptime_seconds
-        agent.checks_total = heartbeat.checks_total
-        agent.checks_active = heartbeat.checks_active
-        agent.checks_executed_total = heartbeat.checks_executed_count
-        agent.checks_succeeded_total = heartbeat.checks_succeeded_count
-        agent.checks_failed_total = heartbeat.checks_failed_count
-        agent.cpu_percent = heartbeat.cpu_percent
-        agent.memory_mb = heartbeat.memory_mb
-        agent.queue_depth = heartbeat.queue_depth
-        agent.last_error = heartbeat.last_error_message
-        agent.server_unreachable_count = heartbeat.server_unreachable_count
-        agent.stored_reports_count = heartbeat.stored_reports_count
-        agent.stored_reports_oldest_timestamp = (
-            heartbeat.stored_reports_oldest_timestamp
-        )
-        agent.dead_letter_count = heartbeat.dead_letter_count
-
-        # Update resource monitoring fields
-        agent.open_file_descriptors = heartbeat.open_file_descriptors
-        agent.fd_limit_soft = heartbeat.fd_limit_soft
-        agent.fd_usage_percent = heartbeat.fd_usage_percent
-        agent.subprocess_count = heartbeat.subprocess_count
-
-    @staticmethod
-    def _heartbeat_metric(
-        agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime
-    ) -> AgentMetric:
-        """The heartbeat as an AgentMetric row, for time-series storage."""
-        return AgentMetric(
-            agent_id=agent.id,
-            timestamp=received_at,
-            cpu_percent=heartbeat.cpu_percent,
-            memory_mb=heartbeat.memory_mb,
-            queue_depth=heartbeat.queue_depth,
-            queue_max_size=heartbeat.queue_max_size,
-            checks_executed=heartbeat.checks_executed_count,
-            checks_succeeded=heartbeat.checks_succeeded_count,
-            checks_failed=heartbeat.checks_failed_count,
-            status=heartbeat.status,
-            errors_count=heartbeat.errors_since_last_heartbeat,
-            warnings_count=heartbeat.warnings_since_last_heartbeat,
-            last_error=heartbeat.last_error_message,
-            # Resource monitoring
-            open_file_descriptors=heartbeat.open_file_descriptors,
-            fd_limit_soft=heartbeat.fd_limit_soft,
-            fd_usage_percent=heartbeat.fd_usage_percent,
-            subprocess_count=heartbeat.subprocess_count,
-        )
 
     @staticmethod
     async def process_heartbeat(
