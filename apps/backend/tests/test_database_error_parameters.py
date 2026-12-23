@@ -10,7 +10,7 @@ import logging
 
 import pytest
 from app.db.database import engine
-from app.main import app, database_exception_handler
+from app.main import app, unexpected_exception_handler
 from app.models.registration_key_model import RegistrationKey
 from app.shared.log_redaction import scrub_text
 from sqlalchemy import text
@@ -66,11 +66,11 @@ async def test_the_handler_logs_and_answers_without_the_bound_value(
     try:
         raise error
     except DBAPIError as raised:
-        response = await database_exception_handler(_request(), raised)
+        response = await unexpected_exception_handler(_request(), raised)
 
     assert response.status_code == 500
     assert SECRET not in bytes(response.body).decode()
-    logged = [r for r in app_logs if r.getMessage() == "Database error"]
+    logged = [r for r in app_logs if r.getMessage() == "unhandled_exception"]
     assert logged, [r.getMessage() for r in app_logs]
     formatted = logging.Formatter().format(logged[0])
     assert "division by zero" in formatted
@@ -80,12 +80,12 @@ async def test_the_handler_logs_and_answers_without_the_bound_value(
 async def _written(
     error: DBAPIError, app_logs: list[logging.LogRecord]
 ) -> tuple[str, str]:
-    """(the 500's body, the "Database error" line as the log writes it)."""
+    """(the 500's body, the "unhandled_exception" line as the log writes it)."""
     try:
         raise error
     except DBAPIError as raised:
-        response = await database_exception_handler(_request(), raised)
-    logged = [r for r in app_logs if r.getMessage() == "Database error"]
+        response = await unexpected_exception_handler(_request(), raised)
+    logged = [r for r in app_logs if r.getMessage() == "unhandled_exception"]
     assert logged, [r.getMessage() for r in app_logs]
     return (
         bytes(response.body).decode(),

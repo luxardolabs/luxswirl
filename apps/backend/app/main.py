@@ -77,7 +77,11 @@ from app.services.core.scheduler_core_service import scheduler_service
 from app.services.core.schema_revision_core_service import SchemaRevisionCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
-from app.web.exception_handlers import http_exception_handler, install_error_handlers
+from app.web.exception_handlers import (
+    general_exception_handler,
+    http_exception_handler,
+    install_error_handlers,
+)
 from app.web.render import render_error_response, render_web_error
 from app.web.routers.admin_bootstrap_router import router as admin_bootstrap_router
 from app.web.routers.agents_router import router as agents_router
@@ -356,33 +360,16 @@ async def value_error_handler(request: Request, exc: ValueError) -> Response:
 
 
 @app.exception_handler(SQLAlchemyError)
-async def database_exception_handler(
-    request: Request, exc: SQLAlchemyError
-) -> Response:
-    """A database error is logged once and answered with a 500 that says nothing of it,
-    as any HTTPException is: an HTMX request's target stays as it was, so an element
-    that polls goes on polling."""
-    get_logger("luxswirl.server").error("Database error", exc_info=True)
-    return await http_exception_handler(
-        request,
-        HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, detail="A database error occurred"
-        ),
-    )
-
-
 @app.exception_handler(OSError)
-async def connection_exception_handler(request: Request, exc: OSError) -> Response:
-    """A connection that could not be made, the database's while it restarts among them
-    (asyncpg's own error, which SQLAlchemy does not wrap): answered as a database error
-    is, with its target left alone."""
-    get_logger("luxswirl.server").error("Connection or file error", exc_info=True)
-    return await http_exception_handler(
-        request,
-        HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, detail="An unexpected error occurred"
-        ),
-    )
+async def unexpected_exception_handler(request: Request, exc: Exception) -> Response:
+    """A failed statement, or a connection that could not be made (asyncpg's own error
+    while the database restarts, which SQLAlchemy does not wrap): logged and answered as
+    every unexpected error is, but an HTMX request's target stays as it was, so an
+    element that polls goes on polling."""
+    response = await general_exception_handler(request, exc)
+    if request.headers.get("HX-Request") == "true":
+        response.headers["HX-Reswap"] = "none"
+    return response
 
 
 # Mount static files (package-relative so it resolves regardless of CWD).
