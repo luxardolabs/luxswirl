@@ -43,6 +43,8 @@ from app.shared.logger import get_logger
 # The longest the run loop waits before it looks at the checks again, so one a
 # reload brought is scheduled at once.
 _LOOP_WAIT = 0.5
+# How often it looks whether a stop asked for has finished.
+_STOP_WAIT = 0.05
 
 
 class LuxSwirlAgent:
@@ -536,6 +538,11 @@ class LuxSwirlAgent:
 
             # Main check loop
             while self.running:
+                if self._stop_requested.is_set():
+                    # `shutdown` drains what is running, then clears `running`:
+                    # start nothing more, and leave it the loop.
+                    await asyncio.sleep(_STOP_WAIT)
+                    continue
                 # None while the server holds the agent out.
                 checks = [] if self.admission.held else self.checks
                 for check in self.schedule.due(checks, time.monotonic()):
