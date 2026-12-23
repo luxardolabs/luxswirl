@@ -716,8 +716,8 @@ class AlertCoreService:
             The pair, with its new snoozed_until.
 
         Raises:
-            NotFoundException: If alert-check mapping not found, detached by
-                another request meanwhile included
+            NotFoundException: If the alert does not watch the check: no
+                mapping, or switched off, by another request meanwhile included
         """
         now = utc_now()
         await AlertCoreService._give_global_pair_a_row(db, alert_id, check_id)

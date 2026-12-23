@@ -597,10 +597,11 @@ class AlertCRUD:
     ) -> datetime | None:
         """Snooze the pair `extend_by` past its live snooze, or past `now`
         when it has none, and never past `latest`; the new snoozed_until, or
-        None when the pair is not mapped.
+        None when the pair is not mapped, or is switched off.
 
-        One UPDATE that reads and writes the row together: a detach committed
-        meanwhile leaves no row to match, never a write the ORM finds missing.
+        One UPDATE that reads and writes the row together: a detach or a
+        switch-off committed meanwhile leaves no row to match, never a write
+        the ORM finds missing.
         """
         current = AlertCheckMapping.snoozed_until
         start = case((current > now, current), else_=literal(now))
@@ -609,6 +610,7 @@ class AlertCRUD:
             .where(
                 AlertCheckMapping.alert_id == alert_id,
                 AlertCheckMapping.check_id == check_id,
+                AlertCheckMapping.is_enabled.is_(True),
             )
             .values(
                 snoozed_until=func.least(
