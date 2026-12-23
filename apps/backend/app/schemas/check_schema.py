@@ -41,7 +41,7 @@ def _accepted_statuses(value: object) -> object:
 
 
 AcceptedStatusesField = Annotated[
-    Annotated[list[str], Field(max_length=20)] | None,
+    Annotated[list[StorableText], Field(max_length=20)] | None,
     BeforeValidator(_accepted_statuses),
     Field(
         description="Every HTTP status an http or json check passes on: codes "

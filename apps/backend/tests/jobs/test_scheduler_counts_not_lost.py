@@ -8,7 +8,7 @@ when it began.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -156,7 +156,7 @@ async def _due(maker, **overrides: Any) -> None:
         await s.execute(
             update(JobConfiguration)
             .where(JobConfiguration.job_key == KEY)
-            .values(next_run_at=LONG_AGO, **overrides)
+            .values(**{"next_run_at": LONG_AGO, **overrides})
         )
         await s.commit()
 
@@ -201,7 +201,9 @@ async def test_a_manual_success_moves_the_next_run_on_and_says_so(worker_db) -> 
 
 
 async def test_a_finished_job_is_not_due_again(worker_db) -> None:
-    await _due(worker_db)
+    # Due a second ago, so next in 59 s: a schedule on the clock's own minutes is
+    # rightly due again when a run ends as one turns.
+    await _due(worker_db, next_run_at=datetime.now(UTC) - timedelta(seconds=1))
     runs: list[int] = []
 
     async def counted(**_: Any) -> dict[str, int]:
