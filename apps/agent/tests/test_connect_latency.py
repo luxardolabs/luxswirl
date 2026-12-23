@@ -47,7 +47,9 @@ def port() -> Iterator[int]:
 async def test_a_busy_agent_reports_the_connections_own_time(port: int) -> None:
     async def busy() -> None:
         for _ in range(20):
-            time.sleep(0.02)  # the other checks' work on the loop
+            until = time.perf_counter() + 0.02
+            while time.perf_counter() < until:
+                pass  # the other checks' work on the loop
             await asyncio.sleep(0)
 
     checks = [TCPCheck(_cfg("tcp", "127.0.0.1", port=port)) for _ in range(60)]
