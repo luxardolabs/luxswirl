@@ -16,7 +16,7 @@ actors = [
   "anonymous visitors: /login, the first-run setup wizard, public status pages (/status/{slug}), /health, /api, /static, /metrics when no token is set",
   "signed-in viewers, editors and admins of the web UI (one organisation; roles, not tenants)",
   "admin API callers holding an lsw_ token whose scopes narrow its user's role",
-  "MCP clients holding an lsw_ token (/mcp, 23 tools)",
+  "MCP clients holding an lsw_ token (/mcp: a tool for every admin API operation, app/mcp/authorization/registry.py)",
   "agents: approved agents with their key, pending agents with their recovery secret, and anyone holding a registration key",
   "the targets the agents check, whose responses (bodies, headers, DNS records, query rows, screenshots, traces) flow back as results and artifacts shown in the UI",
   "a peer on the server's network that can reach it directly or forge X-Forwarded-For / Host",
