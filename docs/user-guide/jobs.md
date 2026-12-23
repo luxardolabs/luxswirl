@@ -35,35 +35,51 @@ Both types need network access, so they run on an **agent**, never the server. `
 
 ### Results
 
-`network_discover` returns the interfaces it found plus host context:
+`network_discover` returns the interfaces it found, host context, and the network it suggests scanning:
 
 ```json
 {
   "interfaces": [
     { "name": "eth0", "ip": "192.168.1.100", "netmask": "255.255.255.0",
       "cidr": "192.168.1.0/24", "gateway": "192.168.1.1", "is_up": true,
-      "suggested_scan": "192.168.1.0/24" }
+      "suggested_scan": "192.168.1.0/24", "suggested_scan_guessed": false,
+      "suggested_scan_note": null }
   ],
   "hostname": "prod-agent-01",
   "default_gateway": "192.168.1.1",
-  "is_containerized": true,
+  "is_containerized": false,
+  "suggested_scan": "192.168.1.0/24",
+  "suggested_scan_guessed": false,
+  "suggested_scan_note": null,
   "duration_seconds": 2.34
 }
 ```
 
-`network_scan` returns the responsive hosts and their open/closed ports:
+**Is the suggested network known or a guess?** An agent that can read the network's netmask suggests the network as it is (up to a `/16`, the most one scan takes; of a larger one, the `/24` the agent is in). An agent in a container on Docker's own network sees only that network: it can find the LAN's gateway but not the LAN's size, so it assumes a `/24`. `suggested_scan_guessed` is then `true`, `suggested_scan_note` says why, and the job panel marks the network **(a guess)**: check the real netmask before you scan, or run the agent on the host's network (see [An agent in Docker](agents.md#an-agent-in-docker)).
+
+`network_scan` returns the hosts that answered and their open ports:
 
 ```json
 {
+  "subnet": "192.168.1.0/24",
   "hosts_scanned": 254,
-  "hosts_responsive": 47,
-  "hosts": [
-    { "ip": "192.168.1.1", "hostname": "router.local", "response_time_ms": 1.2,
-      "ports_open": [80, 443], "ports_closed": [22, 3306, 5432] }
+  "hosts_responding": 47,
+  "discovered_hosts": [
+    { "ip": "192.168.1.1", "hostname": "router.local", "responds_to_ping": true,
+      "open_ports": [80, 443] }
   ],
-  "duration_seconds": 245.67
+  "scan_duration_seconds": 245.67
 }
 ```
+
+The server sorts the hosts by the ports they have open. A host is in **every** category one of its open ports is in, so the counts can add up to more than the hosts found:
+
+| Category | Open ports                                          | Checks made from it              |
+| -------- | --------------------------------------------------- | -------------------------------- |
+| Web      | 80, 443, 3000, 5000, 8000, 8080, 8443               | An HTTP check per port           |
+| SSH      | 22, 2222                                            | A TCP check per port             |
+| Database | 1433, 1521, 3306, 5432, 5433, 6379, 27017           | A TCP check per port             |
+| Other    | Every other port (Proxmox 8006, MQTT 1883, DNS 53…) | A TCP check per port (host:port) |
 
 ______________________________________________________________________
 
@@ -125,7 +141,7 @@ Click any row to open it. The panel shows:
 - **Metadata:** full Job ID, type, agent, priority, created-at, and created-by.
 - **Timing:** assigned-at, started-at, completed-at, duration, and expires-at.
 - **Parameters** and **Results**, as formatted JSON. Running jobs show a spinner; failed jobs show the error.
-- **Actions:** Cancel, Delete, Copy Results, and — for a completed `network_scan` — **Create Checks from Results**, which opens the bulk check form pre-filled with the discovered hosts so you can pick which to monitor. Checks are made only from a completed `network_scan`, at most 10,000 per request (a larger request makes none), and a check whose name the agent already has is skipped, even when two requests run at once. A host's reported hostname is used only if it is a valid DNS name, and its IP only if it is an IP address; a check targets the hostname, else the IP.
+- **Actions:** Cancel, Delete, Copy Results, and — for a completed `network_scan` — **Create Checks from Results**, which offers a button per kind of check (ping, web, SSH, database, and TCP for every other open port) and one per open port of each host. Checks are made only from a completed `network_scan`, at most 10,000 per request (a larger request makes none), and a check whose name the agent already has is skipped, even when two requests run at once. A host's reported hostname is used only if it is a valid DNS name, and its IP only if it is an IP address; a check targets the hostname, else the IP.
 
 ______________________________________________________________________
 
@@ -141,9 +157,9 @@ ______________________________________________________________________
 
 **Discover targets, then monitor them.** Run `network_discover` on the agent → copy a `suggested_scan` CIDR from the result → run `network_scan` on that CIDR with the ports you care about → on the completed scan, click **Create Checks from Results** and select hosts.
 
-**Check connectivity.** Run `network_scan` with `ports` empty (ping-only), a low `timeout`, and high `max_concurrent`, then compare `hosts_responsive` against what you expect — missing hosts are unreachable from the agent.
+**Check connectivity.** Run `network_scan` with `ports` empty (ping-only), a low `timeout`, and high `max_concurrent`, then compare `hosts_responding` against what you expect — missing hosts are unreachable from the agent.
 
-**Audit open ports.** Run `network_scan` with just the port of interest (e.g. `3389`) and review which hosts list it in `ports_open`.
+**Audit open ports.** Run `network_scan` with just the port of interest (e.g. `3389`) and review which hosts list it in `open_ports`.
 
 ______________________________________________________________________
 
@@ -153,7 +169,7 @@ ______________________________________________________________________
 
 - **Fast scan:** high `max_concurrent` (200–500), low `timeout` (5s), few ports.
 - **Thorough scan:** lower `max_concurrent` (50–100), higher `timeout` (15s), more ports.
-- **Large networks:** each silent address is waited on for the whole `timeout`, so a scan can take *addresses × `timeout` ÷ `max_concurrent`* seconds. One that could pass the 10-minute limit is refused when you create it. A `/20` fits the defaults; a `/16` needs `max_concurrent` 500 and a `timeout` of 4 or less.
+- **Large networks:** each silent address is waited on for the whole `timeout`, so a scan can take *addresses × `timeout` ÷ `max_concurrent`* seconds. One that could pass the 10-minute limit is refused when you create it. A `/20` fits the defaults; a `/16` needs `max_concurrent` 500 and a `timeout` of 4 or less. **Scan This Network** on a discovery's result fills in values that fit.
 
 A scan runs one ping per host being scanned and opens at most 256 connections at once. If the agent's machine runs out of something to look with (open files, processes, memory), the job **fails** and says so: a completed scan has looked at every address.
 

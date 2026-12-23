@@ -291,6 +291,27 @@ async def bulk_create_database_checks(
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)
 @router.post(
+    "/jobs/{job_id}/create-checks/bulk-tcp",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="job_checks.bulk_tcp",
+)
+async def bulk_create_tcp_checks(
+    job_id: UUID,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: EditorUserWeb,
+) -> Response:
+    """Create TCP checks for the open ports the web, SSH and database checks leave."""
+    form_data = await request.form()
+    result, error = await JobBulkCheckViewService.create_tcp_checks_from_job(
+        db, job_id, dict(form_data)
+    )
+    return bulk_check_response(request, current_user, result, error, "TCP check(s)")
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.post(
     "/jobs/{job_id}/quick-create-check",
     response_class=HTMLResponse,
     include_in_schema=False,

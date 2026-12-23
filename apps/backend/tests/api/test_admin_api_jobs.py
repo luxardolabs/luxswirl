@@ -534,17 +534,22 @@ async def test_one_scan_never_makes_two_checks_of_one_name(
 
 
 @pytest.mark.parametrize(
-    ("kind", "result"),
+    ("kind", "result", "expected"),
     [
-        ("ping", {"discovered_hosts": None}),
-        ("ping", {"discovered_hosts": ["192.168.7.10", {"ip": "192.168.7.11"}]}),
-        ("ping", {"discovered_hosts": {"ip": "192.168.7.10"}}),
+        ("ping", {"discovered_hosts": None}, set()),
+        (
+            "ping",
+            {"discovered_hosts": ["192.168.7.10", {"ip": "192.168.7.11"}]},
+            {"192.168.7.11"},
+        ),
+        ("ping", {"discovered_hosts": {"ip": "192.168.7.10"}}, set()),
         (
             "web",
             {
                 **SCAN_RESULT,
                 "discovered_hosts": [{"ip": "192.168.7.10", "open_ports": "80"}],
             },
+            set(),
         ),
         (
             "web",
@@ -552,13 +557,16 @@ async def test_one_scan_never_makes_two_checks_of_one_name(
                 **SCAN_RESULT,
                 "discovered_hosts": [{"ip": "192.168.7.10", "open_ports": None}],
             },
+            set(),
         ),
+        # The hosts say what is open: the params add nothing to them.
         (
             "web",
             {
                 "discovered_hosts": [{"ip": "192.168.7.10", "open_ports": [80]}],
                 "scan_params": None,
             },
+            {"http://192.168.7.10:80"},
         ),
     ],
     ids=[
@@ -571,7 +579,7 @@ async def test_one_scan_never_makes_two_checks_of_one_name(
     ],
 )
 async def test_a_malformed_scan_result_makes_only_the_checks_it_can(
-    db: AsyncSession, client: AsyncClient, kind: str, result: dict
+    db: AsyncSession, client: AsyncClient, kind: str, result: dict, expected: set[str]
 ) -> None:
     editor = await _as(db, "editor")
     job_id = await _job(db, status=JobStatus.COMPLETED, result=result)
@@ -587,5 +595,101 @@ async def test_a_malformed_scan_result_makes_only_the_checks_it_can(
     assert resp.status_code == 201, resp.text
     assert viewed.status_code == 200, viewed.text
     made = {c.target for c in await _checks(db, target)}
-    assert made <= {"192.168.7.11"}
+    assert made == expected
     assert api_body(resp)["created"] == len(made)
+
+
+# ── The list: by tag, with or without results ───────────────────────────────
+
+
+async def test_a_list_keeps_only_the_jobs_with_a_tag(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    viewer = await _as(db, "viewer")
+    await _job(db)
+    await _job(db, tags=["office"])
+    wanted = await _job(db, tags=["lan", "nightly"])
+
+    page = api_body(await client.get(f"{JOBS}?tag=nightly", headers=viewer))
+    too_long = await client.get(f"{JOBS}?tag={'x' * 101}", headers=viewer)
+
+    assert [job["id"] for job in page["items"]] == [str(wanted)]
+    assert page["total"] == 1
+    assert too_long.status_code == 422
+
+
+async def test_a_list_leaves_the_results_out_only_when_asked(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    viewer = await _as(db, "viewer")
+    await _job(db, result=SCAN_RESULT, status=JobStatus.COMPLETED)
+
+    whole = api_body(await client.get(JOBS, headers=viewer))
+    short = api_body(await client.get(f"{JOBS}?include_result=false", headers=viewer))
+
+    assert whole["items"][0]["result"] == SCAN_RESULT
+    assert short["items"][0]["result"] is None
+
+
+# ── TCP checks for any open port ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("ports", "made"),
+    [
+        (None, {"192.168.7.10:8006", "nas:53"}),
+        ([53, 9999], {"nas:53"}),
+        ([22, 8006], {"192.168.7.10:22", "192.168.7.10:8006"}),
+    ],
+)
+async def test_a_scans_other_open_ports_become_tcp_checks(
+    db: AsyncSession, client: AsyncClient, ports: list[int] | None, made: set[str]
+) -> None:
+    editor = await _as(db, "editor")
+    agent_id = await _agent(db)
+    job_id = await _job(
+        db,
+        status=JobStatus.COMPLETED,
+        result={
+            "discovered_hosts": [
+                {"ip": "192.168.7.10", "hostname": None, "open_ports": [22, 80, 8006]},
+                {"ip": "192.168.7.11", "hostname": "nas", "open_ports": [53, 443]},
+            ],
+            "scan_params": {"ports": [22, 53, 80, 443, 8006]},
+        },
+    )
+    body: dict = {"kind": "tcp", "agent_id": str(agent_id), "tags": ["scan"]}
+    if ports is not None:
+        body["ports"] = ports
+
+    resp = await client.post(f"{JOBS}/{job_id}/checks", headers=editor, json=body)
+
+    assert resp.status_code == 201, resp.text
+    assert api_body(resp) == {"created": len(made), "skipped": 0}
+    checks = await _checks(db, agent_id)
+    assert {c.target for c in checks} == made
+    assert {c.check_type for c in checks} == {"tcp"}
+    assert all(c.tags == ["scan"] for c in checks)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"kind": "web", "ports": [80]},
+        {"kind": "tcp", "ports": []},
+        {"kind": "tcp", "ports": [70000]},
+    ],
+)
+async def test_ports_that_name_no_tcp_check_are_refused(
+    db: AsyncSession, client: AsyncClient, body: dict
+) -> None:
+    editor = await _as(db, "editor")
+    job_id = await _job(db, status=JobStatus.COMPLETED, result=SCAN_RESULT)
+
+    resp = await client.post(
+        f"{JOBS}/{job_id}/checks",
+        headers=editor,
+        json={**body, "agent_id": str(await _agent(db))},
+    )
+
+    assert resp.status_code == 422, resp.text

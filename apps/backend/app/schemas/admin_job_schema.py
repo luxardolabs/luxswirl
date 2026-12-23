@@ -6,19 +6,50 @@ request takes them as a mapping. A field the API does not take is refused
 (422), never silently dropped.
 """
 
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models.enum_model import JobType, ScanCheckKind
+from app.models.enum_model import JobStatus, JobType, ScanCheckKind
 from app.schemas.base_schema import StorableJson, TagList
 from app.schemas.job_schema import JobResponse
 from app.schemas.paginated_response_schema import PaginatedResponse
+from app.shared.jobs.network_scan import MAX_SCAN_PORTS
 
 
 class JobPage(PaginatedResponse[JobResponse]):
     """One page of jobs."""
+
+
+class JobSummary(BaseModel):
+    """A job in a list: what it is, how it went, and its result in figures."""
+
+    id: UUID
+    job_type: JobType
+    status: JobStatus
+    agent_id: UUID | None
+    agent_hostname: str | None
+    params: dict[str, Any]
+    tags: list[str] | None
+    priority: int
+    created_by: str | None
+    created_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    duration_seconds: float | None
+    error: str | None
+    result_summary: dict[str, Any] | None = Field(
+        description="A scan's or a discovery's result in figures; null before it ends"
+    )
+    result: dict[str, Any] | None = Field(
+        description="The whole result, only when it was asked for"
+    )
+
+
+class JobSummaryPage(PaginatedResponse[JobSummary]):
+    """One page of jobs, each in summary."""
 
 
 class AdminJobCreate(BaseModel):
@@ -57,7 +88,11 @@ class AdminJobChecks(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: ScanCheckKind
+    kind: ScanCheckKind = Field(
+        description="`ping`: a ping check per host. `web`: an HTTP check per web port. "
+        "`ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check "
+        "per open port those three do not cover, or per port in `ports`"
+    )
     agent_id: UUID = Field(description="The agent the new checks run on")
     interval_seconds: int | None = Field(None, gt=0, le=86400)
     timeout_seconds: int | None = Field(None, gt=0, le=300)
@@ -66,7 +101,20 @@ class AdminJobChecks(BaseModel):
         None, ge=100, le=599, description="Web checks only"
     )
     verify_ssl: bool | None = Field(None, description="Web checks only")
+    ports: list[Annotated[int, Field(ge=1, le=65535)]] | None = Field(
+        None,
+        min_length=1,
+        max_length=MAX_SCAN_PORTS,
+        description="Kind `tcp` only: make checks for these ports, on each host the "
+        "scan found them open on",
+    )
     tags: TagList = Field(default_factory=list[str])
+
+    @model_validator(mode="after")
+    def _ports_are_tcp(self) -> Self:
+        if self.ports is not None and self.kind != ScanCheckKind.TCP:
+            raise ValueError(f"ports goes with kind tcp, not {self.kind}")
+        return self
 
 
 class JobChecksCreated(BaseModel):

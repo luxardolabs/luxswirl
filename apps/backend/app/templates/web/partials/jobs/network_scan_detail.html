@@ -153,6 +153,11 @@
         {% set db_label %}<span>Monitor All Database ({{ result.categorized_hosts.database|length }})</span><div id="db-spinner" class="htmx-indicator liquid-luxswirl ml-2"><div></div><div></div><div></div><div></div></div>{% endset %}
         {{ text_btn(db_svg, db_label, style='secondary', size='sm', type='button', hx_post=scan_action_urls.bulk_database, hx_target='#quick-actions-feedback', hx_swap='innerHTML', extra_attrs='hx-include="[name=\'interval\'],[name=\'timeout\'],[name=\'retry_attempts\'],[name=\'agent_id\'],[name=\'tags\']" hx-indicator="#db-spinner"', extra_classes='flex items-center') }}
         {% endif %}
+        {% if result.categorized_hosts.other and result.categorized_hosts.other|length > 0 %}
+        {% set tcp_svg %}<span class="w-4 h-4 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>{% endset %}
+        {% set tcp_label %}<span>Monitor All Other Ports ({{ result.categorized_hosts.other|length }})</span><div id="tcp-spinner" class="htmx-indicator liquid-luxswirl ml-2"><div></div><div></div><div></div><div></div></div>{% endset %}
+        {{ text_btn(tcp_svg, tcp_label, style='secondary', size='sm', type='button', hx_post=scan_action_urls.bulk_tcp, hx_target='#quick-actions-feedback', hx_swap='innerHTML', extra_attrs='hx-include="[name=\'interval\'],[name=\'timeout\'],[name=\'retry_attempts\'],[name=\'agent_id\'],[name=\'tags\']" hx-indicator="#tcp-spinner"', extra_classes='flex items-center') }}
+        {% endif %}
     </div>
 
     <!-- Feedback area -->
@@ -227,6 +232,9 @@
                     {% elif quick.kind == 'database' %}
                         {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span><span class="sr-only">DB:{{ quick.port }}</span>{% endset %}
                         {% set quick_color = 'yellow' %}
+                    {% elif quick.kind == 'other' %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span><span class="sr-only">TCP:{{ quick.port }}</span>{% endset %}
+                        {% set quick_color = 'blue' %}
                     {% else %}
                         {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span><span class="sr-only">Ping</span>{% endset %}
                         {% set quick_color = 'green' %}
@@ -327,7 +335,7 @@
                         <td class="font-mono">{{ host.ip }}</td>
                         <td class="font-mono text-xs text-dark-text-muted">{{ host.hostname or '-' }}</td>
                         <td>
-                            {% if host.responds %}
+                            {% if host.get('responds_to_ping') %}
                             <span class="text-green-400">✓ Up</span>
                             {% else %}
                             <span class="text-dark-text-muted">✗ Down</span>

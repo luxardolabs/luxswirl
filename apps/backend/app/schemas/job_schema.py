@@ -270,4 +270,5 @@ class ScanActionUrls:
     bulk_web: str
     bulk_ssh: str
     bulk_database: str
+    bulk_tcp: str
     quick_create: str

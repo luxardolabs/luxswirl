@@ -10,10 +10,14 @@ from typing import Any
 
 from app.core.scan_check_names import (
     CATEGORY_PREFIX,
+    OTHER,
     PORT_CATEGORIES,
     check_name,
     expected_check_names,
+    port_category,
+    web_url,
 )
+from app.shared.tcp_target import join_host_port
 
 # Every key the job panels read off a result. The agent sends some of them only
 # sometimes (`chunks_scanned` only when it chunked, `real_gateway` only behind a
@@ -42,7 +46,7 @@ _SCAN_PANEL_KEYS = (
     "summary",
 )
 # A scan's categories, of which it reports only those its ports asked about.
-_SCAN_CATEGORIES = ("web", "ssh", "database")
+_SCAN_CATEGORIES = (*PORT_CATEGORIES, OTHER)
 
 
 def panel_result(job_type: str, result: dict[str, Any] | None) -> dict[str, Any]:
@@ -75,6 +79,7 @@ _QUICK_TITLES = {
     "web": "Create HTTP check for port {port}",
     "ssh": "Create TCP check for SSH port {port}",
     "database": "Create TCP check for database port {port}",
+    OTHER: "Create TCP check for port {port}",
 }
 
 
@@ -82,7 +87,7 @@ def quick_checks(
     host: dict[str, Any], existing_checks: set[str]
 ) -> list[dict[str, Any]]:
     """The quick-create buttons one discovered host shows, in the panel's order:
-    one per recognised open port (in the order the scan found them), then ping.
+    one per open port (in the order the scan found them), then ping.
 
     Each carries its category (`kind`), port, the check's name and whether the
     agent already has it, the button's title, and the values it posts.
@@ -90,25 +95,26 @@ def quick_checks(
     target = str(host.get("hostname") or host["ip"])
     buttons: list[dict[str, Any]] = []
     for port in host.get("open_ports") or []:
-        for kind, ports in PORT_CATEGORIES.items():
-            if port not in ports:
-                continue
-            name = check_name(CATEGORY_PREFIX[kind], target, port)
-            address = f"{target}:{port}"
-            buttons.append(
-                {
-                    "kind": kind,
-                    "port": port,
-                    "exists": name in existing_checks,
-                    "title": _QUICK_TITLES[kind].format(port=port),
-                    "vals": {
-                        "check_type": "http" if kind == "web" else "tcp",
-                        "target": f"http://{address}" if kind == "web" else address,
-                        "display_name": name,
-                        "port": str(port),
-                    },
-                }
-            )
+        kind = port_category(port)
+        name = check_name(CATEGORY_PREFIX[kind], target, port)
+        buttons.append(
+            {
+                "kind": kind,
+                "port": port,
+                "exists": name in existing_checks,
+                "title": _QUICK_TITLES[kind].format(port=port),
+                "vals": {
+                    "check_type": "http" if kind == "web" else "tcp",
+                    "target": (
+                        web_url(target, port)
+                        if kind == "web"
+                        else join_host_port(target, port)
+                    ),
+                    "display_name": name,
+                    "port": str(port),
+                },
+            }
+        )
     ping = check_name("ping", target)
     buttons.append(
         {

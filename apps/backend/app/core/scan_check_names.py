@@ -8,6 +8,8 @@ service, and a 25-line block repeated twice inside a template. It lives here.
 
 from typing import Any
 
+from app.shared.tcp_target import join_host_port
+
 # Port → check-type prefix. Kept together so a port added for creation is also a
 # port the panel counts as monitored.
 PORT_CATEGORIES: dict[str, list[int]] = {
@@ -16,19 +18,32 @@ PORT_CATEGORIES: dict[str, list[int]] = {
     "database": [3306, 5432, 5433, 27017, 6379, 1433, 1521],
 }
 
+# The category of every port the others do not name: one TCP check each.
+OTHER = "other"
+
 # The name prefix each category's checks are created under.
 CATEGORY_PREFIX: dict[str, str] = {
     "web": "http",
     "ssh": "ssh",
     "database": "db",
+    OTHER: "tcp",
 }
+
+
+def port_category(port: int) -> str:
+    """The one category an open port counts in: the web panel, the admin API, MCP and
+    the checks made from a scan all read a port through here."""
+    for category, ports in PORT_CATEGORIES.items():
+        if port in ports:
+            return category
+    return OTHER
 
 
 def check_name(prefix: str, host: str, port: int | None = None) -> str:
     """The display name a generated check gets.
 
     Args:
-        prefix: The check-type prefix ("ping", "http", "ssh", "db").
+        prefix: The check-type prefix ("ping", "http", "ssh", "db", "tcp").
         host: Hostname when the scan resolved one, else the IP.
         port: The port, for the per-service checks.
 
@@ -39,6 +54,12 @@ def check_name(prefix: str, host: str, port: int | None = None) -> str:
     return f"{prefix}_{host}{suffix}".replace(".", "_")
 
 
+def web_url(host: str, port: int) -> str:
+    """The URL a web port's HTTP check asks for."""
+    scheme = "https" if port in (443, 8443) else "http"
+    return f"{scheme}://{join_host_port(host, port)}"
+
+
 def expected_check_names(host: dict[str, Any]) -> list[str]:
     """Every check name a scan would create for one discovered host.
 
@@ -46,12 +67,13 @@ def expected_check_names(host: dict[str, Any]) -> list[str]:
         host: A discovered host, with `ip`, optional `hostname` and `open_ports`.
 
     Returns:
-        The ping check plus one per recognised open port.
+        The ping check plus one per open port.
     """
     target = host.get("hostname") or host["ip"]
-    names = [check_name("ping", target)]
-    for port in host.get("open_ports") or []:
-        for category, ports in PORT_CATEGORIES.items():
-            if port in ports:
-                names.append(check_name(CATEGORY_PREFIX[category], target, port))
-    return names
+    return [
+        check_name("ping", target),
+        *(
+            check_name(CATEGORY_PREFIX[port_category(port)], target, port)
+            for port in host.get("open_ports") or []
+        ),
+    ]

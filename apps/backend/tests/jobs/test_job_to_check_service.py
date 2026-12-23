@@ -66,13 +66,14 @@ CREATORS = {
     "web": svc.create_web_checks_from_job,
     "ssh": svc.create_ssh_checks_from_job,
     "database": svc.create_database_checks_from_job,
+    "tcp": svc.create_tcp_checks_from_job,
 }
 
 SCAN = {
     "discovered_hosts": [
-        {"ip": "10.1.2.3", "hostname": None, "open_ports": [22, 80, 5432]},
+        {"ip": "10.1.2.3", "hostname": None, "open_ports": [22, 80, 5432, 8086]},
     ],
-    "scan_params": {"ports": [22, 80, 5432]},
+    "scan_params": {"ports": [22, 80, 5432, 8086]},
 }
 
 

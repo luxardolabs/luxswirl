@@ -236,6 +236,7 @@ class JobCoreService:
         server_only: bool = False,
         status: str | None = None,
         job_type: str | None = None,
+        tag: str | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> tuple[Sequence[Job], int]:
@@ -247,6 +248,7 @@ class JobCoreService:
             agent_id: Filter by agent ID
             status: Filter by status
             job_type: Filter by job type
+            tag: Only jobs with this tag
             offset: Pagination offset
             limit: Items per page
 
@@ -259,6 +261,7 @@ class JobCoreService:
             server_only=server_only,
             status=status,
             job_type=job_type,
+            tag=tag,
             skip=offset,
             limit=limit,
         )

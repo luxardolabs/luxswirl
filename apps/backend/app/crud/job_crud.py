@@ -7,7 +7,8 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, delete, desc, func, select, update
+from sqlalchemy import ColumnElement, and_, cast, delete, desc, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
@@ -168,6 +169,7 @@ class JobCRUD:
         server_only: bool = False,
         status: str | None = None,
         job_type: str | None = None,
+        tag: str | None = None,
         skip: int = 0,
         limit: int = 50,
     ) -> tuple[Sequence[Job], int]:
@@ -183,6 +185,8 @@ class JobCRUD:
             filters.append(Job.status == status)
         if job_type:
             filters.append(Job.job_type == job_type)
+        if tag:
+            filters.append(cast(Job.tags, JSONB).contains([tag]))
         if filters:
             query = query.where(and_(*filters))
             count_query = count_query.where(and_(*filters))

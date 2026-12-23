@@ -55,6 +55,7 @@ def build_scan_action_urls(request: Request, job_id: UUID) -> ScanActionUrls:
         bulk_web=u("job_checks.bulk_web"),
         bulk_ssh=u("job_checks.bulk_ssh"),
         bulk_database=u("job_checks.bulk_database"),
+        bulk_tcp=u("job_checks.bulk_tcp"),
         quick_create=u("job_checks.quick_create"),
     )
 

@@ -13,13 +13,16 @@ from app.mcp.formatting import json_response
 from app.mcp.tools._base import (
     PAGE_PROPERTIES,
     body_schema,
+    bool_arg,
     choice,
     page_args,
     principal,
+    text_arg,
 )
 from app.mcp.validators import parse_body, validate_optional_uuid, validate_uuid
 from app.models.enum_model import JobStatus, JobType
 from app.schemas.admin_job_schema import AdminJobChecks, AdminJobCreate
+from app.schemas.base_schema import MAX_TAG_LENGTH
 from app.services.core.admin_job_core_service import AdminJobCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 
@@ -30,7 +33,10 @@ TOOLS: list[Tool] = [
         name="list_jobs",
         description=(
             "One page of agent jobs (network scans and discoveries), highest priority "
-            "first, then newest."
+            "first, then newest. Each is a summary: `result_summary` has a scan's "
+            "hosts_found and how many are in each category (a host with several "
+            "services counts in each). The result itself is left out: read one with "
+            "get_job, or pass include_result=true for every job of the page."
         ),
         inputSchema={
             "type": "object",
@@ -39,12 +45,28 @@ TOOLS: list[Tool] = [
                 "status": {"type": "string", "enum": [s.value for s in JobStatus]},
                 "job_type": {"type": "string", "enum": [t.value for t in JobType]},
                 "agent_id": {"type": "string", "description": "Only this agent's jobs"},
+                "tag": {
+                    "type": "string",
+                    "maxLength": MAX_TAG_LENGTH,
+                    "description": "Only jobs with this tag",
+                },
+                "include_result": {
+                    "type": "boolean",
+                    "description": (
+                        "Also return each job's whole result: a scan of a large "
+                        "network is long. Defaults to false."
+                    ),
+                },
             },
         },
     ),
     Tool(
         name="get_job",
-        description="One agent job, with its result once it has finished.",
+        description=(
+            "One agent job, with its result once it has finished. A scan lists each "
+            "host once under discovered_hosts, with its open_ports and the categories "
+            "(web, ssh, database, other) they put it in; category_counts counts them."
+        ),
         inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
     ),
     Tool(
@@ -66,8 +88,10 @@ TOOLS: list[Tool] = [
     Tool(
         name="create_checks_from_job",
         description=(
-            "Make one kind of check (ping, web, ssh, database) from a completed "
-            "network_scan's hosts, on an agent: `checks` is the same body as POST "
+            "Make one kind of check (ping, web, ssh, database, tcp) from a completed "
+            "network_scan's hosts, on an agent. Kind tcp makes a TCP check for every "
+            "open port web, ssh and database do not cover, or for exactly the ports "
+            "in `ports`. `checks` is the same body as POST "
             "/api/v1/admin/jobs/{id}/checks. A host whose check exists is skipped; "
             "a request that would make more than 10,000 checks makes none."
         ),
@@ -100,7 +124,7 @@ TOOLS: list[Tool] = [
 async def handle_list_jobs(arguments: dict[str, Any]) -> list[TextContent]:
     page, per_page = page_args(arguments)
     return json_response(
-        await AdminJobCoreService.list_jobs(
+        await AdminJobCoreService.list_job_summaries(
             get_db(),
             principal().user.role,
             page=page,
@@ -108,13 +132,17 @@ async def handle_list_jobs(arguments: dict[str, Any]) -> list[TextContent]:
             status=choice(arguments.get("status"), JobStatus, "status"),
             job_type=choice(arguments.get("job_type"), JobType, "job_type"),
             agent_id=validate_optional_uuid(arguments.get("agent_id"), "agent_id"),
+            tag=text_arg(arguments.get("tag"), "tag", max_length=MAX_TAG_LENGTH),
+            include_result=bool_arg(
+                arguments.get("include_result"), "include_result", default=False
+            ),
         )
     )
 
 
 async def handle_get_job(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
-        await AdminJobCoreService.get_job(
+        await AdminJobCoreService.get_job_one_listing(
             get_db(),
             principal().user.role,
             validate_uuid(arguments.get("job_id"), "job_id"),

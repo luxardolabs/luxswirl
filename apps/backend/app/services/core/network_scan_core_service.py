@@ -12,7 +12,7 @@ import ipaddress
 import re
 from typing import Any
 
-from app.core.scan_check_names import PORT_CATEGORIES
+from app.core.scan_check_names import OTHER, PORT_CATEGORIES, port_category
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.jobs.network_scan")
@@ -62,7 +62,23 @@ def _port_numbers(value: object) -> list[int]:
     """The port numbers in `value`, if it is a list; nothing otherwise."""
     if not isinstance(value, list):
         return []
-    return [p for p in value if isinstance(p, int) and not isinstance(p, bool)]
+    return [
+        p
+        for p in value
+        if isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= 65535
+    ]
+
+
+def _categorize(hosts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The hosts of each category. A host is in every category one of its open ports is
+    in (`port_category`), so the counts can add up to more than the hosts."""
+    categorized: dict[str, list[dict[str, Any]]] = {
+        category: [] for category in (*PORT_CATEGORIES, OTHER)
+    }
+    for host in hosts:
+        for category in dict.fromkeys(map(port_category, host["open_ports"])):
+            categorized[category].append(host)
+    return categorized
 
 
 class NetworkScanCoreService:
@@ -94,14 +110,55 @@ class NetworkScanCoreService:
         ]
 
     @staticmethod
+    def category_counts(hosts: list[dict[str, Any]]) -> dict[str, int]:
+        """How many of `hosts` are in each category, and how many have no open port."""
+        return {
+            **{category: len(found) for category, found in _categorize(hosts).items()},
+            "no_open_ports": sum(1 for host in hosts if not host["open_ports"]),
+        }
+
+    @staticmethod
+    def result_counts(result: dict[str, Any]) -> dict[str, Any]:
+        """A scan's result in figures alone: the addresses scanned, the hosts found,
+        and how many are in each category."""
+        hosts = NetworkScanCoreService.scan_hosts(result)
+        return {
+            "hosts_scanned": result.get("hosts_scanned"),
+            "hosts_found": len(hosts),
+            **NetworkScanCoreService.category_counts(hosts),
+        }
+
+    @staticmethod
+    def one_listing(result: dict[str, Any]) -> dict[str, Any]:
+        """A scan's result with its hosts listed once, each naming its categories: what
+        `enrich_result` groups them by, without the copies."""
+        hosts = NetworkScanCoreService.scan_hosts(result)
+        return {
+            **{k: v for k, v in result.items() if k not in _DERIVED_KEYS},
+            "category_counts": NetworkScanCoreService.category_counts(hosts),
+            "discovered_hosts": [
+                {
+                    **host,
+                    "categories": list(
+                        dict.fromkeys(map(port_category, host["open_ports"]))
+                    ),
+                }
+                for host in hosts
+            ],
+        }
+
+    @staticmethod
     def enrich_result(result: dict[str, Any]) -> dict[str, Any]:
         """
         Enrich network_scan job results with analysis and recommendations.
 
-        Takes raw scan data from agent (discovered hosts, ports, etc.) and adds:
-        - host_categories: Categorize hosts by open ports (web servers, SSH, etc.)
-        - summary_stats: Quick overview of what was found
-        - recommendations: Suggested next steps (deeper scans, check creation, etc.)
+        Takes raw scan data from the agent (discovered hosts, ports, etc.) and adds
+        what the web panel and the admin API read. Every listing and count comes from
+        one grouping (`_categorize`), so they agree:
+        - categorized_hosts, hosts_by_category: the hosts of each category
+        - host_categories: how many hosts are in each
+        - summary, port_aware_summary: the counts in words
+        - recommendations, port_aware_recommendations: suggested next steps
 
         Args:
             result: Raw result from network_scan job
@@ -109,199 +166,101 @@ class NetworkScanCoreService:
         Returns:
             Enriched result with analysis and recommendations
 
-        The agent writes the result, and the check creators read
-        `categorized_hosts`: every key derived here (`_DERIVED_KEYS`) is the
+        The agent writes the result: every key derived here (`_DERIVED_KEYS`) is the
         server's own, built from the validated hosts, never the agent's copy.
         """
         enriched = {k: v for k, v in result.items() if k not in _DERIVED_KEYS}
+        hosts = NetworkScanCoreService.scan_hosts(result)
+        enriched["discovered_hosts"] = hosts
 
-        discovered_hosts = NetworkScanCoreService.scan_hosts(result)
-        enriched["discovered_hosts"] = discovered_hosts
-        enriched.update(
-            NetworkScanCoreService._categorize_by_scanned_ports(
-                result, discovered_hosts
-            )
+        found = _categorize(hosts)
+        web, ssh, database, other = (
+            found[category] for category in ("web", "ssh", "database", OTHER)
         )
 
-        if not discovered_hosts:
+        # A category none of whose ports the scan asked about, and which no host is
+        # in, is left out.
+        scan_params = result.get("scan_params")
+        scanned = {
+            port_category(port)
+            for port in _port_numbers(
+                scan_params.get("ports") if isinstance(scan_params, dict) else None
+            )
+        }
+        enriched["categorized_hosts"] = {
+            category: members
+            for category, members in found.items()
+            if members or category in scanned or category == OTHER
+        }
+        enriched["hosts_by_category"] = {
+            "web_servers": web,
+            "ssh_servers": ssh,
+            "database_servers": database,
+            "other_hosts": other,
+        }
+
+        if not hosts:
             enriched["summary"] = "No hosts discovered on network"
-            enriched["hosts_by_category"] = {
-                "web_servers": [],
-                "ssh_servers": [],
-                "database_servers": [],
-                "other_hosts": [],
-            }
+            enriched["port_aware_summary"] = (
+                "Discovered 0 host(s) — none in scanned categories"
+            )
+            enriched["port_aware_recommendations"] = []
             return enriched
 
-        # Categorize hosts by services
-        web_servers = []
-        ssh_servers = []
-        database_servers = []
-        other_hosts = []
-
-        for host in discovered_hosts:
-            open_ports = host.get("open_ports", [])
-
-            # Categorize by common ports
-            if 80 in open_ports or 443 in open_ports or 8080 in open_ports:
-                web_servers.append(host)
-            elif 22 in open_ports:
-                ssh_servers.append(host)
-            elif any(p in open_ports for p in [3306, 5432, 27017, 6379]):
-                database_servers.append(host)
-            elif open_ports:
-                other_hosts.append(host)
-
-        # Add categorization
         enriched["host_categories"] = {
-            "web_servers": len(web_servers),
-            "ssh_servers": len(ssh_servers),
-            "database_servers": len(database_servers),
-            "other_services": len(other_hosts),
-            "no_open_ports": len(
-                [h for h in discovered_hosts if not h.get("open_ports")]
-            ),
+            "web_servers": len(web),
+            "ssh_servers": len(ssh),
+            "database_servers": len(database),
+            "other_services": len(other),
+            "no_open_ports": sum(1 for host in hosts if not host["open_ports"]),
         }
-
-        # Generate summary
-        total_hosts = len(discovered_hosts)
-
         enriched["summary"] = (
-            f"Discovered {total_hosts} host(s): "
-            f"{len(web_servers)} web, "
-            f"{len(ssh_servers)} SSH, "
-            f"{len(database_servers)} database, "
-            f"{len(other_hosts)} other services"
+            f"Discovered {len(hosts)} host(s): "
+            f"{len(web)} web, "
+            f"{len(ssh)} SSH, "
+            f"{len(database)} database, "
+            f"{len(other)} other services"
+        )
+        in_words = ", ".join(
+            f"{len(members)} {category}"
+            for category, members in found.items()
+            if members
+        )
+        enriched["port_aware_summary"] = (
+            f"Discovered {len(hosts)} host(s): {in_words}"
+            if in_words
+            else f"Discovered {len(hosts)} host(s) — none in scanned categories"
         )
 
-        # Generate recommendations
-        recommendations = []
-
-        if web_servers:
-            recommendations.append(
-                f"Create HTTP checks for {len(web_servers)} web server(s) discovered"
+        checks_to_make = []
+        if web:
+            checks_to_make.append(
+                f"Create HTTP checks for {len(web)} web server(s) discovered"
             )
-
-        if ssh_servers:
-            recommendations.append(
-                f"Create TCP checks for {len(ssh_servers)} SSH server(s) discovered"
+        if ssh:
+            checks_to_make.append(
+                f"Create TCP checks for {len(ssh)} SSH server(s) discovered"
             )
-
-        if database_servers:
+        recommendations = list(checks_to_make)
+        port_aware = list(checks_to_make)
+        if database:
             recommendations.append(
-                f"Review {len(database_servers)} database server(s) - ensure they're not publicly exposed"
+                f"Review {len(database)} database server(s) - ensure they're not publicly exposed"
             )
-
+            port_aware.append(
+                f"Consider creating database health checks for {len(database)} database server(s)"
+            )
         if recommendations:
             enriched["recommendations"] = recommendations
-            logger.info(
-                "Generated recommendations for scan results",
-                extra={"recommendation_count": len(recommendations)},
-            )
-
-        # Add detailed host list for UI display
-        enriched["hosts_by_category"] = {
-            "web_servers": web_servers,
-            "ssh_servers": ssh_servers,
-            "database_servers": database_servers,
-            "other_hosts": other_hosts,
-        }
+        enriched["port_aware_recommendations"] = port_aware
 
         logger.info(
             "Enriched network_scan",
             extra={
-                "total_hosts": total_hosts,
-                "web_count": len(web_servers),
-                "ssh_count": len(ssh_servers),
-                "db_count": len(database_servers),
+                "total_hosts": len(hosts),
+                "web_count": len(web),
+                "ssh_count": len(ssh),
+                "db_count": len(database),
             },
         )
-
         return enriched
-
-    @staticmethod
-    def _categorize_by_scanned_ports(
-        result: dict[str, Any], discovered_hosts: list[dict[str, Any]]
-    ) -> dict[str, Any]:
-        """
-        Build the `categorized_hosts` view-friendly mapping based on the ports
-        actually scanned in this run.
-
-        Unlike the broader hard-coded categorization above, this respects what
-        the scan_params asked about — categories with no scanned ports are
-        omitted, and a host can appear in multiple categories.
-
-        Returns a dict to be merged into the enriched result with these keys:
-        - categorized_hosts: dict[category, list[host]]
-        - port_aware_summary: str (human-readable counts)
-        - port_aware_recommendations: list[str]
-        """
-        scan_params = result.get("scan_params")
-        scanned_ports = _port_numbers(
-            scan_params.get("ports") if isinstance(scan_params, dict) else None
-        )
-
-        # Shared with the creation path and the scan panel; only categories with at
-        # least one scanned port survive.
-        port_categories: dict[str, list[int]] = {**PORT_CATEGORIES, "other": []}
-        active_categories: dict[str, list[int]] = {}
-        for category, ports in port_categories.items():
-            if category == "other":
-                active_categories[category] = []
-            else:
-                active_ports = [p for p in ports if p in scanned_ports]
-                if active_ports:
-                    active_categories[category] = active_ports
-
-        categorized: dict[str, list[dict[str, Any]]] = {
-            cat: [] for cat in active_categories
-        }
-
-        for host in discovered_hosts:
-            open_ports = host.get("open_ports", [])
-            if not open_ports:
-                continue
-            host_categories: set[str] = set()
-            for port in open_ports:
-                matched = False
-                for category, category_ports in active_categories.items():
-                    if category == "other":
-                        continue
-                    if port in category_ports:
-                        host_categories.add(category)
-                        matched = True
-                        break
-                if not matched:
-                    host_categories.add("other")
-            for category in host_categories:
-                if category in categorized:
-                    categorized[category].append(host)
-
-        summary_parts = [
-            f"{len(hosts)} {cat}" for cat, hosts in categorized.items() if hosts
-        ]
-        port_aware_summary = (
-            f"Discovered {len(discovered_hosts)} host(s): {', '.join(summary_parts)}"
-            if summary_parts
-            else f"Discovered {len(discovered_hosts)} host(s) — none in scanned categories"
-        )
-
-        recommendations: list[str] = []
-        if categorized.get("web"):
-            recommendations.append(
-                f"Create HTTP checks for {len(categorized['web'])} web server(s) discovered"
-            )
-        if categorized.get("ssh"):
-            recommendations.append(
-                f"Create TCP checks for {len(categorized['ssh'])} SSH server(s) discovered"
-            )
-        if categorized.get("database"):
-            recommendations.append(
-                f"Consider creating database health checks for {len(categorized['database'])} database server(s)"
-            )
-
-        return {
-            "categorized_hosts": categorized,
-            "port_aware_summary": port_aware_summary,
-            "port_aware_recommendations": recommendations,
-        }

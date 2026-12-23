@@ -21,7 +21,13 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import CheckSharesSeriesException
-from app.core.scan_check_names import PORT_CATEGORIES
+from app.core.scan_check_names import (
+    CATEGORY_PREFIX,
+    OTHER,
+    check_name,
+    port_category,
+    web_url,
+)
 from app.models.enum_model import CheckType, JobStatus, JobType
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.check_schema import BulkCheckCreateSummary, CheckCreate
@@ -45,6 +51,8 @@ class BulkCheckParams:
     tags: list[str]
     expected_status: int | None = None
     verify_ssl: bool = True
+    # The open ports TCP checks are made for; None for each port no other kind covers.
+    ports: list[int] | None = None
 
 
 @dataclass
@@ -67,11 +75,6 @@ class QuickCheckParams:
 # host the scan result gives no usable address for (counted as skipped).
 Candidate = tuple[str, str] | None
 CheckBuilder = Callable[[str, str], CheckCreate]
-
-
-def _http_url(host: str, port: int) -> str:
-    protocol = "https" if port in [443, 8443] else "http"
-    return f"{protocol}://{join_host_port(host, port)}"
 
 
 class JobToCheckCoreService:
@@ -98,28 +101,35 @@ class JobToCheckCoreService:
     def _port_candidates(
         result: dict[str, Any],
         category: str,
-        prefix: str,
         target: Callable[[str, int], str],
+        *,
+        only: list[int] | None = None,
     ) -> list[Candidate]:
-        """One candidate per (host, port of `category`) the scan found open."""
-        enriched = NetworkScanCoreService.enrich_result(result)
-        hosts = enriched.get("categorized_hosts", {}).get(category, [])
-        ports = PORT_CATEGORIES[category]
+        """One candidate per (host, port) the scan found open, named for `category`:
+        the ports in it, or with `only` those ports, whatever category they are in."""
+        prefix = CATEGORY_PREFIX[category]
         candidates: list[Candidate] = []
-        for host in hosts:
-            target_host = host.get("hostname") or host.get("ip")
+        for host in NetworkScanCoreService.scan_hosts(result):
+            ports = [
+                port
+                for port in host["open_ports"]
+                if (
+                    port in only
+                    if only is not None
+                    else port_category(port) == category
+                )
+            ]
+            if not ports:
+                continue
+            target_host = host["hostname"] or host["ip"]
             if not target_host:
                 # No usable address: skip the whole host rather than make a
                 # garbage "http://None:80" target.
                 candidates.append(None)
                 continue
             candidates.extend(
-                (
-                    f"{prefix}_{target_host}_{port}".replace(".", "_"),
-                    target(target_host, port),
-                )
-                for port in host.get("open_ports", [])
-                if port in ports
+                (check_name(prefix, target_host, port), target(target_host, port))
+                for port in ports
             )
         return candidates
 
@@ -266,7 +276,7 @@ class JobToCheckCoreService:
             db,
             job_id,
             params,
-            JobToCheckCoreService._port_candidates(result, "web", "http", _http_url),
+            JobToCheckCoreService._port_candidates(result, "web", web_url),
             build,
             "http",
         )
@@ -283,9 +293,7 @@ class JobToCheckCoreService:
             db,
             job_id,
             params,
-            JobToCheckCoreService._port_candidates(
-                result, "ssh", "ssh", join_host_port
-            ),
+            JobToCheckCoreService._port_candidates(result, "ssh", join_host_port),
             JobToCheckCoreService._tcp_builder(params),
             "ssh",
         )
@@ -302,11 +310,29 @@ class JobToCheckCoreService:
             db,
             job_id,
             params,
-            JobToCheckCoreService._port_candidates(
-                result, "database", "db", join_host_port
-            ),
+            JobToCheckCoreService._port_candidates(result, "database", join_host_port),
             JobToCheckCoreService._tcp_builder(params),
             "database",
+        )
+
+    @staticmethod
+    async def create_tcp_checks_from_job(
+        db: AsyncSession, job_id: UUID, params: BulkCheckParams
+    ) -> tuple[BulkCheckCreateSummary | None, str | None]:
+        """Create one TCP check per (host, open port) pair from a network scan: the
+        ports `params.ports` names, or each one no other kind of check covers."""
+        result, error = await JobToCheckCoreService._scan_result(db, job_id)
+        if result is None:
+            return None, error
+        return await JobToCheckCoreService._create_new(
+            db,
+            job_id,
+            params,
+            JobToCheckCoreService._port_candidates(
+                result, OTHER, join_host_port, only=params.ports
+            ),
+            JobToCheckCoreService._tcp_builder(params),
+            "tcp",
         )
 
     @staticmethod

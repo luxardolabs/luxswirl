@@ -2608,7 +2608,27 @@
             "title": "Interval Seconds"
           },
           "kind": {
-            "$ref": "#/components/schemas/ScanCheckKind"
+            "$ref": "#/components/schemas/ScanCheckKind",
+            "description": "`ping`: a ping check per host. `web`: an HTTP check per web port. `ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check per open port those three do not cover, or per port in `ports`"
+          },
+          "ports": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 65535.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 1024,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind `tcp` only: make checks for these ports, on each host the scan found them open on",
+            "title": "Ports"
           },
           "retry_attempts": {
             "anyOf": [
@@ -8748,7 +8768,8 @@
           "ping",
           "web",
           "ssh",
-          "database"
+          "database",
+          "tcp"
         ],
         "title": "ScanCheckKind",
         "type": "string"
@@ -13479,6 +13500,37 @@
               ],
               "description": "Filter by agent id",
               "title": "Agent Id"
+            }
+          },
+          {
+            "description": "Filter by tag",
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by tag",
+              "title": "Tag"
+            }
+          },
+          {
+            "description": "Whether each job carries its `result`; null when not",
+            "in": "query",
+            "name": "include_result",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Whether each job carries its `result`; null when not",
+              "title": "Include Result",
+              "type": "boolean"
             }
           },
           {

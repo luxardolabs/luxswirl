@@ -15,7 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ApiEditor, ApiUser, require_scope, require_scopes
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
-from app.core.query_params import AgentIdFilter, JobStatusFilter, JobTypeFilter
+from app.core.query_params import (
+    AgentIdFilter,
+    JobStatusFilter,
+    JobTypeFilter,
+    TagFilter,
+)
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.admin_job_schema import (
@@ -51,6 +56,10 @@ async def admin_list_agent_jobs(
     status: JobStatusFilter = None,
     job_type: JobTypeFilter = None,
     agent_id: AgentIdFilter = None,
+    tag: TagFilter = None,
+    include_result: Annotated[
+        bool, Query(description="Whether each job carries its `result`; null when not")
+    ] = True,
 ) -> DataResponse[JobPage]:
     """One page of jobs, highest priority first, then newest."""
     return DataResponse(
@@ -62,6 +71,8 @@ async def admin_list_agent_jobs(
             status=status,
             job_type=job_type,
             agent_id=agent_id,
+            tag=tag,
+            include_result=include_result,
         )
     )
 

@@ -6,6 +6,8 @@ agent required) and JobToCheckCoreService (which hosts become which checks);
 this service shapes them for the API and raises its typed errors.
 """
 
+from collections.abc import Callable
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +23,8 @@ from app.schemas.admin_job_schema import (
     AdminJobCreate,
     JobChecksCreated,
     JobPage,
+    JobSummary,
+    JobSummaryPage,
     JobTypeInfo,
 )
 from app.schemas.job_schema import JobCreate, JobResponse
@@ -32,6 +36,8 @@ from app.services.core.job_to_check_core_service import (
     BulkCheckParams,
     JobToCheckCoreService,
 )
+from app.services.core.network_discover_core_service import NetworkDiscoverCoreService
+from app.services.core.network_scan_core_service import NetworkScanCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 
 _CREATE_CHECKS = {
@@ -39,6 +45,13 @@ _CREATE_CHECKS = {
     ScanCheckKind.WEB: JobToCheckCoreService.create_web_checks_from_job,
     ScanCheckKind.SSH: JobToCheckCoreService.create_ssh_checks_from_job,
     ScanCheckKind.DATABASE: JobToCheckCoreService.create_database_checks_from_job,
+    ScanCheckKind.TCP: JobToCheckCoreService.create_tcp_checks_from_job,
+}
+
+# What a job's result comes to in a list, by job type.
+_RESULT_COUNTS: dict[JobType, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    JobType.NETWORK_SCAN: NetworkScanCoreService.result_counts,
+    JobType.NETWORK_DISCOVER: NetworkDiscoverCoreService.result_counts,
 }
 
 
@@ -55,31 +68,91 @@ class AdminJobCoreService:
         status: JobStatus | None = None,
         job_type: JobType | None = None,
         agent_id: UUID | None = None,
+        tag: str | None = None,
+        include_result: bool = True,
     ) -> JobPage:
         """One page of jobs, highest priority first, then newest, each as
-        `role` may read it (`JobCoreService.read_by`)."""
+        `role` may read it (`JobCoreService.read_by`), its `result` None when
+        `include_result` is false."""
         jobs, total = await JobCoreService.list_jobs(
             db,
             agent_id=agent_id,
             status=status,
             job_type=job_type,
+            tag=tag,
             offset=(page - 1) * per_page,
             limit=per_page,
         )
         hostnames = await AgentCoreService.get_hostnames_by_ids(
             db, [job.agent_id for job in jobs if job.agent_id]
         )
+        read = [
+            JobCoreService.read_by(
+                JobApiCoreService.to_response(
+                    job, hostnames.get(job.agent_id) if job.agent_id else None
+                ),
+                role,
+            )
+            for job in jobs
+        ]
+        if not include_result:
+            read = [job.model_copy(update={"result": None}) for job in read]
         return JobPage.of(
-            [
-                JobCoreService.read_by(
-                    JobApiCoreService.to_response(
-                        job, hostnames.get(job.agent_id) if job.agent_id else None
-                    ),
-                    role,
-                )
-                for job in jobs
+            read, build_pagination(page=page, per_page=per_page, total=total)
+        )
+
+    @staticmethod
+    async def list_job_summaries(
+        db: AsyncSession,
+        role: UserRole,
+        *,
+        page: int,
+        per_page: int,
+        status: JobStatus | None = None,
+        job_type: JobType | None = None,
+        agent_id: UUID | None = None,
+        tag: str | None = None,
+        include_result: bool = False,
+    ) -> JobSummaryPage:
+        """`list_jobs` with each result in figures (`JobSummary`), and the result
+        itself, its hosts listed once, only when `include_result` asks for it."""
+        jobs = await AdminJobCoreService.list_jobs(
+            db,
+            role,
+            page=page,
+            per_page=per_page,
+            status=status,
+            job_type=job_type,
+            agent_id=agent_id,
+            tag=tag,
+        )
+        return JobSummaryPage(
+            **jobs.model_dump(exclude={"items"}),
+            items=[
+                AdminJobCoreService._summary(job, include_result=include_result)
+                for job in jobs.items
             ],
-            build_pagination(page=page, per_page=per_page, total=total),
+        )
+
+    @staticmethod
+    def _summary(job: JobResponse, *, include_result: bool) -> JobSummary:
+        fields = job.model_dump(include=set(JobSummary.model_fields) - {"result"})
+        counts = _RESULT_COUNTS.get(job.job_type)
+        return JobSummary(
+            **fields,
+            result_summary=counts(job.result) if counts and job.result else None,
+            result=(
+                AdminJobCoreService._one_listing(job).result if include_result else None
+            ),
+        )
+
+    @staticmethod
+    def _one_listing(job: JobResponse) -> JobResponse:
+        """`job` with a scan's hosts listed once, each with its categories."""
+        if job.job_type != JobType.NETWORK_SCAN or job.result is None:
+            return job
+        return job.model_copy(
+            update={"result": NetworkScanCoreService.one_listing(job.result)}
         )
 
     @staticmethod
@@ -105,6 +178,20 @@ class AdminJobCoreService:
         """
         return JobCoreService.read_by(
             await AdminJobCoreService._get_job(db, job_id), role
+        )
+
+    @staticmethod
+    async def get_job_one_listing(
+        db: AsyncSession, role: UserRole, job_id: UUID
+    ) -> JobResponse:
+        """`get_job` with a scan's hosts listed once, for a client that reads the
+        result as text.
+
+        Raises:
+            JobNotFoundException: If there is no such job
+        """
+        return AdminJobCoreService._one_listing(
+            await AdminJobCoreService.get_job(db, role, job_id)
         )
 
     @staticmethod
@@ -173,6 +260,7 @@ class AdminJobCoreService:
             ),
             agent_id=data.agent_id,
             tags=data.tags,
+            ports=data.ports,
             expected_status=(
                 defaults.expected_status
                 if data.expected_status is None
