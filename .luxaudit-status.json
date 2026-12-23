@@ -1,12 +1,12 @@
 {
   "guard": "luxaudit",
-  "guard_version": "0.23.0",
+  "guard_version": "0.24.0",
   "repo": "/repo",
-  "packages": 216,
+  "packages": 217,
   "source": "apps/backend/poetry.lock, apps/agent/poetry.lock, apps/backend/package-lock.json",
   "summary": {
-    "PASS": 216,
-    "FAIL": 0,
+    "PASS": 217,
+    "FAIL": 15,
     "XFAIL": 0
   },
   "vulnerable": [],
@@ -18,12 +18,181 @@
   "by_public_version": [],
   "warnings": [],
   "image": {
-    "ref": "ghcr.io/luxardolabs/luxswirl-backend:2026.12.0, ghcr.io/luxardolabs/luxswirl-agent:2026.12.0",
+    "ref": "ghcr.io/luxardolabs/luxswirl-backend:2026.12.1, ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
     "inert": false,
     "inert_reason": "",
     "error": "",
     "not_released": [],
-    "vulnerable": [],
+    "os": [
+      {
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.12.1",
+        "declared": "ghcr.io/luxardolabs/luxswirl-backend:{version}",
+        "title": "LuxSwirl Backend",
+        "family": "debian",
+        "name": "13.8",
+        "eosl": false
+      },
+      {
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "declared": "ghcr.io/luxardolabs/luxswirl-agent:{version}",
+        "title": "LuxSwirl Agent",
+        "family": "debian",
+        "name": "13.8",
+        "eosl": false
+      }
+    ],
+    "vulnerable": [
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-111497",
+        "severity": "CRITICAL",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.23.4, 24.22.1, 26.12.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-105482",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.23.4, 24.22.1, 26.12.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-105483",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "24.22.1, 26.12.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-106069",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.23.4, 24.22.1, 26.12.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-123863",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "24.22.3, 26.13.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-123864",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.23.5, 24.22.3, 26.13.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-123865",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.23.5, 24.22.3, 26.13.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-123866",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.23.5, 24.22.3, 26.13.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-123872",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.23.5, 24.22.3, 26.13.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-123874",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "24.22.3, 26.13.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-126051",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "24.22.3, 26.13.1"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-143941",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.24.0, 24.24.0, 26.15.0"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-143942",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.24.0, 24.24.0, 26.15.0"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-143943",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.24.0, 24.24.0, 26.15.0"
+      },
+      {
+        "package": "node",
+        "installed": "24.21.0",
+        "vuln_id": "CVE-2026-143948",
+        "severity": "HIGH",
+        "layer": "lang",
+        "path": "opt/venv/lib/python3.14/site-packages/playwright/driver/node",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.1",
+        "fix": "22.24.0, 24.24.0, 26.15.0"
+      }
+    ],
     "deferred": []
   },
   "ignore_rows": {
@@ -31,6 +200,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "e5a23994933867e2868540d7da94687e54c03660",
-  "generated_at": "2026-12-22T19:56:37Z"
+  "commit": "700f394eaf06ae1e624b964f7720f3b5464239c1",
+  "generated_at": "2026-12-23T09:32:45Z"
 }
