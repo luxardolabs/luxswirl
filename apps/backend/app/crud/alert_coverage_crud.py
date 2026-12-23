@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, false, func, or_, select, true, update
+from sqlalchemy import and_, delete, false, func, or_, select, true, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -22,6 +22,7 @@ from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_hold_model import AlertHold
 from app.models.alert_model import Alert
 from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
 from app.models.enum_model import AlertTriggerType
 
 # The triggers that fire on missing results: no result is evaluated for them.
@@ -37,6 +38,15 @@ class CheckFacts:
     check_type: str
     display_name: str
     tags: list[str] | None
+
+
+@dataclass(frozen=True, slots=True)
+class ResultSpan:
+    """What a stretch of a check's results came to; no latency when none had one."""
+
+    any_success: bool
+    lowest_ms: float | None
+    highest_ms: float | None
 
 
 class AlertCoverageCRUD:
@@ -159,6 +169,52 @@ class AlertCoverageCRUD:
         )
         return {check_id: held_since for check_id, held_since in result.all()}
 
+    @staticmethod
+    async def all_holds(db: AsyncSession) -> list[tuple[UUID, UUID]]:
+        """Every (alert, check) pair held back."""
+        result = await db.execute(select(AlertHold.alert_id, AlertHold.check_id))
+        return [(alert_id, check_id) for alert_id, check_id in result.all()]
+
+    @staticmethod
+    async def enabled_global_alerts(
+        db: AsyncSession, alert_ids: Collection[UUID]
+    ) -> dict[UUID, dict[str, Any]]:
+        """Which of `alert_ids` are enabled global alerts, each with its
+        trigger_config."""
+        result = await db.execute(
+            select(Alert.id, Alert.trigger_config).where(
+                Alert.id.in_(list(alert_ids)),
+                Alert.is_global.is_(True),
+                Alert.is_enabled.is_(True),
+            )
+        )
+        return {alert_id: config for alert_id, config in result.all()}
+
+    @staticmethod
+    async def results_between(
+        db: AsyncSession,
+        check_id: UUID,
+        after: datetime,
+        until: datetime,
+        *,
+        agent_id: UUID | None = None,
+    ) -> ResultSpan:
+        """What the check's results after `after`, up to `until`, came to;
+        with `agent_id`, that agent's alone."""
+        query = select(
+            func.coalesce(func.bool_or(CheckResult.success), false()),
+            func.min(CheckResult.latency_ms),
+            func.max(CheckResult.latency_ms),
+        ).where(
+            CheckResult.check_id == check_id,
+            CheckResult.timestamp > after,
+            CheckResult.timestamp <= until,
+        )
+        if agent_id is not None:
+            query = query.where(CheckResult.agent_id == agent_id)
+        any_success, lowest, highest = (await db.execute(query)).one()
+        return ResultSpan(any_success, lowest, highest)
+
     # ── Writes (flushed; the session owner commits) ───────────────────────────
 
     @staticmethod
@@ -241,6 +297,28 @@ class AlertCoverageCRUD:
         if check_id is not None:
             statement = statement.where(AlertHold.check_id == check_id)
         await db.execute(statement)
+
+    @staticmethod
+    async def end_holds(db: AsyncSession, pairs: Collection[tuple[UUID, UUID]]) -> None:
+        """End the holds on these (alert, check) pairs."""
+        if pairs:
+            await db.execute(
+                delete(AlertHold).where(
+                    tuple_(AlertHold.alert_id, AlertHold.check_id).in_(list(pairs))
+                )
+            )
+
+    @staticmethod
+    async def move_hold(
+        db: AsyncSession, alert_id: UUID, check_id: UUID, held_since: datetime
+    ) -> None:
+        """Move the pair's hold to `held_since`."""
+        await db.execute(
+            update(AlertHold)
+            .where(AlertHold.alert_id == alert_id, AlertHold.check_id == check_id)
+            .values(held_since=func.greatest(AlertHold.held_since, held_since))
+            .execution_options(synchronize_session=False)
+        )
 
 
 def mapped_pairs(

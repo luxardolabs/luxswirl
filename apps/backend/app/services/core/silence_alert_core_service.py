@@ -60,6 +60,7 @@ from app.services.core.agent_assignment_core_service import (
 )
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
+from app.services.core.alert_hold_core_service import AlertHoldCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.silence_alert")
@@ -115,9 +116,18 @@ class SilenceAlertCoreService:
     async def evaluate(db: AsyncSession) -> SilencePassCounts:
         """One pass over every enabled silence alert, on one session."""
         counts = SilencePassCounts()
+        await SilenceAlertCoreService._end_unwatched_holds(db)
         for notice in await SilenceAlertCoreService._decide(db, counts):
             await SilenceAlertCoreService._record(db, notice, counts)
         return counts
+
+    @staticmethod
+    async def _end_unwatched_holds(db: AsyncSession) -> None:
+        """End the holds of every alert that no longer watches their check."""
+        if await AlertCoverageCRUD.all_holds(db):
+            await AlertHoldCoreService.end_unwatched(
+                db, await AgentAssignmentCoreService.assigned_agents_by_check(db)
+            )
 
     @staticmethod
     async def _decide(db: AsyncSession, counts: SilencePassCounts) -> list[_Notice]:
@@ -252,6 +262,11 @@ class SilenceAlertCoreService:
         )
         latest = await CheckResultCRUD.latest_result_times(db, check_ids, since)
         held = await AlertCoverageCRUD.held_checks(db, alert.id)
+        # A held check with no result in that window: when it last reported says
+        # whether it fell silent before the alert came to cover it.
+        last_reported = await CheckResultCRUD.newest_result_times(
+            db, [check_id for check_id in held if check_id not in latest]
+        )
 
         notices: list[_Notice] = []
         silent: list[tuple[Check, list[Agent], SendDecision, datetime | None]] = []
@@ -293,7 +308,10 @@ class SilenceAlertCoreService:
             if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
                 continue
             held_since = held.get(check.id)
-            if held_since is not None and expected_from + threshold < held_since:
+            reported = max(
+                expected_from, last_reported.get(check.id) or check.created_at
+            )
+            if held_since is not None and reported + threshold < held_since:
                 # Silent since before the alert came to cover it.
                 continue
 
@@ -542,6 +560,8 @@ async def evaluate_silence_alerts() -> dict[str, int]:
     """Scheduler job: decide in one session, then record each notice in its own,
     so each notice's rows commit before the next notice is recorded."""
     counts = SilencePassCounts()
+    async with worker_session() as db:
+        await SilenceAlertCoreService._end_unwatched_holds(db)
     async with worker_session() as db:
         notices = await SilenceAlertCoreService._decide(db, counts)
     for notice in notices:

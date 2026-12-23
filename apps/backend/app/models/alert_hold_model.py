@@ -13,11 +13,13 @@ from app.models.base_model import Base
 
 
 class AlertHold(Base):
-    """One alert-check pair held back since `held_since`.
+    """One alert-check pair held back for the outage it was in at the upgrade.
 
-    A status or latency alert's hold is deleted once that outage or breach ends,
-    so the next one is told of. A silence alert's stays: it passes over a silence
-    that began before `held_since` and tells of a later one.
+    A status or latency alert's `held_since` follows that outage from result to
+    result, and the hold is deleted once it is over, so the next one is told of
+    (`AlertHoldCoreService`). A silence alert's stays as it is: it passes over a
+    silence that began before `held_since` and tells of a later one. Any hold is
+    deleted when the alert stops watching the check.
     """
 
     __tablename__ = "alert_holds"
@@ -34,11 +36,12 @@ class AlertHold(Base):
         Uuid,
         ForeignKey("checks.id", ondelete="CASCADE"),
         primary_key=True,
-        comment="The check it came to cover while already down",
+        comment="The check held back",
     )
 
     held_since: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        comment="When the alert came to cover the check",
+        comment="The held outage's newest result known; a silence alert's: when the "
+        "alert came to cover the check",
     )

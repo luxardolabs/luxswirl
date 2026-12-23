@@ -6,7 +6,7 @@ from typing import Any
 
 def threshold_value(config: dict[str, Any] | None) -> float | None:
     """A latency threshold's value as a number, or None when it has none it
-    can compare (another metric, no value, not a number)."""
+    can compare (another metric, no value, not a number, one too large)."""
     config = config or {}
     if config.get("metric", "latency_ms") != "latency_ms":
         return None
@@ -16,7 +16,7 @@ def threshold_value(config: dict[str, Any] | None) -> float | None:
         return None
     try:
         return float(value)
-    except ValueError:
+    except ValueError, OverflowError:
         return None
 
 

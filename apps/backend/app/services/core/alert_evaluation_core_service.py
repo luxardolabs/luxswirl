@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
-from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import PARENT_DOWN
@@ -33,6 +32,7 @@ from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.check_outage_schema import CheckView
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
+from app.services.core.alert_hold_core_service import AlertHoldCoreService
 from app.services.core.check_outage_core_service import CheckOutageCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.shared.logger import get_logger
@@ -122,9 +122,9 @@ class AlertEvaluationCoreService:
             # swallowed-exceptions: one alert's failure is logged with its id and rolled back in its savepoint; the other alerts on the check must still fire
             try:
                 async with db.begin_nested():
-                    if held_since is not None and not (
-                        await AlertEvaluationCoreService._hold_ends(
-                            db, alert, check, view
+                    if held_since is not None and (
+                        await AlertHoldCoreService.still_held(
+                            db, alert, check, check_result, view, held_since
                         )
                     ):
                         continue
@@ -164,22 +164,6 @@ class AlertEvaluationCoreService:
         if last is None or last.check_result_timestamp is None:
             return False
         return bool(check_result.timestamp <= last.check_result_timestamp)
-
-    @staticmethod
-    async def _hold_ends(
-        db: AsyncSession, alert: Alert, check: Check, view: CheckView
-    ) -> bool:
-        """Whether a held pair may be judged again: the outage or breach the
-        check was in when the alert came to cover it is over. The hold is
-        cleared then, so the next outage is told of."""
-        ended = (
-            view.clear(alert.trigger_config)
-            if alert.trigger_type == AlertTriggerType.THRESHOLD
-            else view.up
-        )
-        if ended:
-            await AlertCoverageCRUD.end_hold(db, alert.id, check.id)
-        return ended
 
     @staticmethod
     def _compute_alert_state_key(
