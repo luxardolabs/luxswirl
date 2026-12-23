@@ -162,6 +162,8 @@ again() {
 case "$mode" in
 readme)
   install
+  echo "== a browser draws a page in the agent, for synthetic checks"
+  ( cd "$work/luxswirl" && docker compose exec -T luxswirl_agent python - < tests/install/browser.py ) || fail "the agent's browser cannot draw a page"
   echo "== back up, restore, and find the check still there"
   echo "# an operator's own line" >> "$work/luxswirl/nginx/conf.d/luxswirl.conf"
   ( cd "$work/luxswirl" && ./backup.sh "$work/backups" )

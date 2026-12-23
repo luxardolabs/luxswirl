@@ -52,7 +52,7 @@ psutil = "^7.1.2"
 uuid7 = "^0.1.0"
 
 # Check-type drivers (imported lazily inside each check's run()):
-playwright = "^1.63.0"      # synthetic checks
+playwright = "^1.66.1"      # synthetic checks
 jsonata-python = "^0.7.0"   # JSON API checks (Uptime Kuma compatible)
 aiomysql = "^0.3.2"         # MySQL checks
 asyncpg = "^0.31.0"         # PostgreSQL checks

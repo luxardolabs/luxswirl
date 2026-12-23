@@ -39,7 +39,11 @@ RUN apt-get update && \
         iputils-ping \
         iproute2 \
         curl \
-        # Playwright/Chromium system dependencies
+        # Playwright (its Node needs libatomic1) and Chromium system dependencies; a
+        # page with text crashes Chromium when the image holds no font
+        libatomic1 \
+        fontconfig \
+        fonts-liberation \
         libnss3 \
         libnspr4 \
         libatk1.0-0 \
