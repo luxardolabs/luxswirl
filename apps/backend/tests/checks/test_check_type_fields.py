@@ -117,9 +117,13 @@ class TestTakeConfigUpdates:
         update = {"http_method": "POST"}
         assert take_config_updates(update, "http") == {"http_method": "POST"}
 
-    def test_an_empty_string_clears_nothing_and_is_dropped(self):
-        update = {"http_method": "", "verify_ssl": True}
-        assert take_config_updates(update, "http") == {"verify_ssl": True}
+    @pytest.mark.parametrize("blank", ["", None])
+    def test_a_blank_is_returned_as_none_to_clear_the_setting(self, blank):
+        update = {"http_method": blank, "verify_ssl": True}
+        assert take_config_updates(update, "http") == {
+            "http_method": None,
+            "verify_ssl": True,
+        }
         assert "http_method" not in update
 
     def test_a_type_with_no_config_still_strips_every_config_name(self):

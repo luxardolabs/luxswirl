@@ -77,6 +77,9 @@ _SYNTHETIC_ADMIN_DENIED_UPDATE_SCRIPT = (
 # timeout or retry count is not one: every check holds those.
 _CLEARED_WHEN_BLANK = ("tags", "depends_on_check_id", "resend_notification_after")
 
+# What an edit or a clone reads from the form by itself; the rest it takes as is.
+_READ_APART = ("agent_id", "alert_ids", "check_type", "display_name", "port")
+
 
 class ChecksViewService:
     """Service for checks page data aggregation."""
@@ -705,6 +708,26 @@ class ChecksViewService:
         return ChecksViewService.job_status_response(request, current_user, job)
 
     @staticmethod
+    async def _form_changes(
+        request: Request,
+        form_kwargs: dict[str, Any],
+        *,
+        display_name: str | None,
+        new_type: str | None,
+    ) -> CheckUpdate:
+        """What the edit or the clone form asks for: every field it shows, and the
+        settings it was sent blank. `new_type` is None when the type stays."""
+        check_type = form_kwargs["check_type"]
+        return ChecksViewService.transform_form_data_for_update(
+            display_name=display_name,
+            check_type=new_type,
+            # Every panel can post the DNS panel's port, whatever its type.
+            port=form_kwargs.get("port") if check_type == CheckType.DNS else None,
+            cleared=await ChecksViewService.cleared_fields(request, check_type),
+            **{n: v for n, v in form_kwargs.items() if n not in _READ_APART},
+        )
+
+    @staticmethod
     async def handle_update_check_form(
         db: AsyncSession,
         request: Request,
@@ -731,36 +754,11 @@ class ChecksViewService:
             # still edited.
             new_type = form_kwargs["check_type"]
             sent_name = (form_kwargs.get("display_name") or "").strip() or None
-            update_data = ChecksViewService.transform_form_data_for_update(
+            update_data = await ChecksViewService._form_changes(
+                request,
+                form_kwargs,
                 display_name=None if sent_name == check.display_name else sent_name,
-                target=form_kwargs.get("target"),
-                enabled=form_kwargs["enabled"],
-                interval=form_kwargs["interval"],
-                tags=form_kwargs.get("tags"),
-                http_method=form_kwargs.get("http_method"),
-                expected_status=form_kwargs.get("expected_status"),
-                json_path=form_kwargs.get("json_path"),
-                expected_value=form_kwargs.get("expected_value"),
-                script_code=form_kwargs.get("script_code"),
-                record_type=form_kwargs.get("record_type"),
-                nameserver=form_kwargs.get("nameserver"),
-                port=form_kwargs.get("port") if new_type == CheckType.DNS else None,
-                expect_value=form_kwargs.get("expect_value"),
-                connection_string=form_kwargs.get("connection_string"),
-                query=form_kwargs.get("query"),
-                assignment_mode=form_kwargs.get("assignment_mode"),
-                agent_selector=form_kwargs.get("agent_selector"),
-                description=form_kwargs.get("description", ""),
-                timeout_seconds=form_kwargs.get("timeout_seconds", ""),
-                verify_ssl=form_kwargs.get("verify_ssl"),
-                retry_attempts=form_kwargs.get("retry_attempts", ""),
-                retry_interval_seconds=form_kwargs.get("retry_interval_seconds", ""),
-                resend_notification_after=form_kwargs.get(
-                    "resend_notification_after", ""
-                ),
-                depends_on_check_id=form_kwargs.get("depends_on_check_id"),
-                check_type=None if new_type == check.check_type else new_type,
-                cleared=await ChecksViewService.cleared_fields(request, new_type),
+                new_type=None if new_type == check.check_type else new_type,
             )
             await CheckCoreService.update_check_with_alerts(
                 db,
@@ -826,37 +824,11 @@ class ChecksViewService:
                 "Clone form received script_code",
                 extra={"script_code_length": len(form_kwargs.get("script_code") or "")},
             )
-            new_type = form_kwargs["check_type"]
-            overrides = ChecksViewService.transform_form_data_for_update(
+            overrides = await ChecksViewService._form_changes(
+                request,
+                form_kwargs,
                 display_name=display_name.strip(),
-                check_type=new_type,
-                target=form_kwargs["target"],
-                enabled=form_kwargs["enabled"],
-                interval=form_kwargs["interval"],
-                tags=form_kwargs.get("tags"),
-                http_method=form_kwargs.get("http_method"),
-                expected_status=form_kwargs.get("expected_status"),
-                json_path=form_kwargs.get("json_path"),
-                expected_value=form_kwargs.get("expected_value"),
-                script_code=form_kwargs.get("script_code"),
-                record_type=form_kwargs.get("record_type"),
-                nameserver=form_kwargs.get("nameserver"),
-                port=form_kwargs.get("port") if new_type == CheckType.DNS else None,
-                expect_value=form_kwargs.get("expect_value"),
-                connection_string=form_kwargs.get("connection_string"),
-                query=form_kwargs.get("query"),
-                assignment_mode=form_kwargs["assignment_mode"],
-                agent_selector=form_kwargs.get("agent_selector"),
-                description=form_kwargs.get("description", ""),
-                timeout_seconds=form_kwargs.get("timeout_seconds", ""),
-                verify_ssl=form_kwargs.get("verify_ssl", True),
-                retry_attempts=form_kwargs.get("retry_attempts", ""),
-                retry_interval_seconds=form_kwargs.get("retry_interval_seconds", ""),
-                resend_notification_after=form_kwargs.get(
-                    "resend_notification_after", ""
-                ),
-                depends_on_check_id=form_kwargs.get("depends_on_check_id"),
-                cleared=await ChecksViewService.cleared_fields(request, new_type),
+                new_type=form_kwargs["check_type"],
             )
             cloned_check = await CheckCoreService.clone_check_with_alerts(
                 db,
