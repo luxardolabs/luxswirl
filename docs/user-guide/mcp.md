@@ -1,6 +1,6 @@
 # MCP server
 
-LuxSwirl serves the [Model Context Protocol](https://modelcontextprotocol.io) at `/mcp`, so an AI agent (Claude, an IDE assistant, a script built on an MCP client) can ask what is down and why, read a check's history, and make the changes an operator would: create or edit a check, snooze an alert, run a network scan and turn its hosts into checks.
+LuxSwirl serves the [Model Context Protocol](https://modelcontextprotocol.io) at `/mcp`, so an AI agent (Claude, an IDE assistant, a script built on an MCP client) can run LuxSwirl as a person does in the web UI: see what is down and why, create and tag checks, set up alerts and who they notify, build status pages, and manage agents, users and settings. What a given agent may do is its token's to decide.
 
 ## Connecting
 
@@ -32,26 +32,95 @@ claude mcp add --transport http luxswirl https://luxswirl.example.com/mcp --head
 
 Call `whoami` first: it names the token's user, role and scopes, and the tools it may call.
 
-| Tool                                          | Scope                           | Role   | Does                                                                                  |
-| --------------------------------------------- | ------------------------------- | ------ | ------------------------------------------------------------------------------------- |
-| `whoami`                                      | none                            | any    | The token's user, role, scopes and callable tools                                     |
-| `list_checks`, `get_check`                    | `checks:read`                   | any    | Checks with their health, filtered by agent, type, tag, enabled, health or search     |
-| `get_check_results`                           | `checks:read`                   | any    | A check's raw results in a time window, newest first                                  |
-| `get_check_history`, `get_check_summary`      | `checks:read`                   | any    | A check's results over the last hours, bucketed or counted                            |
-| `create_check`, `update_check`, `clone_check` | `checks:write`                  | editor | Create, change or copy a check (a synthetic check is an admin's, with `checks:admin`) |
-| `enable_check`, `disable_check`               | `checks:write`                  | editor | Turn a check on or off                                                                |
-| `list_agents`, `get_agent`                    | `agents:read`                   | any    | Agents, their status and last heartbeat                                               |
-| `list_alerts`, `get_alert`                    | `alerts:read`                   | any    | Alert rules, with their providers and checks                                          |
-| `snooze_alert_check`, `unsnooze_alert_check`  | `alerts:write`                  | any    | Hold back, or resume, an alert's notifications for one check                          |
-| `list_jobs`, `get_job`, `list_job_types`      | `jobs:read`                     | any    | Network scan and discover jobs, their results, and each type's params                 |
-| `create_job`                                  | `jobs:write`                    | editor | Queue a scan or discovery on an agent                                                 |
-| `create_checks_from_job`                      | `jobs:write` and `checks:write` | editor | Make ping, web, ssh or database checks from a scan's hosts                            |
-| `get_maintenance_job`                         | `jobs:read`                     | any    | A background job's status and progress                                                |
-| `cancel_maintenance_job`                      | `jobs:write`                    | editor | Cancel a queued background job: your own, or any with `checks:admin` as an admin      |
+**Checks**
 
-A tool that changes something takes the same body as its admin-API route, and is held to the same rules: a viewer reads a check's target, connection string and nameserver as their scheme, host and port alone, and free text with its credentials masked ([Admin API](admin-api.md#checks)); a synthetic check is an admin's, and the token must grant `checks:admin` too (a **Read and write** token does not); an unknown id is an error. Deletes, users, settings, API and registration keys, import and the scheduler are not served over MCP; they stay in the web UI and the admin API.
+| Tool                                                                           | Scope                         | Role        | Does                                                                                                                         |
+| ------------------------------------------------------------------------------ | ----------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `list_checks`, `get_check`, `count_checks`                                     | `checks:read`                 | any         | Checks with their health, filtered by agent, type, tag, enabled, health or search; how many match, and their tags            |
+| `get_check_results`, `get_check_history`, `get_check_summary`                  | `checks:read`                 | any         | A check's raw results, or bucketed or counted over the last hours                                                            |
+| `create_check`, `update_check`, `clone_check`, `enable_check`, `disable_check` | `checks:write`                | editor      | Make, change or copy one check                                                                                               |
+| `delete_check` ⚠                                                               | `checks:write`                | editor      | Delete a check and its history                                                                                               |
+| `list_check_dependents`, `set_check_dependents`                                | `checks:read`, `checks:write` | any, editor | The checks that stay quiet while this one is down                                                                            |
+| `bulk_create_checks`                                                           | `checks:write`                | editor      | Many checks from a list of URLs; attaching alerts needs `alerts:write` too                                                   |
+| `bulk_enable_checks`, `bulk_disable_checks`, `bulk_update_checks`              | `checks:write`                | editor      | Change up to 10,000 checks in one call, `add_tags` and `remove_tags` among them; assigning an alert needs `alerts:write` too |
+| `bulk_delete_checks` ⚠                                                         | `checks:write`                | editor      | Delete many checks                                                                                                           |
+| `export_checks`, `import_checks` ⚠                                             | `checks:read`, `checks:admin` | admin       | Copy an agent's checks to another agent or server, whole                                                                     |
 
-A refused call comes back as a tool error whose text starts `FORBIDDEN:` and names the role or scope it needs; a bad argument, a target the SSRF protection refuses or a synthetic script the security validation refuses comes back as an error naming what is wrong or valid.
+**Alerts and notifications**
+
+| Tool                                                                                                                          | Scope                 | Role   | Does                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------ | ----------------------------------------------------------------- |
+| `list_alerts`, `get_alert`                                                                                                    | `alerts:read`         | any    | Alert rules, with their providers and checks                      |
+| `create_alert`, `update_alert`, `enable_alert`, `disable_alert`, `set_alert_providers`, `set_alert_checks`                    | `alerts:write`        | editor | Set up a rule, who it notifies and what it covers                 |
+| `delete_alert` ⚠                                                                                                              | `alerts:write`        | editor | Delete a rule                                                     |
+| `snooze_alert_check`, `unsnooze_alert_check`                                                                                  | `alerts:write`        | any    | Hold back, or resume, a rule for one check                        |
+| `list_notification_provider_types`                                                                                            | `notifications:read`  | any    | Each kind of provider and the fields it takes                     |
+| `list_notification_providers`, `get_notification_provider`, `list_notification_logs`                                          | `notifications:read`  | any    | Providers (a viewer never sees their settings), and what was sent |
+| `create_notification_provider`, `enable_notification_provider`, `disable_notification_provider`, `test_notification_provider` | `notifications:write` | editor | Add a provider, and send a test through it                        |
+| `update_notification_provider` ⚠, `delete_notification_provider` ⚠                                                            | `notifications:write` | editor | Replace a provider's settings, or remove it                       |
+
+**Status pages**
+
+| Tool                                                                | Scope                | Role   | Does                                                  |
+| ------------------------------------------------------------------- | -------------------- | ------ | ----------------------------------------------------- |
+| `list_status_pages`, `get_status_page`                              | `status_pages:read`  | any    | Pages, their groups and the address a person opens    |
+| `create_status_page`, `update_status_page`, `set_status_page_items` | `status_pages:write` | editor | Build a page; private unless you ask for a public one |
+| `delete_status_page` ⚠                                              | `status_pages:write` | editor | Delete a page                                         |
+
+**Agents and jobs**
+
+| Tool                                                                                                                                                    | Scope                             | Role   | Does                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------ | -------------------------------------------------------------------------------- |
+| `list_agents`, `get_agent`                                                                                                                              | `agents:read`                     | any    | Agents, their status and last heartbeat                                          |
+| `update_agent`, `approve_agent`, `pause_agent`, `resume_agent`, `disable_agent`, `enable_agent`, `archive_agent`, `restore_agent`, `force_reload_agent` | `agents:write`                    | editor | Name, tag, admit or hold an agent                                                |
+| `reject_agent` ⚠, `revoke_agent_key` ⚠                                                                                                                  | `agents:write`                    | editor | Keep an agent out                                                                |
+| `delete_agent` ⚠                                                                                                                                        | `agents:write` and `checks:write` | editor | Delete an agent with its checks                                                  |
+| `create_agent_key`, `regenerate_agent_key` ⚠                                                                                                            | `agents:admin` and `checks:admin` | editor | Issue an agent's key, shown once                                                 |
+| `list_jobs`, `get_job`, `list_job_types`, `get_maintenance_job`                                                                                         | `jobs:read`                       | any    | Network scans and background jobs, and their results                             |
+| `create_job`                                                                                                                                            | `jobs:write`                      | editor | Queue a scan or discovery on an agent                                            |
+| `create_checks_from_job`                                                                                                                                | `jobs:write` and `checks:write`   | editor | Make checks from a scan's hosts                                                  |
+| `cancel_maintenance_job`                                                                                                                                | `jobs:write`                      | editor | Cancel a queued background job: your own, or any with `checks:admin` as an admin |
+
+**Administration** (an admin's token; every change needs the family's `admin` scope, which **Full** grants and **Read and write** does not)
+
+| Tool                                                                                        | Scope                     | Does                                                  |
+| ------------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------- |
+| `list_users`, `get_user`                                                                    | `users:read`              | Who can sign in                                       |
+| `create_user`, `update_user`, `unlock_user`, `delete_user` ⚠, `reset_user_password` ⚠       | `users:admin`             | Manage them; never the last active admin, or yourself |
+| `list_settings`, `get_setting`                                                              | `settings:read`           | Runtime settings                                      |
+| `set_setting`, `reset_setting` ⚠, `create_metrics_token` ⚠                                  | `settings:admin`          | Change them                                           |
+| `list_registration_keys`, `get_registration_key`                                            | `registration_keys:read`  | The keys monitoring agents join with (not API tokens) |
+| `create_registration_key`, `revoke_registration_key` ⚠                                      | `registration_keys:admin` | Make one, shown once, or end it                       |
+| `list_scheduler_jobs`, `get_scheduler_job`, `get_scheduler_job_history`                     | `scheduler:read`          | The server's own recurring jobs                       |
+| `run_scheduler_job`, `enable_scheduler_job`, `disable_scheduler_job`, `reset_scheduler_job` | `scheduler:admin`         | Run or hold them                                      |
+
+⚠ marks a tool that deletes something, ends access or replaces a secret. It tells the client so (`destructiveHint`), and most clients then ask their person first. That is the client's choice: what stops an agent is its token's access.
+
+### What it holds to
+
+- **The same rules as the admin API.** A tool takes the same body as its route, under the same role and scope. A viewer reads a check's target, connection string and nameserver as their scheme, host and port alone, and free text with its credentials masked ([Admin API](admin-api.md#checks)).
+- **Synthetic checks run code,** so they are an admin's, with a token that grants `checks:admin`, by every tool that could create, change, move or delete one.
+- **An update says what changes:** its fields go in `changes`, and a call that leaves it out is refused. `tags` in `update_check` replaces the list; `add_tags` and `remove_tags` do not.
+- **Short answers.** The tools that return checks take `fields`, the names of the fields to send back; without it they return all of them.
+- **Errors name what to do.** A refusal starts `FORBIDDEN:` and names the role or scope it needs; a bad argument, a blocked target or a refused script says what is wrong.
+
+The admin API's own document, for anything a client would rather call directly, is at `/api/v1/admin/openapi.json` with the same token; `whoami` names it.
+
+## Examples
+
+**Email alerts for everything, through Gmail.** Make an [app password](notifications.md#email-smtp) first, then ask:
+
+> Set up LuxSwirl to email me at me@example.com through Gmail when any check goes down or comes back. My app password is …
+
+The agent reads the Email type's fields (`list_notification_provider_types`), creates the provider and sends a test (`create_notification_provider`, `test_notification_provider`), then makes one global alert on status change (`create_alert` with `is_global: true`), which covers every check, those you add later included.
+
+**A page grouped by what things are.**
+
+> Tag my switches and routers `network` and my hypervisors `compute`, then build a private status page with a group for each.
+
+`bulk_update_checks` with `add_tags` does the tagging, and `create_status_page` takes a filter group for each tag. A check tagged later appears in its group by itself.
+
+**Move an agent's checks to another server.** With an admin's **Full** token on both, `export_checks` on one and `import_checks` on the other. The export holds the checks' passwords, and it passes through the AI client.
 
 ## Limits
 
