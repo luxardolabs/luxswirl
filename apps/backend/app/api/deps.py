@@ -44,7 +44,7 @@ from app.core.security import (
 )
 from app.db import get_db
 from app.models.enum_model import UserRole
-from app.schemas.admin_check_schema import AdminBulkCreate
+from app.schemas.admin_check_schema import AdminBulkCreate, AdminBulkModify
 from app.schemas.agent_schema import AgentHeartbeat, AgentRegisterRequest
 from app.schemas.api_token_schema import ApiPrincipal
 from app.schemas.check_artifact_schema import CheckArtifactCreate
@@ -442,6 +442,15 @@ def require_scopes(*required: str) -> Callable[..., Awaitable[None]]:
     return require_route_scopes
 
 
+def _require_alert_assignment(principal: ApiPrincipal) -> None:
+    """Refuse a token that may not assign alerts, by whatever body names one."""
+    if not scope_grants(principal.scopes, "alerts:write"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This API token's scopes do not grant alerts:write",
+        )
+
+
 async def require_bulk_create_scopes(
     data: AdminBulkCreate,
     principal: Annotated[ApiPrincipal, Depends(require_api_user)],
@@ -451,13 +460,22 @@ async def require_bulk_create_scopes(
     The body is declared here only, as for heartbeats: the route takes it from
     this dependency, so it is validated once.
     """
-    if data.alert_ids and not scope_grants(principal.scopes, "alerts:write"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This API token's scopes do not grant alerts:write",
-        )
+    if data.alert_ids:
+        _require_alert_assignment(principal)
+    return data
+
+
+async def require_bulk_modify_scopes(
+    data: AdminBulkModify,
+    principal: Annotated[ApiPrincipal, Depends(require_api_user)],
+) -> AdminBulkModify:
+    """A bulk modify, once the token may also assign the alert it names."""
+    if data.alert_id:
+        _require_alert_assignment(principal)
     return data
 
 
 # A bulk create whose alerts, if any, the token may assign.
 ScopedBulkCreate = Annotated[AdminBulkCreate, Depends(require_bulk_create_scopes)]
+# A bulk modify whose alert, if any, the token may assign.
+ScopedBulkModify = Annotated[AdminBulkModify, Depends(require_bulk_modify_scopes)]

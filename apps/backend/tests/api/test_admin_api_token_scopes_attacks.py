@@ -151,6 +151,29 @@ async def test_checks_scoped_token_attaches_checks_to_alerts(
     assert queued_alerts == [], (resp.status_code, queued_alerts)
 
 
+async def test_checks_only_token_cannot_attach_an_alert_through_bulk_modify(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    alert = make_alert()
+    check = make_check(agent_id=await _agent(db))
+    db.add_all([alert, check])
+    await db.flush()
+    body = {"check_ids": [str(check.id)], "alert_id": str(alert.id)}
+
+    async def modify(scopes: list[str], sent: dict[str, object]) -> int:
+        token = await _token(db, "editor", scopes)
+        response = await client.post(
+            f"{ADMIN}/checks/bulk/modify", json=sent, headers=token
+        )
+        return response.status_code
+
+    assert await modify(["checks:read", "checks:write"], body) == 403
+    # The checks scope is enough for the rest, and with both the alert is assigned.
+    without = {"check_ids": [str(check.id)], "enabled": False}
+    assert await modify(["checks:read", "checks:write"], without) == 202
+    assert await modify(["checks:write", "alerts:write"], body) == 202
+
+
 # ── agents:write does not issue a key that reads checks ─────────────────────
 
 

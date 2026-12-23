@@ -251,11 +251,15 @@ async def handle_bulk_disable_checks(arguments: dict[str, Any]) -> list[TextCont
 
 
 async def handle_bulk_update_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    data = parse_body(AdminBulkModify, arguments)
+    # As on the route (`ScopedBulkModify`).
+    if data.alert_id:
+        require_tool_scope(principal(), "bulk_update_checks", "alerts:write")
     return json_response(
         await AdminCheckCoreService.enqueue_bulk_modify(
             get_db(),
             principal().user.id,
-            parse_body(AdminBulkModify, arguments),
+            data,
             actor_is_admin=principal().actor_is_admin,
         )
     )

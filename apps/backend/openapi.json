@@ -12212,7 +12212,7 @@
     },
     "/api/v1/admin/checks/bulk/modify": {
       "post": {
-        "description": "Change, move to another agent, or assign an alert to every check named,\nin the background. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
+        "description": "Change, move to another agent, or assign an alert to every check named,\nin the background. Assigning an alert needs `alerts:write` too. Poll\n`/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
         "operationId": "admin_bulk_modify_checks_api_v1_admin_checks_bulk_modify_post",
         "parameters": [
           {

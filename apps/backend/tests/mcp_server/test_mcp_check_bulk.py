@@ -439,6 +439,26 @@ async def test_a_bulk_create_with_alerts_needs_alerts_write(db: AsyncSession) ->
         assert _payload(response)["status"] == "queued"
 
 
+async def test_bulk_update_assigns_an_alert_only_with_the_alerts_scope(
+    db: AsyncSession,
+) -> None:
+    alert = make_alert()
+    check = make_check(agent_id=(await _agent(db)).id)
+    db.add_all([alert, check])
+    await db.flush()
+    body = {"check_ids": [str(check.id)], "alert_id": str(alert.id)}
+
+    refused = await _refusal(
+        await _token(db, "editor", ["checks:*"]), "bulk_update_checks", body
+    )
+    assert refused.startswith("FORBIDDEN") and "alerts:write" in refused
+    assert await _jobs(db) == 0
+
+    both = await _token(db, "editor", ["checks:*", "alerts:write"])
+    response = await _post(both, "bulk_update_checks", body)
+    assert _payload(response)["status"] == "queued"
+
+
 # ── Export and import ───────────────────────────────────────────────────────
 
 

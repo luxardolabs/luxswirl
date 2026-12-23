@@ -14,7 +14,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import ApiEditor, ApiUser, ScopedBulkCreate, require_scope
+from app.api.deps import (
+    ApiEditor,
+    ApiUser,
+    ScopedBulkCreate,
+    ScopedBulkModify,
+    require_scope,
+)
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import (
@@ -28,7 +34,6 @@ from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.admin_check_schema import (
     AdminBulkChecks,
-    AdminBulkModify,
     AdminCheckClone,
     AdminCheckCreate,
     AdminCheckDependents,
@@ -194,12 +199,13 @@ async def admin_bulk_delete_checks(
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_bulk_modify_checks(
     request: Request,
-    data: AdminBulkModify,
+    data: ScopedBulkModify,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[MaintenanceJobResponse]:
     """Change, move to another agent, or assign an alert to every check named,
-    in the background. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
+    in the background. Assigning an alert needs `alerts:write` too. Poll
+    `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
     return DataResponse(
         data=await AdminCheckCoreService.enqueue_bulk_modify(
