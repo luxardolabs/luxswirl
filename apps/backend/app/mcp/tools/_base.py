@@ -9,6 +9,7 @@ the MCP auth middleware owns the transaction.
 from enum import StrEnum
 from typing import Any
 
+from mcp.types import ToolAnnotations
 from pydantic import BaseModel
 
 from app.mcp.context import get_principal
@@ -84,6 +85,11 @@ def body_schema(schema: type[BaseModel]) -> dict[str, Any]:
     """The JSON Schema of an admin-API body, as a tool's input schema."""
     return schema.model_json_schema()
 
+
+# On every tool that removes something, ends access or replaces a secret: an MCP client
+# asks its person before it calls one. It is a hint to the client, never the gate, which
+# is the registry's.
+DESTRUCTIVE = ToolAnnotations(destructiveHint=True)
 
 PAGE_PROPERTIES: dict[str, Any] = {
     "page": {"type": "integer", "description": "Page number, from 1. Defaults to 1."},
