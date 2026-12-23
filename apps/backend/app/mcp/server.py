@@ -51,6 +51,7 @@ from starlette.websockets import WebSocketClose
 
 from app.core import rate_limit
 from app.core.admin_openapi import ADMIN_API_PREFIX, ADMIN_OPENAPI_PATH
+from app.core.api_credential import bearer_value, refusal
 from app.core.check_target_validator import CheckTargetBlockedError
 from app.core.exceptions import LuxSwirlException
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
@@ -324,6 +325,25 @@ _MCP_TOKEN_CALLS_SURFACE = "mcp-token-calls"
 _METHODS = frozenset({"POST"})
 
 
+def _unauthorized(request: Request) -> JSONResponse:
+    """The 401 of a request no API token authenticated: it says whether one was sent
+    (`refusal`), with the challenge RFC 6750 §3 asks for: `invalid_token` when a
+    credential came with the request, no error code when none did."""
+    authorization = request.headers.get("authorization")
+    sent = bearer_value(authorization) or request.headers.get("x-api-key", "").strip()
+    challenge = 'Bearer realm="luxswirl-mcp"'
+    if sent:
+        challenge += (
+            ', error="invalid_token", '
+            'error_description="The API token is invalid, revoked or expired"'
+        )
+    return JSONResponse(
+        {"error": refusal(authorization, sent)},
+        status_code=401,
+        headers={"WWW-Authenticate": challenge},
+    )
+
+
 class MCPAuthMiddleware:
     """ASGI middleware authenticating MCP requests by the user's `lsw_` API token.
 
@@ -366,13 +386,9 @@ class MCPAuthMiddleware:
 
         token = self._extract_token(request)
         if not token:
-            # RFC 6750 §3: a bearer 401 carries a WWW-Authenticate challenge.
-            response = JSONResponse(
-                {"error": "API token required"},
-                status_code=401,
-                headers={"WWW-Authenticate": 'Bearer realm="luxswirl-mcp"'},
-            )
-            await response(scope, receive, send)
+            # What was sent, if anything, is no API token by its form alone, so
+            # nothing is looked up.
+            await _unauthorized(request)(scope, receive, send)
             return
 
         # A client that has presented too many refused tokens this minute is refused
@@ -399,18 +415,7 @@ class MCPAuthMiddleware:
             rate_limit.credential_attempts.count(_MCP_AUTH_SURFACE, client_ip)
             # Deliberately indistinguishable across unknown/revoked/expired/inactive
             # user — don't help an attacker enumerate valid tokens.
-            response = JSONResponse(
-                {"error": "Invalid or revoked API token"},
-                status_code=401,
-                headers={
-                    "WWW-Authenticate": (
-                        'Bearer realm="luxswirl-mcp", error="invalid_token", '
-                        'error_description="The API token is invalid, revoked '
-                        'or expired"'
-                    )
-                },
-            )
-            await response(scope, receive, send)
+            await _unauthorized(request)(scope, receive, send)
             return
 
         # The token's own call budget: caps what a leaked token can pull.
@@ -485,10 +490,9 @@ class MCPAuthMiddleware:
         carrying our prefix are returned, so a session cookie value can never be
         mistaken for one.
         """
-        auth = request.headers.get("authorization", "")
-        scheme, _, value = auth.partition(" ")
-        if scheme.lower() == "bearer" and value.strip().startswith(TOKEN_PREFIX):
-            return value.strip()
+        value = bearer_value(request.headers.get("authorization"))
+        if value.startswith(TOKEN_PREFIX):
+            return value
 
         api_key = request.headers.get("x-api-key", "").strip()
         if api_key.startswith(TOKEN_PREFIX):

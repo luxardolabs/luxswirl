@@ -10,6 +10,7 @@ from uuid import UUID
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.api_credential import REGISTRATION_KEY_PREFIX
 from app.core.bcrypt_secret import bcrypt_matches
 from app.core.exceptions import NotFoundException, ValidationException
 from app.crud.registration_key_crud import RegistrationKeyCRUD
@@ -39,7 +40,7 @@ class RegistrationKeyCoreService:
             Securely generated key
         """
         random_part = secrets.token_hex(16)  # 32 hex chars
-        return f"luxswirl_rk_{random_part}"
+        return f"{REGISTRATION_KEY_PREFIX}{random_part}"
 
     @staticmethod
     def hash_key(key: str) -> str:

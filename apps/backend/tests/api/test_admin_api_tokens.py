@@ -105,22 +105,24 @@ async def test_only_the_tokens_hash_is_stored_and_its_use_is_stamped(
 
 
 @pytest.mark.parametrize(
-    "headers",
+    ("headers", "said"),
     [
-        {},
-        {"Authorization": "lsw_nobearer"},
-        {"Authorization": "Basic dXNlcjpwdw=="},
-        {"Authorization": "Bearer lsw_" + "x" * 43},
-        {"Authorization": "Bearer not-a-token"},
-        {"Authorization": "Bearer "},
+        ({}, "No API token was sent"),
+        ({"Authorization": "lsw_nobearer"}, "not as 'Authorization: Bearer"),
+        ({"Authorization": "Basic dXNlcjpwdw=="}, "not as 'Authorization: Bearer"),
+        ({"Authorization": "Bearer lsw_" + "x" * 43}, "sent is not accepted"),
+        ({"Authorization": "Bearer not-a-token"}, "sent is not accepted"),
+        ({"Authorization": "Bearer "}, "No API token was sent"),
+        ({"Authorization": "Bearer luxswirl_rk_" + "0" * 32}, "is a LuxSwirl reg"),
     ],
 )
-async def test_no_token_or_an_unknown_one_is_refused(
-    client: AsyncClient, headers: dict[str, str]
+async def test_no_token_or_an_unknown_one_is_refused_and_says_which(
+    client: AsyncClient, headers: dict[str, str], said: str
 ) -> None:
     response = await client.get(ME, headers=headers)
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
+    assert said in api_body(response)["message"]
 
 
 async def test_a_revoked_token_is_refused(

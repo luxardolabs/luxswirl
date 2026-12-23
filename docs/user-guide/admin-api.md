@@ -90,7 +90,7 @@ Every success body is that envelope: the answer is under `data`, whatever the ro
 | `GET`  | `/api/v1/admin/me`           | any  | The token's user, their role, and the token with its scopes |
 | `GET`  | `/api/v1/admin/openapi.json` | any  | The admin API's OpenAPI document                            |
 
-A missing, unknown, revoked or expired token gets `401` with `WWW-Authenticate: Bearer`. A valid token whose user lacks the role a route needs, or whose scopes do not grant the call, gets `403`. A browser session cookie does not authenticate the admin API.
+A missing, unknown, revoked or expired token gets `401` with `WWW-Authenticate: Bearer`. The message says whether no token was sent or the one sent is not accepted; an unknown, a revoked and an expired token read alike. A registration key (`luxswirl_rk_`) sent as a token is named as one from its prefix alone, whether or not such a key exists. A valid token whose user lacks the role a route needs, or whose scopes do not grant the call, gets `403`. A browser session cookie does not authenticate the admin API.
 
 ## Checks
 

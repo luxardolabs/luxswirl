@@ -31,7 +31,9 @@ from app.models.job_model import Job
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_token_schema import ApiTokenCreate
+from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport
@@ -157,6 +159,64 @@ async def test_an_unknown_or_revoked_token_is_refused_alike(db: AsyncSession) ->
     assert unknown.status_code == revoked.status_code == 401
     assert api_body(unknown) == api_body(revoked)
     assert "invalid_token" in revoked.headers["www-authenticate"]
+
+
+@pytest.mark.parametrize(
+    ("headers", "said"),
+    [
+        ({}, "No API token was sent"),
+        ({"Authorization": "Bearer "}, "No API token was sent"),
+        ({"Authorization": "lsw_no_scheme"}, "not as 'Authorization: Bearer"),
+    ],
+)
+async def test_a_request_with_no_token_is_told_none_was_sent(
+    headers: dict[str, str], said: str
+) -> None:
+    async with wire_client() as client:
+        response = await client.post("/mcp/", headers=headers, json=_rpc("tools/list"))
+    assert response.status_code == 401
+    assert said in api_body(response)["error"]
+    assert response.headers["www-authenticate"] == 'Bearer realm="luxswirl-mcp"'
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Authorization": "Bearer lsw_" + "x" * 43},
+        {"Authorization": "Bearer some-other-token"},
+        {"X-API-Key": "some-other-token"},
+    ],
+)
+async def test_a_refused_token_is_told_it_was_sent_and_refused(
+    db: AsyncSession, headers: dict[str, str]
+) -> None:
+    async with wire_client() as client:
+        response = await client.post("/mcp/", headers=headers, json=_rpc("tools/list"))
+    assert response.status_code == 401
+    assert "The API token sent is not accepted" in api_body(response)["error"]
+    assert 'error="invalid_token"' in response.headers["www-authenticate"]
+
+
+async def test_a_registration_key_is_named_as_one_whether_or_not_it_exists(
+    db: AsyncSession,
+) -> None:
+    _, real = await RegistrationKeyCoreService.create_key(
+        db, RegistrationKeyCreate(name="office")
+    )
+    answers = []
+    async with wire_client() as client:
+        for sent in (
+            {"Authorization": f"Bearer {real}"},
+            {"Authorization": "Bearer luxswirl_rk_" + "0" * 32},
+            {"X-API-Key": real},
+        ):
+            response = await client.post("/mcp/", headers=sent, json=_rpc("tools/list"))
+            assert response.status_code == 401
+            answers.append((api_body(response), response.headers["www-authenticate"]))
+    assert answers[0] == answers[1] == answers[2]
+    assert "registration key" in answers[0][0]["error"]
+    assert "My Account" in answers[0][0]["error"]
+    assert real not in str(answers)
 
 
 async def test_oauth_discovery_probes_get_404() -> None:

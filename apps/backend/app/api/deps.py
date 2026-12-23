@@ -26,6 +26,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.audit_middleware import mark_authenticated
+from app.core.api_credential import bearer_value, refusal
 from app.core.authorization import scope_grants
 from app.core.config import settings
 from app.core.exceptions import AgentNotFoundException
@@ -345,16 +346,12 @@ async def require_api_user(
     The request is marked for its audit row (`app/api/audit_middleware.py`), so
     every authenticated call is recorded, whatever its route answers.
     """
-    scheme, _, token = (authorization or "").partition(" ")
-    principal = (
-        await ApiTokenCoreService.authenticate(db, token.strip())
-        if scheme.lower() == "bearer"
-        else None
-    )
+    token = bearer_value(authorization)
+    principal = await ApiTokenCoreService.authenticate(db, token) if token else None
     if principal is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="A valid API token is required (Authorization: Bearer lsw_...)",
+            detail=refusal(authorization, token),
             headers={"WWW-Authenticate": "Bearer"},
         )
     mark_authenticated(request, principal)
