@@ -4,6 +4,8 @@ Settings service - business logic for configurable system defaults.
 
 import math
 import secrets
+from collections.abc import Callable
+from functools import partial
 from typing import Any, TypeVar, cast, overload
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -65,44 +67,44 @@ _POLICIES = {
 }
 
 
-# The limit in effect lives in process memory, outside the transaction, so a
-# change waits on the session until its row lands: a commit applies it, and the
-# rollback of the transaction (or savepoint) it was made in drops it.
-_PENDING_LIMITS = "pending_rate_limits"
+# A rate limit or display preference in effect lives in process memory, outside the
+# transaction, so a change waits on the session until its row lands: a commit applies
+# it, and the rollback of the transaction (or savepoint) it was made in drops it.
+_PENDING = "pending_settings_in_memory"
 
 
-def _defer_rate_limit(session: Session, limit: str, value: str) -> None:
-    """Apply `limit` = `value` when `session` commits the change, never before."""
-    pending = session.info.get(_PENDING_LIMITS)
+def _apply_on_commit(session: Session, change: Callable[[], None]) -> None:
+    """Make `change` when `session` commits the setting it follows, never before."""
+    pending = session.info.get(_PENDING)
     if pending is None:
-        pending = session.info[_PENDING_LIMITS] = []
-        event.listen(session, "after_commit", _apply_committed_rate_limits)
-        event.listen(session, "after_soft_rollback", _drop_rolled_back_rate_limits)
-        event.listen(session, "after_transaction_end", _forget_unlanded_rate_limits)
+        pending = session.info[_PENDING] = []
+        event.listen(session, "after_commit", _apply_committed)
+        event.listen(session, "after_soft_rollback", _drop_rolled_back)
+        event.listen(session, "after_transaction_end", _forget_unlanded)
     made_in = session.get_nested_transaction() or session.get_transaction()
-    pending.append((made_in, {limit: value}))
+    pending.append((made_in, change))
 
 
-def _apply_committed_rate_limits(session: Session) -> None:
+def _apply_committed(session: Session) -> None:
     """A transaction committed. A savepoint's changes now belong to the
     transaction around it; the root's have landed, and apply."""
-    pending = session.info.get(_PENDING_LIMITS)
+    pending = session.info.get(_PENDING)
     if not pending:
         return
     # SQLAlchemy reports a savepoint's commit here too, while it is still current.
     committed = session.get_nested_transaction()
     if committed is not None:
         pending[:] = [
-            (committed.parent if made_in is committed else made_in, changes)
-            for made_in, changes in pending
+            (committed.parent if made_in is committed else made_in, change)
+            for made_in, change in pending
         ]
         return
-    for _, changes in pending:
-        update_rate_limits(**changes)
+    for _, change in pending:
+        change()
     pending.clear()
 
 
-def _drop_rolled_back_rate_limits(
+def _drop_rolled_back(
     session: Session, previous_transaction: SessionTransaction
 ) -> None:
     """A transaction rolled back: forget the changes made in it or inside it.
@@ -110,26 +112,22 @@ def _drop_rolled_back_rate_limits(
     A failed flush reports only its own subtransaction, but rolls back to the
     savepoint (or root) around it, so the changes go from there down.
     """
-    pending = session.info.get(_PENDING_LIMITS)
+    pending = session.info.get(_PENDING)
     if not pending:
         return
     ended = previous_transaction
     while not ended.nested and ended.parent is not None:
         ended = ended.parent
     pending[:] = [
-        (made_in, changes)
-        for made_in, changes in pending
-        if not _within(made_in, ended)
+        (made_in, change) for made_in, change in pending if not _within(made_in, ended)
     ]
 
 
-def _forget_unlanded_rate_limits(
-    session: Session, transaction: SessionTransaction
-) -> None:
+def _forget_unlanded(session: Session, transaction: SessionTransaction) -> None:
     """The root transaction ended. A commit has applied its changes by now, so
     whatever is left did not land (a close, say) and must not wait for the next."""
     if transaction.parent is None:
-        pending = session.info.get(_PENDING_LIMITS)
+        pending = session.info.get(_PENDING)
         if pending:
             pending.clear()
 
@@ -388,11 +386,16 @@ class SettingsCoreService:
         """Make what the setting governs follow its new value."""
         preference = _DISPLAY_KEYS.get(key)
         if preference is not None and isinstance(value, str):
-            update_display_settings(**{preference: value})
+            _apply_on_commit(
+                db.sync_session,
+                partial(update_display_settings, **{preference: value}),
+            )
         limit = _RATE_LIMIT_KEYS.get(key)
         if limit is not None and isinstance(value, str):
             check_rate_limit(value)
-            _defer_rate_limit(db.sync_session, limit, value)
+            _apply_on_commit(
+                db.sync_session, partial(update_rate_limits, **{limit: value})
+            )
         policy = _POLICIES.get(key)
         if policy is None or isinstance(value, bool) or not isinstance(value, int):
             return
