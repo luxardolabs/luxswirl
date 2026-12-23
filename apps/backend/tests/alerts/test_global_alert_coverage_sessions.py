@@ -4,6 +4,7 @@ tells of once it covers the check again."""
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -12,9 +13,11 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
+from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.notification_log_model import NotificationLog
 from app.schemas.alert_schema import AlertUpdate
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from fixtures.factories import (
@@ -165,7 +168,7 @@ async def test_a_result_queued_before_a_change_and_decided_beside_it(
     worker_db, change: str
 ) -> None:
     """The change is written, uncommitted, while the decision runs; then the
-    alert is put back: the outage is told of exactly once by then."""
+    alert is put back: the outage is told of by then."""
     alert_id, check_id, agent_id = await _seed(worker_db)
     await _report(worker_db, check_id, agent_id, False)
     async with worker_db() as s:
@@ -199,7 +202,9 @@ async def test_a_result_queued_before_a_change_and_decided_beside_it(
             await s.commit()
     await _report(worker_db, check_id, agent_id, False)
     await decide_committed()
-    assert await _states(worker_db, alert_id) == ["status:down"]
+    # Switched on again it starts afresh; a filter put back does not.
+    afresh = [] if change == "rescope" else ["status:up", "status:down"]
+    assert await _states(worker_db, alert_id) == ["status:down", *afresh]
 
 
 @pytest.mark.parametrize("change", ["enable", "tick"])
@@ -230,7 +235,7 @@ async def test_an_alert_turned_on_during_an_outage_tells_of_it_once(
     assert await _states(worker_db, alert_id) == ["status:down"]
 
 
-# ── Several agents, and a latency alert ─────────────────────────────────────
+# ── What starts an alert afresh, and what does not ──────────────────────────
 
 SLOW, QUICK = 900.0, 5.0
 
@@ -255,75 +260,6 @@ async def _report_at(
     await decide_committed()
 
 
-async def _second_agent(worker_db, check_id: UUID) -> UUID:
-    """Make the check run on every agent, and add one."""
-    async with worker_db() as s:
-        agent = make_agent()
-        s.add(agent)
-        await s.flush()
-        first = (
-            await s.execute(select(Agent).join(Check).where(Check.id == check_id))
-        ).scalar_one()
-        names = [first.agent_name, agent.agent_name]
-        await s.execute(
-            update(Check)
-            .where(Check.id == check_id)
-            .values(assignment_mode="replicate", agent_selector={"agent_ids": names})
-        )
-        await s.commit()
-        return agent.id
-
-
-@pytest.mark.parametrize(
-    "both_up", [True, False], ids=["all up at once", "never all up"]
-)
-async def test_a_replicate_checks_outage_ended_while_off_only_if_all_were_up(
-    worker_db, both_up: bool
-) -> None:
-    """Each agent recovers while the alert is off. The outage ended only if both
-    were up at one moment; when their failures overlap it is the one told of."""
-    alert_id, check_id, one = await _seed(worker_db)
-    two = await _second_agent(worker_db, check_id)
-    await _report_at(worker_db, check_id, one, True)
-    await _report_at(worker_db, check_id, two, False)
-    assert await _states(worker_db, alert_id) == ["status:down"]
-    await _tick(worker_db, alert_id, check_id, False)
-    if not both_up:
-        await _report_at(worker_db, check_id, one, False)
-    await _report_at(worker_db, check_id, two, True)
-    await _report_at(worker_db, check_id, two, False)
-    await _tick(worker_db, alert_id, check_id, True)
-    await _report_at(worker_db, check_id, two, False)
-    told = ["status:down"] * (2 if both_up else 1)
-    assert await _states(worker_db, alert_id) == told
-
-
-@pytest.mark.parametrize("ended", [True, False], ids=["ended", "timeouts alone"])
-async def test_a_latency_breach_that_ended_while_off_is_over(
-    worker_db, ended: bool
-) -> None:
-    """A result with no latency says nothing of the breach."""
-    alert_id, check_id, agent_id = await _seed(worker_db)
-    async with worker_db() as s:
-        await AlertCoreService.update_alert(
-            s,
-            alert_id,
-            AlertUpdate(
-                trigger_type="threshold",
-                trigger_config={"metric": "latency_ms", "operator": ">", "value": 100},
-            ),
-        )
-        await s.commit()
-    await _report_at(worker_db, check_id, agent_id, True, SLOW)
-    assert len(await _states(worker_db, alert_id)) == 1
-    await _enable(worker_db, alert_id, False)
-    await _report_at(worker_db, check_id, agent_id, ended, QUICK if ended else None)
-    await _enable(worker_db, alert_id, True)
-    await _report_at(worker_db, check_id, agent_id, True, SLOW)
-    await _report_at(worker_db, check_id, agent_id, True, SLOW)
-    assert len(await _states(worker_db, alert_id)) == (2 if ended else 1)
-
-
 async def test_an_edit_during_an_outage_does_not_tell_of_it_again(worker_db) -> None:
     alert_id, check_id, agent_id = await _seed(worker_db)
     await _report_at(worker_db, check_id, agent_id, True)
@@ -333,3 +269,210 @@ async def test_an_edit_during_an_outage_does_not_tell_of_it_again(worker_db) -> 
         await s.commit()
     await _report_at(worker_db, check_id, agent_id, False)
     assert await _states(worker_db, alert_id) == ["status:down"]
+
+
+async def _threshold(worker_db, alert_id: UUID, value: int, operator: str) -> None:
+    async with worker_db() as s:
+        await AlertCoreService.update_alert(
+            s,
+            alert_id,
+            AlertUpdate(
+                trigger_type="threshold",
+                trigger_config={
+                    "metric": "latency_ms",
+                    "operator": operator,
+                    "value": value,
+                },
+            ),
+        )
+        await s.commit()
+
+
+@pytest.mark.parametrize(
+    ("operator", "first", "second", "latencies"),
+    [
+        (">", 500, 550, [600.0, 620.0, 900.0]),  # control: every one breaches both
+        (">", 500, 800, [600.0, 620.0, 900.0]),
+        (">", 500, 800, [600.0, 900.0, 900.0]),
+        ("<", 100, 50, [80.0, 70.0, 20.0]),
+    ],
+    ids=["control", "raised", "raised, one result before", "lowered below"],
+)
+async def test_a_threshold_edited_during_a_worsening_breach_is_one_breach(
+    worker_db, operator: str, first: int, second: int, latencies: list[float]
+) -> None:
+    """docs/user-guide/alerts.md: editing the threshold during a breach keeps
+    it. The alert is on throughout; every result it judges is a breach."""
+    alert_id, check_id, agent_id = await _seed(worker_db)
+    await _threshold(worker_db, alert_id, first, operator)
+    for ms in latencies[:2]:
+        await _report_at(worker_db, check_id, agent_id, True, ms)
+    assert await _states(worker_db, alert_id) == ["threshold:breached"]
+    await _threshold(worker_db, alert_id, second, operator)
+    await _report_at(worker_db, check_id, agent_id, True, latencies[2])
+    assert await _states(worker_db, alert_id) == ["threshold:breached"]
+
+
+async def _seen(worker_db, agent_id: UUID, *, online: bool) -> None:
+    async with worker_db() as s:
+        await s.execute(
+            update(Agent)
+            .where(Agent.id == agent_id)
+            .values(last_seen=utc_now() - timedelta(hours=0 if online else 2))
+        )
+        await s.commit()
+
+
+async def _distributed(worker_db, check_id: UUID, one: UUID) -> tuple[UUID, UUID]:
+    """The check distributed over two agents: its first choice, and the other."""
+    async with worker_db() as s:
+        other = make_agent()
+        s.add(other)
+        await s.flush()
+        first = await s.get(Agent, one)
+        assert first is not None
+        await s.execute(
+            update(Check)
+            .where(Check.id == check_id)
+            .values(
+                assignment_mode="distribute",
+                agent_selector={"agent_ids": [first.agent_name, other.agent_name]},
+            )
+        )
+        await s.commit()
+    async with worker_db() as s:
+        check = (await s.scalars(select(Check).where(Check.id == check_id))).one()
+        (owner,) = await AgentAssignmentCoreService.agents_running(s, check)
+    return owner, other.id if owner == one else one
+
+
+@pytest.mark.parametrize("off", ["never (control)", "alert", "pair"])
+async def test_an_outage_that_ended_on_the_agent_that_took_over(
+    worker_db, off: str
+) -> None:
+    """Told of an outage from A. A's host goes down for maintenance, so B runs
+    the check, which is up. A comes back, and the check fails there."""
+    alert_id, check_id, one = await _seed(worker_db)
+    a, b = await _distributed(worker_db, check_id, one)
+    await _report_at(worker_db, check_id, a, False)
+    assert await _states(worker_db, alert_id) == ["status:down"]
+    if off == "alert":
+        await _enable(worker_db, alert_id, False)
+    elif off == "pair":
+        await _tick(worker_db, alert_id, check_id, False)
+    await _seen(worker_db, a, online=False)
+    await _report_at(worker_db, check_id, b, True)
+    await _report_at(worker_db, check_id, b, True)
+    await _seen(worker_db, a, online=True)
+    if off == "alert":
+        await _enable(worker_db, alert_id, True)
+    elif off == "pair":
+        await _tick(worker_db, alert_id, check_id, True)
+    for _ in range(3):
+        await _report_at(worker_db, check_id, a, False)
+    states = await _states(worker_db, alert_id)
+    assert states.count("status:down") == 2, states
+
+
+@pytest.mark.parametrize("off", [False, True], ids=["control", "off"])
+async def test_an_outage_that_ended_on_another_agent_of_a_manual_check(
+    worker_db, off: bool
+) -> None:
+    """The operator moves the check to B while the alert is off, then back."""
+    alert_id, check_id, a = await _seed(worker_db)
+    async with worker_db() as s:
+        agent = make_agent()
+        s.add(agent)
+        await s.commit()
+        b = agent.id
+
+    async def move(to: UUID) -> None:
+        async with worker_db() as s:
+            await s.execute(
+                update(Check).where(Check.id == check_id).values(agent_id=to)
+            )
+            await s.commit()
+
+    await _report_at(worker_db, check_id, a, False)
+    if off:
+        await _enable(worker_db, alert_id, False)
+    await move(b)
+    await _report_at(worker_db, check_id, b, True)
+    await move(a)
+    if off:
+        await _enable(worker_db, alert_id, True)
+    await _report_at(worker_db, check_id, a, False)
+    states = await _states(worker_db, alert_id)
+    assert states.count("status:down") == 2, states
+
+
+@pytest.mark.parametrize("how", ["pair", "alert"])
+async def test_an_outage_that_goes_on_is_told_again_once_on_again(
+    worker_db, how: str
+) -> None:
+    """Nothing saw whether it ended meanwhile; its end is then told of once."""
+    alert_id, check_id, agent_id = await _seed(worker_db)
+    await _report_at(worker_db, check_id, agent_id, False)
+    for on in (False, True):
+        if how == "pair":
+            await _tick(worker_db, alert_id, check_id, on)
+        else:
+            await _enable(worker_db, alert_id, on)
+        await _report_at(worker_db, check_id, agent_id, False)
+    await _report_at(worker_db, check_id, agent_id, False)
+    for _ in range(2):
+        await _report_at(worker_db, check_id, agent_id, True)
+    assert await _states(worker_db, alert_id) == [
+        "status:down",
+        "status:up",
+        "status:down",
+        "status:up",
+    ]
+
+
+async def test_a_latency_breach_starts_afresh_too(worker_db) -> None:
+    alert_id, check_id, agent_id = await _seed(worker_db)
+    await _threshold(worker_db, alert_id, 100, ">")
+    await _report_at(worker_db, check_id, agent_id, True, SLOW)
+    for on in (False, True):
+        await _enable(worker_db, alert_id, on)
+    await _report_at(worker_db, check_id, agent_id, True, SLOW)
+    states = await _states(worker_db, alert_id)
+    assert states == ["threshold:breached", "threshold:ok", "threshold:breached"]
+
+
+async def test_assigning_an_alert_a_check_has_already_tells_nothing_again(
+    worker_db,
+) -> None:
+    alert_id, check_id, agent_id = await _seed(worker_db)
+    await _report_at(worker_db, check_id, agent_id, False)
+    async with worker_db() as s:
+        await AlertCoreService.bulk_assign_to_checks(s, alert_id, [check_id])
+        await AlertCoreService.update_alert(s, alert_id, AlertUpdate(is_enabled=True))
+        await s.commit()
+    await _report_at(worker_db, check_id, agent_id, False)
+    assert await _states(worker_db, alert_id) == ["status:down"]
+
+
+@pytest.mark.parametrize("by", ["list", "check form"])
+async def test_a_check_taken_off_an_alerts_list_and_put_back_starts_afresh(
+    worker_db, by: str
+) -> None:
+    alert_id, check_id, agent_id = await _seed(worker_db)
+    async with worker_db() as s:
+        await s.execute(update(Alert).values(is_global=False))
+        await AlertCoreService.add_check(s, alert_id, check_id)
+        await s.commit()
+    await _report_at(worker_db, check_id, agent_id, False)
+    for ids in ([], [check_id]):
+        async with worker_db() as s:
+            if by == "list":
+                await AlertCoreService.set_checks(s, alert_id, ids, actor_is_admin=True)
+            else:
+                await AlertCoreService.sync_check_alerts(
+                    s, check_id, [alert_id] if ids else []
+                )
+            await s.commit()
+        await _report_at(worker_db, check_id, agent_id, not ids)
+    states = await _states(worker_db, alert_id)
+    assert states == ["status:down", "status:up", "status:down"]

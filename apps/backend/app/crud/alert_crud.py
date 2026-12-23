@@ -17,6 +17,7 @@ from sqlalchemy import (
     true,
     update,
 )
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, lazyload, selectinload
@@ -337,6 +338,36 @@ class AlertCRUD:
             .limit(1)
         )
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def last_words(
+        db: AsyncSession,
+        alert_id: UUID,
+        *,
+        skip_hashes: Collection[str],
+        check_ids: Collection[UUID] | None = None,
+    ) -> Sequence[NotificationLog]:
+        """The alert's last row for each check (each of `check_ids`, when given)
+        it has one for, as `get_last_notification_for_dedup` reads it."""
+        query = select(NotificationLog).where(
+            NotificationLog.alert_id == alert_id,
+            NotificationLog.check_id.is_not(None),
+            NotificationLog.status.in_(DEDUP_RELEVANT_STATUSES),
+            or_(
+                NotificationLog.notification_hash.is_(None),
+                NotificationLog.notification_hash.not_in(list(skip_hashes)),
+            ),
+        )
+        if check_ids is not None:
+            query = query.where(NotificationLog.check_id.in_(list(check_ids)))
+        result = await db.execute(
+            query.ext(distinct_on(NotificationLog.check_id)).order_by(
+                NotificationLog.check_id,
+                NotificationLog.sent_at.desc(),
+                NotificationLog.decision_seq.desc(),
+            )
+        )
+        return result.scalars().all()
 
     @staticmethod
     async def list_enabled_alerts_by_trigger(

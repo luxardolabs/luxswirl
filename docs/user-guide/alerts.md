@@ -209,7 +209,8 @@ Every check result the server stores is evaluated against all applicable alerts:
 **Rules:**
 
 1. **Always send on a status change** (down → up or up → down).
-1. **A new outage is a change too:** once the check came back, the next outage or breach is announced, whether or not the recovery was (`notify_on_recovery` off). A recovery that is not announced is logged as **Suppressed** with *Recovered; recovery not announced*. The same holds for an outage that ended while the alert was disabled, or switched off for the check: one that began since is announced once the alert covers the check again, while one still going on is not repeated.
+1. **A new outage is a change too:** once the check came back, the next outage or breach is announced, whether or not the recovery was (`notify_on_recovery` off). A recovery that is not announced is logged as **Suppressed** with *Recovered; recovery not announced*.
+1. **Switched on again, an alert starts afresh:** enable it, or tick it for a check again, and an outage or breach it finds is announced, one it had told of before it was switched off included. The log shows where, as **Suppressed** with *Alert switched on again*. To pause an alert without that, snooze it.
 1. **For the same status:** never resend if `resend_interval_minutes` is blank; otherwise resend after the interval elapses. `max_resends` caps the resends.
 
 ```

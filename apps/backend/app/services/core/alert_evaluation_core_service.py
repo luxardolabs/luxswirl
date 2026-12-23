@@ -12,6 +12,7 @@ the notification log (`notification_logs`), a notification to send as a
 """
 
 import hashlib
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -45,6 +46,8 @@ THRESHOLD_BREACHED = "threshold:breached"
 THRESHOLD_CLEAR = "threshold:ok"
 # Why the row recording an outage's unannounced end was not sent.
 RECOVERY_NOT_ANNOUNCED = "Recovered; recovery not announced"
+# Why the row recording an alert switched on again was not sent.
+SWITCHED_ON_AGAIN = "Alert switched on again; an outage from here on is announced"
 
 logger = get_logger("luxswirl.services.alert")
 
@@ -793,6 +796,54 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    async def start_afresh(
+        db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None = None
+    ) -> int:
+        """Close each outage or breach the alert last told of, as it covers these
+        checks again (all of its checks by default); how many.
+
+        While it was off nothing saw whether that outage ended, so what it told
+        of before says nothing of an outage it finds now: one `suppressed` row
+        in the clear state, and the next failing result is announced, whether
+        its outage is a new one or has gone on throughout.
+        """
+        breach_key = AlertEvaluationCoreService._breach_key(alert)
+        if breach_key is None:
+            return 0
+        clear_key = (
+            THRESHOLD_CLEAR
+            if alert.trigger_type == AlertTriggerType.THRESHOLD
+            else breach_key.replace(":down", ":up")
+        )
+        told = [
+            row
+            for row in await AlertCRUD.last_words(
+                db, alert.id, skip_hashes=(PARENT_DOWN,), check_ids=check_ids
+            )
+            if AlertEvaluationCoreService._comparable_key(alert, row.notification_hash)
+            == breach_key
+        ]
+        now = utc_now()
+        await AlertCRUD.add_notification_logs(
+            db,
+            [
+                NotificationLog(
+                    alert_id=alert.id,
+                    notification_provider_id=row.notification_provider_id,
+                    check_result_id=row.check_result_id,
+                    check_result_timestamp=row.check_result_timestamp,
+                    check_id=row.check_id,
+                    status=NotificationStatus.SUPPRESSED.value,
+                    error_message=SWITCHED_ON_AGAIN,
+                    notification_hash=clear_key,
+                    sent_at=now,
+                )
+                for row in told
+            ],
+        )
+        return len(told)
+
+    @staticmethod
     async def _handle_parent_suppression(
         db: AsyncSession,
         alert: Alert,
@@ -911,8 +962,6 @@ class AlertEvaluationCoreService:
         De-duplication strategy:
         - Snoozed alert-check pair → skip
         - Hash key changed (or legacy `check_result.success` changed) → fresh send
-        - Same outage state, but the outage told of ended while the alert did not
-          cover the check → fresh send
         - Same state, no resend interval configured → skip
         - Same state, resend interval elapsed, under max_resends → resend
         """
@@ -937,30 +986,6 @@ class AlertEvaluationCoreService:
             db, alert, check_result, last_notification, view=view
         ):
             # State changed — not a resend, restart the resend counter
-            return SendDecision(send=True, is_resend=False, resend_count=0)
-
-        breach_key = AlertEvaluationCoreService._breach_key(alert)
-        if (
-            breach_key is not None
-            and last_notification.check_result_timestamp is not None
-            and AlertEvaluationCoreService._comparable_key(
-                alert, last_notification.notification_hash
-            )
-            == breach_key
-            and await CheckOutageCoreService.ended_unwatched(
-                db,
-                alert.id,
-                check,
-                check_result,
-                last_notification.created_at,
-                last_notification.check_result_timestamp,
-                threshold=(
-                    alert.trigger_config or {}
-                    if alert.trigger_type == AlertTriggerType.THRESHOLD
-                    else None
-                ),
-            )
-        ):
             return SendDecision(send=True, is_resend=False, resend_count=0)
 
         return AlertEvaluationCoreService.resend_decision(alert, last_notification)

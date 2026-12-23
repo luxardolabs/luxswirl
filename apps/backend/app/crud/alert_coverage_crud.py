@@ -13,27 +13,11 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import (
-    ColumnElement,
-    and_,
-    delete,
-    exists,
-    false,
-    func,
-    literal,
-    not_,
-    or_,
-    select,
-    true,
-    tuple_,
-    update,
-)
+from sqlalchemy import and_, delete, false, func, or_, select, true, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import selectinload
 
-from app.core.latency_threshold import COMPARISONS
-from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_hold_model import AlertHold
 from app.models.alert_model import Alert
@@ -231,90 +215,6 @@ class AlertCoverageCRUD:
         any_success, lowest, highest = (await db.execute(query)).one()
         return ResultSpan(any_success, lowest, highest)
 
-    @staticmethod
-    async def coverage_changed_at(
-        db: AsyncSession, alert_id: UUID, check_id: UUID
-    ) -> datetime | None:
-        """When the alert, the check or their pair was last written: whatever
-        brings a check under an alert, or takes it out, writes one of them."""
-        return await db.scalar(
-            select(
-                func.greatest(
-                    Alert.updated_at, Check.updated_at, AlertCheckMapping.updated_at
-                )
-            )
-            .select_from(Alert)
-            .join(Check, Check.id == check_id)
-            .outerjoin(
-                AlertCheckMapping,
-                and_(
-                    AlertCheckMapping.alert_id == Alert.id,
-                    AlertCheckMapping.check_id == Check.id,
-                ),
-            )
-            .where(Alert.id == alert_id)
-        )
-
-    @staticmethod
-    async def was_fine_between(
-        db: AsyncSession,
-        check_id: UUID,
-        agent_ids: Collection[UUID],
-        after: datetime,
-        until: datetime,
-        *,
-        threshold: tuple[str, float] | None = None,
-    ) -> bool:
-        """Whether, at some result after `after` and up to `until`, the newest
-        result of every one of `agent_ids` was good: a success, or with
-        `threshold` (operator, value) a latency on its safe side, a result with
-        no latency passed over. An agent with no result by then says nothing."""
-        ids = list(agent_ids)
-
-        def bad(row: Any) -> ColumnElement[bool]:
-            meets: ColumnElement[bool] = row.success.is_(False)
-            if threshold is not None:
-                operator, value = threshold
-                meets = COMPARISONS[operator](row.latency_ms, value)
-            return meets
-
-        good = aliased(CheckResult)
-        found = select(literal(1)).where(
-            good.check_id == check_id,
-            good.agent_id.in_(ids),
-            good.timestamp > after,
-            good.timestamp <= until,
-            not_(bad(good)),
-        )
-        if threshold is not None:
-            found = found.where(good.latency_ms.is_not(None))
-        if len(ids) > 1:
-            other = aliased(CheckResult)
-            newest = select(other).where(
-                other.agent_id == Agent.id,
-                other.check_id == check_id,
-                other.timestamp <= good.timestamp,
-            )
-            if threshold is not None:
-                newest = newest.where(other.latency_ms.is_not(None))
-            then = aliased(
-                CheckResult,
-                newest.order_by(other.timestamp.desc())
-                .limit(1)
-                .correlate(Agent, good)
-                .lateral("newest_then"),
-            )
-            found = found.where(
-                ~exists(
-                    select(literal(1))
-                    .select_from(Agent)
-                    .join(then, true())
-                    .where(Agent.id.in_(ids), bad(then))
-                    .correlate(good)
-                )
-            )
-        return bool(await db.scalar(select(exists(found))))
-
     # ── Writes (flushed; the session owner commits) ───────────────────────────
 
     @staticmethod
@@ -363,12 +263,12 @@ class AlertCoverageCRUD:
     @staticmethod
     async def switch_on(
         db: AsyncSession, alert_ids: Collection[UUID], check_ids: Collection[UUID]
-    ) -> None:
+    ) -> list[tuple[UUID, UUID]]:
         """Switch these pairs back on where one is off, with no snooze; a pair
-        with no row is left without one."""
+        with no row is left without one. The (alert, check) pairs that were off."""
         if not alert_ids or not check_ids:
-            return
-        await db.execute(
+            return []
+        result = await db.execute(
             update(AlertCheckMapping)
             .where(
                 AlertCheckMapping.alert_id.in_(list(alert_ids)),
@@ -376,8 +276,10 @@ class AlertCoverageCRUD:
                 AlertCheckMapping.is_enabled.is_(False),
             )
             .values(is_enabled=True, snoozed_until=None)
+            .returning(AlertCheckMapping.alert_id, AlertCheckMapping.check_id)
             .execution_options(synchronize_session=False)
         )
+        return [(alert_id, check_id) for alert_id, check_id in result.all()]
 
     @staticmethod
     async def ensure_pair(db: AsyncSession, alert_id: UUID, check_id: UUID) -> None:

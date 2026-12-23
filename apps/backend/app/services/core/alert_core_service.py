@@ -35,6 +35,7 @@ from app.schemas.alert_schema import (
 )
 from app.schemas.alert_trigger_config_schema import normalized_trigger_config
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
+from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.shared.logger import get_logger
 
@@ -375,6 +376,8 @@ class AlertCoreService:
         """
         alert = await AlertCoreService.get_alert_by_id(db, alert_id)
 
+        was_enabled = alert.is_enabled
+
         # A field sent is written; a nullable one sent as null is cleared. A
         # required one sent as null is left as it is (a form leaves it empty).
         for field, value in data.model_dump(exclude_unset=True).items():
@@ -391,6 +394,8 @@ class AlertCoreService:
             # A disabled alert sees no outage end, so a hold kept through that
             # could hold back a later one.
             await AlertCoverageCRUD.end_hold(db, alert_id)
+        elif not was_enabled:
+            await AlertEvaluationCoreService.start_afresh(db, alert)
 
         logger.info("Updated alert", extra={"alert_id": str(alert_id)})
 
@@ -482,7 +487,10 @@ class AlertCoreService:
         await AlertCoreService.require_checks(
             db, list(current ^ set(wanted)), actor_is_admin=actor_is_admin
         )
-        return await AlertCRUD.replace_check_mappings(db, alert_id, current, wanted)
+        changed = await AlertCRUD.replace_check_mappings(db, alert_id, current, wanted)
+        if gained := set(wanted) - current:
+            await AlertEvaluationCoreService.start_afresh(db, alert, gained)
+        return changed
 
     @staticmethod
     async def add_check(
@@ -497,6 +505,9 @@ class AlertCoreService:
             raise ValidationException("Check already added to this alert")
 
         mapping = await AlertCRUD.add_check_mapping(db, alert_id, check_id)
+        alert = await AlertCRUD.get_by_id(db, alert_id)
+        if alert is not None:
+            await AlertEvaluationCoreService.start_afresh(db, alert, [check_id])
         return mapping.id
 
     @staticmethod
@@ -595,7 +606,7 @@ class AlertCoreService:
         if offered_global_ids is not None:
             unticked &= set(offered_global_ids)
         await AlertCoverageCRUD.switch_off(db, unticked, [check_id])
-        await AlertCoverageCRUD.switch_on(db, added & global_ids, [check_id])
+        await AlertCoreService._switch_on(db, added & global_ids, [check_id])
 
         # Remove from alerts that are no longer selected
         for alert_id in removed - global_ids:
@@ -634,7 +645,7 @@ class AlertCoreService:
             raise ValueError(f"Alert not found: {alert_id}")
 
         if alert.is_global:
-            await AlertCoverageCRUD.switch_on(db, [alert_id], check_ids)
+            await AlertCoreService._switch_on(db, [alert_id], check_ids)
         else:
             # One query for the whole selection's current assignments; the
             # writes run per check, but the reads do not scale with it.
@@ -678,6 +689,22 @@ class AlertCoreService:
         """Switch global alerts off for these checks alone; an id that names no
         global alert is passed over."""
         await AlertCoverageCRUD.switch_off(db, alert_ids, check_ids)
+
+    @staticmethod
+    async def _switch_on(
+        db: AsyncSession, alert_ids: Collection[UUID], check_ids: Collection[UUID]
+    ) -> None:
+        """Switch global alerts back on for these checks; each pair that was off
+        starts afresh, one that was on is left as it is."""
+        back_on: dict[UUID, list[UUID]] = {}
+        for alert_id, check_id in await AlertCoverageCRUD.switch_on(
+            db, alert_ids, check_ids
+        ):
+            back_on.setdefault(alert_id, []).append(check_id)
+        for alert_id, checks in back_on.items():
+            alert = await AlertCRUD.get_by_id(db, alert_id)
+            if alert is not None:
+                await AlertEvaluationCoreService.start_afresh(db, alert, checks)
 
     @staticmethod
     async def _give_global_pair_a_row(
