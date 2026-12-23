@@ -43,9 +43,9 @@ from app.schemas.admin_check_schema import (
     TagCount,
 )
 from app.schemas.check_schema import CheckResponse
+from app.schemas.check_tag_edit_schema import TagEdit
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
-from app.services.core._check_tags import TagEdit
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_core_service import CheckCoreService

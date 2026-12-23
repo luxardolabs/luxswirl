@@ -53,6 +53,7 @@ from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
 from app.core.openapi_operations import operation_id
 from app.core.rate_limit import limiter
+from app.core.route_urls import bind_route_urls
 from app.core.same_origin import SameOriginMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware, apply_security_headers
 from app.core.trusted_host import AllowedHostsMiddleware
@@ -410,6 +411,8 @@ app.include_router(jobs_router)  # Web UI - jobs management
 app.include_router(maintenance_router)  # Web UI - maintenance job status polling
 app.include_router(scheduler_router)  # Web UI - scheduler admin
 app.include_router(api_activity_router)  # Web UI - MCP and admin API activity
+# Code with no request (an MCP tool) resolves a route's path by its name.
+bind_route_urls(app)
 
 # The one error handler (app/web/exception_handlers.py, luxarch --emit
 # exception-handler): every unexpected 500, failed validation, HTTPException and

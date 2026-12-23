@@ -22,7 +22,6 @@ from app.background.maintenance_handlers import (
 from app.mcp.authorization import REGISTRY
 from app.mcp.server import MCP_MAX_BODY
 from app.mcp.tools import ALL_TOOLS
-from app.mcp.tools._base import DESTRUCTIVE
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import UserRole
@@ -158,7 +157,11 @@ def test_each_tool_needs_what_its_admin_route_needs() -> None:
 
 
 def test_the_tools_that_remove_or_overwrite_say_so() -> None:
-    marked = {tool.name for tool in ALL_TOOLS if tool.annotations == DESTRUCTIVE}
+    marked = {
+        tool.name
+        for tool in ALL_TOOLS
+        if tool.annotations and tool.annotations.destructiveHint
+    }
     assert marked & set(GATES) == {
         "delete_check",
         "bulk_delete_checks",

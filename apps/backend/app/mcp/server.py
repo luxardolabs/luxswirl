@@ -50,7 +50,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from app.core import rate_limit
-from app.core.admin_openapi import ADMIN_API_PREFIX, ADMIN_OPENAPI_PATH
+from app.core.admin_openapi import ADMIN_API_PREFIX
 from app.core.api_credential import bearer_value, refusal
 from app.core.check_target_validator import CheckTargetBlockedError
 from app.core.exceptions import LuxSwirlException
@@ -114,8 +114,8 @@ _in_flight: Counter[UUID] = Counter()
 _INSTRUCTIONS = (
     "LuxSwirl monitors hosts and services: its agents run checks and report to this "
     "server. Call whoami first: it says what this token may do. The same operations "
-    f"are a REST API on this server's own host, under {ADMIN_API_PREFIX}, described by "
-    f"the OpenAPI document at {ADMIN_OPENAPI_PATH}; both take this same API token."
+    f"are a REST API on this server's own host, under {ADMIN_API_PREFIX}, with this "
+    "same API token; whoami gives the address of its OpenAPI document."
 )
 
 mcp_server = Server("luxswirl", instructions=_INSTRUCTIONS)

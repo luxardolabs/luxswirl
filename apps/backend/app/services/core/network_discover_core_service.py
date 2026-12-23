@@ -178,7 +178,7 @@ class NetworkDiscoverCoreService:
             try:
                 network = ipaddress.ip_network(str(iface.get("cidr")), strict=False)
                 holds = ipaddress.ip_address(str(gateway)) in network
-            except ValueError:
+            except ValueError:  # swallowed-exceptions: an interface with no network of its own holds no gateway; it stays in the result as reported
                 continue
             if holds and all(key in iface for key in _SUGGESTION_KEYS):
                 return iface

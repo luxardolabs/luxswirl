@@ -23,7 +23,7 @@ from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.base_schema import MAX_TAGS
 from app.schemas.check_schema import CheckUpdate
-from app.services.core._check_tags import TagEdit
+from app.schemas.check_tag_edit_schema import TagEdit
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_core_service import CheckCoreService
 from fixtures.envelope import api_body

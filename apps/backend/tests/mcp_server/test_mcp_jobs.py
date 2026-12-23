@@ -12,7 +12,7 @@ from app.mcp.tools.jobs import TOOLS
 from app.models.check_model import Check
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
-from app.services.core._job_enrichers import enrich_job_result
+from app.services.core.network_scan_core_service import NetworkScanCoreService
 from fixtures.factories import make_agent
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from jsonschema import Draft202012Validator
@@ -54,7 +54,7 @@ async def _scan(db: AsyncSession, **fields: Any) -> tuple[UUID, UUID]:
         "agent_id": agent.id,
         "params": {"subnet": "10.1.0.0/24", "ports": PORTS},
         "status": JobStatus.COMPLETED,
-        "result": enrich_job_result("network_scan", result),
+        "result": NetworkScanCoreService.enrich_result(result),
         **fields,
     }
     job = Job(**values)

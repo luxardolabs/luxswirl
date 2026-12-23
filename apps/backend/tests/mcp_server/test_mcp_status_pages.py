@@ -22,7 +22,6 @@ from app.models.maintenance_job_model import MaintenanceJob
 from app.models.status_page_model import StatusPage
 from app.schemas.admin_status_page_schema import MAX_FILTER_GROUPS, MAX_ITEMS
 from app.services.core.auth_core_service import AuthCoreService
-from app.services.views._dashboard_render import DashboardRender
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from fixtures.mcp_client import BASE_URL, make_mcp_token, mcp_client
 from httpx import ASGITransport
@@ -319,7 +318,10 @@ async def test_the_tools_explain_themselves(db: AsyncSession) -> None:
     ],
 )
 async def test_a_group_sorted_by_status_takes_checks_with_no_result(
-    db: AsyncSession, direction: str, expected: list[str]
+    db: AsyncSession,
+    browser: httpx.AsyncClient,
+    direction: str,
+    expected: list[str],
 ) -> None:
     """Failing first with desc, as the editor's button says; the fastest first among
     checks of one status, either way."""
@@ -333,7 +335,7 @@ async def test_a_group_sorted_by_status_takes_checks_with_no_result(
         ("down", False, 5.0),
         ("fast", True, 1.0),
     ):
-        check = make_check(agent_id=agent.id, display_name=name)
+        check = make_check(agent_id=agent.id, display_name=f"sorted-{name}")
         db.add(check)
         await db.flush()
         ids.append(check.id)
@@ -348,7 +350,25 @@ async def test_a_group_sorted_by_status_takes_checks_with_no_result(
             )
     await db.flush()
 
-    rows = await DashboardRender.get_check_details_map(db, ids)
-    ordered = DashboardRender.sort_checks(list(rows.values()), "status", direction)
+    page = StatusPage(
+        slug="sorted",
+        name="Sorted",
+        is_public=True,
+        items=[
+            {
+                "type": "group",
+                "name": "All",
+                "checks": [str(i) for i in ids],
+                "sort_by": "status",
+                "sort_direction": direction,
+            }
+        ],
+    )
+    db.add(page)
+    await db.flush()
 
-    assert [c.display_name for c in ordered] == expected
+    shown = await browser.get("/status/sorted")
+
+    assert shown.status_code == 200, shown.text[:300]
+    drawn = re.findall(r">\s*(sorted-(?:slow|none|down|fast))\s*<", shown.text)
+    assert list(dict.fromkeys(drawn)) == [f"sorted-{name}" for name in expected]

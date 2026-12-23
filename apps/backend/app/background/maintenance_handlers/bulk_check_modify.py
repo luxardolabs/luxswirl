@@ -21,7 +21,7 @@ from app.background.maintenance_handlers._job_owner import (
 )
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.check_schema import CheckUpdate
-from app.services.core._check_tags import TagEdit
+from app.schemas.check_tag_edit_schema import TagEdit
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.shared.logger import get_logger

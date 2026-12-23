@@ -721,17 +721,17 @@ class ChecksViewService:
         form_kwargs: dict[str, Any],
         *,
         display_name: str | None,
-        new_type: str | None,
+        check_type: str | None,
     ) -> CheckUpdate:
         """What the edit or the clone form asks for: every field it shows, and the
-        settings it was sent blank. `new_type` is None when the type stays."""
-        check_type = form_kwargs["check_type"]
+        settings it was sent blank. `check_type` is None when the type stays."""
+        shown_type = form_kwargs["check_type"]
         return ChecksViewService.transform_form_data_for_update(
             display_name=display_name,
-            check_type=new_type,
+            check_type=check_type,
             # Every panel can post the DNS panel's port, whatever its type.
-            port=form_kwargs.get("port") if check_type == CheckType.DNS else None,
-            cleared=await ChecksViewService.cleared_fields(request, check_type),
+            port=form_kwargs.get("port") if shown_type == CheckType.DNS else None,
+            cleared=await ChecksViewService.cleared_fields(request, shown_type),
             **{n: v for n, v in form_kwargs.items() if n not in _READ_APART},
         )
 
@@ -760,13 +760,13 @@ class ChecksViewService:
             # The form posts the name back as it is: one left unchanged is not
             # sent, so a check stored with a name the input now refuses is
             # still edited.
-            new_type = form_kwargs["check_type"]
+            check_type = form_kwargs["check_type"]
             sent_name = (form_kwargs.get("display_name") or "").strip() or None
             update_data = await ChecksViewService._form_changes(
                 request,
                 form_kwargs,
                 display_name=None if sent_name == check.display_name else sent_name,
-                new_type=None if new_type == check.check_type else new_type,
+                check_type=None if check_type == check.check_type else check_type,
             )
             await CheckCoreService.update_check_with_alerts(
                 db,
@@ -836,7 +836,7 @@ class ChecksViewService:
                 request,
                 form_kwargs,
                 display_name=display_name.strip(),
-                new_type=form_kwargs["check_type"],
+                check_type=form_kwargs["check_type"],
             )
             cloned_check = await CheckCoreService.clone_check_with_alerts(
                 db,

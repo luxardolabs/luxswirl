@@ -4,7 +4,8 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from app.core.admin_openapi import ADMIN_API_PREFIX, ADMIN_OPENAPI_PATH
+from app.core.admin_openapi import ADMIN_API_PREFIX
+from app.core.route_urls import route_path
 from app.mcp.authorization import REGISTRY, may_call
 from app.mcp.formatting import json_response
 from app.mcp.tools._base import principal
@@ -37,7 +38,7 @@ async def handle_whoami(arguments: dict[str, Any]) -> list[TextContent]:
             "tools": sorted(name for name in REGISTRY if may_call(caller, name)),
             "admin_api": {
                 "path": ADMIN_API_PREFIX,
-                "openapi_path": ADMIN_OPENAPI_PATH,
+                "openapi_path": route_path("api.admin.openapi.show"),
                 "use": (
                     "The same operations over REST, on this server's own host, with "
                     "this token as Authorization: Bearer. The OpenAPI document needs "

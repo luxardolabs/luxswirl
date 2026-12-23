@@ -55,6 +55,7 @@ from app.schemas.check_schema import (
     CheckUpdate,
     CheckView,
 )
+from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
@@ -69,7 +70,6 @@ from app.services.core._check_series_names import (
     require_own_series_for_move,
     require_own_series_for_update,
 )
-from app.services.core._check_tags import NO_TAG_EDIT, TagEdit
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_dependency_core_service import (
@@ -1284,12 +1284,20 @@ class CheckCoreService:
         for agent in affected_agents:
             agent.checks_updated_at = utc_now()
             attributes.flag_modified(agent, "checks_updated_at")
-        counts = {"success_count": success_count, "failure_count": failure_count}
         logger.info(
             "Bulk modify complete",
-            extra={**counts, "affected_agent_count": len(affected_agents)},
+            extra={
+                "success_count": success_count,
+                "failure_count": failure_count,
+                "affected_agent_count": len(affected_agents),
+            },
         )
-        return {**counts, "errors": errors, "changed_ids": changed}
+        return {
+            "success_count": success_count,
+            "failure_count": failure_count,
+            "errors": errors,
+            "changed_ids": changed,
+        }
 
     @staticmethod
     def _move_check_to_agent(
