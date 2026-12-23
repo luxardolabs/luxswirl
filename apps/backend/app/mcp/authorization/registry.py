@@ -57,11 +57,18 @@ REGISTRY: dict[str, ToolGate] = {
     "revoke_agent_key": ToolGate(("agents:write",), _EDITOR),
     "update_agent": ToolGate(("agents:write",), _EDITOR),
     # --- Alerts -------------------------------------------------------------
+    "create_alert": ToolGate(("alerts:write",), _EDITOR),
+    "delete_alert": ToolGate(("alerts:write",), _EDITOR),
+    "disable_alert": ToolGate(("alerts:write",), _EDITOR),
+    "enable_alert": ToolGate(("alerts:write",), _EDITOR),
     "get_alert": ToolGate(("alerts:read",)),
     "list_alerts": ToolGate(("alerts:read",)),
+    "set_alert_checks": ToolGate(("alerts:write",), _EDITOR),
+    "set_alert_providers": ToolGate(("alerts:write",), _EDITOR),
     # Snoozing is any user's, as on the web and the admin API.
     "snooze_alert_check": ToolGate(("alerts:write",)),
     "unsnooze_alert_check": ToolGate(("alerts:write",)),
+    "update_alert": ToolGate(("alerts:write",), _EDITOR),
     # --- Checks -------------------------------------------------------------
     "clone_check": ToolGate(("checks:write",), _EDITOR),
     "create_check": ToolGate(("checks:write",), _EDITOR),
@@ -81,6 +88,17 @@ REGISTRY: dict[str, ToolGate] = {
     "get_maintenance_job": ToolGate(("jobs:read",)),
     "list_job_types": ToolGate(("jobs:read",)),
     "list_jobs": ToolGate(("jobs:read",)),
+    # --- Notifications ------------------------------------------------------
+    "create_notification_provider": ToolGate(("notifications:write",), _EDITOR),
+    "delete_notification_provider": ToolGate(("notifications:write",), _EDITOR),
+    "disable_notification_provider": ToolGate(("notifications:write",), _EDITOR),
+    "enable_notification_provider": ToolGate(("notifications:write",), _EDITOR),
+    "get_notification_provider": ToolGate(("notifications:read",)),
+    "list_notification_logs": ToolGate(("notifications:read",)),
+    "list_notification_provider_types": ToolGate(("notifications:read",)),
+    "list_notification_providers": ToolGate(("notifications:read",)),
+    "test_notification_provider": ToolGate(("notifications:write",), _EDITOR),
+    "update_notification_provider": ToolGate(("notifications:write",), _EDITOR),
     # --- Status pages -------------------------------------------------------
     "create_status_page": ToolGate(("status_pages:write",), _EDITOR),
     "delete_status_page": ToolGate(("status_pages:write",), _EDITOR),

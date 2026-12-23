@@ -56,9 +56,8 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
         # The SSRF settings judge it as a webhook's: on save (`network_targets`)
         # and on every connection (`vetted_transport`).
         if not url.startswith(("http://", "https://")):
-            raise ValueError(
-                f"Invalid Home Assistant URL: {url}. Must start with http:// or https://"
-            )
+            # The value is not quoted: its path is the webhook's credential.
+            raise ValueError("post_url must start with http:// or https://")
 
         # Validate it looks like a Home Assistant webhook
         if "/api/webhook/" not in url:

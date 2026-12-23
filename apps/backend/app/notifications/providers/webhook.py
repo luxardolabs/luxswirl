@@ -56,9 +56,8 @@ class WebhookNotificationProvider(BaseNotificationProvider):
         # Validate URL format (basic check)
         url = provider_url(config, "post_url")
         if not url.startswith(("http://", "https://")):
-            raise ValueError(
-                f"Invalid webhook URL: {url}. Must start with http:// or https://"
-            )
+            # The value is not quoted: its path can be the endpoint's credential.
+            raise ValueError("post_url must start with http:// or https://")
 
         # SSRF protection is judged where the stored settings are: on save
         # (`network_targets`, off the event loop) and on every connection

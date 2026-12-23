@@ -23,6 +23,13 @@ from app.core.credential_mask import (
     names_a_secret,
 )
 from app.core.datetime_utils import utc_now
+from app.core.provider_config_mask import (
+    HEADER_FIELDS,
+    HIDDEN,
+    URL_FIELDS,
+    audited_provider_config,
+    endpoint_origin,
+)
 from app.crud.mcp_tool_call_crud import MCPToolCallCRUD
 from app.models.enum_model import MCPDenialCode
 from app.models.mcp_tool_call_model import MCPToolCall
@@ -61,7 +68,8 @@ _SCRIPT_SIZE = re.compile(r"<\d+ characters>")
 
 def masked_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     """A tool call's arguments as the audit log keeps them: every credential masked,
-    keys included, every string under a key naming a secret hidden, each string cut to
+    keys included, every string under a key naming a secret hidden, a notification
+    provider's config by its fields known to hold no secret, each string cut to
     `ARGUMENT_LENGTH`, a synthetic script by its size alone.
 
     This can take seconds over 4 MiB of short strings: callers on the event loop run it
@@ -114,7 +122,16 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
                 return value
             return f"<{len(value)} characters>"
         return "<not text>"
-    hidden = hidden or names_a_secret(name)
+    if name == "config":
+        value = audited_provider_config(value)
+    elif name in URL_FIELDS:
+        # Outside its config (a client that sent the fields unnested), still a URL
+        # whose path can be the credential.
+        value = endpoint_origin(value)
+    elif name == "changes" and isinstance(value, str):
+        # An object sent as JSON text: no key in it is read, so it is hidden whole.
+        value = HIDDEN
+    hidden = hidden or name in HEADER_FIELDS or names_a_secret(name)
     if isinstance(value, dict):
         return {
             names.of(str(k), _kept(str(k))): _masked(k, v, names, hidden)

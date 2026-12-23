@@ -10,7 +10,7 @@ here first, and stored in this normal form.
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from app.core.liveness import MAX_MISSED_INTERVALS
 from app.models.enum_model import AlertTriggerType, CheckType
@@ -34,8 +34,12 @@ class StatusChangeConfig(BaseModel):
 
     model_config = _STRICT
 
-    on_status: list[Literal["error", "success"]] = Field(["error"], min_length=1)
-    consecutive_failures: int = Field(1, ge=1, le=100)
+    on_status: list[Literal["error", "success"]] = Field(
+        ["error"], min_length=1, description="error is down, success is up"
+    )
+    consecutive_failures: int = Field(
+        1, ge=1, le=100, description="How many failures in a row before it fires"
+    )
     check_filters: CheckFilters | None = None
 
 
@@ -46,7 +50,7 @@ class ThresholdConfig(BaseModel):
 
     metric: Literal["latency_ms"] = "latency_ms"
     operator: Literal[">", ">=", "<", "<=", "=="] = ">"
-    value: float
+    value: float = Field(..., description="In milliseconds")
     check_filters: CheckFilters | None = None
 
 
@@ -55,7 +59,12 @@ class SslCertExpiryConfig(BaseModel):
 
     model_config = _STRICT
 
-    days_thresholds: list[int] = Field([30], min_length=1, max_length=10)
+    days_thresholds: list[int] = Field(
+        [30],
+        min_length=1,
+        max_length=10,
+        description="Days before expiry to fire at, each from 1 to 365",
+    )
     check_filters: CheckFilters | None = None
 
 
@@ -76,6 +85,25 @@ _BY_TYPE: dict[AlertTriggerType, type[BaseModel]] = {
     AlertTriggerType.NO_DATA: SilenceConfig,
     AlertTriggerType.AGENT_OFFLINE: SilenceConfig,
 }
+
+
+def trigger_config_json_schema() -> dict[str, Any]:
+    """The JSON Schema of a `trigger_config`: one of the shapes above, each saying
+    which trigger types take it, with their definitions under `$defs`.
+
+    `check_filters` is left out: it is stored, and alert evaluation does not read it,
+    so a client is not offered it as a way to choose checks."""
+    shapes = StatusChangeConfig | ThresholdConfig | SslCertExpiryConfig | SilenceConfig
+    schema = TypeAdapter[Any](shapes).json_schema()
+    definitions = schema["$defs"]
+    schema["$defs"] = {
+        shape.__name__: definitions[shape.__name__]
+        for shape in dict.fromkeys(_BY_TYPE.values())
+    }
+    for shape in schema["$defs"].values():
+        del shape["properties"]["check_filters"]
+    schema["description"] = "The trigger_type's settings, in that type's own shape"
+    return schema
 
 
 def normalized_trigger_config(

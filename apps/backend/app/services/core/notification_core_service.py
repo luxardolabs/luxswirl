@@ -45,6 +45,11 @@ logger = get_logger("luxswirl.services.notification")
 
 _CONTEXT = TypeAdapter(NotificationContext)
 
+# How long a test send may take. It is made inside the request's transaction, which
+# the database ends after 30 idle seconds (`app/db/database.py`): cut off before
+# that, an endpoint that never answers is reported as a timeout, not a server error.
+TEST_SEND_TIMEOUT_SECONDS = 25.0
+
 
 def notification_payload(context: NotificationContext) -> dict[str, Any]:
     """A notification as `notification_logs.payload` stores it (JSON)."""
@@ -394,7 +399,8 @@ class NotificationCoreService:
                 provider.config,
                 await SettingsCoreService.get_network_protection(db),
             )
-            success = await provider_instance.send(context)
+            async with asyncio.timeout(TEST_SEND_TIMEOUT_SECONDS):
+                success = await provider_instance.send(context)
 
             if success:
                 logger.info(
