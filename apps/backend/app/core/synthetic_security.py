@@ -22,8 +22,10 @@ Risk Acceptance (v1.0):
 
 import ast
 
+from app.core.exceptions import ValidationException
 
-class SyntheticSecurityError(Exception):
+
+class SyntheticSecurityError(ValidationException):
     """Raised when synthetic check script fails security validation."""
 
 

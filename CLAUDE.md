@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 @~/.claude/projects/luxswirl.md
 
-<!-- luxarch:claude-pointer asset v18 - DO NOT edit this marker line; it is how repo.claude_pointer_present knows your copy is current. Re-emit with `luxarch --emit claude-pointer`. -->
+<!-- luxarch:claude-pointer asset v19 - DO NOT edit this marker line; it is how repo.claude_pointer_present knows your copy is current. Re-emit with `luxarch --emit claude-pointer`. -->
 
 ## How to work here (fleet conduct — read the standard, not just this block)
 
@@ -28,7 +28,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Do it** — aligning code to a ratified standard or a guard red; anything you have evidence for that is reversible in one commit. The standard already decided; say what you did.
 - **Work what you find.** A finding you can fix is fixed in that change, with its test; the only other routes are `/escalate` for another repo's guard or emitted asset and, when it is the owner's call, its own issue filed at once `on_hold` with `waiting_on: "owner: <the question?>"`; never filed `todo` for later, `dropped`, a stated limit, a self-parked `on_hold` or left in chat (the conduct standard, "Work what you find; never defer it").
 
-**Your mandate is one objective unless the owner delegates a queue.** It ends delivered (through `/wrap-up`), blocked, or with a decision needed: report it, then stop. "Continue", "do it" and "yes" grant nothing new (the conduct standard, "Mandate and completion").
+**Your mandate is one objective unless the owner, or this repo's orchestrator session for them, delegates a queue.** It ends delivered (through `/wrap-up`), blocked, or with a decision needed: report it, then stop. "Continue", "do it" and "yes" grant nothing new (the conduct standard, "Mandate and completion").
 
 **Under a queue mandate, work the guard reds in `luxarch --plan` order. Never ask which family or sweep is next.** The order is decided. An escalation covers ONE site: its family keeps going.
 
@@ -449,7 +449,7 @@ LUXSWIRL_ALLOW_INSECURE_HTTP=true LUXSWIRL_SERVER_URL=http://test.example.com:90
 - Password fields in JSON (`"password":"***"`)
 - Values a database error quotes: PostgreSQL's DETAIL (`Key (col)=(***)`, `Failing row contains (***)`), asyncpg's refused argument and a codec's `invalid UUID '***'`
 
-A failed database statement carries its SQL but never its bound values: every engine is created with `hide_parameters=True` (`app/db/database.py`, `alembic/env.py`), and the error handlers pass their non-production `detail` through `scrub_text`, so the `Database error` log line and the 500 hold no key hash, connection string or script a write bound.
+A failed database statement carries its SQL but never its bound values: every engine is created with `hide_parameters=True` (`app/db/database.py`, `alembic/env.py`), and the error handler answers a 500 that says nothing of the error, so the log line and the 500 hold no key hash, connection string or script a write bound.
 
 A failed notification is logged once, by `NotificationCoreService` (`deliver`, `test_provider`), as a warning carrying the error it stores and shows to every signed-in user, never a traceback. That error (`_delivery_error`) is built from typed fields alone, never an error's text, which quotes what was sent or received (the request URL, whose path can be the endpoint's credential, a header value, an SMTP AUTH line a server echoed): the HTTP status with its standard phrase, the exception's type and its root cause's, an SMTP reply code, an OS error's `strerror`, the SSRF refusal's own text, and a webhook header refusal's (`core/http_header.py`, naming a valid header name, never a value). A webhook's `additional_headers` are held to what HTTP can send (an RFC 7230 token name, a printable-ASCII value) when the provider is saved and again before its client opens. The providers raise without logging.
 

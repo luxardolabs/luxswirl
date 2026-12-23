@@ -150,7 +150,9 @@ def _surrogate_refusal() -> ValidationError:
 BRANCHES = [
     pytest.param("/api/v1/admin/status-pages", {}, "application/json", id="json"),
     pytest.param("/status-pages/create", {"HX-Request": "true"}, "", id="htmx"),
-    pytest.param("/status-pages/create", {}, "text/html", id="html"),
+    pytest.param(
+        "/status-pages/create", {"accept": "text/html"}, "text/html", id="html"
+    ),
 ]
 
 

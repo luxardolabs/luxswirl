@@ -125,7 +125,7 @@ async def test_a_changed_or_returning_config_error_is_logged_again(
         check.errors = ["bad host"]
         await executor.run_check(check)
 
-    assert [r.__dict__["error"] for r in _warnings(caplog)] == [
+    assert [str(r.__dict__["error"]) for r in _warnings(caplog)] == [
         "bad port",
         "bad host",
         "bad host",

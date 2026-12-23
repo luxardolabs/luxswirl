@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap-crud asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
+# luxarch:admin-bootstrap-crud asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
 """The user-table half of the admin bootstrap. `luxarch --emit admin-bootstrap-crud`.
 
 Drop this in at `app/crud/admin_bootstrap_crud.py`. It is the ONLY module of the bootstrap that
@@ -42,9 +42,15 @@ recovery reset holds none of them after it).
 
 from __future__ import annotations
 
+import contextlib
+import re
+import traceback
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ColumnElement, delete, false, func, select
+from sqlalchemy import ColumnElement, delete, event, false, func, select
+from sqlalchemy.engine import ExceptionContext
+from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # isort: split
@@ -159,6 +165,15 @@ async def _revoke_devices(db: AsyncSession, user: User, at: Stamp) -> None:
 # `await db.execute(update(ApiToken).where(ApiToken.user_id == user.id,
 # ApiToken.revoked_at.is_(None)).values(revoked_at=func.clock_timestamp()))`. A raise here rolls the
 # password set back. The default is an app with no such credential.
+# The path that CREATES such a credential takes the same lock: this row's lock does not hold back an
+# insert, so a token made by a request the gate let in before the set would outlive it. Before it makes
+# one, and in the same transaction, it awaits the session gate's `signed_in_locked(request, db)`, which
+# locks this row and refuses a session the set has ended; an app with a session layer of its own reads
+# the user through `get_by_login_for_update`, then checks its session again on that read. That lock comes first: a route an API token signs in
+# locks this row before it writes any credential's (a last-used stamp too), as a set does, or the two
+# wait on each other and PostgreSQL fails one. The set itself
+# runs at READ COMMITTED (`_require_read_committed`), or a credential committed while it waited for the row
+# would be invisible to the revoke here.
 async def _end_other_credentials(db: AsyncSession, user: User) -> None:
     await db.execute(
         update(ApiToken)
@@ -270,13 +285,106 @@ async def get_by_login_for_update(db: AsyncSession, login: str) -> User | None:
     return (await db.scalars(statement)).first()
 
 
+class RefusedRowError(ValueError):
+    """The app's users table, or its model, refused the first admin's row for what it holds. The message
+    is safe to show: the error's `kind`, never the statement, whose parameters hold the hash. `where`,
+    for the log, is the line that raised: a validator that refuses this login, or a mistake in
+    `_new_admin` that refuses every one."""
+
+    def __init__(self, kind: str, where: str) -> None:
+        super().__init__(f"the app's users table refused this account ({kind})")
+        self.kind = kind
+        self.where = where
+
+
+# What a table answers to a value it will not hold. PostgreSQL's SQLSTATEs (its manual, appendix A): too
+# long, characters the database's encoding lacks, a CHECK or a domain's, an exclusion, a trigger's RAISE.
+# SQLite's names for a CHECK and a trigger's RAISE. Never a NOT NULL or a foreign key: those are a column
+# `_new_admin` leaves out, the same for every login, and stop startup.
+_REFUSALS = frozenset(
+    {"22001", "22021", "22P05", "23514", "23P01", "P0001"}
+    | {"SQLITE_CONSTRAINT_CHECK", "SQLITE_CONSTRAINT_TRIGGER"}
+)
+_ROW_ERRORS = (StatementError, ValueError, AssertionError)
+
+
+def _refusal(exc: StatementError | ValueError | AssertionError) -> str | None:
+    """The kind of refusal `exc` is (`_REFUSALS`, or the error of the model's own validator), or None
+    for an error that is no fault of the values: a database that is down, a column not migrated."""
+    if not isinstance(exc, StatementError):
+        return type(exc).__name__
+    if isinstance(exc.orig, ValueError):
+        return type(exc.orig).__name__
+    codes = (
+        getattr(exc.orig, name, None)
+        for name in ("sqlstate", "pgcode", "sqlite_errorname")
+    )
+    return next((code for code in codes if code in _REFUSALS), None)
+
+
+def _redacted(line: str, login: str, password_hash: str) -> str:
+    """`line` without the login, in any case and as `login_key` stores it, or the hash."""
+    try:
+        stored = login_key(login)
+    except Exception:
+        stored = login  # an app's rule that cannot read this login: the typed forms are redacted
+    for secret in sorted(
+        {login, login.casefold(), stored, password_hash} - {""}, key=len, reverse=True
+    ):
+        line = re.sub(re.escape(secret), "[redacted]", line, flags=re.IGNORECASE)
+    return line
+
+
 async def add_admin(
     db: AsyncSession, login: str, password_hash: str, *, must_change_password: bool
 ) -> User:
-    user = _new_admin(login, password_hash, must_change_password=must_change_password)
-    db.add(user)
-    await db.flush()
+    """The first admin's row, flushed. RefusedRowError when the table refuses what it holds: the insert runs in a
+    savepoint, so the caller's transaction, and the first-boot lock it holds, go on."""
+    try:
+        async with db.begin_nested():
+            user = _new_admin(
+                login, password_hash, must_change_password=must_change_password
+            )
+            db.add(user)
+            await db.flush()
+    except _ROW_ERRORS as exc:
+        kind = _refusal(exc)
+        if kind is None:
+            # the driver's own line alone: the statement's parameters, and PostgreSQL's DETAIL, are the row
+            line = _redacted(
+                str(getattr(exc, "orig", exc)).partition("\n")[0], login, password_hash
+            )
+            raise RuntimeError(
+                f"the first admin's row was not written: {type(exc).__name__}: {line}"
+            ) from None
+        at = traceback.extract_tb(exc.__traceback__)[-1]
+        raise RefusedRowError(kind, f"{at.filename}:{at.lineno}") from None
     return user
+
+
+def raised_at(exc: BaseException) -> str:
+    """`exc` by its type and the line that raised it, never its text, which can hold the row."""
+    at = traceback.extract_tb(exc.__traceback__)[-1]
+    return f"{type(exc).__name__} at {at.filename}:{at.lineno}"
+
+
+@contextlib.asynccontextmanager
+async def errors_caught(db: AsyncSession) -> AsyncIterator[list[str]]:
+    """The database errors `db` meets inside the block outside a savepoint begun inside it, by type:
+    one the block goes on past was caught, and what its statement was for is not done."""
+    session, bound = db.sync_session, await db.connection()
+    outer, seen = session.get_nested_transaction(), []
+
+    def heard(context: ExceptionContext) -> None:
+        here = context.connection is bound.sync_connection
+        if here and session.get_nested_transaction() is outer:
+            seen.append(f"{type(context.original_exception).__name__}, caught")
+
+    event.listen(bound.engine.sync_engine, "handle_error", heard)
+    try:
+        yield seen
+    finally:
+        event.remove(bound.engine.sync_engine, "handle_error", heard)
 
 
 async def rehash(db: AsyncSession, user: User, password_hash: str) -> None:
@@ -286,6 +394,22 @@ async def rehash(db: AsyncSession, user: User, password_hash: str) -> None:
         user, password_hash, must_change_password=password_change_required(user)
     )
     await db.flush()
+
+
+async def _require_read_committed(db: AsyncSession) -> None:
+    """Refuse a password set on PostgreSQL at any isolation level but READ COMMITTED, its default.
+
+    The set waits for the user's row, then `_end_other_credentials` revokes what it finds. Under
+    REPEATABLE READ it finds what was there before the wait, so a token committed meanwhile outlives
+    the set, and the set still answers success; SERIALIZABLE helps only if the other side runs it too."""
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    level = await db.scalar(select(func.current_setting("transaction_isolation")))
+    if level != "read committed":
+        raise RuntimeError(
+            f"admin bootstrap: a password set ran at isolation level `{level}`, where a credential "
+            "made while it waited outlives it. Run it at READ COMMITTED, PostgreSQL's default"
+        )
 
 
 async def set_password(
@@ -298,6 +422,7 @@ async def set_password(
 ) -> None:
     """Store a new hash: every session ends, every device cookie of the account is revoked as
     of `devices_revoked_at`, the core's clock, and every other credential of the user ends."""
+    await _require_read_committed(db)
     _store_password(user, password_hash, must_change_password=must_change_password)
     await _end_sessions(db, user)
     await _revoke_devices(db, user, devices_revoked_at)

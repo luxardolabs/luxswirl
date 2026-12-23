@@ -25,3 +25,19 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+asyncpg://luxswirl_test:luxswirl_test@localhost:25432/luxswirl_test",
 )
+
+
+def _worker_url() -> str:
+    """This pytest-xdist worker's own database, which the test-db plugin creates;
+    the one above for a run in a single process."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
+    if worker == "master":
+        return TEST_DATABASE_URL
+    base, sep, query = TEST_DATABASE_URL.partition("?")
+    return f"{base}_{worker}{sep}{query}"
+
+
+# What the suite connects to. The app reads it as its own setting, so this module is
+# imported before any of the app's code.
+WORKER_DATABASE_URL = _worker_url()
+os.environ["DATABASE__URL"] = WORKER_DATABASE_URL

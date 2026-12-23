@@ -37,6 +37,7 @@ async def init_scheduler_defaults(db: AsyncSession) -> None:
         )
     except Exception as e:
         logger.exception(
-            "Failed to initialize scheduler defaults", extra={"error": str(e)}
+            "Failed to initialize scheduler defaults",
+            extra={"error_type": type(e).__name__},
         )
         raise

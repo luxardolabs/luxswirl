@@ -61,7 +61,7 @@ def _stamp_liveness() -> None:
     except (
         OSError
     ) as exc:  # a read-only/missing volume must never kill the heartbeat loop
-        logger.debug("Could not write liveness stamp", extra={"error": str(exc)})
+        logger.debug("Could not write liveness stamp", extra={"error": exc})
 
 
 class HeartbeatSender:

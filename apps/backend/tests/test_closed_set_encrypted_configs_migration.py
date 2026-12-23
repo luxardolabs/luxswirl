@@ -26,7 +26,7 @@ from alembic.config import Config
 from app.core.config import settings
 from app.models.check_model import Check
 from cryptography.fernet import Fernet
-from fixtures._db_url import TEST_DATABASE_URL
+from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_agent, make_check
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -209,5 +209,5 @@ def _run_alembic_env() -> None:
     before it chooses a mode, and offline it opens no connection (each test's
     one connection is the only one the suite allows)."""
     cfg = Config("alembic.ini", output_buffer=io.StringIO())
-    cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+    cfg.set_main_option("sqlalchemy.url", WORKER_DATABASE_URL)
     command.stamp(cfg, "head", sql=True)

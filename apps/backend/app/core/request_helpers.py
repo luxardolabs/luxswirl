@@ -61,7 +61,7 @@ def _parsed_trusted_networks() -> list[IPv4Network | IPv6Network]:
             # a proxy whose forwarded address is never honored, with no trace.
             logger.warning(
                 "Trusted proxy network skipped: not a network",
-                extra={"network": cidr, "error": str(exc)},
+                extra={"network": cidr, "error": exc},
             )
             continue
     return nets

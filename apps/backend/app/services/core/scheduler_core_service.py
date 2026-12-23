@@ -103,7 +103,9 @@ class SchedulerCoreService:
                 await self._process_due_jobs()
                 await asyncio.sleep(10)  # Poll every 10 seconds
             except Exception as e:
-                logger.exception("Scheduler loop error", extra={"error": str(e)})
+                logger.exception(
+                    "Scheduler loop error", extra={"error_type": type(e).__name__}
+                )
                 await asyncio.sleep(30)  # Backoff on error
 
     async def _process_due_jobs(self) -> None:
@@ -222,7 +224,7 @@ class SchedulerCoreService:
                     error = str(e) or type(e).__name__
                     logger.exception(
                         "Job failed",
-                        extra={"job_key": job_key, "error": error},
+                        extra={"job_key": job_key, "error_type": type(e).__name__},
                     )
                 execution.status = SchedulerExecutionStatus.FAILED
                 execution.error_message = error
@@ -561,7 +563,7 @@ class SchedulerCoreService:
                     logger.warning(
                         "Manual job run failed",
                         exc_info=True,
-                        extra={"job_key": job_key, "error": error},
+                        extra={"job_key": job_key, "error_type": type(e).__name__},
                     )
 
             # A failed manual run is RETURNED, not raised: raising rolled back

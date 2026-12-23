@@ -55,7 +55,6 @@ from app.core.openapi_operations import operation_id
 from app.core.rate_limit import limiter
 from app.core.same_origin import SameOriginMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware, apply_security_headers
-from app.core.synthetic_security import SyntheticSecurityError
 from app.core.trusted_host import AllowedHostsMiddleware
 from app.db import worker_session
 from app.db.database import AsyncSessionLocal, close_db, init_db
@@ -77,9 +76,12 @@ from app.services.core.metrics_collector_core_service import MetricsCollectorCor
 from app.services.core.scheduler_core_service import scheduler_service
 from app.services.core.schema_revision_core_service import SchemaRevisionCoreService
 from app.services.core.settings_core_service import SettingsCoreService
-from app.shared.log_redaction import scrub_text
 from app.shared.logger import get_logger
-from app.web.exception_handlers import install_error_handlers
+from app.web.exception_handlers import (
+    general_exception_handler,
+    http_exception_handler,
+    install_error_handlers,
+)
 from app.web.render import render_error_response, render_web_error
 from app.web.routers.admin_bootstrap_router import router as admin_bootstrap_router
 from app.web.routers.agents_router import router as agents_router
@@ -346,33 +348,14 @@ async def luxswirl_exception_handler(
 
 @app.exception_handler(ValueError)
 async def value_error_handler(request: Request, exc: ValueError) -> Response:
-    """Service-layer validation raises bare ValueError — a client error (400).
-
-    Web routers used to catch these and render a 400 partial themselves; now
-    they propagate here so the handling lives in exactly one place.
-    """
+    """Service-layer validation raises bare ValueError: a client error (400), answered
+    as any HTTPException is."""
     message = value_error_message(exc)
     get_logger("luxswirl.server").warning(
         "Value error", extra={"error_message": message}
     )
-    return render_error_response(
-        request,
-        status.HTTP_400_BAD_REQUEST,
-        message,
-        error_code="BAD_REQUEST",
-    )
-
-
-@app.exception_handler(SyntheticSecurityError)
-async def synthetic_security_error_handler(
-    request: Request, exc: SyntheticSecurityError
-) -> Response:
-    """A synthetic script the security validation refuses: a client error (422)."""
-    return render_error_response(
-        request,
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        str(exc),
-        error_code="VALIDATION_ERROR",
+    return await http_exception_handler(
+        request, HTTPException(status.HTTP_400_BAD_REQUEST, detail=message)
     )
 
 
@@ -380,19 +363,9 @@ async def synthetic_security_error_handler(
 async def database_exception_handler(
     request: Request, exc: SQLAlchemyError
 ) -> Response:
-    """Handle database errors."""
-    get_logger("luxswirl.server").error("Database error", exc_info=True)
-    # Outside production the error itself, with what it quotes of a write masked.
-    detail = (
-        scrub_text(str(exc)) if settings.server.environment != "production" else None
-    )
-    return render_error_response(
-        request,
-        status.HTTP_500_INTERNAL_SERVER_ERROR,
-        "A database error occurred",
-        error_code="DATABASE_ERROR",
-        detail=detail,
-    )
+    """A database error is an unexpected one: logged once, and answered with a 500 that
+    says nothing of it."""
+    return await general_exception_handler(request, exc)
 
 
 # Mount static files (package-relative so it resolves regardless of CWD).

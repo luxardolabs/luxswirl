@@ -355,7 +355,7 @@ class MySQLCheck(BaseCheck):
                         # leak worth seeing in the log.
                         logger.warning(
                             "Failed to close MySQL connection after check",
-                            extra={"error": str(close_error)},
+                            extra={"error": close_error},
                         )
 
         # Create the result with MySQL data in metrics

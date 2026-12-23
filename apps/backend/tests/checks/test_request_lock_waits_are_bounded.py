@@ -82,6 +82,9 @@ async def _advisory_held_by_others(worker_db) -> int:
                 text(
                     "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
                     " AND classid = 1826301560 AND pid <> pg_backend_pid()"
+                    # the server's locks are every test worker's
+                    " AND database = (SELECT oid FROM pg_database"
+                    " WHERE datname = current_database())"
                 )
             )
             or 0

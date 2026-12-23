@@ -1,4 +1,4 @@
-# luxarch:trusted-host asset v7 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit trusted-host`.
+# luxarch:trusted-host asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit trusted-host`.
 """The app refuses a Host header it does not serve: a required, per-environment ALLOWED_HOSTS.
 
 Emitted by ``luxarch --emit trusted-host``. Drop it in at ``app/core/trusted_host.py``; the standard
@@ -291,8 +291,13 @@ def _is_api(scope: Scope) -> bool:
     path = str(scope.get("path") or "")
     base = scope.get("app_root_path")
     root = str(scope.get("root_path") or "") if base is None else str(base)
-    if root and path.startswith(root):
-        path = path[len(root) :] or "/"  # the ASGI path holds the app's root path
+    # The ASGI path holds the app's root path, which ends where a path segment does: "/ap" is no part
+    # of "/api", and one written "/" or "/stos/" leaves the path below it its leading slash.
+    below = root.rstrip("/")
+    if path == below or path.startswith(below + "/"):
+        path = path[len(below) :]
+    if root.endswith("/"):
+        path = "/" + path.lstrip("/")
     return path == "/api" or path.startswith("/api/")
 
 

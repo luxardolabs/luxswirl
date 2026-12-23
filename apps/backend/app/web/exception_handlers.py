@@ -1,4 +1,4 @@
-# luxarch:exception-handler asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
+# luxarch:exception-handler asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
 # luxarch:exception-handler example v1 - emitted asset, re-emit to update; do not hand-edit.
 """Canonical fleet exception handler — ONE content-negotiating handler for UNEXPECTED errors.
 
@@ -75,8 +75,9 @@ web answer first: ``web_error`` (the first ``EDIT THIS`` region) returns the bra
 redirect on a 401 or an HTMX toast, and returns ``None`` for what it leaves to the default, which is
 FastAPI's own handler, unchanged; so is a status that carries no body (204, 304). When slowapi is importable a
 ``RateLimitExceeded`` handler is registered by its exact type too, because slowapi's middleware looks
-handlers up by exact type and otherwise answers with its own body; on an API path it adds the limiter's
-``X-RateLimit-*`` and ``Retry-After`` headers as slowapi's own handler does. Off an API path ``web_error``
+handlers up by exact type and otherwise answers with its own body; every 429 it answers, to any client,
+carries ``Retry-After`` (the limiter's own, or the refusing limit's window where the limiter writes no
+headers, slowapi's default) and the ``X-RateLimit-*`` headers of a limiter that writes them. Off an API path ``web_error``
 answers first; when it returns ``None`` the 429 negotiates like a 422: ``partials/errors/rate_limited.html``
 for an HTMX request, ``pages/errors/429.html`` otherwise, each given ``request_id`` and ``route``, and
 slowapi's own answer while the repo has neither template. ``web_error`` is never called for an API
@@ -139,7 +140,7 @@ import types
 import typing
 from typing import Any
 
-from fastapi import Request, WebSocket
+from fastapi import Request, WebSocket, params
 from fastapi.exception_handlers import http_exception_handler as fastapi_http_handler
 from fastapi.exceptions import (
     RequestValidationError,
@@ -323,8 +324,13 @@ def _is_api(request: Request) -> bool:
     path = str(scope.get("path") or "")
     base = scope.get("app_root_path")
     root = str(scope.get("root_path") or "") if base is None else str(base)
-    if root and path.startswith(root):
-        path = path[len(root) :] or "/"  # the ASGI path holds the app's root path
+    # The ASGI path holds the app's root path, which ends where a path segment does: "/ap" is no part
+    # of "/api", and one written "/" or "/stos/" leaves the path below it its leading slash.
+    below = root.rstrip("/")
+    if path == below or path.startswith(below + "/"):
+        path = path[len(below) :]
+    if root.endswith("/"):
+        path = "/" + path.lstrip("/")
     return path == "/api" or path.startswith("/api/")
 
 
@@ -638,12 +644,20 @@ def _members(tp: object) -> list[object]:
     return [tp]
 
 
+def _names(name: str, info: object) -> set[str]:
+    """Every name a declared field answers to: its own, its alias and its validation aliases."""
+    validation = getattr(info, "validation_alias", None)
+    choices = getattr(validation, "choices", None) or [validation]
+    named = [name, getattr(info, "alias", None), *choices]
+    return {n for n in named if isinstance(n, str)}
+
+
 def _declared_name(tp: object, name: str) -> tuple[bool, object]:
     """The annotation of the field ``name`` of a model in ``tp``, when one DECLARES it."""
     for member in _members(tp):
         if isinstance(member, type) and issubclass(member, BaseModel):
             for key, info in member.model_fields.items():
-                if name == key or name == info.alias:
+                if name in _names(key, info):
                     return True, info.annotation
     return False, None
 
@@ -691,45 +705,59 @@ def _field_type(field: Any) -> object:
     return getattr(getattr(field, "field_info", None), "annotation", None)
 
 
+def _declared_path(tp: object, rest: list[Any], header: bool = False) -> list[str]:
+    """``rest``, a location read against the type ``tp``: each element ``tp`` declares, and ``(key)``
+    from the first one it does not. A header model's ``x_token`` is reported as ``x-token``."""
+    parts: list[str] = []
+    known = True
+    for element in rest:
+        if known and isinstance(element, str):
+            known, below = _declared_name(tp, element)
+            if header and not known:
+                known, below = _declared_name(tp, element.replace("-", "_"))
+            tp = below
+        elif known and isinstance(element, int) and not isinstance(element, bool):
+            known, tp = _declared_index(tp, element)
+        else:
+            known = False
+        parts.append(str(element) if known else _KEY)
+    return parts
+
+
+def _is_whole_body(fields: list[Any]) -> bool:
+    """The body is the one declared parameter itself (``user: User``), whose name no location holds.
+    A ``Form`` or ``File`` parameter is a named part of the form, however many the route declares, and
+    so is an embedded one. One parameter that two dependencies declare is one."""
+    info = fields[0].field_info
+    return (
+        len({f.name for f in fields}) == 1
+        and not isinstance(info, params.Form)
+        and not getattr(info, "embed", False)
+    )
+
+
 def _safe_loc(loc: object, inputs: dict[str, list[Any]]) -> str:
-    """A validation error's location with every element the route's model does not DECLARE written
-    ``(key)``, and everything below such an element too: a dict key, an extra field, a union tag, an
-    index into anything but a list/tuple/set."""
+    """A validation error's location with every element the route does not DECLARE written ``(key)``,
+    and everything below such an element too: a dict key, an extra field, a union tag, an index into
+    anything but a list/tuple/set. An element is read as the parameter it names, or as a field of a
+    parameter that is a model of the whole source (``Annotated[Filters, Query()]``, a form model)."""
     if not isinstance(loc, tuple | list) or not loc:
         return _KEY
     source = str(loc[0])
     if source not in inputs:
         return ".".join([_KEY] * len(loc))
-    parts = [source]
     fields = inputs[source]
     rest = list(loc[1:])
-    current: object = None
-    known = True
-    if (
-        source == "body"
-        and len(fields) == 1
-        and not getattr(fields[0].field_info, "embed", False)
-    ):
-        current = _field_type(fields[0])
-    elif rest:
-        first = rest.pop(0)
-        match = [
-            f
+    header = source == "header"
+    readings = [_declared_path(_field_type(f), rest, header) for f in fields]
+    if rest and fields and not (source == "body" and _is_whole_body(fields)):
+        readings += [
+            [str(rest[0]), *_declared_path(_field_type(f), rest[1:])]
             for f in fields
-            if isinstance(first, str) and first in {f.name, getattr(f, "alias", None)}
+            if rest[0] in _names(f.name, f.field_info) | {getattr(f, "alias", None)}
         ]
-        known = bool(match)
-        parts.append(str(first) if known else _KEY)
-        current = _field_type(match[0]) if match else None
-    for element in rest:
-        if known and isinstance(element, str):
-            known, current = _declared_name(current, element)
-        elif known and isinstance(element, int) and not isinstance(element, bool):
-            known, current = _declared_index(current, element)
-        else:
-            known = False
-        parts.append(str(element) if known else _KEY)
-    return ".".join(parts)
+    best = min(readings, key=lambda r: r.count(_KEY), default=[_KEY] * len(rest))
+    return ".".join([source, *best])
 
 
 def _safe_errors(
@@ -909,13 +937,24 @@ def rate_limit_exceeded_handler(request: Request, exc: Exception) -> Response:
     for an HTMX request (with ``HX-Error-Swap``) or ``pages/errors/429.html``, each given ``request_id``
     and ``route`` (the matched route's template, so a form can say which action waits), and slowapi's
     own answer when the template cannot be rendered. The limiter's headers (``Retry-After``,
-    ``X-RateLimit-*``) are added as slowapi's own handler adds them. A plain function, not a coroutine:
+    ``X-RateLimit-*``) are added as slowapi's own handler adds them, and ``Retry-After`` where the
+    limiter writes none. A plain function, not a coroutine:
     ``SlowAPIMiddleware`` calls a registered handler only when it is synchronous, and answers with
     slowapi's own body otherwise."""
     found = _slowapi()
     if found is None or not isinstance(exc, found[0]):
         raise exc
     return _observed(request, exc, _rate_limit_answer(request, exc, found[1]))
+
+
+def _with_retry_after(response: Response, exc: Exception) -> Response:
+    """Every 429 says when to retry (``--doc FLEET-RATE-LIMIT-STANDARD`` §1.1). slowapi writes its
+    headers only for a ``Limiter(headers_enabled=True)``, which is not its default, so an answer
+    without ``Retry-After`` gets the window of the limit that refused: the longest the wait can be."""
+    item = getattr(getattr(exc, "limit", None), "limit", None)
+    if item is not None and "Retry-After" not in response.headers:
+        response.headers["Retry-After"] = str(item.get_expiry())
+    return response
 
 
 def _rate_limit_answer(request: Request, exc: Exception, own: Any) -> Response:
@@ -948,7 +987,8 @@ def _rate_limit_answer(request: Request, exc: Exception, own: Any) -> Response:
                 ),
             )
         if page is None:
-            return _with_app_headers(request, typing.cast(Response, own(request, exc)))
+            answer = typing.cast(Response, own(request, exc))
+            return _with_app_headers(request, _with_retry_after(answer, exc))
         if htmx:
             page = _htmx_error(page)
         response = page
@@ -957,7 +997,7 @@ def _rate_limit_answer(request: Request, exc: Exception, own: Any) -> Response:
         response = limiter._inject_headers(
             response, getattr(request.state, "view_rate_limit", None)
         )
-    return _with_app_headers(request, response)
+    return _with_app_headers(request, _with_retry_after(response, exc))
 
 
 _WS_POLICY_VIOLATION = 1008

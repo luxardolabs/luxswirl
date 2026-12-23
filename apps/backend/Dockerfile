@@ -109,9 +109,9 @@ COPY --from=code /code/alembic.ini /app/alembic.ini
 COPY apps/backend/scripts/healthcheck.py /app/scripts/healthcheck.py
 ENV PYTHONPATH=/app
 
-# Bytecode for the installed packages and the app, compiled once here: the runtime user
+# Bytecode for the standard library, the installed packages and the app, compiled once here: the runtime user
 # cannot write __pycache__, so without it every process recompiles its imports.
-RUN python -m compileall -q -j 0 "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" || true; python -m compileall -q -j 0 /app
+RUN python -m compileall -q -j 0 $(python -c 'import sysconfig; p = sysconfig.get_paths(); print(p["stdlib"], p["purelib"])') || true; python -m compileall -q -j 0 /app
 USER luxswirl
 
 CMD ["python", "-m", "app.main"]

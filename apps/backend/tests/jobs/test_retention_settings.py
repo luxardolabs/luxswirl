@@ -40,7 +40,7 @@ from app.services.core.database_maintenance_core_service import (
     DatabaseMaintenanceCoreService,
 )
 from app.services.core.settings_core_service import SettingsCoreService
-from fixtures._db_url import TEST_DATABASE_URL
+from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import (
     make_agent,
     make_alert,
@@ -61,7 +61,7 @@ LOG_DAYS = "database.notification_logs_retention_days"
 async def app_engine(worker_db) -> AsyncIterator[AsyncEngine]:
     """The global app engine bound to the test DB, for the maintenance cycle's
     AUTOCOMMIT steps (VACUUM, aggregate refresh)."""
-    engine = create_async_engine(TEST_DATABASE_URL)
+    engine = create_async_engine(WORKER_DATABASE_URL)
     saved = _database.engine
     _database.engine = engine
     try:

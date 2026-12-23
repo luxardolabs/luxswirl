@@ -149,7 +149,7 @@ class CheckExecutor:
                 self._config_errors[key] = str(e)
                 self.logger.warning(
                     "Check configuration invalid",
-                    extra={"check_name": check.name, "error": str(e)},
+                    extra={"check_name": check.name, "error": e},
                 )
             result = self._failure(
                 check, f"Invalid configuration: {e}", CheckFailureKind.INVALID_CONFIG
@@ -164,7 +164,7 @@ class CheckExecutor:
             # A slow resolver is the target's failure, like an unreachable host.
             self.logger.warning(
                 "Check target lookup timed out",
-                extra={"check_name": check.name, "reason": str(e)},
+                extra={"check_name": check.name, "reason": e},
             )
             result = self._failure(check, str(e), CheckFailureKind.NAME_UNRESOLVED)
         except SsrfBlockedError as e:
@@ -172,7 +172,7 @@ class CheckExecutor:
             # the refusal itself is already logged, with the address and range.
             self.logger.warning(
                 "Check target refused by the SSRF policy",
-                extra={"check_name": check.name, "reason": str(e)},
+                extra={"check_name": check.name, "reason": e},
             )
             result = self._failure(check, str(e), CheckFailureKind.BLOCKED)
         except Exception as e:

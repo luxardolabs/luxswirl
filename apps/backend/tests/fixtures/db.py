@@ -35,7 +35,7 @@ from app.db.database import AsyncSessionLocal, init_timescale
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
-from fixtures._db_url import TEST_DATABASE_URL
+from fixtures._db_url import WORKER_DATABASE_URL
 
 def _migrate_to_head(url: str) -> None:
     """`alembic upgrade head` against the given database. Sync, so it runs in a
@@ -76,14 +76,14 @@ async def _create_schema(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE"))
 
-    await asyncio.to_thread(_migrate_to_head, TEST_DATABASE_URL)
+    await asyncio.to_thread(_migrate_to_head, WORKER_DATABASE_URL)
     await init_timescale(engine)
 
 
 async def _build_schema() -> None:
     # Its own engine, disposed before any test runs: no connection of it can
     # outlive this loop, and it is not the app's engine the block watches.
-    engine = create_async_engine(TEST_DATABASE_URL, echo=False)
+    engine = create_async_engine(WORKER_DATABASE_URL, echo=False)
     try:
         await _create_schema(engine)
     finally:

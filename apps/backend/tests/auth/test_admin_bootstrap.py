@@ -138,6 +138,26 @@ async def test_login_sends_an_empty_install_to_setup(client: AsyncClient) -> Non
     assert r.headers["location"] == "/setup"
 
 
+async def test_setup_refuses_a_username_the_users_page_refuses(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    token = (await AdminBootstrapCoreService().bootstrap(db)).setup_token
+
+    r = await client.post(
+        "/setup",
+        data={
+            "token": token,
+            "login": "ab",
+            "password": GOOD_PASSWORD,
+            "password_confirm": GOOD_PASSWORD,
+        },
+    )
+
+    assert r.status_code == 400
+    assert "shorter than 3 characters" in r.text
+    assert await _users(db) == 0
+
+
 async def test_setup_without_the_logged_token_creates_nobody(
     client: AsyncClient, db: AsyncSession
 ) -> None:

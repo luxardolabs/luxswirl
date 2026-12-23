@@ -150,7 +150,7 @@ class SyntheticCheck(BaseCheck):
                     except Exception as timing_error:
                         logger.debug(
                             "Could not read browser timing after synthetic run",
-                            extra={"error": str(timing_error)},
+                            extra={"error": timing_error},
                         )
 
                     # Capture screenshot
@@ -172,7 +172,7 @@ class SyntheticCheck(BaseCheck):
                     except Exception as e:
                         logger.debug(
                             "Could not capture a screenshot after synthetic run",
-                            extra={"error": str(e)},
+                            extra={"error": e},
                         )
                         result_data["errors"].append(
                             f"Failed to capture screenshot: {str(e)}"
@@ -213,7 +213,7 @@ class SyntheticCheck(BaseCheck):
                     except Exception as e:
                         logger.debug(
                             "Could not capture a trace after synthetic run",
-                            extra={"error": str(e)},
+                            extra={"error": e},
                         )
                         result_data["errors"].append(
                             f"Failed to capture trace: {str(e)}"

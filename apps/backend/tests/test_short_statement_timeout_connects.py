@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from fixtures._db_url import TEST_DATABASE_URL
+from fixtures._db_url import WORKER_DATABASE_URL
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -39,7 +39,7 @@ async def _statement_timeout_of_a_new_connection(timeout_ms: str) -> str | None:
     """Open a fresh connection with the timeout and read it back, or None if cancelled."""
     # A new engine each time: each connect is a fresh server process, which is probed.
     engine = create_async_engine(
-        TEST_DATABASE_URL,
+        WORKER_DATABASE_URL,
         connect_args={"server_settings": {"statement_timeout": timeout_ms}},
     )
     try:

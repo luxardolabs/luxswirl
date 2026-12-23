@@ -174,7 +174,7 @@ def _effective_config(config_file: str | None, logger: Any) -> dict[str, Any] | 
     except (OSError, ValueError, yaml.YAMLError) as exc:
         logger.exception(
             "Config file cannot be read",
-            extra={"config_path": str(config_path), "error": str(exc)},
+            extra={"config_path": str(config_path), "error_type": type(exc).__name__},
         )
         return None
     config.update(loaded)
@@ -189,7 +189,7 @@ def _config_is_valid(config: dict[str, Any], logger: Any) -> bool:
     try:
         server_origin(config.get("server_url", ""))
     except ValueError as exc:
-        logger.exception("Invalid server_url", extra={"error": str(exc)})
+        logger.exception("Invalid server_url", extra={"error_type": type(exc).__name__})
         return False
     return validate_config(config, "agent")
 

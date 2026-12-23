@@ -186,7 +186,12 @@ services:
     image: nginx:1.31-alpine
     container_name: luxswirl_nginx${STACK_SUFFIX:-}
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - type: bind
+        source: ./nginx/nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       # Host directory holding fullchain.pem + privkey.pem for this environment.
       - ${NGINX_SSL_DIR:-./nginx/ssl}:/etc/nginx/ssl:ro
@@ -216,7 +221,12 @@ services:
       FRONT_SERVER_ADDRESS: ${FRONT_SERVER_ADDRESS:-}
     volumes:
       # The image's entrypoint fills both in.
-      - ./nginx/proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - type: bind
+        source: ./nginx/proxy.conf.template
+        target: /etc/nginx/templates/default.conf.template
+        read_only: true
+        bind:
+          create_host_path: false
       - ${NGINX_SSL_DIR:-./nginx/ssl}:/etc/nginx/ssl:ro
     networks:
       luxswirl-front:

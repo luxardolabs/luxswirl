@@ -54,7 +54,7 @@ def _file(tmp_path: Path, body: dict[str, Any]) -> str:
 
 def _errors(caplog: pytest.LogCaptureFixture) -> str:
     """Every `error` a log record carries in its extra fields."""
-    return " ".join(str(getattr(r, "error", "")) for r in caplog.records)
+    return " ".join(str(r.exc_info[1]) for r in caplog.records if r.exc_info)
 
 
 async def test_validate_only_passes_the_defaults_and_does_not_start(

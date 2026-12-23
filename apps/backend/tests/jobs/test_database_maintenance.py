@@ -31,7 +31,7 @@ from app.services.core.database_maintenance_core_service import (
     DatabaseMaintenanceCoreService,
     vacuum_kind,
 )
-from fixtures._db_url import TEST_DATABASE_URL
+from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_agent, make_check
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
@@ -47,7 +47,7 @@ async def app_engine(worker_db) -> AsyncIterator[AsyncEngine]:
     """The global app engine, bound to the test DB with the app's web-path
     timeout (shortened to 500 ms so a test can outlast it)."""
     engine = create_async_engine(
-        TEST_DATABASE_URL,
+        WORKER_DATABASE_URL,
         connect_args={"server_settings": {"statement_timeout": "500"}},
     )
     saved = _database.engine
@@ -133,7 +133,7 @@ async def test_vacuum_outlasts_the_web_timeout_then_restores_it(worker_db) -> No
         await s.commit()
 
     engine = create_async_engine(
-        TEST_DATABASE_URL,
+        WORKER_DATABASE_URL,
         pool_size=1,
         max_overflow=0,
         connect_args={"server_settings": {"statement_timeout": "100"}},
