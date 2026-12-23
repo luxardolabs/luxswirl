@@ -9,7 +9,9 @@ import pytest
 from app.core.request_helpers import (
     client_ip_from_request,
     reset_trusted_networks_cache,
+    site_url_from_request,
 )
+from starlette.requests import Request
 
 
 def _make_request(direct_ip: str | None, xff: str = "") -> SimpleNamespace:
@@ -140,3 +142,39 @@ def test_misconfigured_cidr_does_not_crash():
         req = _make_request(direct_ip="127.0.0.1", xff="93.184.216.34")
         # Loopback still trusted via the valid CIDR, so XFF honored.
         assert client_ip_from_request(req) == "93.184.216.34"
+
+
+# ── The address a client reached the server at ──────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("peer", "forwarded", "expected"),
+    [
+        ("172.18.0.5", "https", "https://monitor.example.test"),
+        # No header, or one that is no web scheme: the request's own.
+        ("172.18.0.5", None, "http://monitor.example.test"),
+        ("172.18.0.5", "javascript", "http://monitor.example.test"),
+        # A client that is no trusted proxy does not choose the scheme.
+        ("93.184.216.34", "https", "http://monitor.example.test"),
+    ],
+)
+def test_the_site_url_takes_its_scheme_from_a_trusted_proxy(
+    default_trusted_networks, peer: str, forwarded: str | None, expected: str
+) -> None:
+    headers = [(b"host", b"monitor.example.test")]
+    if forwarded is not None:
+        headers.append((b"x-forwarded-proto", forwarded.encode()))
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/mcp/",
+            "query_string": b"",
+            "headers": headers,
+            "client": (peer, 1234),
+            "server": ("server", 9000),
+        }
+    )
+
+    assert site_url_from_request(request) == expected

@@ -10,10 +10,10 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from app.mcp.tools import agents, alerts, checks, jobs, meta
+from app.mcp.tools import agents, alerts, checks, jobs, meta, status_pages
 from app.mcp.tools._base import ToolError
 
-_MODULES = [meta, checks, agents, alerts, jobs]
+_MODULES = [meta, checks, agents, alerts, jobs, status_pages]
 
 ALL_TOOLS: list[Tool] = []
 for _mod in _MODULES:

@@ -34,8 +34,28 @@ _EDITOR = UserRole.EDITOR
 
 REGISTRY: dict[str, ToolGate] = {
     # --- Agents -------------------------------------------------------------
+    "approve_agent": ToolGate(("agents:write",), _EDITOR),
+    "archive_agent": ToolGate(("agents:write",), _EDITOR),
+    # An agent key reads every one of the agent's checks, credentials included.
+    "create_agent_key": ToolGate(
+        ("agents:write", "agents:admin", "checks:admin"), _EDITOR
+    ),
+    # The agent's checks are deleted with it.
+    "delete_agent": ToolGate(("agents:write", "checks:write"), _EDITOR),
+    "disable_agent": ToolGate(("agents:write",), _EDITOR),
+    "enable_agent": ToolGate(("agents:write",), _EDITOR),
+    "force_reload_agent": ToolGate(("agents:write",), _EDITOR),
     "get_agent": ToolGate(("agents:read",)),
     "list_agents": ToolGate(("agents:read",)),
+    "pause_agent": ToolGate(("agents:write",), _EDITOR),
+    "regenerate_agent_key": ToolGate(
+        ("agents:write", "agents:admin", "checks:admin"), _EDITOR
+    ),
+    "reject_agent": ToolGate(("agents:write",), _EDITOR),
+    "restore_agent": ToolGate(("agents:write",), _EDITOR),
+    "resume_agent": ToolGate(("agents:write",), _EDITOR),
+    "revoke_agent_key": ToolGate(("agents:write",), _EDITOR),
+    "update_agent": ToolGate(("agents:write",), _EDITOR),
     # --- Alerts -------------------------------------------------------------
     "get_alert": ToolGate(("alerts:read",)),
     "list_alerts": ToolGate(("alerts:read",)),
@@ -61,6 +81,13 @@ REGISTRY: dict[str, ToolGate] = {
     "get_maintenance_job": ToolGate(("jobs:read",)),
     "list_job_types": ToolGate(("jobs:read",)),
     "list_jobs": ToolGate(("jobs:read",)),
+    # --- Status pages -------------------------------------------------------
+    "create_status_page": ToolGate(("status_pages:write",), _EDITOR),
+    "delete_status_page": ToolGate(("status_pages:write",), _EDITOR),
+    "get_status_page": ToolGate(("status_pages:read",)),
+    "list_status_pages": ToolGate(("status_pages:read",)),
+    "set_status_page_items": ToolGate(("status_pages:write",), _EDITOR),
+    "update_status_page": ToolGate(("status_pages:write",), _EDITOR),
 }
 
 

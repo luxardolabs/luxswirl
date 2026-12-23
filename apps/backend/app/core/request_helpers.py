@@ -161,3 +161,19 @@ def client_ip_from_request(request: Request) -> str:
 
     # Whole chain is trusted (e.g., internal traffic) — return direct peer.
     return direct
+
+
+def site_url_from_request(request: Request) -> str:
+    """`scheme://host[:port]` as the client reached this server.
+
+    The scheme is the one a trusted proxy names in X-Forwarded-Proto (it ends TLS,
+    so the app itself sees http), else the request's own. The host is the Host
+    header's, which the trusted-host middleware has already judged.
+    """
+    scheme = request.url.scheme
+    direct = request.client.host if request.client else ""
+    if _is_trusted_proxy(direct):
+        forwarded = request.headers.get("x-forwarded-proto", "").strip().lower()
+        if forwarded in ("http", "https"):
+            scheme = forwarded
+    return f"{scheme}://{request.url.netloc}"

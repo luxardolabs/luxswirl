@@ -50,7 +50,7 @@ from starlette.websockets import WebSocketClose
 from app.core import rate_limit
 from app.core.check_target_validator import CheckTargetBlockedError
 from app.core.exceptions import LuxSwirlException
-from app.core.request_helpers import client_ip_from_request
+from app.core.request_helpers import client_ip_from_request, site_url_from_request
 from app.core.synthetic_security import SyntheticSecurityError
 from app.db import worker_session
 from app.mcp.authorization import AuthorizationError, authorize_tool_call, may_call
@@ -58,6 +58,7 @@ from app.mcp.authorization.registry import is_meta_tool
 from app.mcp.context import (
     get_origin,
     get_principal,
+    set_base_url,
     set_db,
     set_origin,
     set_principal,
@@ -430,6 +431,7 @@ class MCPAuthMiddleware:
         # The proxy-aware resolver the rate limiter uses: X-Forwarded-For is only
         # honored when the peer is a trusted proxy, so a caller cannot forge it.
         set_origin(client_ip, request.headers.get("user-agent"))
+        set_base_url(site_url_from_request(request))
         _in_flight[token_id] += 1
         try:
             await self.app(scope, _replaying(messages, receive), send)

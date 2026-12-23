@@ -26,6 +26,8 @@ _principal_var: ContextVar[ApiPrincipal | None] = ContextVar(
 _origin_var: ContextVar[tuple[str | None, str | None]] = ContextVar(
     "mcp_origin", default=(None, None)
 )
+# The address the caller reached this server at, so a tool can name a page a person opens.
+_base_url_var: ContextVar[str] = ContextVar("mcp_base_url")
 
 
 def set_principal(principal: ApiPrincipal) -> None:
@@ -46,6 +48,16 @@ def set_origin(ip_address: str | None, user_agent: str | None) -> None:
 def get_origin() -> tuple[str | None, str | None]:
     """(ip_address, user_agent) for the current request, or (None, None)."""
     return _origin_var.get()
+
+
+def set_base_url(base_url: str) -> None:
+    """Bind the server's own address for this request. Set by the auth middleware."""
+    _base_url_var.set(base_url)
+
+
+def get_base_url() -> str:
+    """`scheme://host[:port]` as the caller reached this server."""
+    return _base_url_var.get()
 
 
 def get_db() -> AsyncSession:

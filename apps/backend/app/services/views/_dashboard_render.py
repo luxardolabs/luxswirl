@@ -30,6 +30,9 @@ logger = get_logger("luxswirl.web.services.dashboard")
 # The uptime windows a status page shows: 24 hours, 7, 30 and 90 days.
 UPTIME_WINDOWS_HOURS = (24, 168, 720, 2160)
 
+# A check's place in a sort by status, ascending: up, no current result, down.
+_STATUS_RANK: dict[bool | None, int] = {True: 0, None: 1, False: 2}
+
 
 def mark_check_runs(rendered_items: list[dict[str, Any]]) -> None:
     """Mark where each run of consecutive check cards opens and closes.
@@ -90,7 +93,8 @@ class DashboardRender:
         Sort checks based on criteria with intelligent secondary sorts.
 
         Multi-level sorting:
-        - Status: secondary sort by latency (fastest first when both up/down)
+        - Status: up, unknown, down (`desc`: down first); secondary sort by
+          latency (fastest first)
         - Latency: secondary sort by status (up first for same latency)
         - Name: secondary sort by status (up first for same name)
         - Uptime: secondary sort by status (up first for same uptime)
@@ -121,18 +125,13 @@ class DashboardRender:
             )
 
         elif sort_by == "status":
-            # Primary: status, Secondary: latency (fastest first)
+            # Primary: status, Secondary: latency (fastest first, either way:
+            # the second sort is stable)
             # post-db-filter: sorts by latency / uptime / status, which are computed from results rather than columns on checks
+            fastest_first = sorted(checks, key=lambda c: c.latency_ms or 999999)
             return sorted(
-                checks,
-                key=lambda c: (
-                    c.latest_success if hasattr(c, "latest_success") else False,
-                    (
-                        c.latency_ms
-                        if hasattr(c, "latency_ms") and c.latency_ms
-                        else 999999
-                    ),
-                ),
+                fastest_first,
+                key=lambda c: _STATUS_RANK[c.latest_success],
                 reverse=reverse,
             )
 
