@@ -369,10 +369,6 @@ class CheckCoreService:
 
         check = await CheckCRUD.add_check(db, check)
 
-        # Apply global alerts as defaults for this new check
-
-        await AlertCoreService.assign_global_alerts_to_check(db, check.id)
-
         # Update agent's checks_updated_at timestamp to trigger config reload
         # (skip for internal/system checks that are auto-created)
         if not skip_config_update:
@@ -471,7 +467,7 @@ class CheckCoreService:
         # operator cannot see: the check exists, it runs, and nothing is ever
         # notified about it, so a failure rolls the clone back rather than
         # producing a half-wired one. Each mapping keeps the source's enabled
-        # state and overrides, the global alerts create_check gave the clone
+        # state and overrides, a global alert switched off for the source
         # included; a snooze is not copied.
         await AlertCoreService.copy_check_mappings(db, check_id, cloned_check.id)
 

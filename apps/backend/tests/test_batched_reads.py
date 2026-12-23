@@ -161,7 +161,9 @@ class TestAlertIdsForChecks:
         batched = await AlertCRUD.list_alert_ids_for_checks(db, [c1.id, c2.id, c3.id])
 
         for check in (c1, c2, c3):
-            single = set(await AlertCRUD.list_alert_ids_for_check(db, check.id))
+            single = set(
+                m.alert_id for m in await AlertCRUD.list_check_mappings(db, check.id)
+            )
             assert batched.get(check.id, set()) == single
 
         # A check with no alerts is absent, so `.get(id, ())` yields empty.

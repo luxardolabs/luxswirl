@@ -103,9 +103,9 @@ class AlertsViewService:
             AuthorizationException: A synthetic check, and `actor` is not an
                 admin.
         """
-        # The form hides the check boxes under Global without clearing them,
-        # and a global alert attaches none; a box posted twice is one check.
-        check_ids = [] if is_global else list(dict.fromkeys(check_ids))
+        # A box posted twice is one check. The form disables the check boxes
+        # under Global, so none is posted with it: one that is, is refused.
+        check_ids = list(dict.fromkeys(check_ids))
         notification_provider_ids = list(dict.fromkeys(notification_provider_ids))
         await AlertCoreService.require_providers(db, notification_provider_ids)
         await AlertCoreService.require_checks(
@@ -149,6 +149,10 @@ class AlertsViewService:
         so an alert stored with a name the input now refuses is still edited.
         """
         stored = await AlertCoreService.get_alert_response(db, alert_id)
+        filters = (stored.trigger_config or {}).get("check_filters")
+        if trigger_config is not None and filters:
+            # The form shows no filters, so saving it keeps those stored.
+            trigger_config = {**trigger_config, "check_filters": filters}
         update_data = AlertUpdate(
             name=None if name.strip() == stored.name else name,
             description=description or None,

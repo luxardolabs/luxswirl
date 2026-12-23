@@ -19,14 +19,26 @@ _STRICT = ConfigDict(extra="forbid", strict=True)
 
 
 class CheckFilters(BaseModel):
-    """Which checks a global alert reaches; every filter given must match."""
+    """Which checks a global alert covers: those that match every filter given, as
+    each check is now. An empty filter is not given. A non-global alert covers its
+    own list of checks and reads no filter."""
 
     model_config = ConfigDict(extra="forbid")
 
-    agent_ids: list[UUID] | None = Field(None, max_length=1000)
-    check_types: list[CheckType] | None = Field(None, max_length=50)
-    check_names: list[str] | None = Field(None, max_length=100)
-    tags: list[str] | None = Field(None, max_length=100)
+    agent_ids: list[UUID] | None = Field(
+        None, max_length=1000, description="Checks that belong to one of these agents"
+    )
+    check_types: list[CheckType] | None = Field(
+        None, max_length=50, description="Checks of one of these types"
+    )
+    check_names: list[str] | None = Field(
+        None,
+        max_length=100,
+        description="Checks whose name matches one of these; * and ? are wildcards",
+    )
+    tags: list[str] | None = Field(
+        None, max_length=100, description="Checks that have all of these tags"
+    )
 
 
 class StatusChangeConfig(BaseModel):
@@ -89,19 +101,9 @@ _BY_TYPE: dict[AlertTriggerType, type[BaseModel]] = {
 
 def trigger_config_json_schema() -> dict[str, Any]:
     """The JSON Schema of a `trigger_config`: one of the shapes above, each saying
-    which trigger types take it, with their definitions under `$defs`.
-
-    `check_filters` is left out: it is stored, and alert evaluation does not read it,
-    so a client is not offered it as a way to choose checks."""
+    which trigger types take it, with their shared definitions under `$defs`."""
     shapes = StatusChangeConfig | ThresholdConfig | SslCertExpiryConfig | SilenceConfig
     schema = TypeAdapter[Any](shapes).json_schema()
-    definitions = schema["$defs"]
-    schema["$defs"] = {
-        shape.__name__: definitions[shape.__name__]
-        for shape in dict.fromkeys(_BY_TYPE.values())
-    }
-    for shape in schema["$defs"].values():
-        del shape["properties"]["check_filters"]
     schema["description"] = "The trigger_type's settings, in that type's own shape"
     return schema
 

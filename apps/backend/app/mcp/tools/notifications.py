@@ -113,8 +113,8 @@ TOOLS: list[Tool] = [
             "Gmail: provider_type email, and config hostname smtp.gmail.com, port "
             "587, security starttls, username and from_email the full address, "
             "password an app password (Google refuses the account's own), and "
-            "to_email the recipient. Always send security with an email provider: "
-            "left out, the connection is not encrypted."
+            "to_email the recipient. An email provider sent without security uses "
+            "STARTTLS; only `none` sends unencrypted."
         ),
         inputSchema=_create_schema(),
     ),

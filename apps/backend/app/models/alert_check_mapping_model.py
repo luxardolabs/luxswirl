@@ -26,9 +26,9 @@ class AlertCheckMapping(
     Base, UUIDPrimaryKeyMixin, TimestampMixin, TableNameMixin, SerializerMixin
 ):
     """
-    Maps alerts to specific checks (many-to-many).
-
-    Allows per-check alert assignments in addition to global alerts.
+    One alert-check pair: a non-global alert's assignment to a check, or what is
+    particular to the pair of a global one (switched off, snoozed), which covers
+    a check with no row here.
     """
 
     __tablename__ = "alert_check_mappings"
@@ -82,6 +82,12 @@ class AlertCheckMapping(
         DateTime(timezone=True),
         nullable=True,
         comment="Notifications for this alert-check relationship are snoozed until this timestamp - NULL means not snoozed",
+    )
+
+    held_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="The alert came to cover the check while it was already down: that outage is not announced. NULL once it ends",
     )
 
     # Relationships

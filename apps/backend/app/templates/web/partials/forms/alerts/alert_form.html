@@ -160,7 +160,7 @@
             </div>
 
             <!-- Check selector (shown when specific checks selected) -->
-            <div id="check-selector" class="hidden">
+            <fieldset id="check-selector" class="hidden" disabled>
                 <label class="label">Select Checks <span class="text-red-400">*</span></label>
                 <div class="card p-3 max-h-64 overflow-y-auto space-y-2">
                     {% for check in checks %}
@@ -170,12 +170,12 @@
                     </label>
                     {% endfor %}
                 </div>
-            </div>
+            </fieldset>
             {% else %}
             <div class="card p-4 bg-dark-bg-primary">
                 {% if alert.is_global %}
                 <p class="text-sm">
-                    <span class="font-semibold text-dark-text-primary">Global Alert</span> - Applies to all checks
+                    <span class="font-semibold text-dark-text-primary">Global Alert</span> - Applies to {{ 'the checks its filters match' if alert.trigger_config.get('check_filters') else 'all checks' }}
                 </p>
                 {% else %}
                 <p class="text-sm">

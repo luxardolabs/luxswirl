@@ -16,6 +16,10 @@ from app.notifications.providers.base import (
     NotificationContext,
 )
 
+# What a config that names no security gets: its password never crosses the network
+# unencrypted unless `none` is said.
+DEFAULT_SECURITY = "starttls"
+
 
 class EmailNotificationProvider(BaseNotificationProvider):
     """
@@ -44,7 +48,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
         Optional fields:
         - username: SMTP authentication username
         - password: SMTP authentication password
-        - security: "none", "starttls", or "ssl"
+        - security: "none", "starttls" (the default), or "ssl"
         - cc: CC recipients
         - bcc: BCC recipients
         - ignore_tls_error: Ignore TLS certificate errors
@@ -70,7 +74,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 raise ValueError(f"Invalid email address in {email_field}: {email}")
 
         # Validate security type
-        security = config.get("security", "none")
+        security = config.get("security", DEFAULT_SECURITY)
         if security not in ["none", "starttls", "ssl"]:
             raise ValueError(
                 f"Invalid security type: {security}. Must be 'none', 'starttls', or 'ssl'"
@@ -98,7 +102,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             extra={
                 "smtp_hostname": self.config["hostname"],
                 "smtp_port": self.config["port"],
-                "security": self.config.get("security", "none"),
+                "security": self.config.get("security", DEFAULT_SECURITY),
             },
         )
 
@@ -219,7 +223,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
         """
         hostname = self.config["hostname"]
         port = int(self.config["port"])
-        security = self.config.get("security", "none")
+        security = self.config.get("security", DEFAULT_SECURITY)
         ignore_tls = self.config.get("ignore_tls_error", False)
         username = self.config.get("username")
         password = self.config.get("password")
@@ -302,7 +306,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 "type": "select",
                 "label": "Security",
                 "required": True,
-                "default": "starttls",
+                "default": DEFAULT_SECURITY,
                 "options": [
                     {"value": "none", "label": "None (25)"},
                     {"value": "starttls", "label": "STARTTLS (587)"},

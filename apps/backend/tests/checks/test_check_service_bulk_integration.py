@@ -261,8 +261,8 @@ class TestCloneCheck:
     async def test_a_check_with_a_global_alert_clones_with_each_alert_once(
         self, db: AsyncSession
     ):
-        """A new check gets the global alerts; the clone copies the source's
-        alerts too, and the global ones it already has are not added twice."""
+        """The clone has the source's own alert, and the global one that covers
+        every check, each once."""
         agent = make_agent()
         global_alert = make_alert(is_global=True)
         own_alert = make_alert()
@@ -295,8 +295,7 @@ class TestCloneCheck:
     async def test_a_disabled_global_alert_on_the_source_is_copied_once(
         self, db: AsyncSession
     ):
-        """create_check gives a new check only the enabled global alerts; a
-        disabled global one mapped on the source is still copied, and nothing
+        """A disabled global alert mapped on the source is copied, and nothing
         is mapped twice, cloning to another agent too."""
         agent = make_agent()
         other = make_agent()
@@ -347,8 +346,8 @@ class TestCloneCheck:
             ),
             skip_config_update=True,
         )
-        await AlertCoreService.add_check(db, own_alert.id, source.id)
         for alert_id in (global_alert.id, own_alert.id):
+            await AlertCoreService.add_check(db, alert_id, source.id)
             mapping = await AlertCRUD.get_check_mapping(db, alert_id, source.id)
             assert mapping is not None
             mapping.is_enabled = False
@@ -396,7 +395,8 @@ class TestCloneCheck:
             source.id,
             source.agent_id,
             CheckUpdate(display_name=f"{source.display_name}-clone"),
-            alert_ids,
+            # The alerts the clone form shows ticked, posted as they are.
+            list(await AlertCoreService.get_alert_ids_for_check(db, source.id)),
         )
 
         await self._assert_clone_state(db, cloned.id, alert_ids)

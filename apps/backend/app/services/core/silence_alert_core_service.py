@@ -41,6 +41,7 @@ from app.core.liveness import (
     MAX_MISSED_INTERVALS,
     agent_offline,
     heartbeat_interval,
+    offline_at,
     silent_after,
 )
 from app.crud.alert_crud import AlertCRUD
@@ -56,6 +57,7 @@ from app.schemas.alert_schema import SendDecision, SilencePassCounts
 from app.services.core.agent_assignment_core_service import (
     AgentAssignmentCoreService,
 )
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.shared.logger import get_logger
 
@@ -224,13 +226,15 @@ class SilenceAlertCoreService:
         now: datetime,
         counts: SilencePassCounts,
     ) -> list[_Notice]:
-        mappings = {m.check_id: m for m in alert.check_mappings if m.is_enabled}
+        pairs = AlertCoverageCoreService.pairs_among(
+            alert, [check for check, _, _ in assigned]
+        )
         # Only checks some active agent is to run: a disabled check, or one
         # whose agents are all paused, is not expected to report.
         targets = [
             (c, agents, pool)
             for c, agents, pool in assigned
-            if c.id in mappings and agents
+            if c.id in pairs and agents
         ]
         if not targets:
             return []
@@ -283,8 +287,15 @@ class SilenceAlertCoreService:
                 continue
 
             counts.silent_checks += 1
-            mapping = mappings[check.id]
-            if mapping.snoozed_until and mapping.snoozed_until > now:
+            mapping = pairs[check.id]
+            if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
+                continue
+            if (
+                mapping
+                and mapping.held_since
+                and expected_from + threshold < mapping.held_since
+            ):
+                # Silent since before the alert came to cover it.
                 continue
 
             in_episode = await SilenceAlertCoreService._episode_open(
@@ -414,12 +425,22 @@ class SilenceAlertCoreService:
         """The agents this alert covers: every active agent any of its checks
         may run on, so an agent whose distributed checks moved to another
         while it is offline is still watched."""
-        mapped = {m.check_id for m in alert.check_mappings if m.is_enabled}
+        pairs = AlertCoverageCoreService.pairs_among(
+            alert, [check for check, _, _ in assigned]
+        )
         agents: dict[UUID, Agent] = {}
+        # Each agent the alert came to cover at an instant, through every one
+        # of its checks: held for an outage that began before.
+        held: dict[UUID, datetime | None] = {}
         for check, _, check_agents in assigned:
-            if check.id in mapped:
-                for agent in check_agents:
-                    agents[agent.id] = agent
+            if check.id not in pairs:
+                continue
+            mapping = pairs[check.id]
+            since = mapping.held_since if mapping else None
+            for agent in check_agents:
+                known = held.get(agent.id) if agent.id in agents else since
+                held[agent.id] = min(known, since) if known and since else None
+                agents[agent.id] = agent
         if not agents:
             return []
 
@@ -453,6 +474,10 @@ class SilenceAlertCoreService:
                 continue
 
             counts.offline_agents += 1
+            since = held[agent.id]
+            if since is not None and offline_at(agent, missed) < since:
+                # Offline since before the alert came to cover it.
+                continue
             in_episode = (
                 last_row is not None
                 and last_row.notification_hash == AGENT_OFFLINE

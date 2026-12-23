@@ -118,26 +118,6 @@ class AlertCRUD:
         return result.scalars().all(), total
 
     @staticmethod
-    async def list_mapped_alert_ids_for_check(
-        db: AsyncSession, check_id: UUID
-    ) -> set[UUID]:
-        """Alert ids already mapped to this check, in one round-trip.
-
-        Args:
-            db: Database session.
-            check_id: The check to look up.
-
-        Returns:
-            The set of alert ids that already have a mapping row.
-        """
-        result = await db.execute(
-            select(AlertCheckMapping.alert_id).where(
-                AlertCheckMapping.check_id == check_id
-            )
-        )
-        return set(result.scalars())
-
-    @staticmethod
     async def get_check_mapping(
         db: AsyncSession, alert_id: UUID, check_id: UUID
     ) -> AlertCheckMapping | None:
@@ -186,16 +166,6 @@ class AlertCRUD:
         return result.scalars().all()
 
     @staticmethod
-    async def list_alert_ids_for_check(db: AsyncSession, check_id: UUID) -> list[UUID]:
-        """All alert ids assigned to a check (regardless of enabled state)."""
-        result = await db.execute(
-            select(AlertCheckMapping.alert_id).where(
-                AlertCheckMapping.check_id == check_id
-            )
-        )
-        return [row[0] for row in result.fetchall()]
-
-    @staticmethod
     async def list_alert_ids_for_checks(
         db: AsyncSession, check_ids: Sequence[UUID]
     ) -> dict[UUID, set[UUID]]:
@@ -219,38 +189,6 @@ class AlertCRUD:
         for check_id, alert_id in result:
             by_check.setdefault(check_id, set()).add(alert_id)
         return by_check
-
-    @staticmethod
-    async def list_global_enabled_alert_ids(db: AsyncSession) -> list[UUID]:
-        """Ids of all enabled, non-deleted, global alerts."""
-        result = await db.execute(
-            select(Alert.id).where(
-                and_(
-                    Alert.is_global.is_(True),
-                    Alert.is_enabled.is_(True),
-                )
-            )
-        )
-        return [row[0] for row in result.fetchall()]
-
-    @staticmethod
-    async def list_active_alerts_for_check(
-        db: AsyncSession, check_id: UUID
-    ) -> Sequence[Alert]:
-        """Enabled, non-deleted alerts mapped to a check, with notification_mappings loaded."""
-        result = await db.execute(
-            select(Alert)
-            .join(AlertCheckMapping)
-            .where(
-                and_(
-                    AlertCheckMapping.check_id == check_id,
-                    AlertCheckMapping.is_enabled.is_(True),
-                    Alert.is_enabled.is_(True),
-                )
-            )
-            .options(selectinload(Alert.notification_mappings))
-        )
-        return result.scalars().all()
 
     @staticmethod
     async def get_recent_results_for_check(
@@ -313,29 +251,6 @@ class AlertCRUD:
             .options(lazyload("*"))
         )
         return list(result.scalars().all())
-
-    @staticmethod
-    async def checks_with_result_alerts(
-        db: AsyncSession, check_ids: Collection[UUID]
-    ) -> set[UUID]:
-        """Which of `check_ids` an enabled alert evaluates results for (any
-        trigger but the silence ones, which fire on missing results)."""
-        if not check_ids:
-            return set()
-        result = await db.execute(
-            select(AlertCheckMapping.check_id)
-            .join(Alert, Alert.id == AlertCheckMapping.alert_id)
-            .where(
-                AlertCheckMapping.check_id.in_(list(check_ids)),
-                AlertCheckMapping.is_enabled.is_(True),
-                Alert.is_enabled.is_(True),
-                Alert.trigger_type.not_in(
-                    [AlertTriggerType.NO_DATA, AlertTriggerType.AGENT_OFFLINE]
-                ),
-            )
-            .distinct()
-        )
-        return set(result.scalars().all())
 
     @staticmethod
     async def provider_enabled_on_alert(
@@ -669,17 +584,6 @@ class AlertCRUD:
         await db.flush()
         await db.refresh(mapping)
         return mapping
-
-    @staticmethod
-    async def add_check_mappings_for_alerts(
-        db: AsyncSession, check_id: UUID, alert_ids: Sequence[UUID]
-    ) -> None:
-        """Map one check to several alerts."""
-        db.add_all(
-            AlertCheckMapping(alert_id=alert_id, check_id=check_id, is_enabled=True)
-            for alert_id in alert_ids
-        )
-        await db.flush()
 
     @staticmethod
     async def snooze_check_mapping(

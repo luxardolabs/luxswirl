@@ -11,7 +11,6 @@ the notification log (`notification_logs`), a notification to send as a
 (`NotificationDeliveryCoreService`). Nothing here waits on a provider.
 """
 
-import fnmatch
 import hashlib
 from datetime import datetime
 from typing import Any
@@ -21,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
+from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import PARENT_DOWN
@@ -32,6 +32,7 @@ from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.check_outage_schema import CheckView
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.check_outage_core_service import CheckOutageCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.shared.logger import get_logger
@@ -82,8 +83,9 @@ class AlertEvaluationCoreService:
         await AlertCRUD.load_result_check_and_agent(db, check_result)
         check = check_result.check
 
-        # Find all applicable alerts (including global alerts via AlertCheckMapping)
-        all_alerts = await AlertCRUD.list_active_alerts_for_check(db, check.id)
+        # The alerts mapped to the check, and the global ones that cover it.
+        covering = await AlertCoverageCoreService.alerts_on_check(db, check)
+        all_alerts = [alert for alert, _ in covering]
 
         logger.debug(
             "Evaluating alerts for check",
@@ -110,7 +112,7 @@ class AlertEvaluationCoreService:
             if any(alert.trigger_type in VIEW_TRIGGER_TYPES for alert in all_alerts)
             else CheckView.of(check_result)
         )
-        for alert in all_alerts:
+        for alert, held_since in covering:
             if alert.trigger_type in SILENCE_TRIGGER_TYPES:
                 continue
             if await AlertEvaluationCoreService._already_judged(
@@ -120,6 +122,12 @@ class AlertEvaluationCoreService:
             # swallowed-exceptions: one alert's failure is logged with its id and rolled back in its savepoint; the other alerts on the check must still fire
             try:
                 async with db.begin_nested():
+                    if held_since is not None and not (
+                        await AlertEvaluationCoreService._hold_ends(
+                            db, alert, check, view
+                        )
+                    ):
+                        continue
                     should_fire = await AlertEvaluationCoreService._should_fire_alert(
                         db, alert, check, check_result, view=view
                     )
@@ -158,53 +166,20 @@ class AlertEvaluationCoreService:
         return bool(check_result.timestamp <= last.check_result_timestamp)
 
     @staticmethod
-    async def _check_matches_filters(
-        db: AsyncSession,
-        check: Check,
-        trigger_config: dict[str, Any],
+    async def _hold_ends(
+        db: AsyncSession, alert: Alert, check: Check, view: CheckView
     ) -> bool:
-        """
-        Check if a check matches the filters in trigger_config.
-
-        Args:
-            db: Database session
-            check: Check to evaluate
-            trigger_config: Alert trigger configuration
-
-        Returns:
-            True if check matches filters
-        """
-        filters = trigger_config.get("check_filters", {})
-
-        if not filters:
-            return True  # No filters = matches all
-
-        # Check agent_ids filter
-        if "agent_ids" in filters and check.agent_id not in filters["agent_ids"]:
-            return False
-
-        # Check check_types filter
-        if "check_types" in filters and check.check_type not in filters["check_types"]:
-            return False
-
-        # Check check_names filter (with wildcard support)
-        if "check_names" in filters:
-            matched = False
-            for pattern in filters["check_names"]:
-                if fnmatch.fnmatch(check.display_name, pattern):
-                    matched = True
-                    break
-            if not matched:
-                return False
-
-        # Check tags filter
-        if "tags" in filters and check.tags:
-            required_tags = set(filters["tags"])
-            check_tags = set(check.tags)
-            if not required_tags.issubset(check_tags):
-                return False
-
-        return True
+        """Whether a held pair may be judged again: the outage or breach the
+        check was in when the alert came to cover it is over. The hold is
+        cleared then, so the next outage is told of."""
+        ended = (
+            view.clear(alert.trigger_config)
+            if alert.trigger_type == AlertTriggerType.THRESHOLD
+            else view.up
+        )
+        if ended:
+            await AlertCoverageCRUD.end_hold(db, alert.id, check.id)
+        return ended
 
     @staticmethod
     def _compute_alert_state_key(

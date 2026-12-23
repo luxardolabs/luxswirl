@@ -532,10 +532,11 @@ ______________________________________________________________________
   "notify_on_recovery": true,
   "resend_interval_minutes": 30,
   "max_resends": 5,
-  "notification_provider_ids": ["<provider-uuid>"],
-  "check_ids": []
+  "notification_provider_ids": ["<provider-uuid>"]
 }
 ```
+
+The alert covers every check that matches the filters, existing and new, so it takes no `check_ids`.
 
 > Both `check_ids` (the checks to watch) and `notification_provider_ids` (the providers to fire) are **UUIDs**. `custom_subject` and `custom_message` may be supplied to override the notification templates. The simplest way to attach checks to an alert is through the UI (**Alerts → Edit → Checks**).
 
@@ -547,7 +548,7 @@ Notification providers are created with a `provider_type`, a `friendly_name`, an
 
 ### Email (SMTP)
 
-**Required config**: `hostname`, `port`, `from_email`, `to_email`. **Optional**: `username`, `password`, `security` (`none`, `starttls`, or `ssl`), `cc`, `bcc`.
+**Required config**: `hostname`, `port`, `from_email`, `to_email`. **Optional**: `username`, `password`, `security` (`starttls` by default, `ssl`, or `none` for no encryption), `cc`, `bcc`.
 
 ```json
 {

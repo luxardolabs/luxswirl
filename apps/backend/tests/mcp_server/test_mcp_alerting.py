@@ -174,11 +174,10 @@ class Mailbox:
 # ── The whole path ──────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("is_global", [True, False], ids=["later", "existing"])
 async def test_gmail_alerts_are_set_up_and_read_back_over_mcp_alone(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, is_global: bool
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A global alert watches a check created after it; one that exists is named."""
+    """One global alert is all it takes, made after the check it covers."""
     mailbox = Mailbox(monkeypatch)
     token = await _token(db, "editor")
     (check_id,) = await _checks(db, 1)
@@ -209,30 +208,20 @@ async def test_gmail_alerts_are_set_up_and_read_back_over_mcp_alone(
     assert (settings["hostname"], settings["port"]) == ("smtp.gmail.com", 587)
     assert (settings["start_tls"], settings["password"]) == (True, APP_PASSWORD)
 
-    # 4. An alert on status change that uses it.
+    # 4. A global alert on status change that uses it.
     alert = await _call(
         token,
         "create_alert",
         name="Anything down",
         trigger_type="status_change",
         trigger_config=STATUS_CHANGE,
-        is_global=is_global,
-        check_ids=[] if is_global else [check_id],
+        is_global=True,
         notification_provider_ids=[provider["id"]],
     )
     assert alert["notification_provider_ids"] == [provider["id"]]
+    assert (alert["check_count"], alert["check_ids"]) == (1, [check_id])
 
-    # A check goes down: its report queues it, and the two workers run.
-    if is_global:
-        later = await _call(
-            token,
-            "create_check",
-            agent_id=agent_id,
-            display_name="made-later",
-            check_type="http",
-            target="https://later.example.test",
-        )
-        check_id = later["id"]
+    # The check goes down: its report queues it, and the two workers run.
     result = make_check_result(
         check_id=UUID(check_id), agent_id=UUID(agent_id), success=False, error="refused"
     )
@@ -288,7 +277,7 @@ def test_an_input_schema_is_valid_and_its_references_resolve(tool: str) -> None:
         ("threshold", {"metric": "latency_ms", "operator": ">", "value": 500}),
         ("ssl_cert_expiry", {"days_thresholds": [30, 7]}),
         ("no_data", {"missed_intervals": 3}),
-        ("agent_offline", {"missed_intervals": 5}),
+        ("agent_offline", {"missed_intervals": 3, "check_filters": {"tags": ["p"]}}),
     ],
 )
 async def test_each_trigger_s_config_fits_the_schema_and_is_taken(
@@ -312,10 +301,16 @@ async def test_each_trigger_s_config_fits_the_schema_and_is_taken(
 
 
 @pytest.mark.parametrize("tool", ["create_alert", "update_alert"])
-def test_no_trigger_offers_a_filter_evaluation_does_not_read(tool: str) -> None:
-    shapes = [d for d in SCHEMAS[tool]["$defs"].values() if "properties" in d]
+def test_every_trigger_offers_the_filters_that_narrow_a_global_alert(
+    tool: str,
+) -> None:
+    definitions = SCHEMAS[tool]["$defs"]
+    shapes = [name for name in definitions if name.endswith("Config")]
     assert len(shapes) == 4
-    assert [s for s in shapes if "check_filters" in s["properties"]] == []
+    assert all("check_filters" in definitions[n]["properties"] for n in shapes)
+    filters = definitions["CheckFilters"]["properties"]
+    assert set(filters) == {"agent_ids", "check_types", "check_names", "tags"}
+    assert all(field["description"] for field in filters.values())
 
 
 def test_the_update_schemas_offer_only_what_a_change_may_hold() -> None:

@@ -114,8 +114,8 @@ Scope is **immutable** after creation.
 
 |            | Global                                                              | Specific                                                     |
 | ---------- | ------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Applies to | **All** checks in LuxSwirl                                          | Only the checks you select                                   |
-| New checks | Assigned automatically                                              | **Not** assigned automatically                               |
+| Applies to | **All** checks, whenever they were made                             | Only the checks you select                                   |
+| New checks | Covered automatically                                               | **Not** assigned automatically                               |
 | Pros       | No manual assignment; new checks covered; simple; nothing forgotten | Precise control; less noise; per-team/per-tier alerts        |
 | Cons       | Can generate more notifications; less granular                      | Must update when adding checks; risk of forgetting to assign |
 
@@ -135,6 +135,13 @@ Specific: "Customer Portal Down"  · Status Change, 1 failure  · PagerDuty, Ema
 | Different SLAs per service tier            | Specific          |
 | Simple, catch-all monitoring               | Global            |
 | Granular, targeted alerting                | Specific          |
+
+**What a global alert covers.** Every check, those that exist when it is created or enabled and those made later, by any path. It is decided when each result is evaluated, from the check as it is then. Two things narrow it:
+
+- **Check filters** (`check_filters`, set through the [admin API](admin-api.md#alerts) or MCP; the form does not show them and keeps them on save): agents, check types, names (`*` and `?` are wildcards) and tags. A check must match every filter given, and have all the tags named. A check that gains or loses a tag comes under the alert, or leaves it, at its next result.
+- **One check switched off:** untick the alert on the check's edit form. It stays off for that check until ticked again. A snooze is per check in the same way.
+
+**A check already down** when an alert starts to cover it is notified at its next failed result, once: the results stored before count toward its consecutive failures.
 
 A **specific alert with zero checks** is valid — it won't fire until checks are assigned (via the alert form or the Checks page). Only an admin can give an alert a synthetic check: an editor's alert that names one is refused (`403`) and nothing is created. Everything else about an alert (editing, disabling, deleting, a global alert's reach) stays with editors, whatever its checks. **Common pattern:** one global baseline ("any check down after 5 failures") plus specific alerts for critical services ("production API down after 1 failure").
 
@@ -175,7 +182,7 @@ Resend Interval: 30m   Max Resends: 4   Notify on Recovery: true
 
 **Enable this alert:** checked by default; a disabled alert exists but doesn't evaluate or send.
 
-After creation, a global alert is assigned to all existing checks, a specific alert to the selected ones, and it begins evaluating on the next result.
+After creation, a global alert covers every check, existing ones included, a specific alert the selected ones, and it begins evaluating on the next result.
 
 ______________________________________________________________________
 
@@ -195,7 +202,7 @@ ______________________________________________________________________
 
 A check that several agents run (Replicate) is **down** while any agent that runs it has a failing latest result, and **up** once every such agent's latest result succeeds; a latency threshold is breached while any of their latest latencies breaches it. An agent that stopped reporting keeps the check as it last saw it (the **No Data** and **Agent Offline** alerts tell of the silence); one no longer assigned to the check (paused, disabled, untagged, or a distributed check's former owner) does not count. Consecutive failures are counted per agent, and a latency breach is told with the latency, and agent, that breaches it most.
 
-Every check result the server stores is evaluated against all applicable alerts: all enabled global alerts, plus enabled specific alerts assigned to that check, where the alert–check mapping is enabled and not snoozed. The evaluation runs in the server's alert decision worker, shortly after the agent's report is stored, never while the agent waits: each check's results are evaluated oldest first, and a result older than one already evaluated for that check (a delayed report from another agent of a replicate check) is skipped, so a check that is up never ends with its alert down. A check with no enabled alert has nothing evaluated; an alert attached to it later evaluates the results stored after. De-duplication then decides whether to actually send, and the notification is delivered unless, by then, its provider, alert or check was disabled, deleted or taken off the alert, or the pair was snoozed (logged as **Suppressed** with the reason).
+Every check result the server stores is evaluated against all applicable alerts: every enabled global alert whose filters match the check, plus the enabled specific alerts assigned to it, unless the alert is switched off or snoozed for that check. The evaluation runs in the server's alert decision worker, shortly after the agent's report is stored, never while the agent waits: each check's results are evaluated oldest first, and a result older than one already evaluated for that check (a delayed report from another agent of a replicate check) is skipped, so a check that is up never ends with its alert down. A check with no enabled alert has nothing evaluated; an alert attached to it later evaluates the results stored after. De-duplication then decides whether to actually send, and the notification is delivered unless, by then, its provider, alert or check was disabled, deleted or taken off the alert, or the pair was snoozed (logged as **Suppressed** with the reason).
 
 **Rules:**
 

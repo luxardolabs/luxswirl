@@ -116,19 +116,20 @@ async def test_an_editor_creates_an_alert_on_other_checks(
     assert await _mappings(db, s["ping"]) == 1
 
 
-async def test_an_editors_global_alert_ignores_a_hidden_synthetic_box(
+async def test_a_global_alert_posted_with_a_check_is_refused(
     db: AsyncSession, s: dict
 ) -> None:
-    """The form hides, not disables, the check boxes under Global, so a box
-    ticked under Specific is still posted; a global alert attaches none."""
-    form = _form("global-stale", s["synthetic"])
+    """The form disables the check boxes under Global, so none is posted with
+    it; one that is, is refused, not dropped."""
+    form = _form("global-stale", s["ping"])
     form["is_global"] = "true"
 
     r = await s["editor"].post("/alerts/create", data=form)
 
-    assert r.status_code == 200, (r.status_code, r.text[:300])
-    assert await _alerts_named(db, "global-stale") == 1
-    assert await _mappings(db, s["synthetic"]) == 0
+    assert r.status_code == 422, (r.status_code, r.text[:300])
+    assert "takes no check_ids" in r.text
+    assert await _alerts_named(db, "global-stale") == 0
+    assert await _mappings(db, s["ping"]) == 0
 
 
 async def test_a_check_posted_twice_is_attached_once(db: AsyncSession, s: dict) -> None:

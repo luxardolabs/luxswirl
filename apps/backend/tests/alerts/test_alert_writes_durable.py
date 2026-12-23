@@ -136,18 +136,24 @@ async def test_add_check_mapping_is_committed(worker_db) -> None:
     assert await _count(worker_db, AlertCheckMapping, id=check_mapping_id) == 1
 
 
-async def test_global_alerts_are_assigned_to_a_new_check(worker_db) -> None:
+async def test_switching_a_global_alert_off_for_a_check_is_committed(
+    worker_db,
+) -> None:
     check_id, _ = await _check_and_provider(worker_db)
     global_alert = make_alert(is_global=True)
     await _seed(worker_db, global_alert)
 
     async with worker_db() as s:
-        await AlertCoreService.assign_global_alerts_to_check(s, check_id)
+        await AlertCoreService.sync_check_alerts(s, check_id, [])
         await s.commit()
 
     assert (
         await _count(
-            worker_db, AlertCheckMapping, alert_id=global_alert.id, check_id=check_id
+            worker_db,
+            AlertCheckMapping,
+            alert_id=global_alert.id,
+            check_id=check_id,
+            is_enabled=False,
         )
         == 1
     )

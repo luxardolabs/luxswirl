@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
+from app.models.alert_model import Alert
 from app.models.enum_model import NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
@@ -30,6 +31,7 @@ from app.schemas.notification_delivery_schema import (
     DeliveryOutcome,
 )
 from app.schemas.setting_schema import NetworkProtection
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.notification_core_service import (
     NotificationCoreService,
     notification_from_payload,
@@ -194,7 +196,7 @@ class NotificationDeliveryCoreService:
             )
         if row.check_id is not None:
             check_refusal = await NotificationDeliveryCoreService._check_refusal(
-                db, alert.id, row.check_id, now
+                db, alert, row.check_id, now
             )
             if check_refusal is not None:
                 return NotificationStatus.SUPPRESSED, check_refusal
@@ -207,17 +209,18 @@ class NotificationDeliveryCoreService:
 
     @staticmethod
     async def _check_refusal(
-        db: AsyncSession, alert_id: UUID, check_id: UUID, now: datetime
+        db: AsyncSession, alert: Alert, check_id: UUID, now: datetime
     ) -> str | None:
         """Why a notification about this check is not to be sent for this
-        alert now: the check deleted, off the alert (or its mapping
-        disabled), or the pair snoozed. None to send it."""
+        alert now: the check deleted, no longer covered by the alert (off it,
+        switched off, or out of its filters), or the pair snoozed. None to
+        send it."""
         if not await CheckCRUD.exists(db, check_id):
             return "Check is deleted"
-        mapping = await AlertCRUD.get_check_mapping(db, alert_id, check_id)
-        if mapping is None or not mapping.is_enabled:
+        if not await AlertCoverageCoreService.covers(db, alert, check_id):
             return "Check is not on the alert"
-        if mapping.snoozed_until is not None and mapping.snoozed_until > now:
+        mapping = await AlertCRUD.get_check_mapping(db, alert.id, check_id)
+        if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
             return "Alert is snoozed for the check"
         return None
 

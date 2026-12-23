@@ -21,6 +21,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
+from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.models.alert_model import Alert
@@ -33,6 +34,7 @@ from app.schemas.alert_schema import (
     AlertUpdate,
 )
 from app.schemas.alert_trigger_config_schema import normalized_trigger_config
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.shared.logger import get_logger
 
@@ -120,8 +122,9 @@ class AlertCoreService:
         )
 
     @staticmethod
-    def _to_response(alert: Alert) -> AlertResponse:
-        """The API shape of an alert loaded with both of its mapping lists."""
+    def _to_response(alert: Alert, covered: dict[UUID, list[UUID]]) -> AlertResponse:
+        """The API shape of an alert loaded with both of its mapping lists;
+        `covered` holds the checks each global one covers."""
         return AlertResponse(
             id=alert.id,
             name=alert.name,
@@ -136,7 +139,9 @@ class AlertCoreService:
             custom_subject=alert.custom_subject,
             custom_message=alert.custom_message,
             notification_provider_count=alert.notification_provider_count,
-            check_count=alert.check_count,
+            check_count=(
+                len(covered[alert.id]) if alert.is_global else alert.check_count
+            ),
             created_at=alert.created_at,
             updated_at=alert.updated_at,
             deleted_at=alert.deleted_at,
@@ -152,7 +157,8 @@ class AlertCoreService:
         alert = await AlertCRUD.get_by_id(db, alert_id, with_mappings=True)
         if alert is None:
             raise NotFoundException(f"Alert {alert_id} not found")
-        return AlertCoreService._to_response(alert)
+        covered = await AlertCoverageCoreService.covered_by_global(db, [alert])
+        return AlertCoreService._to_response(alert, covered)
 
     @staticmethod
     async def update_alert_response(
@@ -180,7 +186,8 @@ class AlertCoreService:
         alerts, total = await AlertCoreService.list_alerts(
             db, skip=skip, limit=limit, is_enabled=is_enabled, is_global=is_global
         )
-        return [AlertCoreService._to_response(a) for a in alerts], total
+        covered = await AlertCoverageCoreService.covered_by_global(db, alerts)
+        return [AlertCoreService._to_response(a, covered) for a in alerts], total
 
     @staticmethod
     async def create_alert_response(
@@ -214,12 +221,13 @@ class AlertCoreService:
         """A non-global alert: only it is given a list of checks.
 
         Raises:
-            ValidationException: The alert is global: it reaches checks by its
-                filters as they are created, not by a list.
+            ValidationException: The alert is global: it covers every check its
+                filters match, not a list.
         """
         if alert.is_global:
             raise ValidationException(
-                "A global alert reaches checks by its filters; it takes no check list"
+                "A global alert covers every check its filters match; "
+                "it takes no check list"
             )
 
     @staticmethod
@@ -297,7 +305,16 @@ class AlertCoreService:
 
         Returns:
             Created alert
+
+        Raises:
+            ValidationException: Its trigger_config does not fit its trigger
+                type, or it is global and names checks.
         """
+        if data.is_global and data.check_ids:
+            raise ValidationException(
+                "A global alert covers every check its filters match; "
+                "it takes no check_ids"
+            )
         # Create alert
         alert = Alert(
             name=data.name,
@@ -315,12 +332,13 @@ class AlertCoreService:
             custom_message=data.custom_message,
         )
 
-        # A global alert is mapped to checks as they are created, not here.
+        # A global alert has no check to be mapped to: AlertCoverageCoreService
+        # decides what it covers.
         alert = await AlertCRUD.add_alert(
             db,
             alert,
             provider_ids=data.notification_provider_ids,
-            check_ids=[] if data.is_global else data.check_ids,
+            check_ids=data.check_ids,
         )
 
         logger.info(
@@ -405,10 +423,15 @@ class AlertCoreService:
     async def get_mapped_ids(
         db: AsyncSession, alert_id: UUID
     ) -> tuple[list[UUID], list[UUID]]:
-        """The alert's (provider ids, check ids)."""
+        """The alert's (provider ids, check ids): of a global alert, the checks
+        it covers."""
+        alert = await AlertCoreService.get_alert_by_id(db, alert_id)
+        covered = await AlertCoverageCoreService.covered_by_global(db, [alert])
         return (
             await AlertCRUD.list_provider_ids(db, alert_id),
-            await AlertCRUD.list_check_ids(db, alert_id),
+            covered[alert_id]
+            if alert.is_global
+            else await AlertCRUD.list_check_ids(db, alert_id),
         )
 
     @staticmethod
@@ -436,9 +459,8 @@ class AlertCoreService:
 
         Raises:
             NotFoundException: No such alert.
-            ValidationException: The alert is global: it reaches checks by its
-                filters as they are created, not by a list. Or a check id
-                names no check.
+            ValidationException: The alert is global: it covers every check
+                its filters match, not a list. Or a check id names no check.
             AuthorizationException: A synthetic check gained or lost, and the
                 actor is not an admin.
         """
@@ -478,11 +500,11 @@ class AlertCoreService:
 
         Each of the target's mappings takes the source mapping's `is_enabled`
         and `override_*` settings, so an alert the operator turned off for the
-        source stays off for the copy. That holds for a mapping the target
-        already has, such as a global alert create_check gave it, too. The
-        snooze is not copied: it pauses notifications about the source's own
-        current failure, which the new check does not share, and carrying it
-        over would silence the new check's first failures.
+        source stays off for the copy, a global one included. That holds
+        for a mapping the target already has, too. The snooze is not copied: it
+        pauses notifications about the source's own current failure, which the
+        new check does not share, and carrying it over would silence the new
+        check's first failures.
         """
         held = {
             mapping.alert_id: mapping
@@ -511,56 +533,9 @@ class AlertCoreService:
         db: AsyncSession,
         check_id: UUID,
     ) -> set[UUID]:
-        """
-        Get all alert IDs assigned to a check.
-
-        Args:
-            db: Database session
-            check_id: Check UUID
-
-        Returns:
-            Set of alert ID UUIDs
-        """
-        ids = await AlertCRUD.list_alert_ids_for_check(db, check_id)
-        return set(ids)
-
-    @staticmethod
-    async def assign_global_alerts_to_check(
-        db: AsyncSession,
-        check_id: UUID,
-    ) -> None:
-        """
-        Assign all global alerts to a check.
-        Used when creating a new check.
-
-        Args:
-            db: Database session
-            check_id: Check UUID
-        """
-        global_alert_ids = await AlertCRUD.list_global_enabled_alert_ids(db)
-
-        # One read for the check's existing mappings rather than one per global
-        # alert — this runs on every check create.
-        already_mapped = await AlertCRUD.list_mapped_alert_ids_for_check(db, check_id)
-
-        await AlertCRUD.add_check_mappings_for_alerts(
-            db,
-            check_id,
-            [
-                alert_id
-                for alert_id in global_alert_ids
-                if alert_id not in already_mapped
-            ],
-        )
-
-        logger.info(
-            "Assigned global alerts to check",
-            extra={
-                "check_id": str(check_id),
-                # post-db-filter: log field: the ids were just used to create the mappings
-                "global_alert_count": len(global_alert_ids),
-            },
-        )
+        """The alerts ticked for a check: those assigned to it, and every global
+        one not switched off for it (`AlertCoverageCoreService`)."""
+        return await AlertCoverageCoreService.alert_ids_on_check(db, check_id)
 
     @staticmethod
     async def sync_check_alerts(
@@ -571,7 +546,9 @@ class AlertCoreService:
         """
         Sync alert assignments for a check.
 
-        Removes check from alerts not in the list and adds to new alerts.
+        Removes check from alerts not in the list and adds to new alerts. A
+        global alert covers the check without being assigned: one not in the
+        list is switched off for it, and one in the list switched back on.
 
         Args:
             db: Database session
@@ -593,12 +570,18 @@ class AlertCoreService:
         # added to this alert" cannot fire — every id here is genuinely new or
         # genuinely being removed.
 
+        global_ids = await AlertCoverageCRUD.list_global_alert_ids(db)
+        removed = current_alert_ids - new_alert_ids
+        added = new_alert_ids - current_alert_ids
+        await AlertCoverageCRUD.switch_off(db, removed & global_ids, check_id)
+        await AlertCoverageCRUD.switch_on(db, added & global_ids, [check_id])
+
         # Remove from alerts that are no longer selected
-        for alert_id in current_alert_ids - new_alert_ids:
+        for alert_id in removed - global_ids:
             await AlertCoreService.remove_check(db, alert_id, check_id)
 
         # Add to newly selected alerts
-        for alert_id in new_alert_ids - current_alert_ids:
+        for alert_id in added - global_ids:
             await AlertCoreService.add_check(db, alert_id, check_id)
 
     @staticmethod
@@ -610,8 +593,9 @@ class AlertCoreService:
         """
         Assign one alert to many checks (preserving each check's existing alerts).
 
-        Validates the alert exists, then for every check appends the alert to
-        its existing assignment list and persists. Commits once at the end.
+        Validates the alert exists, then adds the alert to every check that does
+        not have it. A global alert covers them already: it is switched back on
+        for any it was switched off for.
 
         Args:
             db: Database session
@@ -628,14 +612,15 @@ class AlertCoreService:
         if not alert:
             raise ValueError(f"Alert not found: {alert_id}")
 
-        # One query for the whole selection's current assignments; the writes
-        # below still run per check, but the reads no longer scale with it.
-        assigned = await AlertCRUD.list_alert_ids_for_checks(db, check_ids)
-        for cid in check_ids:
-            existing = list(assigned.get(cid, ()))
-            if alert_id not in existing:
-                existing.append(alert_id)
-                await AlertCoreService.sync_check_alerts(db, cid, existing)
+        if alert.is_global:
+            await AlertCoverageCRUD.switch_on(db, [alert_id], check_ids)
+        else:
+            # One query for the whole selection's current assignments; the
+            # writes run per check, but the reads do not scale with it.
+            assigned = await AlertCRUD.list_alert_ids_for_checks(db, check_ids)
+            for cid in check_ids:
+                if alert_id not in assigned.get(cid, ()):
+                    await AlertCoreService.add_check(db, alert_id, cid)
         logger.info(
             "Assigned alert to checks",
             extra={"alert_id": str(alert_id), "check_count": len(check_ids)},
@@ -666,6 +651,20 @@ class AlertCoreService:
         return len(check_ids)
 
     @staticmethod
+    async def _give_global_pair_a_row(
+        db: AsyncSession, alert_id: UUID, check_id: UUID
+    ) -> None:
+        """A global alert covers a check with no row: give the pair one, to hold a
+        snooze. A check it does not cover is left without, so it is not found."""
+        alert = await AlertCRUD.get_by_id(db, alert_id)
+        if (
+            alert is not None
+            and alert.is_global
+            and await AlertCoverageCoreService.covers(db, alert, check_id)
+        ):
+            await AlertCoverageCRUD.ensure_pair(db, alert_id, check_id)
+
+    @staticmethod
     async def snooze_alert_check(
         db: AsyncSession, alert_id: UUID, check_id: UUID, minutes: int = 15
     ) -> AlertCheckSnooze:
@@ -692,6 +691,7 @@ class AlertCoreService:
                 another request meanwhile included
         """
         now = utc_now()
+        await AlertCoreService._give_global_pair_a_row(db, alert_id, check_id)
         # One UPDATE that reads the current snooze and writes the new one: a
         # pair detached meanwhile is not found, never a stale ORM write.
         # However often it is extended, a snooze ends within MAX_SNOOZE.
@@ -748,6 +748,7 @@ class AlertCoreService:
         Raises:
             NotFoundException: If alert-check mapping not found
         """
+        await AlertCoreService._give_global_pair_a_row(db, alert_id, check_id)
         # One UPDATE: a pair detached meanwhile is not found, never a stale
         # ORM write.
         if not await AlertCRUD.unsnooze_check_mapping(db, alert_id, check_id):

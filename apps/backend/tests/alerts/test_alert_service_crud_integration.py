@@ -71,9 +71,7 @@ class TestCreateAlert:
         assert len(mappings) == 2
 
     async def test_global_alert_creates_with_no_check_ids(self, db: AsyncSession):
-        """Global alerts apply to all checks dynamically — created without
-        explicit check_ids (the schema's check_ids is list[int], which seems
-        legacy, and global alerts use a separate path anyway)."""
+        """A global alert covers every check without naming any."""
         alert = await AlertCoreService.create_alert(
             db,
             _create_data(is_global=True, check_ids=[]),

@@ -20,10 +20,10 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.alert_crud import AlertCRUD
 from app.crud.alert_decision_crud import AlertDecisionCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.shared.logger import get_logger
 
@@ -52,7 +52,7 @@ class AlertDecisionCoreService:
         was lost) is queued again, and is decided only if it is newer than
         the check's cursor.
         """
-        alerted = await AlertCRUD.checks_with_result_alerts(
+        alerted = await AlertCoverageCoreService.checks_with_result_alerts(
             db, {check_id for check_id, _ in result_keys}
         )
         keys = [key for key in result_keys if key[0] in alerted]
@@ -94,7 +94,7 @@ class AlertDecisionCoreService:
             return 0
         if not await CheckCRUD.key_share_existing(db, [check_id]):
             return 0
-        if not await AlertCRUD.checks_with_result_alerts(db, {check_id}):
+        if not await AlertCoverageCoreService.checks_with_result_alerts(db, {check_id}):
             return await AlertDecisionCoreService._drop_queue(db, check_id)
         queued = await AlertDecisionCRUD.queued_for_check(db, check_id, limit)
         if not queued:

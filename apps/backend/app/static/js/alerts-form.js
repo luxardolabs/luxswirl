@@ -11,12 +11,14 @@ const getAlertDefaults = () => {
 };
 
 /**
- * Toggle check selector visibility based on is_global radio selection
+ * Toggle check selector visibility based on is_global radio selection.
+ * Disabled while hidden, so a box ticked under Specific is not sent with Global.
  */
 function toggleCheckSelection(show) {
     const checkSelector = document.getElementById('check-selector');
     if (checkSelector) {
         checkSelector.classList.toggle('hidden', !show);
+        checkSelector.disabled = !show;
     }
 }
 

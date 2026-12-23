@@ -66,9 +66,9 @@ def _with_alert_help(schema: dict[str, Any], body: dict[str, Any]) -> dict[str, 
 def _create_schema() -> dict[str, Any]:
     schema = body_schema(AdminAlertCreate)
     schema["properties"]["is_global"]["description"] = (
-        "true: watches every check created while the alert is on; one that exists already "
-        "is not watched. false: watches the checks in check_ids alone, so name "
-        "existing checks there. Fixed once created."
+        "true: covers every check, those that exist and those made later, narrowed "
+        "by trigger_config.check_filters when it has them; it takes no check_ids. "
+        "false: covers the checks in check_ids alone. Fixed once created."
     )
     return _with_alert_help(schema, schema)
 
@@ -132,12 +132,13 @@ TOOLS: list[Tool] = [
             "Create an alert rule: when trigger_type's condition holds for a check it "
             "watches, it notifies every provider in notification_provider_ids "
             "(list_notification_providers has their ids; an alert with none notifies "
-            "no one). To be told when a check goes down and when it comes back: "
-            'trigger_type status_change, trigger_config {"on_status": ["error"], '
-            '"consecutive_failures": 3}. For the checks that exist now, send '
-            "is_global false and their ids in check_ids (list_checks has them); for "
-            "every check created from now on, a second alert with is_global true. "
-            "The other triggers: "
+            "no one). To be told when anything goes down and when it comes back, one "
+            "alert is enough: is_global true, trigger_type status_change, "
+            'trigger_config {"on_status": ["error"], "consecutive_failures": 3}. '
+            "Narrow a global alert with trigger_config.check_filters (agent_ids, "
+            "check_types, check_names, tags), or send is_global false and check_ids. "
+            "A check already down when the alert is made is told of at its next "
+            "failed result. The other triggers: "
             "threshold (latency), ssl_cert_expiry, no_data (a check stopped "
             "reporting) and agent_offline; repeated_failure is status_change by "
             "another name. A synthetic check in check_ids is an admin's to attach."
@@ -203,9 +204,9 @@ TOOLS: list[Tool] = [
         name="set_alert_checks",
         description=(
             "Make exactly these checks the ones an alert watches: any other is "
-            "detached, and an empty list detaches all. A global alert takes none: "
-            "each check created after it is attached by itself. Attaching or "
-            "detaching a synthetic "
+            "detached, and an empty list detaches all. A global alert takes none: it "
+            "covers every check its check_filters match. Attaching or detaching a "
+            "synthetic "
             "check is an admin's. Returns how many were added and removed."
         ),
         inputSchema={

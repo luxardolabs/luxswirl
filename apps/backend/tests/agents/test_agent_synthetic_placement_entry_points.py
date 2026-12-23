@@ -31,7 +31,6 @@ from app.models.check_model import Check
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
-from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.views.agents_view_service import AgentsViewService
@@ -128,17 +127,16 @@ async def _runs(worker_db, agent_id: UUID) -> set[UUID]:
 def _hold_admin_create(monkeypatch) -> tuple[asyncio.Event, asyncio.Event]:
     """Pause the first check create (after its locks, before its commit)."""
     started, release = asyncio.Event(), asyncio.Event()
-    original = AlertCoreService.assign_global_alerts_to_check
+    original = CheckCRUD.add_check
 
-    async def held(db, check_id):
+    async def held(db, check):
+        added = await original(db, check)
         if not started.is_set():
             started.set()
             await release.wait()
-        return await original(db, check_id)
+        return added
 
-    monkeypatch.setattr(
-        AlertCoreService, "assign_global_alerts_to_check", staticmethod(held)
-    )
+    monkeypatch.setattr(CheckCRUD, "add_check", staticmethod(held))
     return started, release
 
 

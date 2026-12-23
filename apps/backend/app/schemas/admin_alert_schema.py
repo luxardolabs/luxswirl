@@ -43,7 +43,8 @@ class AdminAlertCreate(AlertCreate):
     def _global_takes_no_checks(self) -> Self:
         if self.is_global and self.check_ids:
             raise ValueError(
-                "A global alert reaches checks by its filters; it takes no check_ids"
+                "A global alert covers every check its filters match; "
+                "it takes no check_ids"
             )
         return self
 

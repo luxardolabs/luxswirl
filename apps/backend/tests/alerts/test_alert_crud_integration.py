@@ -23,6 +23,7 @@ import pytest
 # pytest entry point; standalone tools (e.g. mutmut, ad-hoc imports) need it
 # too. Cheap idempotent insert.
 from app.core.datetime_utils import utc_now
+from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import DEDUP_RELEVANT_STATUSES, AlertCRUD
 from fixtures.factories import (
     make_agent,
@@ -299,29 +300,29 @@ class TestDedupRelevantStatuses:
 
 
 # ---------------------------------------------------------------------------
-# list_active_alerts_for_check — gates which alerts apply
+# enabled_alerts_on_check — gates which alerts apply
 # ---------------------------------------------------------------------------
 
 
-class TestListActiveAlertsForCheck:
+class TestEnabledAlertsOnCheck:
     async def test_returns_enabled_mapped_alert(self, db: AsyncSession):
         alert, check, _, _ = await _make_alert_with_check_and_provider(db)
-        results = await AlertCRUD.list_active_alerts_for_check(db, check.id)
+        results = await AlertCoverageCRUD.enabled_alerts_on_check(db, check.id)
         assert len(results) == 1
-        assert results[0].id == alert.id
+        assert results[0][0].id == alert.id
 
     async def test_excludes_disabled_alert(self, db: AsyncSession):
         alert, check, _, _ = await _make_alert_with_check_and_provider(db)
         alert.is_enabled = False
         await db.flush()
-        results = await AlertCRUD.list_active_alerts_for_check(db, check.id)
+        results = await AlertCoverageCRUD.enabled_alerts_on_check(db, check.id)
         assert results == []
 
     async def test_excludes_soft_deleted_alert(self, db: AsyncSession):
         alert, check, _, _ = await _make_alert_with_check_and_provider(db)
         alert.deleted_at = utc_now()
         await db.flush()
-        results = await AlertCRUD.list_active_alerts_for_check(db, check.id)
+        results = await AlertCoverageCRUD.enabled_alerts_on_check(db, check.id)
         assert results == []
 
     async def test_excludes_disabled_mapping(self, db: AsyncSession):
@@ -341,7 +342,7 @@ class TestListActiveAlertsForCheck:
         mapping.is_enabled = False
         await db.flush()
 
-        results = await AlertCRUD.list_active_alerts_for_check(db, check.id)
+        results = await AlertCoverageCRUD.enabled_alerts_on_check(db, check.id)
         assert results == []
 
     async def test_unmapped_check_returns_empty(self, db: AsyncSession):
@@ -352,5 +353,5 @@ class TestListActiveAlertsForCheck:
         db.add(orphan)
         await db.flush()
 
-        results = await AlertCRUD.list_active_alerts_for_check(db, orphan.id)
+        results = await AlertCoverageCRUD.enabled_alerts_on_check(db, orphan.id)
         assert results == []
