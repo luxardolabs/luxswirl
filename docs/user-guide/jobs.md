@@ -24,12 +24,12 @@ Both types need network access, so they run on an **agent**, never the server. `
 
 ### network_scan parameters
 
-| Parameter        | Required | Default                         | Notes                                                                    |
-| ---------------- | -------- | ------------------------------- | ------------------------------------------------------------------------ |
-| `subnet`         | Yes      | —                               | CIDR notation (e.g. `192.168.1.0/24`); maximum `/16` (65,536 hosts)      |
-| `ports`          | No       | `22,80,443,3306,5432,8080,8443` | Comma-separated; each `1–65535`. Empty list = ping-only (no port scan)   |
-| `timeout`        | No       | `10`                            | Seconds per host (`1–30`) for ping + DNS + ports. Raise on slow networks |
-| `max_concurrent` | No       | `100`                           | Hosts scanned at once, over the whole subnet (`10–500`)                  |
+| Parameter        | Required | Default                         | Notes                                                                                    |
+| ---------------- | -------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `subnet`         | Yes      | —                               | CIDR notation (e.g. `192.168.1.0/24`); maximum `/16` (65,536 hosts)                      |
+| `ports`          | No       | `22,80,443,3306,5432,8080,8443` | Comma-separated; each `1–65535`. Empty list = ping-only (no port scan)                   |
+| `timeout`        | No       | `10`                            | Seconds to wait for each answer (`1–30`): a ping, a name, a port. Raise on slow networks |
+| `max_concurrent` | No       | `100`                           | Hosts scanned at once, over the whole subnet (`10–500`)                                  |
 
 `network_discover` takes no parameters — it detects the topology automatically.
 
@@ -64,6 +64,8 @@ Both types need network access, so they run on an **agent**, never the server. `
   "subnet": "192.168.1.0/24",
   "hosts_scanned": 254,
   "hosts_responding": 47,
+  "hosts_not_tried": 0,
+  "hosts_with_ports_not_tried": 0,
   "discovered_hosts": [
     { "ip": "192.168.1.1", "hostname": "router.local", "responds_to_ping": true,
       "open_ports": [80, 443] }
@@ -71,6 +73,8 @@ Both types need network access, so they run on an **agent**, never the server. `
   "scan_duration_seconds": 245.67
 }
 ```
+
+A scan always ends within its time limit with what it found. It asks every address first, then tries the ports of the hosts that answered in the time left. Where a firewall answers ping and drops connections, many hosts times many ports can take longer than that: a host whose ports were not all tried then names them in `ports_not_tried` (`"8000-8100"`), and the job panel marks it. Such a port may be open. `hosts_not_tried` counts addresses there was no time to ask at all.
 
 The server sorts the hosts by the ports they have open. A host is in **every** category one of its open ports is in, so the counts can add up to more than the hosts found:
 
@@ -171,7 +175,7 @@ ______________________________________________________________________
 - **Thorough scan:** lower `max_concurrent` (50–100), higher `timeout` (15s), more ports.
 - **Large networks:** each silent address is waited on for the whole `timeout`, so a scan can take *addresses × `timeout` ÷ `max_concurrent`* seconds. One that could pass the 10-minute limit is refused when you create it. A `/20` fits the defaults; a `/16` needs `max_concurrent` 500 and a `timeout` of 4 or less. **Scan This Network** on a discovery's result fills in values that fit.
 
-A scan runs one ping per host being scanned and opens at most 256 connections at once. If the agent's machine runs out of something to look with (open files, processes, memory), the job **fails** and says so: a completed scan has looked at every address.
+A scan runs one ping per host being scanned and opens at most 256 connections at once. If the agent's machine runs out of something to look with (open files, processes, memory), the job **fails** and says so: a completed scan has looked at every address and port but those its result names as not tried.
 
 ______________________________________________________________________
 

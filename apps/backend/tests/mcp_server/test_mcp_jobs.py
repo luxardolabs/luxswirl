@@ -88,6 +88,8 @@ async def test_a_list_carries_each_jobs_figures_and_not_its_result(
     assert job["result_summary"] == {
         "hosts_scanned": 254,
         "hosts_found": 3,
+        "hosts_not_tried": 0,
+        "hosts_with_ports_not_tried": 0,
         "web": 1,
         "ssh": 1,
         "database": 0,
@@ -95,6 +97,26 @@ async def test_a_list_carries_each_jobs_figures_and_not_its_result(
         "no_open_ports": 1,
     }
     assert "10.1.0.6" not in json.dumps(page)
+
+
+async def test_a_scan_that_ran_out_of_time_says_what_it_did_not_try(
+    db: AsyncSession,
+) -> None:
+    cut = {**HOSTS[0], "ports_not_tried": "22, 8000-8100"}
+    odd = {**HOSTS[1], "ports_not_tried": "<b>all</b>"}
+    result = {"discovered_hosts": [cut, odd], "hosts_not_tried": 4}
+    job_id, _ = await _scan(db, result=result)
+    async with mcp_client(await _token(db)) as mcp:
+        job = await mcp.call("get_job", {"job_id": str(job_id)})
+        page = await mcp.call("list_jobs")
+
+    for figures in (job["result"], page["items"][0]["result_summary"]):
+        assert figures["hosts_not_tried"] == 4
+        assert figures["hosts_with_ports_not_tried"] == 1
+    assert [h["ports_not_tried"] for h in job["result"]["discovered_hosts"]] == [
+        "22, 8000-8100",
+        None,
+    ]
 
 
 async def test_a_list_returns_the_results_when_they_are_asked_for(

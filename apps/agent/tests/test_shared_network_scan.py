@@ -10,14 +10,21 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import selectors
 import socket
 import time
 from collections.abc import AsyncIterator
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
 from app.shared.jobs import network_scan
-from app.shared.jobs.network_scan import NetworkScanJob, NetworkScanParams
+from app.shared.jobs.network_scan import (
+    SCAN_TIMEOUT_SECONDS,
+    NetworkScanJob,
+    NetworkScanParams,
+)
 from pydantic import ValidationError
 
 pytestmark = pytest.mark.unit
@@ -406,3 +413,100 @@ async def test_a_mapped_metadata_scan_is_refused_before_any_probe(
     with pytest.raises(ValueError, match="cloud metadata"):
         await job.execute()
     assert probed == []
+
+
+# ── A scan ends in time, on a clock that jumps to the next timer ─────────────
+
+
+class _Jumping(selectors.DefaultSelector):
+    """A selector that never waits: it adds the wait it was asked for to `ahead`."""
+
+    ahead = 0.0
+
+    def select(self, timeout: float | None = None) -> Any:
+        events = super().select(0)
+        if not events and timeout:
+            self.ahead += timeout
+        return events
+
+
+class _JumpingLoop(asyncio.SelectorEventLoop):
+    def __init__(self) -> None:
+        self.clock = _Jumping()
+        super().__init__(self.clock)
+
+    def time(self) -> float:
+        return super().time() + self.clock.ahead
+
+
+@pytest.mark.parametrize(
+    ("live", "ports"),
+    [(200, 7), (20, 1024), (200, 100), (254, 1024), (1, 1024)],
+)
+def test_a_scan_ends_in_time_and_names_the_ports_it_did_not_try(
+    monkeypatch: pytest.MonkeyPatch, live: int, ports: int
+) -> None:
+    async def ping(*args: str, **_: object) -> int:
+        return 0 if int(args[-1].rsplit(".", 1)[1]) <= live else 1
+
+    tried: dict[str, set[int]] = {}
+
+    async def dropped(ip: str, port: int) -> Any:
+        """A firewall that answers ping and drops connections, but for port 1."""
+        tried.setdefault(ip, set()).add(port)
+        if port > 1:
+            await asyncio.sleep(10**6)
+        writer = MagicMock()
+        writer.wait_closed = AsyncMock()
+        return None, writer
+
+    async def no_name(*_: object, **__: object) -> None:
+        return None
+
+    monkeypatch.setattr(network_scan, "run_subprocess_no_output", ping)
+    monkeypatch.setattr(NetworkScanJob, "_resolve_hostname", no_name)
+    monkeypatch.setattr(asyncio, "open_connection", dropped)
+    job = NetworkScanJob(
+        "j", {"subnet": "192.0.2.0/24", "ports": list(range(1, ports + 1))}
+    )
+    loop = _JumpingLoop()
+    try:
+        begun = loop.time()
+        result = loop.run_until_complete(job.execute())
+        took = loop.time() - begun
+    finally:
+        loop.close()
+    assert result["hosts_responding"] == live
+    assert took <= SCAN_TIMEOUT_SECONDS - 15, f"took {took:.0f}s"
+    assert result["hosts_not_tried"] == 0
+    every = set(range(1, ports + 1))
+    cut = 0
+    for host in result["discovered_hosts"]:
+        # What was found is kept, on every host, and a port nobody tried is named.
+        assert host["open_ports"] == [1]
+        left = _ports(host.get("ports_not_tried", ""))
+        assert left == every - tried[host["ip"]]
+        cut += bool(left)
+    assert result["hosts_with_ports_not_tried"] == cut
+    # Hosts that drop everything are common: seven ports on 200 of them are all tried.
+    assert (cut == 0) is (live * ports < 20_000)
+
+
+def _ports(ranges: str) -> set[int]:
+    """The ports of `1-3, 7`."""
+    found: set[int] = set()
+    for part in filter(None, ranges.split(", ")):
+        first, _, last = part.partition("-")
+        found |= set(range(int(first), int(last or first) + 1))
+    return found
+
+
+async def test_an_address_there_was_no_time_to_ask_is_counted(
+    monkeypatch: pytest.MonkeyPatch, pings
+) -> None:
+    monkeypatch.setattr(network_scan, "SCAN_TIMEOUT_SECONDS", 35)
+    result = await NetworkScanJob(
+        "j", {"subnet": "127.0.0.0/29", "ports": [], "timeout": 10}
+    ).execute()
+    assert result["hosts_scanned"] == result["hosts_not_tried"] == 6
+    assert result["hosts_responding"] == 0

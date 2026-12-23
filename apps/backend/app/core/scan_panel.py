@@ -40,8 +40,10 @@ _SCAN_PANEL_KEYS = (
     "chunk_metrics",
     "chunks_scanned",
     "discovered_hosts",
+    "hosts_not_tried",
     "hosts_responding",
     "hosts_scanned",
+    "hosts_with_ports_not_tried",
     "scan_duration_seconds",
     "summary",
 )

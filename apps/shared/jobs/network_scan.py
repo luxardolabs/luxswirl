@@ -45,6 +45,10 @@ MAX_SCAN_PORTS = 1024
 # The longest a scan may run, in seconds.
 SCAN_TIMEOUT_SECONDS = 600
 
+# A scan starts nothing it could not finish this many seconds before that limit, so it always
+# ends in time to send what it found.
+_CLOSING_SECONDS = 30
+
 # The most TCP connections one scan has open at once, over all its hosts. With the 500 hosts a
 # scan may ping at once, it stays under 1,024 open files, the usual limit of a process.
 MAX_OPEN_CONNECTIONS = 256
@@ -103,6 +107,17 @@ async def _looked[T](look: Callable[[], Awaitable[T]], what: str) -> T:
         ) from e
 
 
+def _port_ranges(ports: Sequence[int]) -> str:
+    """Ports in words, each run of them as one range: ``22, 8000-8100``."""
+    ranges: list[list[int]] = []
+    for port in sorted(ports):
+        if ranges and port == ranges[-1][1] + 1:
+            ranges[-1][1] = port
+        else:
+            ranges.append([port, port])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
+
+
 class NetworkScanParams(BaseModel):
     """
     Parameter schema for network_scan job.
@@ -123,7 +138,7 @@ class NetworkScanParams(BaseModel):
         10,
         ge=1,
         le=30,
-        description="Total timeout per host in seconds. Each host gets this much time for all operations combined (ping + DNS lookup + port scan). Default 10s works for most networks.",
+        description="How long to wait for each answer, in seconds: of a host's ping, its DNS name, and each of its ports. Default 10s works for most networks.",
     )
 
     ports: list[int] = Field(
@@ -237,20 +252,31 @@ class NetworkScanJob(BaseJob):
     def __init__(self, job_id: str, params: dict[str, Any]):
         super().__init__(job_id, params)
         self._connections = asyncio.Semaphore(MAX_OPEN_CONNECTIONS)
+        # The event loop's time by which the scan has stopped looking.
+        self._deadline = float("inf")
+        self._hosts_not_tried = 0
+
+    @staticmethod
+    def _time_for(timeout: int, deadline: float) -> bool:
+        """Whether something that takes up to ``timeout`` ends by ``deadline``."""
+        return asyncio.get_running_loop().time() + timeout <= deadline
 
     async def _scan_hosts(
         self,
         hosts: Sequence[str],
         at_once: asyncio.Semaphore,
         timeout: int,
-        ports: list[int],
     ) -> list[dict[str, Any]]:
-        """The hosts that answer. ``at_once`` is the whole scan's, whatever part this is."""
+        """The hosts that answer. ``at_once`` is the whole scan's, whatever part this is.
+        One there is no time left to ask is counted in ``_hosts_not_tried``."""
         found: list[dict[str, Any]] = []
 
         async def scan_host(ip: str) -> None:
             async with at_once:
-                result = await self._scan_single_host(ip, timeout, ports)
+                if not self._time_for(timeout, self._deadline):
+                    self._hosts_not_tried += 1
+                    return
+                result = await self._scan_single_host(ip, timeout)
             if result:
                 found.append(result)
 
@@ -264,7 +290,9 @@ class NetworkScanJob(BaseJob):
         """
         Execute network scan.
 
-        Uses params_schema for validation and default values.
+        Uses params_schema for validation and default values. Every address is asked
+        first, then the ports of the hosts that answered are tried, in the time left:
+        a scan ends in time with what it found, and names what it did not try.
 
         Returns:
             Dictionary with scan results:
@@ -274,16 +302,22 @@ class NetworkScanJob(BaseJob):
                         "ip": "192.168.1.10",
                         "hostname": "printer.local",
                         "responds_to_ping": true,
-                        "open_ports": [80, 443]
+                        "open_ports": [80, 443],
+                        "ports_not_tried": "8000-8100"  # only where there are some
                     },
                     ...
                 ],
                 "scan_duration_seconds": 12.5,
                 "hosts_scanned": 254,
-                "hosts_responding": 12
+                "hosts_responding": 12,
+                "hosts_not_tried": 0,  # addresses there was no time to ask
+                "hosts_with_ports_not_tried": 0
             }
         """
         scan_start_time = time.time()
+        self._deadline = (
+            asyncio.get_running_loop().time() + SCAN_TIMEOUT_SECONDS - _CLOSING_SECONDS
+        )
 
         # Validate parameters using Pydantic schema
         try:
@@ -343,7 +377,7 @@ class NetworkScanJob(BaseJob):
             )
             try:
                 discovered_hosts, chunk_metrics = await self._scan_chunked(
-                    network, timeout, ports, at_once
+                    network, timeout, at_once
                 )
             except* ScanIncompleteError as incomplete:
                 raise _first(incomplete) from None
@@ -352,12 +386,18 @@ class NetworkScanJob(BaseJob):
             # Small network - scan directly
             hosts = [str(ip) for ip in network.hosts()]
             try:
-                discovered_hosts = await self._scan_hosts(
-                    hosts, at_once, timeout, ports
-                )
+                discovered_hosts = await self._scan_hosts(hosts, at_once, timeout)
             except* ScanIncompleteError as incomplete:
                 raise _first(incomplete) from None
             hosts_count = len(hosts)
+
+        if ports:
+            try:
+                await self._scan_ports_of(
+                    discovered_hosts, at_once, max_concurrent, timeout, ports
+                )
+            except* ScanIncompleteError as incomplete:
+                raise _first(incomplete) from None
 
         # Sort by IP
         discovered_hosts.sort(key=lambda x: ipaddress.ip_address(x["ip"]))
@@ -399,6 +439,10 @@ class NetworkScanJob(BaseJob):
             "scan_duration_seconds": scan_duration,
             "hosts_scanned": hosts_count,
             "hosts_responding": len(discovered_hosts),
+            "hosts_not_tried": self._hosts_not_tried,
+            "hosts_with_ports_not_tried": sum(
+                1 for host in discovered_hosts if host.get("ports_not_tried")
+            ),
             "subnet": subnet,
             "scan_params": {
                 "timeout": timeout,
@@ -418,7 +462,6 @@ class NetworkScanJob(BaseJob):
         self,
         network: ipaddress.IPv4Network | ipaddress.IPv6Network,
         timeout: int,
-        ports: list[int],
         at_once: asyncio.Semaphore,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """
@@ -427,7 +470,6 @@ class NetworkScanJob(BaseJob):
         Args:
             network: The large network to scan
             timeout: Ping timeout
-            ports: Ports to scan
             at_once: The whole scan's count of hosts being looked at
 
         Returns:
@@ -468,7 +510,7 @@ class NetworkScanJob(BaseJob):
             # Only the whole network's first and last address are no host's: a .0 or .255
             # inside it is one like any other.
             hosts = [str(ip) for ip in chunk_network if ip not in edges]
-            chunk_hosts = await self._scan_hosts(hosts, at_once, timeout, ports)
+            chunk_hosts = await self._scan_hosts(hosts, at_once, timeout)
 
             chunk_duration = time.time() - chunk_start
             completed_chunks += 1
@@ -530,15 +572,13 @@ class NetworkScanJob(BaseJob):
         self,
         ip: str,
         timeout: int,
-        ports: list[int],
     ) -> dict[str, Any] | None:
         """
-        Scan a single host for responsiveness.
+        Ask one address whether a host is there, and its name.
 
         Args:
             ip: IP address to scan
             timeout: Ping timeout in seconds
-            ports: List of ports to check
 
         Returns:
             Host info dict if responsive, None otherwise
@@ -553,16 +593,11 @@ class NetworkScanJob(BaseJob):
         # Resolve hostname
         hostname = await self._resolve_hostname(ip, timeout)
 
-        # Scan ports if requested
-        open_ports = []
-        if ports:
-            open_ports = await self._scan_ports(ip, ports, timeout)
-
         return {
             "ip": ip,
             "hostname": hostname,
             "responds_to_ping": responds_to_ping,
-            "open_ports": open_ports,
+            "open_ports": [],
         }
 
     async def _ping_host(self, ip: str, timeout: int) -> bool:
@@ -666,12 +701,50 @@ class NetworkScanJob(BaseJob):
             )
             return None
 
+    async def _scan_ports_of(
+        self,
+        found: Sequence[dict[str, Any]],
+        at_once: asyncio.Semaphore,
+        max_concurrent: int,
+        timeout: int,
+        ports: list[int],
+    ) -> None:
+        """Fill in ``open_ports`` of each host of ``found``, and ``ports_not_tried`` of
+        one whose ports there was no time to try.
+
+        The hosts looked at at once share the open connections evenly, and those that
+        wait their turn after them share the time left evenly, so ports that never
+        answer on one host cost no other host its own."""
+        together = max(1, min(max_concurrent, len(found)))
+        begun = asyncio.get_running_loop().time()
+        turns = -(-len(found) // together)
+
+        async def scan(host: dict[str, Any], turn: int) -> None:
+            async with at_once:
+                open_ports, not_tried = await self._scan_ports(
+                    host["ip"],
+                    ports,
+                    timeout,
+                    until=begun + (self._deadline - begun) * turn / turns,
+                    share=-(-MAX_OPEN_CONNECTIONS // together),
+                )
+            host["open_ports"] = open_ports
+            if not_tried:
+                host["ports_not_tried"] = _port_ranges(not_tried)
+
+        async with asyncio.TaskGroup() as group:
+            for index, host in enumerate(found):
+                group.create_task(scan(host, index // together + 1))
+
     async def _scan_ports(
         self,
         ip: str,
         ports: list[int],
         timeout: int,
-    ) -> list[int]:
+        *,
+        until: float = float("inf"),
+        share: int = MAX_OPEN_CONNECTIONS,
+    ) -> tuple[list[int], list[int]]:
         """
         Scan ports on a host.
 
@@ -679,18 +752,25 @@ class NetworkScanJob(BaseJob):
             ip: IP address
             ports: List of ports to check
             timeout: Connection timeout in seconds
+            until: The event loop's time by which this host is done
+            share: How many of the scan's connections it may have open at once
 
         Returns:
-            List of open ports
+            The open ports, and those there was no time to try
 
         Raises:
             ScanIncompleteError: if a connection could not be tried
         """
-        open_ports = []
+        open_ports: list[int] = []
+        not_tried: list[int] = []
+        mine = asyncio.Semaphore(share)
 
         async def check_port(port: int) -> None:
             """Check if a single port is open."""
-            async with self._connections:
+            async with mine, self._connections:
+                if not self._time_for(timeout, until):
+                    not_tried.append(port)
+                    return
                 try:
                     _, writer = await _looked(
                         lambda: asyncio.wait_for(
@@ -704,10 +784,10 @@ class NetworkScanJob(BaseJob):
                 open_ports.append(port)
                 writer.close()
                 with contextlib.suppress(OSError):
-                    await writer.wait_closed()
+                    await asyncio.wait_for(writer.wait_closed(), timeout=1)
 
         async with asyncio.TaskGroup() as group:
             for port in ports:
                 group.create_task(check_port(port))
 
-        return sorted(open_ports)
+        return sorted(open_ports), not_tried

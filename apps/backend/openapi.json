@@ -8038,8 +8038,10 @@
                 ]
               }
             ],
+            "hosts_not_tried": 0,
             "hosts_responding": 2,
             "hosts_scanned": 254,
+            "hosts_with_ports_not_tried": 0,
             "scan_duration_seconds": 12.5
           },
           "status": "completed"

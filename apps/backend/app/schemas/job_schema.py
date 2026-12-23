@@ -120,6 +120,8 @@ class JobResultSubmit(BaseSchema):
                     "scan_duration_seconds": 12.5,
                     "hosts_scanned": 254,
                     "hosts_responding": 2,
+                    "hosts_not_tried": 0,
+                    "hosts_with_ports_not_tried": 0,
                 },
                 "error": None,
             }

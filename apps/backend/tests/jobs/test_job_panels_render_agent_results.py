@@ -220,3 +220,16 @@ def test_panel_result_keeps_what_the_agent_sent() -> None:
         "database": [],
         "other": [],
     }
+
+
+def test_a_scan_that_ran_out_of_time_names_the_ports_it_did_not_try() -> None:
+    whole = _scan_result([80])
+    assert "Not Everything Was Tried" not in _scan_html(whole)
+
+    cut = _scan_result([80])
+    cut["discovered_hosts"][0]["ports_not_tried"] = "22, 8000-8100"
+    cut["hosts_not_tried"] = 4
+    html = _scan_html(cut)
+    assert "1 host(s) have ports that were not tried" in html
+    assert "4 address(es) were not asked" in html
+    assert "Not tried: 22, 8000-8100" in html

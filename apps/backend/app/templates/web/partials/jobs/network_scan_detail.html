@@ -47,6 +47,18 @@
     </div>
 </div>
 
+{% if result.hosts_not_tried or result.hosts_with_ports_not_tried %}
+<div class="card bg-yellow-500/5 border-yellow-500/30 p-4" data-scan-not-tried>
+    <h3 class="text-sm font-semibold uppercase tracking-wide text-yellow-400 mb-3">Not Everything Was Tried</h3>
+    <p class="text-sm text-yellow-300">
+        The scan ran out of time.
+        {% if result.hosts_with_ports_not_tried %}{{ result.hosts_with_ports_not_tried }} host(s) have ports that were not tried, named below: they may be open.{% endif %}
+        {% if result.hosts_not_tried %}{{ result.hosts_not_tried }} address(es) were not asked: a host may be there.{% endif %}
+        Scan fewer hosts or ports at a time.
+    </p>
+</div>
+{% endif %}
+
 <!-- Discovery Summary -->
 {% if result.summary %}
 <div class="card bg-blue-500/5 border-blue-500/30 p-4">
@@ -350,6 +362,9 @@
                             </div>
                             {% else %}
                             <span class="text-dark-text-muted">-</span>
+                            {% endif %}
+                            {% if host.get('ports_not_tried') %}
+                            <p class="text-xs text-yellow-400 mt-1">Not tried: {{ host.ports_not_tried }}</p>
                             {% endif %}
                         </td>
                     </tr>
