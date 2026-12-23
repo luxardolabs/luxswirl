@@ -31,6 +31,7 @@ never commit. The streamable-HTTP GET (a server-to-client event stream) and DELE
 (ending a session) have no use in this stateless, JSON-only server and are refused.
 """
 
+import logging
 import time
 from collections import Counter
 from typing import Any
@@ -40,6 +41,7 @@ import anyio
 from mcp.server import Server
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.shared import session as sdk_session
 from mcp.types import CallToolResult, TextContent, Tool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -48,6 +50,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from app.core import rate_limit
+from app.core.admin_openapi import ADMIN_API_PREFIX, ADMIN_OPENAPI_PATH
 from app.core.check_target_validator import CheckTargetBlockedError
 from app.core.exceptions import LuxSwirlException
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
@@ -72,6 +75,28 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.mcp.server")
 
+
+class _NoRequestText(logging.Filter):
+    """Keeps what a request carried out of the MCP SDK's own log lines.
+
+    The SDK logs a message it cannot read (arguments sent as text, no tool named) with
+    the message in it, passwords included, on the root logger, where no logger's level
+    holds it back.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.pathname == sdk_session.__file__:
+            error = record.exc_info[0] if record.exc_info else None
+            record.msg = "The MCP SDK could not handle a message" + (
+                f": {error.__name__}" if error else ""
+            )
+            record.args = ()
+            record.exc_info = None
+        return True
+
+
+logging.getLogger().addFilter(_NoRequestText())
+
 # What an agent reads when a tool fails in a way it cannot correct: the error's own
 # text stays in the server log.
 _INTERNAL_ERROR = "Error: the tool failed; the server log has the details"
@@ -85,7 +110,15 @@ MCP_TOKEN_IN_FLIGHT = 4
 # Each token's requests in flight, in this process.
 _in_flight: Counter[UUID] = Counter()
 
-mcp_server = Server("luxswirl")
+# What a client reads as it connects.
+_INSTRUCTIONS = (
+    "LuxSwirl monitors hosts and services: its agents run checks and report to this "
+    "server. Call whoami first: it says what this token may do. The same operations "
+    f"are a REST API on this server's own host, under {ADMIN_API_PREFIX}, described by "
+    f"the OpenAPI document at {ADMIN_OPENAPI_PATH}; both take this same API token."
+)
+
+mcp_server = Server("luxswirl", instructions=_INSTRUCTIONS)
 
 
 @mcp_server.list_tools()

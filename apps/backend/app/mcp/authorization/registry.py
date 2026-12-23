@@ -27,6 +27,7 @@ class ToolGate:
 
 
 _EDITOR = UserRole.EDITOR
+_ADMIN = UserRole.ADMIN
 
 # ----------------------------------------------------------------------
 # The registry. Grouped by family; alphabetical within each group.
@@ -106,6 +107,33 @@ REGISTRY: dict[str, ToolGate] = {
     "list_status_pages": ToolGate(("status_pages:read",)),
     "set_status_page_items": ToolGate(("status_pages:write",), _EDITOR),
     "update_status_page": ToolGate(("status_pages:write",), _EDITOR),
+    # --- Registration keys (an admin's; every change needs the admin action) -
+    "create_registration_key": ToolGate(("registration_keys:admin",), _ADMIN),
+    "get_registration_key": ToolGate(("registration_keys:read",), _ADMIN),
+    "list_registration_keys": ToolGate(("registration_keys:read",), _ADMIN),
+    "revoke_registration_key": ToolGate(("registration_keys:admin",), _ADMIN),
+    # --- Scheduler (an admin's; every change needs the admin action) ---------
+    "disable_scheduler_job": ToolGate(("scheduler:admin",), _ADMIN),
+    "enable_scheduler_job": ToolGate(("scheduler:admin",), _ADMIN),
+    "get_scheduler_job": ToolGate(("scheduler:read",), _ADMIN),
+    "get_scheduler_job_history": ToolGate(("scheduler:read",), _ADMIN),
+    "list_scheduler_jobs": ToolGate(("scheduler:read",), _ADMIN),
+    "reset_scheduler_job": ToolGate(("scheduler:admin",), _ADMIN),
+    "run_scheduler_job": ToolGate(("scheduler:admin",), _ADMIN),
+    # --- Settings (an admin's; every change needs the admin action) ----------
+    "create_metrics_token": ToolGate(("settings:admin",), _ADMIN),
+    "get_setting": ToolGate(("settings:read",), _ADMIN),
+    "list_settings": ToolGate(("settings:read",), _ADMIN),
+    "reset_setting": ToolGate(("settings:admin",), _ADMIN),
+    "set_setting": ToolGate(("settings:admin",), _ADMIN),
+    # --- Users (an admin's; every change needs the admin action) -------------
+    "create_user": ToolGate(("users:admin",), _ADMIN),
+    "delete_user": ToolGate(("users:admin",), _ADMIN),
+    "get_user": ToolGate(("users:read",), _ADMIN),
+    "list_users": ToolGate(("users:read",), _ADMIN),
+    "reset_user_password": ToolGate(("users:admin",), _ADMIN),
+    "unlock_user": ToolGate(("users:admin",), _ADMIN),
+    "update_user": ToolGate(("users:admin",), _ADMIN),
 }
 
 

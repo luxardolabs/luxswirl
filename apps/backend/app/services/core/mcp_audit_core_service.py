@@ -23,6 +23,7 @@ from app.core.credential_mask import (
     names_a_secret,
 )
 from app.core.datetime_utils import utc_now
+from app.core.default_settings import DEFAULT_SETTINGS
 from app.core.provider_config_mask import (
     HEADER_FIELDS,
     HIDDEN,
@@ -35,6 +36,7 @@ from app.models.enum_model import MCPDenialCode
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_activity_schema import ActivityCaller, ActivityFilters, McpCallRow
 from app.schemas.api_token_schema import ApiPrincipal
+from app.services.core.settings_core_service import GENERATED_KEYS
 
 # How long a tool call stays in the audit log.
 AUDIT_RETENTION = timedelta(days=90)
@@ -62,6 +64,14 @@ _MASKING = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-audit-mask"
 # The one key of the arguments an interrupted call's row keeps (`log_interrupted_call`).
 INTERRUPTED_KEY = "arguments_not_kept"
 
+# A credential LuxSwirl itself issues, known by its prefix wherever it sits: an API token,
+# and a registration, agent or metrics key or a recovery secret.
+_OWN_CREDENTIAL = re.compile(
+    r"(?<![A-Za-z0-9])(?:lsw_|luxswirl_(?:ak|metrics|rk|rs)_)[\w-]{16,}+"
+)
+# The settings whose value is no secret, so a change to one is kept as it was made.
+_PLAIN_SETTINGS = frozenset(entry["key"] for entry in DEFAULT_SETTINGS) - GENERATED_KEYS
+
 # What a synthetic script is stored as: its size alone.
 _SCRIPT_SIZE = re.compile(r"<\d+ characters>")
 
@@ -76,10 +86,24 @@ def masked_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     through `_masked_off_the_loop`.
     """
     names = KeyNames()
+    secret_value = not _sets_a_plain_setting(arguments)
     return {
-        names.of(key, _kept(key)): _masked(key, value, names, False)
+        names.of(key, _kept(key)): _masked(
+            key, value, names, secret_value and key == "value"
+        )
         for key, value in arguments.items()
     }
+
+
+def _sets_a_plain_setting(arguments: dict[str, Any]) -> bool:
+    """Whether a call's `value` is a setting known to hold no secret. One that names a
+    secret setting, a misspelt one or none can carry the secret, so it is hidden."""
+    setting = arguments.get("setting")
+    return isinstance(setting, str) and setting in _PLAIN_SETTINGS
+
+
+def _credentials_masked(text: str) -> str:
+    return mask_credentials(_OWN_CREDENTIAL.sub("***", text))
 
 
 async def _masked_off_the_loop(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -104,10 +128,10 @@ def _kept(text: str) -> str:
     if len(storable) <= ARGUMENT_LENGTH + _NOTE_ROOM and _CUT_NOTE.search(
         storable[-64:]
     ):
-        return mask_credentials(storable)
+        return _credentials_masked(storable)
     if len(storable) > MASKED_LENGTH:
         return f"<{len(storable)} characters>"
-    masked = mask_credentials(storable)
+    masked = _credentials_masked(storable)
     if len(masked) <= ARGUMENT_LENGTH:
         return masked
     return f"{_whole_tokens(masked, ARGUMENT_LENGTH)}... <{len(storable)} characters>"

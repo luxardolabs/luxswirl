@@ -73,6 +73,14 @@ def text_arg(value: Any, field_name: str, *, max_length: int) -> str | None:
         raise MCPValidationError(f"{field_name} {e}") from None
 
 
+def required_text(value: Any, field_name: str, *, max_length: int) -> str:
+    """A one-line text argument the tool cannot go without."""
+    text = text_arg(value, field_name, max_length=max_length)
+    if text is None:
+        raise MCPValidationError(f"{field_name} is required")
+    return text
+
+
 def bool_arg(value: Any, field_name: str, *, default: bool) -> bool:
     if value is None:
         return default

@@ -17,11 +17,27 @@ from app.mcp.tools import (
     jobs,
     meta,
     notifications,
+    registration_keys,
+    scheduler,
+    settings,
     status_pages,
+    users,
 )
 from app.mcp.tools._base import ToolError
 
-_MODULES = [meta, checks, agents, alerts, notifications, jobs, status_pages]
+_MODULES = [
+    meta,
+    checks,
+    agents,
+    alerts,
+    notifications,
+    jobs,
+    status_pages,
+    users,
+    settings,
+    registration_keys,
+    scheduler,
+]
 
 ALL_TOOLS: list[Tool] = []
 for _mod in _MODULES:

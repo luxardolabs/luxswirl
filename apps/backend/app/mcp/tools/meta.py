@@ -4,6 +4,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from app.core.admin_openapi import ADMIN_API_PREFIX, ADMIN_OPENAPI_PATH
 from app.mcp.authorization import REGISTRY, may_call
 from app.mcp.formatting import json_response
 from app.mcp.tools._base import principal
@@ -13,8 +14,9 @@ TOOLS: list[Tool] = [
         name="whoami",
         description=(
             "Return this API token's effective access: its user and role, its scopes, "
-            "and the tools it may call. Call this first in a session to learn what "
-            "this token can do."
+            "and the tools it may call, with the address of the REST admin API and of "
+            "its OpenAPI document. Call this first in a session to learn what this "
+            "token can do."
         ),
         inputSchema={"type": "object", "properties": {}},
     ),
@@ -33,6 +35,15 @@ async def handle_whoami(arguments: dict[str, Any]) -> list[TextContent]:
             "token_expires_at": caller.token_expires_at,
             "scopes": list(caller.scopes),
             "tools": sorted(name for name in REGISTRY if may_call(caller, name)),
+            "admin_api": {
+                "path": ADMIN_API_PREFIX,
+                "openapi_path": ADMIN_OPENAPI_PATH,
+                "use": (
+                    "The same operations over REST, on this server's own host, with "
+                    "this token as Authorization: Bearer. The OpenAPI document needs "
+                    "the token too."
+                ),
+            },
         }
     )
 

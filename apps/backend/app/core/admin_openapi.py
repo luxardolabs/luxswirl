@@ -14,6 +14,8 @@ from fastapi.openapi.utils import get_openapi
 from app.core.config import settings
 
 ADMIN_API_PREFIX = "/api/v1/admin/"
+# Where this document is served (`admin_identity_router.py`).
+ADMIN_OPENAPI_PATH = f"{ADMIN_API_PREFIX}openapi.json"
 
 
 _REF = "#/components/schemas/"

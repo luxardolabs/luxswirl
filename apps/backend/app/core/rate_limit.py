@@ -341,3 +341,5 @@ credential_attempts = KeyedLimiter("10/minute")
 # Requests one API token may make over /mcp: the admin API's own budget, every part
 # of it, read once at import as the admin routers' decorators read it.
 mcp_token_calls = KeyedLimiter(settings.security.admin_api_rate_limit)
+# Password resets one API token may make over /mcp: the admin API route's own limit.
+mcp_password_resets = KeyedLimiter(settings.security.password_reset_rate_limit)
