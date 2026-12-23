@@ -176,12 +176,12 @@
             </div>
 
             <div id="advanced-settings-content" class="hidden space-y-4">
-                <!-- Description -->
-                <div>
+                <!-- Description: a bulk import takes none, so it is disabled there -->
+                <fieldset id="description-field" class="min-w-0">
                     <label class="label">Description</label>
                     {{ textarea(id=false, name="description", rows="3", placeholder="Human-readable description of what this check monitors...", class="input", value=check.description if check else '') }}
                     <p class="text-xs text-dark-text-muted mt-1">Optional description for documentation purposes</p>
-                </div>
+                </fieldset>
 
                 <!-- Timeout and SSL Verification -->
                 <div class="grid grid-cols-2 gap-4">
@@ -347,8 +347,8 @@
             {% endif %}
         </div>
 
-        <!-- Depends On (cascade suppression) -->
-        <div>
+        <!-- Depends On (cascade suppression): a bulk import takes none, so it is disabled there -->
+        <fieldset id="depends-on-field" class="min-w-0">
             <label class="label" for="depends_on_check_id">Depends On</label>
             {% call select(name="depends_on_check_id", id="depends_on_check_id", class="input") %}
                 <option value="">None (no dependency)</option>
@@ -361,7 +361,7 @@
                 {% endfor %}
             {% endcall %}
             <p class="text-xs text-dark-text-muted mt-1">Suppress alerts for this check when its parent is failing — one alert for the root cause instead of one per downstream check. The parent must be monitored well enough to detect its own failure.</p>
-        </div>
+        </fieldset>
 
         <!-- Enabled Toggle -->
         <div class="card p-4">

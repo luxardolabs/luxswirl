@@ -81,6 +81,11 @@ function updateFormFields() {
     const displayNameInput = document.getElementById('check-name-input');
     const targetHint = document.getElementById('target-hint');
 
+    // A bulk import makes its checks without these
+    const oneCheck = checkType !== 'http-bulk';
+    showSection(document.getElementById('description-field'), oneCheck);
+    showSection(document.getElementById('depends-on-field'), oneCheck);
+
     // Hide all type-specific fields
     [httpFields, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
         .forEach((section) => showSection(section, false));
