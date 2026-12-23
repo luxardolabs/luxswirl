@@ -25,7 +25,6 @@ from app.core.exceptions import (
 )
 from app.core.synthetic_guard import SYNTHETIC
 from app.crud.check_crud import CheckCRUD
-from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode, ImportMode, MaintenanceJobKind
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
@@ -73,19 +72,19 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
     """
     parent = check.depends_on_check_id
     parent_name = names.get(parent) if parent is not None else None
+    # A check made manual keeps the selector it had, which places it nowhere; one
+    # stored to follow a selector it does not have names no placement at all.
+    selector = check.agent_selector
+    manual = check.assignment_mode == AssignmentMode.MANUAL
+    mode = check.assignment_mode if manual or selector else None
     return CheckExport(
         name=check.display_name,
         check_type=check.check_type,
         target=check.target,
         interval=_or(check.interval_seconds, 60),
         uses_agent_interval=check.interval_seconds is None,
-        assignment_mode=check.assignment_mode,
-        # A check made manual keeps the selector it had, which places it nowhere.
-        agent_selector=(
-            None
-            if check.assignment_mode == AssignmentMode.MANUAL
-            else check.agent_selector
-        ),
+        assignment_mode=mode,
+        agent_selector=None if mode in (None, AssignmentMode.MANUAL) else selector,
         timeout=_or(check.timeout_seconds, 5),
         retry_attempts=_or(check.retry_attempts, 2),
         enabled=check.enabled,
@@ -365,7 +364,8 @@ class CheckTransferCoreService:
         if makes_synthetic and not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
             raise CheckBusyException()
         existing = await CheckCoreService.list_checks_for_agent(db, agent_id)
-        existing_map = {c.display_name: c for c in existing}
+        # Their ids alone: an entry refused in its savepoint expires every row read.
+        existing_map = {c.display_name: c.id for c in existing}
         # Before any entry's row: the dependency lock on every parent its
         # entries name, as a single delete of one takes it before its row,
         # so the link pass never waits for a parent's lock while holding an
@@ -455,7 +455,7 @@ class CheckTransferCoreService:
         db: AsyncSession,
         agent_id: UUID,
         check_data: CheckExport,
-        existing_map: dict[str, Check],
+        existing_map: dict[str, UUID],
         *,
         overwrite: bool,
         actor_is_admin: bool,
@@ -465,13 +465,13 @@ class CheckTransferCoreService:
         A check the import creates joins `existing_map`, so a name met again
         in the same import is skipped or overwritten, never made twice.
         """
-        existing = existing_map.get(check_data.name)
-        if existing is not None:
+        existing_id = existing_map.get(check_data.name)
+        if existing_id is not None:
             if not overwrite:
                 return "skipped"
             await CheckCoreService.update_check(
                 db,
-                existing.id,
+                existing_id,
                 CheckUpdate.model_validate(check_data.settings()),
                 actor_is_admin=actor_is_admin,
                 skip_config_update=True,
@@ -479,7 +479,7 @@ class CheckTransferCoreService:
                 agent_id=agent_id,
             )
             return "updated"
-        existing_map[check_data.name] = await CheckCoreService.create_check(
+        made = await CheckCoreService.create_check(
             db,
             agent_id,
             CheckCreate.model_validate(
@@ -488,17 +488,18 @@ class CheckTransferCoreService:
             skip_config_update=True,
             actor_is_admin=actor_is_admin,
         )
+        existing_map[check_data.name] = made.id
         return "created"
 
     @staticmethod
     def _linked_entry_ids(
-        checks: Sequence[Mapping[str, Any]], existing_map: dict[str, Check]
+        checks: Sequence[Mapping[str, Any]], existing_map: dict[str, UUID]
     ) -> set[UUID]:
         """The agent's existing checks an overwriting import will link or
         unlink: each entry that says what it depends on (`depends_on` or
         `depends_on_check_id`, a null included), by its stripped name."""
         return {
-            existing_map[name].id
+            existing_map[name]
             for name in (
                 str(raw.get("name") or "").strip()
                 for raw in checks
@@ -509,14 +510,14 @@ class CheckTransferCoreService:
 
     @staticmethod
     def _named_parent_ids(
-        checks: Sequence[Mapping[str, Any]], existing_map: dict[str, Check]
+        checks: Sequence[Mapping[str, Any]], existing_map: dict[str, UUID]
     ) -> set[UUID]:
         """The parents an import's entries name: by id (`depends_on_check_id`,
         those that read as UUIDs) and by name (`depends_on`, stripped as an
         entry's names are), those the agent has."""
         by_id = {_as_uuid(raw.get("depends_on_check_id")) for raw in checks}
         by_name = {
-            existing_map[name].id
+            existing_map[name]
             for name in (
                 str(raw["depends_on"]).strip()
                 for raw in checks
@@ -531,7 +532,7 @@ class CheckTransferCoreService:
         db: AsyncSession,
         agent_id: UUID,
         check_data: CheckExport,
-        existing_map: dict[str, Check],
+        existing_map: dict[str, UUID],
         *,
         actor_is_admin: bool,
     ) -> None:
@@ -545,18 +546,18 @@ class CheckTransferCoreService:
         """
         parent_id = check_data.depends_on_check_id
         if check_data.depends_on is not None:
-            parent = existing_map.get(check_data.depends_on)
-            if parent is None:
+            parent_id = existing_map.get(check_data.depends_on)
+            if parent_id is None:
                 raise ValidationException(
                     f"It depends on {check_data.depends_on!r}, which this agent "
                     "does not have"
                 )
-            parent_id = parent.id
-        check = existing_map[check_data.name]
-        if check.depends_on_check_id != parent_id:
+        check_id = existing_map[check_data.name]
+        check = await CheckCoreService.get_check_by_id(db, check_id)
+        if check is None or check.depends_on_check_id != parent_id:
             await CheckCoreService.update_check(
                 db,
-                check.id,
+                check_id,
                 CheckUpdate(depends_on_check_id=parent_id),
                 actor_is_admin=actor_is_admin,
                 skip_config_update=True,

@@ -60,6 +60,10 @@ async def _judges(db: AsyncSession, judged: Judging) -> Sequence[Agent]:
     )
 
 
+def _any_able(agents: Sequence[Agent], judged: Judging) -> bool:
+    return any(can_judge(agent.features, judged.statuses) for agent in agents)
+
+
 async def require_judged(
     db: AsyncSession, after: Judging, before: Judging | None = None
 ) -> None:
@@ -68,7 +72,8 @@ async def require_judged(
     A change is judged by what it adds: one that leaves the statuses as they are
     (in any order) asks only the agents it brings to the check, so one that brings
     none (a selector spelled another way, a placed check's new owner, another field)
-    is never refused.
+    is not refused. One that takes away the last agent able to judge them asks every
+    agent it leaves, since none of them would run the check.
 
     Raises:
         ValidationException: One would. It names the agents to update.
@@ -77,9 +82,11 @@ async def require_judged(
         return
     judges = await _judges(db, after)
     if before is not None and before.statuses == after.statuses:
-        known = {agent.id for agent in await _judges(db, before)}
-        judges = [agent for agent in judges if agent.id not in known]
-    old = [a for a in judges if not can_judge(a.features, list(after.statuses))]
+        known = await _judges(db, before)
+        if _any_able(judges, after) or not _any_able(known, after):
+            known_ids = {agent.id for agent in known}
+            judges = [agent for agent in judges if agent.id not in known_ids]
+    old = [a for a in judges if not can_judge(a.features, after.statuses)]
     if not old:
         return
     names = ", ".join(a.agent_name or a.hostname or str(a.id) for a in old[:_NAMED])

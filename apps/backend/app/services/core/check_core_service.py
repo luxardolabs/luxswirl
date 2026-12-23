@@ -21,6 +21,7 @@ from app.core.check_config import (
     pack_config,
     take_config_updates,
 )
+from app.core.check_placement import require_selector
 from app.core.datetime_utils import utc_now
 from app.core.error_summary import error_summary
 from app.core.exceptions import (
@@ -334,6 +335,7 @@ class CheckCoreService:
             db, parent_id, own_check_id=None
         )
 
+        require_selector(data.assignment_mode, data.agent_selector)
         check_config = pack_config(data, data.check_type)
         await require_judged(
             db,
@@ -737,7 +739,10 @@ class CheckCoreService:
                 },
             )
 
-        await require_judged(db, judging(check, update_data), judged_before)
+        judged_after = judging(check, update_data)
+        if judged_after != judged_before:
+            require_selector(judged_after.mode, judged_after.selector)
+        await require_judged(db, judged_after, judged_before)
 
         # A script is validated when it is set, and when a check becomes synthetic
         # with the script it already holds. A change that leaves a synthetic
