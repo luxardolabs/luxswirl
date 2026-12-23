@@ -24,6 +24,13 @@ from app.shared.ssrf import SsrfBlockedError
 logger = get_logger("luxswirl.agent.check_executor")
 
 
+def _number(check: BaseCheck, setting: str, default: float) -> float:
+    """The check's `setting` above zero, or `default` when it holds no such number:
+    a setting that cannot be read never keeps the check from its result."""
+    value = check.config.get(setting)
+    return value if isinstance(value, int | float) and value > 0 else default
+
+
 class CheckExecutor:
     """Manages execution of individual checks with concurrency control."""
 
@@ -77,11 +84,11 @@ class CheckExecutor:
         Args:
             check: The check to run
         """
-        timeout = float(check.config.get("timeout") or 10)
-        retries = max(0, int(check.config.get("retry_attempts") or 0))
-        retry_interval = float(check.config.get("retry_interval", 30))
+        timeout = _number(check, "timeout", 10)
+        retries = int(_number(check, "retry_attempts", 0))
+        retry_interval = _number(check, "retry_interval", 30)
         started_at = time.time()
-        next_run = time.monotonic() + float(check.config.get("interval") or 60)
+        next_run = time.monotonic() + _number(check, "interval", 60)
         self.logger.debug(
             "Running check",
             extra={"check_name": check.name},

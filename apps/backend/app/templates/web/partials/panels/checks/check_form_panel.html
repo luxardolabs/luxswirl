@@ -125,7 +125,7 @@
 
             <div>
                 <label class="label">Interval (seconds)</label>
-                {{ input(id=false, name="interval", type="number", value=check.interval_seconds if check else check_defaults.interval_seconds, min="1", max="86400", required=true, class="input") }}
+                {{ input(id=false, name="interval", type="number", value=(check.interval_seconds or 60) if check else check_defaults.interval_seconds, min="1", max="86400", required=true, class="input") }}
                 <p class="text-xs text-dark-text-muted mt-1">How often to run this check (1-86400 seconds)</p>
             </div>
         </div>

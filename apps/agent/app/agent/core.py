@@ -47,7 +47,7 @@ class LuxSwirlAgent:
         # Fail at startup, not on the first request, on an unusable server address.
         self.config["server_url"] = server_origin(config.get("server_url", ""))
         self.logger = get_logger("luxswirl.agent")
-        self.interval = config.get("interval", 60)
+        self.interval: float = config.get("interval") or 60
         self.checks: list[BaseCheck] = []
 
         # The registration key (LUXSWIRL_AUTH_KEY), kept apart from auth_key,
@@ -371,6 +371,37 @@ class LuxSwirlAgent:
         self.heartbeat_sender.checks = self.checks
         self.health_monitor.checks = self.checks
 
+    def _due(self, check: BaseCheck, since: float) -> bool:
+        """Whether `check` runs now, `since` seconds after its last run. One whose
+        interval cannot be read runs at the agent's, so it stops no other check."""
+        interval = check.config.get("interval")
+        if not isinstance(interval, int | float) or interval <= 0:
+            interval = self.interval
+        return since >= interval
+
+    def _start_check(self, check: BaseCheck) -> None:
+        """Run `check` in a task of its own. A check that cannot be started, or
+        whose run fails outside its own result, is logged and leaves every other
+        check and the run loop as they were."""
+
+        def finished(task: asyncio.Task[None]) -> None:
+            self._check_tasks.discard(task)
+            if not task.cancelled() and (error := task.exception()) is not None:
+                self.logger.error(
+                    "Check run failed without a result",
+                    exc_info=error,
+                    extra={"check_name": check.name},
+                )
+
+        # swallowed-exceptions: one check's fault is that check's, logged here; a
+        # raise would end the loop that runs all of them.
+        try:
+            task = asyncio.create_task(self.run_check(check))
+            self._check_tasks.add(task)
+            task.add_done_callback(finished)
+        except Exception:
+            self.logger.exception("Check could not be started")
+
     async def run_check(self, check: BaseCheck) -> None:
         """
         Run a single check and collect the result.
@@ -515,15 +546,9 @@ class LuxSwirlAgent:
                 # Check if any checks need to be run (none while the server
                 # holds the agent out)
                 for check in [] if self.admission.held else self.checks:
-                    interval = check.config.get("interval", self.interval)
-                    # Initialize last_run for new checks
-                    if check.name not in last_run:
-                        last_run[check.name] = 0.0
-                    if now - last_run[check.name] >= interval:
+                    if self._due(check, now - last_run.get(check.name, 0.0)):
                         last_run[check.name] = now
-                        task = asyncio.create_task(self.run_check(check))
-                        self._check_tasks.add(task)
-                        task.add_done_callback(self._check_tasks.discard)
+                        self._start_check(check)
 
                 # Sleep a short time to avoid high CPU usage and allow for clean shutdown
                 for _ in range(int(0.5 / self.main_loop_sleep)):  # ~0.5 seconds total
