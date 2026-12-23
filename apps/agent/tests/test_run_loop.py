@@ -51,7 +51,10 @@ def _served(name: str, interval: float | None, **fields: Any) -> dict[str, Any]:
 
 @asynccontextmanager
 async def _running(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, served: list[dict[str, Any]]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    served: list[dict[str, Any]],
+    **config: Any,
 ) -> AsyncIterator[tuple[LuxSwirlAgent, asyncio.Task[bool]]]:
     """An agent in its run loop, on the checks `served`."""
     RUNS.clear()
@@ -78,6 +81,7 @@ async def _running(
             "enable_heartbeat": False,
             "watchdog_enabled": False,
             "result_queue_timeout": 0.05,
+            **config,
         }
     )
     agent.register_check_type("ping", _Probe)
@@ -112,7 +116,7 @@ async def test_a_check_with_no_interval_leaves_every_check_running(
     async with _running(monkeypatch, tmp_path, served) as (_, loop):
         assert await _ran("before", 3, loop), (RUNS, loop)
         assert await _ran("after", 3, loop), (RUNS, loop)
-        assert len(RUNS["null"]) == 1  # at the agent's 60 s
+        assert await _ran("null", 1, loop), (RUNS, loop)
 
 
 @pytest.mark.parametrize("interval", [None, "soon", 0, -1])
@@ -174,3 +178,41 @@ async def test_a_check_that_cannot_be_started_stops_no_other(
 
         monkeypatch.setattr(agent, "run_check", refuse)
         assert await _ran("good", 3, loop), (RUNS, loop)
+
+
+async def test_checks_loaded_together_start_one_after_another(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    served = [_served(f"c{n}", 20) for n in range(20)]  # a window of 2 s
+    async with _running(monkeypatch, tmp_path, served) as (_, loop):
+        assert await _ran("c19", 1, loop), (RUNS, loop)
+    first = sorted(times[0] for times in RUNS.values())
+    assert len(first) == 20
+    assert 1.5 < first[-1] - first[0] < 2.5
+    together = sum(b - a < 0.02 for a, b in zip(first, first[1:], strict=False))
+    assert together <= 2, first  # a loaded machine can be late for one
+
+
+async def test_the_most_checks_at_once_still_holds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    running = 0
+    most = 0
+
+    async def slow(self: _Probe) -> dict[str, Any]:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.3)
+        running -= 1
+        RUNS[self.name].append(asyncio.get_running_loop().time())
+        return self.create_result(success=True)
+
+    monkeypatch.setattr(_Probe, "run", slow)
+    served = [_served(f"c{n}", 1) for n in range(12)]  # started within 0.1 s
+    async with _running(monkeypatch, tmp_path, served, max_concurrent_checks=2) as (
+        _,
+        loop,
+    ):
+        assert await _ran("c11", 1, loop), (RUNS, loop)
+    assert most == 2

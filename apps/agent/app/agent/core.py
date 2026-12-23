@@ -12,6 +12,7 @@ This module has been refactored to use a modular architecture with focused compo
 """
 
 import asyncio
+import contextlib
 import platform
 import signal as signals
 import time
@@ -33,10 +34,15 @@ from app.agent.lifecycle import LifecycleManager
 from app.agent.registration import AgentRegistration
 from app.agent.reporter import Reporter
 from app.agent.result_processor import ResultProcessor
+from app.agent.schedule import CheckSchedule
 from app.agent.server_api import server_origin
 from app.checks.base import BaseCheck
 from app.shared.jobs.base import BaseJob
 from app.shared.logger import get_logger
+
+# The longest the run loop waits before it looks at the checks again, so one a
+# reload brought is scheduled at once.
+_LOOP_WAIT = 0.5
 
 
 class LuxSwirlAgent:
@@ -47,8 +53,9 @@ class LuxSwirlAgent:
         # Fail at startup, not on the first request, on an unusable server address.
         self.config["server_url"] = server_origin(config.get("server_url", ""))
         self.logger = get_logger("luxswirl.agent")
-        self.interval: float = config.get("interval") or 60
         self.checks: list[BaseCheck] = []
+        # When each check runs next, kept across reloads.
+        self.schedule = CheckSchedule()
 
         # The registration key (LUXSWIRL_AUTH_KEY), kept apart from auth_key,
         # which becomes the agent's own key once it has one: re-registering
@@ -116,7 +123,6 @@ class LuxSwirlAgent:
             "result_processor_retry_delay", 1.0
         )
         self.shutdown_timeout: float = config.get("shutdown_timeout", 5.0)
-        self.main_loop_sleep: float = config.get("main_loop_sleep", 0.1)
         self.heartbeat_interval: int = config.get("heartbeat_interval", 60)
         self.watchdog_enabled: bool = config.get("watchdog_enabled", True)
         self.watchdog_interval: int = config.get("watchdog_interval", 30)
@@ -371,14 +377,6 @@ class LuxSwirlAgent:
         self.heartbeat_sender.checks = self.checks
         self.health_monitor.checks = self.checks
 
-    def _due(self, check: BaseCheck, since: float) -> bool:
-        """Whether `check` runs now, `since` seconds after its last run. One whose
-        interval cannot be read runs at the agent's, so it stops no other check."""
-        interval = check.config.get("interval")
-        if not isinstance(interval, int | float) or interval <= 0:
-            interval = self.interval
-        return since >= interval
-
     def _start_check(self, check: BaseCheck) -> None:
         """Run `check` in a task of its own. A check that cannot be started, or
         whose run fails outside its own result, is logged and leaves every other
@@ -493,9 +491,6 @@ class LuxSwirlAgent:
                 extra={"check_count": len(self.checks)},
             )
 
-        # Initialize check run times
-        last_run = {check.name: 0.0 for check in self.checks}
-
         # Start the background tasks
         self.running = True
 
@@ -541,20 +536,17 @@ class LuxSwirlAgent:
 
             # Main check loop
             while self.running:
-                now = time.time()
+                # None while the server holds the agent out.
+                checks = [] if self.admission.held else self.checks
+                for check in self.schedule.due(checks, time.monotonic()):
+                    self._start_check(check)
 
-                # Check if any checks need to be run (none while the server
-                # holds the agent out)
-                for check in [] if self.admission.held else self.checks:
-                    if self._due(check, now - last_run.get(check.name, 0.0)):
-                        last_run[check.name] = now
-                        self._start_check(check)
-
-                # Sleep a short time to avoid high CPU usage and allow for clean shutdown
-                for _ in range(int(0.5 / self.main_loop_sleep)):  # ~0.5 seconds total
-                    if self._stop_requested.is_set():
-                        break
-                    await asyncio.sleep(self.main_loop_sleep)
+                # Until the next check is due, a reload can have brought one
+                # (`_LOOP_WAIT`), or a stop is asked for.
+                wait = min(self.schedule.seconds_left(time.monotonic()), _LOOP_WAIT)
+                # swallowed-exceptions: the timeout is the wait elapsing.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._stop_requested.wait(), wait)
 
         except asyncio.CancelledError:
             self.logger.info("Agent task cancelled")

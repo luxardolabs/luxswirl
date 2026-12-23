@@ -48,7 +48,6 @@ DEFAULT_AGENT_CONFIG = {
     "result_queue_timeout": 1.0,  # Timeout when getting results from queue
     "result_processor_retry_delay": 1.0,  # Sleep time on errors in result processor
     "shutdown_timeout": 5.0,  # Timeout for tasks during shutdown
-    "main_loop_sleep": 0.1,  # Sleep time in main agent loop
     "heartbeat_interval": 60,  # Interval for logging agent heartbeat
     "watchdog_enabled": True,  # Enable watchdog for monitoring processor health
     "watchdog_interval": 30,  # Interval for watchdog checks

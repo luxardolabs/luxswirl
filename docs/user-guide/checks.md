@@ -348,6 +348,8 @@ ______________________________________________________________________
 
 **Timeouts** (rule of thumb: ⅓–½ of the interval): ping 1–2s, HTTP 3–5s, TCP 2–3s, DNS 5s, database 5–10s, synthetic 30–60s.
 
+**When a check runs:** checks scheduled together (every check when the agent starts, a set just imported) start one after another over 5 seconds, or a tenth of the check's interval when that is shorter, so each measures its target and not the others. From then on a check keeps its own beat: it runs every interval after its first run, and a reload moves only the checks it changed.
+
 **Retries:** 0 = fail immediately on first error (not recommended); 1 = one retry, reduces false positives; 2 = default; 3 = extra resilience for flaky services; >3 = rarely needed, lengthens detection time.
 
 ______________________________________________________________________
