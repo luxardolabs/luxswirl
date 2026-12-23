@@ -371,6 +371,20 @@ async def database_exception_handler(
     )
 
 
+@app.exception_handler(OSError)
+async def connection_exception_handler(request: Request, exc: OSError) -> Response:
+    """A connection that could not be made, the database's while it restarts among them
+    (asyncpg's own error, which SQLAlchemy does not wrap): answered as a database error
+    is, with its target left alone."""
+    get_logger("luxswirl.server").error("Connection or file error", exc_info=True)
+    return await http_exception_handler(
+        request,
+        HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, detail="An unexpected error occurred"
+        ),
+    )
+
+
 # Mount static files (package-relative so it resolves regardless of CWD).
 # Fleet-canonical location: app/static/, a sibling of app/templates/.
 _APP_DIR = Path(__file__).parent

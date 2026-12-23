@@ -8,6 +8,7 @@ Cancel button until the page is reloaded.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -60,6 +61,13 @@ async def _timed_out(db: AsyncSession, *_: Any, **__: Any) -> dict[str, Any]:
     raise AssertionError("the statement was not cancelled")
 
 
+async def _database_away(*_: Any, **__: Any) -> dict[str, Any]:
+    """What a restarting database gives: asyncpg's refused connection, an OSError that
+    SQLAlchemy does not wrap."""
+    await asyncio.open_connection("127.0.0.1", 1)
+    raise AssertionError("something listens on port 1")
+
+
 async def _refused(*_: Any, **__: Any) -> dict[str, Any]:
     raise ValueError("refused")
 
@@ -92,3 +100,14 @@ async def test_a_statement_timeout_leaves_the_polling_element(
     resp = await client.get(url, headers=HX)
     assert resp.status_code == 500
     assert _keeps_polling(resp), dict(resp.headers)
+
+
+async def test_a_refused_connection_leaves_the_polling_element(
+    poll: tuple[AsyncClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, url = poll
+    monkeypatch.setattr(MaintenanceJobViewService, BUILD, _database_away)
+    resp = await client.get(url, headers=HX)
+    assert resp.status_code == 500
+    assert _keeps_polling(resp), dict(resp.headers)
+    assert "127.0.0.1" not in resp.text + str(resp.headers)
