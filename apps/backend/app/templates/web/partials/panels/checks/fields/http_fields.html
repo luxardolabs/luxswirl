@@ -13,9 +13,10 @@
             <p class="text-xs text-dark-text-muted mt-1">HTTP request method</p>
         </div>
         <div>
-            <label class="label">Expected Status</label>
-            {{ input(id=false, name="expected_status", type="number", value=check.expected_status if check and check.expected_status else check_defaults.expected_status, min="100", max="599", class="input") }}
-            <p class="text-xs text-dark-text-muted mt-1">Expected HTTP status code</p>
+            <label class="label" for="expected_status">Expected Status</label>
+            {%- set shown_status = ((check.accepted_statuses or [])|join(', ') or check.expected_status) if check else none %}
+            {{ input(id="expected_status", name="expected_status", value=shown_status or check_defaults.expected_status, placeholder="200", class="input") }}
+            <p class="text-xs text-dark-text-muted mt-1">One status, or several: <code>200, 401</code>. <code>2xx</code> is any from 200 to 299</p>
         </div>
     </div>
 </fieldset>

@@ -4,10 +4,10 @@ Pydantic schemas for Check domain.
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field
+from pydantic import BeforeValidator, Field, model_validator
 
 from app.models.enum_model import (
     AssignmentMode,
@@ -28,10 +28,40 @@ from app.schemas.base_schema import (
     TimestampSchema,
     upper_or_none,
 )
+from app.shared.accepted_status import AcceptedStatuses
 
 # Accept the case a client sent (`get`, `aaaa`) and an empty form value.
 HttpMethodField = Annotated[HttpMethod | None, BeforeValidator(upper_or_none)]
 DnsRecordTypeField = Annotated[DnsRecordType | None, BeforeValidator(upper_or_none)]
+
+
+def _accepted_statuses(value: object) -> object:
+    """A list of statuses as it is stored; null is none."""
+    return None if value is None else list(AcceptedStatuses.parse(value).entries)
+
+
+AcceptedStatusesField = Annotated[
+    Annotated[list[str], Field(max_length=20)] | None,
+    BeforeValidator(_accepted_statuses),
+    Field(
+        description="Every HTTP status an http or json check passes on: codes "
+        '(`"200"`, `"401"`) and classes (`"2xx"`). In place of `expected_status`',
+    ),
+]
+
+
+class OneStatusRule(BaseSchema):
+    """A check is judged by one status or by a list of them, never both."""
+
+    @model_validator(mode="after")
+    def _one_status_rule(self) -> Self:
+        if (
+            getattr(self, "expected_status", None) is not None
+            and getattr(self, "accepted_statuses", None) is not None
+        ):
+            raise ValueError("Send expected_status or accepted_statuses, not both")
+        return self
+
 
 # Seconds between a check's retries when none is given.
 DEFAULT_RETRY_INTERVAL_SECONDS = 30
@@ -59,7 +89,7 @@ class CheckBase(BaseSchema):
     )
 
 
-class CheckCreate(CheckBase):
+class CheckCreate(CheckBase, OneStatusRule):
     """Schema for creating a new check."""
 
     # Held here, not on CheckBase, which also reads stored rows.
@@ -123,6 +153,7 @@ class CheckCreate(CheckBase):
     expected_status: int | None = Field(
         None, ge=100, le=599, description="Expected HTTP status"
     )
+    accepted_statuses: AcceptedStatusesField = None
     json_path: StorableText | None = Field(
         None, max_length=500, description="JSON path"
     )
@@ -165,7 +196,7 @@ class CheckCreate(CheckBase):
     }
 
 
-class CheckUpdate(BaseSchema):
+class CheckUpdate(OneStatusRule):
     """Schema for updating a check."""
 
     display_name: DisplayName | None = Field(None, min_length=1, max_length=255)
@@ -193,6 +224,7 @@ class CheckUpdate(BaseSchema):
     http_method: HttpMethodField = None
     verify_ssl: bool | None = None
     expected_status: int | None = Field(None, ge=100, le=599)
+    accepted_statuses: AcceptedStatusesField = None
     json_path: StorableText | None = Field(None, max_length=500)
     expected_value: StorableText | None = Field(None, max_length=500)
     record_type: DnsRecordTypeField = None
@@ -215,6 +247,7 @@ class CheckInDB(CheckBase, TimestampSchema):
     interval_seconds: int | None = None
     timeout_seconds: int | None = None
     expected_status: int | None = None
+    accepted_statuses: list[str] | None = None
     enabled: bool = True
     # HTTP/JSON check fields
     http_method: HttpMethodField = None
@@ -330,7 +363,7 @@ class CheckListResponse(BaseSchema):
     )
 
 
-class BulkCheckCreateRequest(BaseSchema):
+class BulkCheckCreateRequest(OneStatusRule):
     """Schema for bulk check creation request (single item)."""
 
     url: EncryptedText = Field(
@@ -366,6 +399,7 @@ class BulkCheckCreateRequest(BaseSchema):
     expected_status: int | None = Field(
         None, ge=100, le=599, description="Expected HTTP status code"
     )
+    accepted_statuses: AcceptedStatusesField = None
     http_method: HttpMethodField = Field(
         None, description="HTTP method (GET, POST, etc.)"
     )

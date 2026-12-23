@@ -83,14 +83,25 @@ Monitor web endpoints, APIs, and HTTP services with advanced validation. **Use f
 **Fields:**
 
 - **Target** (required): full URL including protocol (✅ `https://api.example.com/health`; ❌ `example.com`).
+
 - **Method** (optional, default GET): GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, TRACE or CONNECT; an import file takes them in any case. Anything else is refused.
-- **Expected Status** (optional, default 200).
+
+- **Expected Status** (optional, default 200): one status, or every status the check passes on, separated by commas: `200, 401`. `2xx` is any status from 200 to 299, and codes and classes mix (`2xx, 401`), up to 20. A JSON check takes the same. A redirect is followed, so the status judged is the last answer's.
+
+  Several statuses need an agent that can judge them. While an agent that would run the check is too old, saving it is refused and the message names the agents to update. A check that comes to such an agent later (a new tag, an older version put back) is not sent to it: it reports nothing from there until the agent is updated.
+
 - **Verify SSL** (optional): the create form pre-checks this, so new HTTP/JSON checks verify SSL by default. The global `check.default_verify_ssl` setting (Settings → Checks) ships seeded **false** — it's the form that defaults a new check to on, not the global setting. Uncheck to allow self-signed certs (not recommended for production).
+
 - **Follow Redirects** (optional, default true): follow 301/302.
+
 - **Max Response Time** (optional): fail if the response exceeds this (ms).
+
 - **Headers** (optional, JSON): e.g. `{"Authorization": "Bearer token123"}`.
+
 - **Body** (optional): request body for POST/PUT.
+
 - **Content Regex** (optional): a regex that must match in the response body (e.g. `"status":"ok"`).
+
 - **Header Checks** (optional, JSON): validate response headers (e.g. `{"Content-Type": "application/json"}`).
 
 **Succeeds** when the status matches, the response arrives within timeout, and (if set) the content regex, header checks, and max response time all pass. **Reports** latency, status code, response size, and — for HTTPS — SSL certificate info (subject, issuer, expiration date, days until expiry, expiring/expired warnings), which feed SSL-expiry alerts. **Common issues:** SSL errors (expired/mismatched/self-signed cert), timeout, wrong status code, content-validation failure.

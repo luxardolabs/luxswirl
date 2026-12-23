@@ -703,6 +703,8 @@ class AgentCoreService:
             agent.ip_address = heartbeat.ip_address
         if heartbeat.version:
             agent.version = heartbeat.version
+        # Always the latest word: an older version put back names none.
+        agent.features = heartbeat.features
         if heartbeat.tags and agent.approval_status == AgentApprovalStatus.PENDING:
             tags = storable_tags(heartbeat.tags)
             if tags is None:

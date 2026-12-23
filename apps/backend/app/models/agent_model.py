@@ -83,6 +83,12 @@ class Agent(UUIDBaseModel):
         comment="Agent version",
     )
 
+    features: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String),
+        nullable=True,
+        comment="What the agent said at its last heartbeat it can do (AGENT_FEATURES)",
+    )
+
     tags: Mapped[list[str] | None] = mapped_column(
         ARRAY(String),
         nullable=True,

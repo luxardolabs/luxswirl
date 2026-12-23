@@ -7,12 +7,13 @@ This router only handles HTTP concerns.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthenticatedAgentId
 from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
+from app.schemas.agent_schema import AgentFeatures
 from app.schemas.base_schema import AgentErrorResponse
 from app.schemas.check_schema import CheckListResponse
 from app.schemas.envelope_schema import DataResponse
@@ -39,6 +40,10 @@ logger = get_logger("luxswirl.api.checks")
 async def list_checks(
     agent: AuthenticatedAgentId,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    features: Annotated[
+        AgentFeatures | None,
+        Query(description="What the agent can do that not every agent can"),
+    ] = None,
 ) -> DataResponse[CheckListResponse]:
     """
     List all checks for an agent.
@@ -53,6 +58,9 @@ async def list_checks(
     """
     return DataResponse(
         data=await CheckApiCoreService.check_list_for_agent(
-            db, agent.agent_id, verified_key_hash=agent.key_hash
+            db,
+            agent.agent_id,
+            verified_key_hash=agent.key_hash,
+            features=features or (),
         )
     )

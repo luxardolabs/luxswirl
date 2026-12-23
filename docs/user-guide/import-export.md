@@ -55,7 +55,8 @@ Open the panel and click **Download JSON** — a one-click operation that includ
 | `enabled`                   | bool   | No                        | true    | —                                                                               |
 | `description`               | string | No                        | —       | —                                                                               |
 | `http_method`               | string | No (HTTP only)            | —       | GET, POST, …                                                                    |
-| `expected_status`           | int    | No (HTTP only)            | —       | Expected HTTP status                                                            |
+| `expected_status`           | int    | No (HTTP, JSON)           | —       | Expected HTTP status                                                            |
+| `accepted_statuses`         | list   | No (HTTP, JSON)           | —       | Several statuses in its place: `["200", "401", "2xx"]`                          |
 | `json_path`                 | string | No (JSON only)            | —       | JSONata query                                                                   |
 | `expected_value`            | string | No (JSON only)            | —       | Expected value for comparison                                                   |
 | `tags`                      | list   | No                        | —       | Up to 100 strings, each one line of at most 100 characters                      |

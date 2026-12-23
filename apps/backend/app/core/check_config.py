@@ -21,19 +21,23 @@ out again.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.schemas.check_schema import CheckCreate, CheckUpdate
+
+if TYPE_CHECKING:
+    from app.models.check_model import Check
 
 # The check-type-specific fields that are packed into the `check_config` JSONB
 # rather than stored as columns. A check type absent from this map has no
 # type-specific config.
 TYPE_FIELDS: dict[str, tuple[str, ...]] = {
-    "http": ("http_method", "verify_ssl", "expected_status"),
+    "http": ("http_method", "verify_ssl", "expected_status", "accepted_statuses"),
     "json": (
         "http_method",
         "verify_ssl",
         "expected_status",
+        "accepted_statuses",
         "json_path",
         "expected_value",
     ),
@@ -103,12 +107,36 @@ _NEVER_NULL = frozenset(
 )
 
 
+def _replaced_status(changes: Mapping[str, Any]) -> dict[str, None]:
+    """The status rule that `changes` puts another in place of: one status
+    replaces a list of them, and a list the one."""
+    if _is_set(changes.get("accepted_statuses")):
+        return {"expected_status": None}
+    if _is_set(changes.get("expected_status")):
+        return {"accepted_statuses": None}
+    return {}
+
+
+def cloned_statuses(source: Check, overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """The status rule a clone of `source` is made with: its source's, unless
+    `overrides` names one or clears it."""
+    kept = {
+        "expected_status": source.expected_status,
+        "accepted_statuses": source.accepted_statuses,
+    }
+    named = {field: overrides[field] for field in kept if field in overrides}
+    return kept | named | _replaced_status(named)
+
+
 def merged_config(
     current: Mapping[str, Any] | None, updates: Mapping[str, Any], check_type: str
 ) -> dict[str, Any]:
     """The `check_config` after `updates` (`take_config_updates`): a field set to
-    None leaves it, and no other check type's field stays in it."""
-    merged = keep_type_fields({**(current or {}), **updates}, check_type)
+    None leaves it, a status rule takes the place of the other one, and no other
+    check type's field stays in it."""
+    merged = keep_type_fields(
+        {**(current or {}), **updates, **_replaced_status(updates)}, check_type
+    )
     return {field: value for field, value in merged.items() if _is_set(value)}
 
 

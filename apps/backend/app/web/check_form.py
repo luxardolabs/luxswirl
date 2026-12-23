@@ -10,6 +10,7 @@ Each dataclass is `kw_only` so a subclass can make an inherited field required
 `as_dict()` hands the view service the same mapping it already takes.
 """
 
+import re
 from dataclasses import asdict, dataclass
 from typing import Annotated, Any
 from uuid import UUID
@@ -22,6 +23,15 @@ from app.core.query_params import empty_to_none
 # An unselected dropdown posts "" — normalize to None before UUID validation,
 # mirroring the query-param filters.
 OptionalIdForm = Annotated[UUID | None, BeforeValidator(empty_to_none), Form()]
+
+
+def _status_rule(typed: str | None) -> dict[str, Any]:
+    """The Expected Status field as the one or the several statuses it names. What
+    is neither goes on as typed, for the check's schema to refuse."""
+    entries = [entry for entry in re.split(r"[,\s]+", typed or "") if entry]
+    if len(entries) == 1 and entries[0].isdecimal():
+        return {"expected_status": int(entries[0]), "accepted_statuses": None}
+    return {"expected_status": None, "accepted_statuses": entries or None}
 
 
 @dataclass(kw_only=True)
@@ -37,7 +47,8 @@ class CheckFormFields:
     enabled: Annotated[bool, Form()] = False
     tags: Annotated[str, Form()] = ""
     http_method: Annotated[str | None, Form()] = None
-    expected_status: Annotated[int | None, Form()] = None
+    # One code, or several codes and classes: "200", "200, 401, 3xx".
+    expected_status: Annotated[str | None, Form()] = None
     json_path: Annotated[str | None, Form()] = None
     expected_value: Annotated[str | None, Form()] = None
     script_code: Annotated[str | None, Form()] = None
@@ -67,6 +78,7 @@ class CheckFormFields:
     def as_dict(self) -> dict[str, Any]:
         """The field mapping the view services take."""
         fields = asdict(self)
+        fields |= _status_rule(self.expected_status)
         fields["alert_ids"] = fields["alert_ids"] or []
         fields["offered_global_ids"] = fields["offered_global_ids"] or []
         return fields

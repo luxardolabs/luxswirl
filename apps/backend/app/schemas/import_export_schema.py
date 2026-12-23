@@ -14,6 +14,7 @@ from app.models.enum_model import AssignmentMode, CheckType
 from app.schemas.base_schema import EncryptedText, StorableJson, StorableText, TagList
 from app.schemas.check_schema import (
     PORT_DESCRIPTION,
+    AcceptedStatusesField,
     DnsRecordTypeField,
     HttpMethodField,
 )
@@ -23,6 +24,7 @@ from app.schemas.check_schema import (
 OPTIONAL_SETTINGS = (
     "http_method",
     "expected_status",
+    "accepted_statuses",
     "json_path",
     "expected_value",
     "retry_interval_seconds",
@@ -63,6 +65,7 @@ class CheckExport(BaseModel):
     description: StorableText | None = Field(default=None, max_length=1000)
     http_method: HttpMethodField = None
     expected_status: int | None = None
+    accepted_statuses: AcceptedStatusesField = None
     json_path: StorableText | None = None
     expected_value: StorableText | None = None
     tags: TagList | None = None
@@ -119,6 +122,12 @@ class CheckExport(BaseModel):
     def _one_parent(self) -> Self:
         if self.depends_on is not None and self.depends_on_check_id is not None:
             raise ValueError("Name depends_on or depends_on_check_id, not both")
+        return self
+
+    @model_validator(mode="after")
+    def _one_status_rule(self) -> Self:
+        if self.expected_status is not None and self.accepted_statuses is not None:
+            raise ValueError("Name expected_status or accepted_statuses, not both")
         return self
 
     def names_parent(self) -> bool:

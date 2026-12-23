@@ -34,6 +34,7 @@ from app.agent.http_client import (
     server_refused,
 )
 from app.checks._ssrf_policy import apply_server_policy
+from app.shared.agent_protocol import AGENT_FEATURES
 from app.shared.agent_protocol import response_data as protocol_response_data
 from app.shared.logger import get_logger
 
@@ -239,6 +240,7 @@ class HeartbeatSender:
                         # credentials from before recovery secrets) gives the
                         # agent a new id while this loop runs.
                         "agent_id": str(self.config.get("agent_id") or agent_id),
+                        "features": list(AGENT_FEATURES),
                         "timestamp": datetime.now(UTC).isoformat(),
                         "hostname": self.hostname,
                         "ip_address": self.ip_address,
@@ -878,6 +880,7 @@ class HeartbeatSender:
             # Build shutdown heartbeat payload
             heartbeat = {
                 "agent_id": str(agent_id),
+                "features": list(AGENT_FEATURES),
                 "timestamp": datetime.now(UTC).isoformat(),
                 "hostname": self.hostname,
                 "ip_address": self.ip_address,

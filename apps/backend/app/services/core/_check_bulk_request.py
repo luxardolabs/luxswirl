@@ -58,6 +58,7 @@ def bulk_check_create(
         enabled=req.enabled,
         tags=req.tags,
         expected_status=req.expected_status,
+        accepted_statuses=req.accepted_statuses,
         http_method=req.http_method,
         verify_ssl=req.verify_ssl,
         resend_notification_after=req.resend_notification_after,

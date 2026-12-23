@@ -613,6 +613,7 @@ class ChecksViewService:
                 tags=form_kwargs.get("tags"),
                 http_method=form_kwargs.get("http_method"),
                 expected_status=form_kwargs.get("expected_status"),
+                accepted_statuses=form_kwargs.get("accepted_statuses"),
                 json_path=form_kwargs.get("json_path"),
                 expected_value=form_kwargs.get("expected_value"),
                 script_code=form_kwargs.get("script_code"),
@@ -697,6 +698,7 @@ class ChecksViewService:
             form_kwargs.get("retry_attempts", ""),
             form_kwargs.get("retry_interval_seconds", ""),
             form_kwargs.get("resend_notification_after", ""),
+            accepted_statuses=form_kwargs.get("accepted_statuses"),
         )
         try:
             job = await CheckTransferCoreService.enqueue_bulk_create(
@@ -1166,6 +1168,7 @@ class ChecksViewService:
         # HTTP fields
         http_method: str | None = None,
         expected_status: int | None = None,
+        accepted_statuses: list[str] | None = None,
         # JSON fields
         json_path: str | None = None,
         expected_value: str | None = None,
@@ -1234,6 +1237,7 @@ class ChecksViewService:
             "interval_seconds": interval,
             "http_method": http_method,
             "expected_status": expected_status,
+            "accepted_statuses": accepted_statuses,
             "json_path": json_path,
             "expected_value": expected_value,
             "script_code": script_code if script_code else None,
@@ -1270,11 +1274,13 @@ class ChecksViewService:
         blank field reads as one not sent once it is parsed, and one not sent
         keeps the check's value, so this reads the form as posted."""
         form = await request.form()
-        return {
+        blank = {
             field
             for field in (*TYPE_FIELDS.get(check_type, ()), *_CLEARED_WHEN_BLANK)
             if form.get(field) == ""
         }
+        # The one Expected Status field holds either rule.
+        return blank | ({"accepted_statuses"} if "expected_status" in blank else set())
 
     @staticmethod
     def transform_form_data_for_update(
@@ -1286,6 +1292,7 @@ class ChecksViewService:
         # HTTP fields
         http_method: str | None = None,
         expected_status: int | None = None,
+        accepted_statuses: list[str] | None = None,
         # JSON fields
         json_path: str | None = None,
         expected_value: str | None = None,
@@ -1355,6 +1362,7 @@ class ChecksViewService:
             "interval_seconds": interval,
             "http_method": http_method,
             "expected_status": expected_status,
+            "accepted_statuses": accepted_statuses,
             "json_path": json_path,
             "expected_value": expected_value,
             "tags": tags_list,
@@ -1397,6 +1405,7 @@ class ChecksViewService:
         retry_attempts: str | None = None,
         retry_interval_seconds: str | None = None,
         resend_notification_after: str | None = None,
+        accepted_statuses: list[str] | None = None,
     ) -> list[BulkCheckCreateRequest]:
         """
         Build bulk check create requests from form data.
@@ -1437,6 +1446,7 @@ class ChecksViewService:
                 enabled=enabled,
                 tags=tags_list,
                 expected_status=expected_status if expected_status else None,
+                accepted_statuses=accepted_statuses,
                 http_method=http_method_enum,
                 verify_ssl=verify_ssl,
                 resend_notification_after=resend_after,

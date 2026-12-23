@@ -293,6 +293,11 @@ class Check(UUIDBaseModel):
         return self._config_int("expected_status")
 
     @property
+    def accepted_statuses(self) -> list[str] | None:
+        value = self.get_config("accepted_statuses")
+        return [str(entry) for entry in value] if isinstance(value, list) else None
+
+    @property
     def json_path(self) -> str | None:
         return self._config_str("json_path")
 

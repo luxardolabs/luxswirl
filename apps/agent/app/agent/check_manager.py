@@ -30,7 +30,7 @@ from app.agent.install_key import legacy_key
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck, CheckConfigError
 from app.checks.unloadable import UnloadableCheck
-from app.shared.agent_protocol import response_data
+from app.shared.agent_protocol import AGENT_FEATURES, response_data
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.tcp_target import split_stored
@@ -305,7 +305,7 @@ class CheckManager:
             client = server_client()
             response = await client.get(
                 api_url,
-                params={"agent_id": str(agent_id)},
+                params={"agent_id": str(agent_id), "features": list(AGENT_FEATURES)},
                 headers=headers,
                 timeout=10.0,
             )

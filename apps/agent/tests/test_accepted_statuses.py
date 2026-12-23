@@ -10,12 +10,14 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from app.agent import http_client
 from app.agent.check_manager import CheckManager
 from app.checks import http as http_check
 from app.checks import json as json_check
 from app.checks.http import HTTPCheck
 from app.checks.json import JSONCheck
 from app.shared.accepted_status import AcceptedStatuses
+from app.shared.agent_protocol import FEATURE_ACCEPTED_STATUSES
 
 pytestmark = pytest.mark.unit
 
@@ -124,3 +126,25 @@ def test_an_entry_is_kept_once_whatever_its_case() -> None:
         "200",
         "2xx",
     )
+
+
+async def test_the_agent_says_it_can_judge_them_when_it_fetches_its_checks() -> None:
+    asked: list[httpx.Request] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(200, json={"data": {"checks": []}})
+
+    http_client._server_client = httpx.AsyncClient(transport=httpx.MockTransport(serve))
+    try:
+        await CheckManager(
+            config={"agent_id": str(uuid4()), "server_url": "https://server.example"},
+            cache_file=Path("/nonexistent"),
+            credentials=None,
+            on_orphaned_agent=None,
+        ).fetch_checks_from_server()
+    finally:
+        await http_client.aclose_all()
+
+    (request,) = asked
+    assert FEATURE_ACCEPTED_STATUSES in request.url.params.get_list("features")

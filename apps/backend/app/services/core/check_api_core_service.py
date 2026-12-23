@@ -7,6 +7,7 @@ operation addressed by /agents/{agent_id}/checks/{check_id} is bound to that
 agent: a check under another agent is not found here.
 """
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,7 @@ from app.schemas.check_schema import (
     CheckResponse,
     CheckView,
 )
+from app.services.core._agent_features import judged_by
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -49,6 +51,7 @@ class CheckApiCoreService:
             timeout_seconds=check.timeout_seconds,
             enabled=check.enabled,
             expected_status=check.expected_status,
+            accepted_statuses=check.accepted_statuses,
             http_method=check.http_method,
             verify_ssl=check.verify_ssl,
             json_path=check.json_path,
@@ -127,9 +130,14 @@ class CheckApiCoreService:
 
     @staticmethod
     async def check_list_for_agent(
-        db: AsyncSession, agent_id: UUID, *, verified_key_hash: str | None
+        db: AsyncSession,
+        agent_id: UUID,
+        *,
+        verified_key_hash: str | None,
+        features: Collection[str] = (),
     ) -> CheckListResponse:
-        """The checks `agent_id` should run, as the agent's check-list response.
+        """The checks `agent_id` should run and, by the `features` it names, can
+        judge, as the agent's check-list response.
 
         The list carries the checks' decrypted configs, so once it is built the
         agent is judged again against `verified_key_hash`, the key hash its key
@@ -141,7 +149,11 @@ class CheckApiCoreService:
             AuthorizationException: If the agent left active meanwhile
         """
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
-        checks = await AgentAssignmentCoreService.get_checks_for_agent(db, agent)
+        checks = judged_by(
+            await AgentAssignmentCoreService.get_checks_for_agent(db, agent),
+            agent_id,
+            features,
+        )
         protection = await SettingsCoreService.get_network_protection(db)
         response = CheckApiCoreService.build_check_list_response(
             checks, agent.agent_name

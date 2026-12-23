@@ -4,7 +4,7 @@ Pydantic schemas for Agent domain.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -290,11 +290,22 @@ class AgentOption(BaseSchema):
     approval_status: AgentApprovalStatus | None = None
 
 
+# Names an agent sends of what it can do; one this server does not know is kept.
+AgentFeatures = Annotated[
+    list[Annotated[StorableText, Field(max_length=64)]], Field(max_length=50)
+]
+
+
 class AgentHeartbeat(BaseSchema):
     """Agent heartbeat payload."""
 
     # Agent identifier
     agent_id: UUID = Field(..., description="Agent UUID from registration")
+    features: AgentFeatures = Field(
+        default_factory=list,
+        description="What the agent can do that not every agent can "
+        "(app.shared.agent_protocol.AGENT_FEATURES)",
+    )
 
     # Timestamp
     timestamp: datetime = Field(

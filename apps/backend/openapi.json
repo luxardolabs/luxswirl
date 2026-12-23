@@ -911,6 +911,22 @@
           "url": "https://api.example.com/health"
         },
         "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every HTTP status an http or json check passes on: codes (`\"200\"`, `\"401\"`) and classes (`\"2xx\"`). In place of `expected_status`",
+            "title": "Accepted Statuses"
+          },
           "display_name": {
             "anyOf": [
               {
@@ -1212,6 +1228,22 @@
         "description": "What a clone changes from its source, and the agent it goes to.",
         "example": {},
         "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every HTTP status an http or json check passes on: codes (`\"200\"`, `\"401\"`) and classes (`\"2xx\"`). In place of `expected_status`",
+            "title": "Accepted Statuses"
+          },
           "agent_id": {
             "anyOf": [
               {
@@ -1564,6 +1596,22 @@
           "timeout_seconds": 10
         },
         "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every HTTP status an http or json check passes on: codes (`\"200\"`, `\"401\"`) and classes (`\"2xx\"`). In place of `expected_status`",
+            "title": "Accepted Statuses"
+          },
           "agent_id": {
             "description": "The agent the check belongs to",
             "format": "uuid",
@@ -2216,6 +2264,22 @@
         "description": "A change to a check: only the fields sent, none of them cleared if required.",
         "example": {},
         "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every HTTP status an http or json check passes on: codes (`\"200\"`, `\"401\"`) and classes (`\"2xx\"`). In place of `expected_status`",
+            "title": "Accepted Statuses"
+          },
           "add_tags": {
             "anyOf": [
               {
@@ -3851,6 +3915,16 @@
             ],
             "description": "FD usage percentage vs soft limit",
             "title": "Fd Usage Percent"
+          },
+          "features": {
+            "description": "What the agent can do that not every agent can (app.shared.agent_protocol.AGENT_FEATURES)",
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Features",
+            "type": "array"
           },
           "heartbeats_total": {
             "anyOf": [
@@ -5740,6 +5814,22 @@
         "additionalProperties": false,
         "description": "Check export format.\n\nA field it does not name is refused, so an entry carrying a setting the\nimport cannot take is that entry's error, never a check made without it.",
         "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every HTTP status an http or json check passes on: codes (`\"200\"`, `\"401\"`) and classes (`\"2xx\"`). In place of `expected_status`",
+            "title": "Accepted Statuses"
+          },
           "agent_selector": {
             "anyOf": [
               {
@@ -6321,6 +6411,20 @@
           "updated_at": "2024-01-01T12:00:00Z"
         },
         "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Statuses"
+          },
           "agent_id": {
             "description": "Foreign key to agent (UUID)",
             "format": "uuid",
@@ -17291,6 +17395,29 @@
         "description": "Get all checks configured for a specific agent",
         "operationId": "list_checks_api_v1_agent_checks_get",
         "parameters": [
+          {
+            "description": "What the agent can do that not every agent can",
+            "in": "query",
+            "name": "features",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the agent can do that not every agent can",
+              "title": "Features"
+            }
+          },
           {
             "in": "query",
             "name": "agent_id",

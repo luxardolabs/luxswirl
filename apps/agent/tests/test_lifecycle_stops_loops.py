@@ -22,6 +22,7 @@ from app.agent import http_client
 from app.agent.credentials import AgentCredentials
 from app.agent.heartbeat import HeartbeatSender
 from app.agent.lifecycle import LifecycleManager
+from app.shared.agent_protocol import AGENT_FEATURES
 
 pytestmark = pytest.mark.unit
 
@@ -124,3 +125,6 @@ async def test_shutdown_stops_the_heartbeat_loop_and_it_reports_offline_last(
     assert not result_processor.running
     assert not health_monitor.running
     assert posted[-1]["status"] == "offline"
+    # the last word as much as the first: the server keeps what it says
+    assert len(posted) > 1
+    assert all(body["features"] == list(AGENT_FEATURES) for body in posted)

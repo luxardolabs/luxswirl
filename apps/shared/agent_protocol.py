@@ -27,6 +27,11 @@ when it has no row for the agent the request names (an operator deleted it,
 or the database was reset). The agent registers again only on that mark,
 never on a 404 without it (a proxy's page, a wrong route, a server from before
 the mark), which it retries as a temporary failure, credentials kept.
+
+An agent says what it can do that not every agent can: `AGENT_FEATURES`, sent as
+`features` with each heartbeat and each fetch of its checks. The server hands a
+check that needs a feature only to an agent that names it. An agent that names
+none has none.
 """
 
 from typing import Any
@@ -43,6 +48,11 @@ REFUSAL_STATUSES = frozenset({401, 403})
 # The status the server answers, marked AGENT_UNKNOWN, for an agent it has no
 # row for.
 AGENT_UNKNOWN_STATUS = 404
+
+# Judges an HTTP answer by `accepted_statuses` (app.shared.accepted_status).
+FEATURE_ACCEPTED_STATUSES = "accepted-statuses"
+# What an agent of this release can do.
+AGENT_FEATURES = (FEATURE_ACCEPTED_STATUSES,)
 
 
 def response_data(body: object) -> dict[str, Any]:

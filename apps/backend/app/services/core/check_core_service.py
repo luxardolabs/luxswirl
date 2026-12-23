@@ -15,6 +15,7 @@ from sqlalchemy.orm import attributes
 
 from app.core.check_config import (
     clone_overrides,
+    cloned_statuses,
     merged_config,
     pack_config,
     take_config_updates,
@@ -56,6 +57,7 @@ from app.schemas.check_schema import (
     CheckView,
 )
 from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
+from app.services.core._agent_features import require_statuses_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
@@ -332,6 +334,13 @@ class CheckCoreService:
         )
 
         check_config = pack_config(data, data.check_type)
+        await require_statuses_judged(
+            db,
+            check_config.get("accepted_statuses"),
+            agent=agent,
+            mode=data.assignment_mode,
+            selector=data.agent_selector,
+        )
 
         if data.check_type == SYNTHETIC:
             require_admin_actor(actor_is_admin=actor_is_admin)
@@ -537,9 +546,7 @@ class CheckCoreService:
                 "interval_seconds", source.interval_seconds
             ),
             timeout_seconds=timeout_seconds,
-            expected_status=override_fields.get(
-                "expected_status", source.expected_status
-            ),
+            **cloned_statuses(source, override_fields),
             enabled=override_fields.get("enabled", source.enabled),
             # HTTP/JSON check fields
             http_method=override_fields.get("http_method", source.http_method),
@@ -724,6 +731,17 @@ class CheckCoreService:
                     "check_id": str(check.id),
                     "check_config": check.check_config,
                 },
+            )
+
+        if {"assignment_mode", "agent_selector"} & update_data.keys() or (
+            config_updates or type_changes
+        ):
+            await require_statuses_judged(
+                db,
+                check.accepted_statuses,
+                agent=check.agent,
+                mode=update_data.get("assignment_mode", check.assignment_mode),
+                selector=update_data.get("agent_selector", check.agent_selector),
             )
 
         # A script is validated when it is set, and when a check becomes synthetic
@@ -1240,6 +1258,13 @@ class CheckCoreService:
                         db, new_agent.id, check.display_name, except_id=check.id
                     )
                     await require_own_series_for_move(db, check, new_agent.id)
+                    await require_statuses_judged(
+                        db,
+                        check.accepted_statuses,
+                        agent=new_agent,
+                        mode=check.assignment_mode,
+                        selector=check.agent_selector,
+                    )
                     old_agent = check.agent
                     tags = tag_edit.after(check) if tag_edit else check.tags
                     # Each check is written in its own savepoint, so a name the

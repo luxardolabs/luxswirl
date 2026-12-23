@@ -108,6 +108,26 @@ async def test_the_recovery_secret_is_accepted_but_told_to_recover(
     assert "recover-key" in api_body(resp)["message"]
 
 
+async def test_what_an_agent_can_do_is_what_its_last_heartbeat_said(
+    client: AsyncClient, db: AsyncSession, approved: tuple[str, str]
+) -> None:
+    agent_id, key = approved
+    for sent, kept in (
+        ({"features": ["accepted-statuses", "newer"]}, ["accepted-statuses", "newer"]),
+        # an older version put back names none
+        ({}, []),
+    ):
+        resp = await client.post(
+            "/api/v1/agent/heartbeat",
+            json={**_beat(agent_id), **sent},
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert resp.status_code == 200, resp.text
+        agent = await db.get(Agent, UUID(agent_id), populate_existing=True)
+        assert agent is not None
+        assert agent.features == kept
+
+
 async def test_a_wrong_key_is_refused(
     client: AsyncClient, approved: tuple[str, str]
 ) -> None:
