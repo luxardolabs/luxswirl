@@ -1362,6 +1362,7 @@
                 "type": "null"
               }
             ],
+            "description": "A dns check's nameserver port, or a tcp check's port, which is stored in its target (host:port, an IPv6 address as [addr]:port). Refused for any other type",
             "title": "Port"
           },
           "query": {
@@ -1694,7 +1695,7 @@
                 "type": "null"
               }
             ],
-            "description": "Port number",
+            "description": "A dns check's nameserver port, or a tcp check's port, which is stored in its target (host:port, an IPv6 address as [addr]:port). Refused for any other type",
             "title": "Port"
           },
           "query": {
@@ -2352,6 +2353,7 @@
                 "type": "null"
               }
             ],
+            "description": "A dns check's nameserver port, or a tcp check's port, which is stored in its target (host:port, an IPv6 address as [addr]:port). Refused for any other type",
             "title": "Port"
           },
           "query": {
@@ -5779,7 +5781,7 @@
                 "type": "null"
               }
             ],
-            "description": "DNS port",
+            "description": "A dns check's nameserver port, or a tcp check's port, which is stored in its target (host:port, an IPv6 address as [addr]:port). Refused for any other type",
             "title": "Port"
           },
           "query": {

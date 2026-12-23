@@ -1,16 +1,76 @@
-"""A check's endpoints vetted against the network protection settings before a
-create or an update writes them (SSRF)."""
+"""A check's endpoints as a create or an update stores them: a TCP check's port in
+its target (`core.check_port`), and every address vetted against the network
+protection settings (SSRF)."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.check_port import require_port_used, tcp_target
 from app.core.check_target_validator import validate_check_target
 from app.models.check_model import Check
-from app.models.enum_model import DATABASE_CHECK_TYPES
+from app.models.enum_model import DATABASE_CHECK_TYPES, CheckType
+from app.schemas.check_schema import CheckCreate
 from app.services.core.settings_core_service import SettingsCoreService
+
+
+def _settled_create(data: CheckCreate) -> CheckCreate:
+    """`data` with a TCP check's port in its target, whichever way it was sent.
+
+    Raises:
+        ValidationException: A TCP check with no port, or with two that differ,
+            or a `port` for a type that never reads one.
+    """
+    require_port_used(data.check_type, data.port)
+    if data.check_type != CheckType.TCP:
+        return data
+    return data.model_copy(
+        update={"target": tcp_target(data.target, data.port), "port": None}
+    )
+
+
+def _settle_update(check: Check, update_data: MutableMapping[str, Any]) -> None:
+    """Put a TCP check's port in the target `update_data` writes on `check`. A
+    `port` sent alone takes the place of the one the stored target holds.
+
+    A change that sends no port and leaves the type and the target as stored is
+    not judged, so a check stored without a port is still edited.
+
+    Raises:
+        ValidationException: As `_settled_create`.
+    """
+    check_type = update_data.get("check_type") or check.check_type
+    port = update_data.get("port")
+    require_port_used(check_type, port)
+    if check_type != CheckType.TCP:
+        return
+    sent = update_data.get("target")
+    target = check.target if sent is None else sent
+    if port is None and target == check.target and check_type == check.check_type:
+        return
+    update_data["target"] = tcp_target(target, port, stored=sent is None)
+
+
+def clone_endpoint(
+    source: Check, overrides: Mapping[str, Any]
+) -> tuple[str, int | None]:
+    """The target and `port` a clone of `source` is made with. The source's
+    target takes a TCP clone's port sent alone, as an edit's does; a DNS
+    source's port goes to a DNS clone only.
+
+    Raises:
+        ValidationException: As `_settled_create`.
+    """
+    check_type = overrides.get("check_type", source.check_type)
+    target = overrides.get("target", source.target)
+    port = overrides.get("port")
+    if check_type == CheckType.TCP and "target" not in overrides:
+        return tcp_target(target, port, stored=True), None
+    if port is None and check_type == source.check_type == CheckType.DNS:
+        port = source.port
+    return target, port
 
 
 async def vet_check_endpoints(
@@ -56,23 +116,40 @@ async def vet_check_endpoints(
             )
 
 
+async def vetted_create(db: AsyncSession, data: CheckCreate) -> CheckCreate:
+    """`data` as the check is stored: a TCP check's port in its target, and every
+    address it connects to vetted.
+
+    Raises:
+        ValidationException: As `_settled_create`.
+        CheckTargetBlockedError: If any address is blocked by SSRF protection
+    """
+    data = _settled_create(data)
+    await vet_check_endpoints(
+        db, data.check_type, data.target, data.nameserver, data.connection_string
+    )
+    return data
+
+
 def endpoint_state(check: Check) -> tuple[str, str, str | None]:
-    """What `vet_changed_endpoints` reads of the stored check: two reads that
+    """What `settle_changed_endpoints` reads of the stored check: two reads that
     agree on it vet the same way."""
     return (check.check_type, check.target, check.connection_string)
 
 
-async def vet_changed_endpoints(
-    db: AsyncSession, check: Check, update_data: Mapping[str, Any]
+async def settle_changed_endpoints(
+    db: AsyncSession, check: Check, update_data: MutableMapping[str, Any]
 ) -> None:
-    """Vet every address `update_data` changes on `check`, and any whose reading
-    a change of type or a connection string coming or going decides. One left
-    as it is stays out of it, so a stored address is no reason to refuse
-    another edit.
+    """Put a TCP check's port in the target `update_data` writes on `check`, then
+    vet every address it changes, and any whose reading a change of type or a
+    connection string coming or going decides. One left as it is stays out of
+    it, so a stored address is no reason to refuse another edit.
 
     Raises:
+        ValidationException: As `_settled_create`.
         CheckTargetBlockedError: If any of them is blocked by SSRF protection
     """
+    _settle_update(check, update_data)
     check_type = update_data.get("check_type", check.check_type)
     target = update_data.get("target", check.target)
     connection_string = update_data.get("connection_string", check.connection_string)

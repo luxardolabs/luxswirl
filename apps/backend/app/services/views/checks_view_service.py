@@ -771,7 +771,12 @@ class ChecksViewService:
                 script_code=form_kwargs.get("script_code"),
                 record_type=form_kwargs.get("record_type"),
                 nameserver=form_kwargs.get("nameserver"),
-                port=form_kwargs.get("port"),
+                # Every panel posts the DNS panel's port, hidden or not.
+                port=(
+                    form_kwargs.get("port")
+                    if check.check_type == CheckType.DNS
+                    else None
+                ),
                 expect_value=form_kwargs.get("expect_value"),
                 connection_string=form_kwargs.get("connection_string"),
                 query=form_kwargs.get("query"),
@@ -1278,7 +1283,8 @@ class ChecksViewService:
             # DNS-specific fields
             "record_type": record_type,
             "nameserver": nameserver,
-            "port": port_int,
+            # Every panel posts the DNS panel's port, hidden or not.
+            "port": port_int if check_type == CheckType.DNS else None,
             "expect_value": expect_value,
             # Database check fields (MySQL/Postgres)
             "connection_string": connection_string,

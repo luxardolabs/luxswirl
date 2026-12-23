@@ -53,9 +53,10 @@ from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
 from app.services.core._check_endpoints import (
+    clone_endpoint,
     endpoint_state,
-    vet_changed_endpoints,
-    vet_check_endpoints,
+    settle_changed_endpoints,
+    vetted_create,
 )
 from app.services.core._check_series_names import (
     require_own_series_for_create,
@@ -288,11 +289,9 @@ class CheckCoreService:
             data: Check creation data
             skip_config_update: If True, don't update agent.checks_updated_at (for internal/system checks)
         """
-        # SSRF protection: every address the check connects to, looked up
-        # before anything is held.
-        await vet_check_endpoints(
-            db, data.check_type, data.target, data.nameserver, data.connection_string
-        )
+        # A TCP check's port put in its target, and SSRF protection: every address
+        # the check connects to, looked up before anything is held.
+        data = await vetted_create(db, data)
         if data.check_type == SYNTHETIC:
             require_admin_actor(actor_is_admin=actor_is_admin)
             # Placed by selector, it reaches agents other than its owner:
@@ -529,10 +528,11 @@ class CheckCoreService:
             defaults = await SettingsCoreService.get_check_defaults(db)
             timeout_seconds = defaults.timeout_seconds
 
+        target, port = clone_endpoint(source, override_fields)
         return CheckCreate(
             display_name=override_fields.get("display_name", source.display_name),
             check_type=override_fields.get("check_type", source.check_type),
-            target=override_fields.get("target", source.target),
+            target=target,
             description=override_fields.get("description", source.description),
             interval_seconds=override_fields.get(
                 "interval_seconds", source.interval_seconds
@@ -550,7 +550,7 @@ class CheckCoreService:
             # DNS check fields
             record_type=override_fields.get("record_type", source.record_type),
             nameserver=override_fields.get("nameserver", source.nameserver),
-            port=override_fields.get("port", source.port),
+            port=port,
             expect_value=override_fields.get("expect_value", source.expect_value),
             # MySQL/Postgres check fields
             connection_string=override_fields.get(
@@ -631,7 +631,7 @@ class CheckCoreService:
         CheckCoreService._require_admin_for_synthetic(
             check, update_data, actor_is_admin=actor_is_admin
         )
-        await vet_changed_endpoints(db, check, update_data)
+        await settle_changed_endpoints(db, check, update_data)
         vetted = endpoint_state(check)
         # A parent the write newly points the check at is held with it, in id
         # order, FOR KEY SHARE: the write's foreign key reads it. One it already

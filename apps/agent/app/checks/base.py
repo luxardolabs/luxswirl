@@ -25,7 +25,7 @@ class BaseCheck(ABC):
             config: The check configuration dictionary
 
         Raises:
-            ValueError: If required configuration fields are missing
+            CheckConfigError: If required configuration fields are missing
         """
         self.validate_config(config)
 
@@ -38,22 +38,25 @@ class BaseCheck(ABC):
     def validate_config(self, config: dict[str, Any]) -> None:
         """Validate the check configuration.
 
+        A refusal's message is the check's reported error, so it never quotes the
+        target or the connection string: either can hold a credential.
+
         Args:
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing
+            CheckConfigError: If required configuration fields are missing
         """
         if "check_id" not in config:
-            raise ValueError("Check configuration must include a 'check_id'")
+            raise CheckConfigError("Check configuration must include a 'check_id'")
 
         if "target" not in config:
-            raise ValueError(
+            raise CheckConfigError(
                 f"Check {config.get('name', 'unknown')} must have a 'target'"
             )
 
         if "check_type" not in config:
-            raise ValueError(
+            raise CheckConfigError(
                 f"Check {config.get('name', 'unknown')} must have a 'check_type'"
             )
 

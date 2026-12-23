@@ -28,11 +28,36 @@ from app.agent.credentials import AgentCredentials
 from app.agent.http_client import names_agent_unknown, server_client, server_refused
 from app.agent.install_key import legacy_key
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
-from app.checks.base import BaseCheck
+from app.checks.base import BaseCheck, CheckConfigError
+from app.checks.unloadable import UnloadableCheck
 from app.shared.agent_protocol import response_data
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
+from app.shared.tcp_target import split_stored
 
 logger = get_logger("luxswirl.agent.check_manager")
+
+
+# Seconds between a check's runs when neither it nor the agent's config says.
+_DEFAULT_INTERVAL = 60
+
+
+def _tcp_endpoint(target: str) -> tuple[str, int]:
+    """The host and port a TCP check's stored `target` names.
+
+    Raises:
+        CheckConfigError: It names no usable port. The message quotes nothing of
+            the target.
+    """
+    try:
+        host, port = split_stored(target)
+    except ValueError as e:
+        raise CheckConfigError(f"Invalid TCP target: {e}") from None
+    if port is None:
+        raise CheckConfigError(
+            "The TCP target has no port: edit the check and write it as host:port"
+        )
+    return host, port
 
 
 class AgentKeptOut(Exception):
@@ -349,7 +374,7 @@ class CheckManager:
         Returns:
             List of instantiated check objects
         """
-        checks = []
+        checks: list[BaseCheck] = []
         check_configs = []
 
         # Try to fetch from server first
@@ -395,65 +420,91 @@ class CheckManager:
                 )
                 check_configs = []
 
-        # Process check configurations
         for check_cfg in check_configs:
-            check_type = check_cfg.get("check_type")
-            check_name = check_cfg.get("display_name", "unknown")
-            if not check_type:
-                self.logger.warning(
-                    "Check missing check_type",
-                    extra={"check_name": check_name},
-                )
+            check = self._load_check(check_cfg)
+            if check is None:
                 continue
-
-            # Skip internal checks (agent self-monitoring)
-            if check_type == "internal":
-                continue
-
-            check_class = self.check_registry.get(check_type)
-            if not check_class:
-                self.logger.warning(
-                    "Unknown check type",
-                    extra={"check_type": check_type},
-                )
-                continue
-
-            try:
-                # Transform server format to agent format
-                agent_check_cfg = self._transform_check_config(
-                    check_cfg, check_type, check_name
-                )
-
-                # Skip disabled checks
-                if not agent_check_cfg["enabled"]:
-                    self.logger.debug(
-                        "Skipping disabled check",
-                        extra={"check_name": agent_check_cfg["name"]},
-                    )
-                    continue
-
-                check = check_class(agent_check_cfg)
-                checks.append(check)
-                self.logger.info(
-                    "Loaded check",
-                    extra={"check_name": check.name, "check_type": check_type},
-                )
-
-                # Initialize stats for this check
-                self.check_stats[check.name] = {
-                    "total_runs": 0,
-                    "successes": 0,
-                    "failures": 0,
-                    "total_latency": 0,
-                }
-            # swallowed-exceptions: the check loop must outlive one bad check — a raise here stops every other check on this agent
-            except Exception:
-                self.logger.exception(
-                    "Failed to load check",
-                    extra={"check_name": check_name},
-                )
+            checks.append(check)
+            self.check_stats[check.name] = {
+                "total_runs": 0,
+                "successes": 0,
+                "failures": 0,
+                "total_latency": 0,
+            }
 
         return checks
+
+    def _load_check(self, check_cfg: dict[str, Any]) -> BaseCheck | None:
+        """The check `check_cfg` describes, or None when it is not to run: a
+        disabled check, or an older server's self-monitoring one.
+
+        One that cannot be built is an `UnloadableCheck`, whose results say why,
+        so it is seen as failing and no other check is affected. Only an entry
+        with no id or no type, which no result could name, is left out.
+        """
+        check_name = check_cfg.get("display_name", "unknown")
+        if not check_cfg.get("id") or not check_cfg.get("check_type"):
+            self.logger.warning(
+                "Check has no id or no check_type: not loaded",
+                extra={"check_name": check_name},
+            )
+            return None
+        check_type = str(check_cfg["check_type"])
+        if check_type == "internal":
+            return None
+        if not check_cfg.get("enabled", True):
+            self.logger.debug(
+                "Skipping disabled check",
+                extra={"check_name": check_name},
+            )
+            return None
+        try:
+            check_class = self.check_registry.get(check_type)
+            if check_class is None:
+                raise CheckConfigError(
+                    f"This agent does not run {check_type} checks: update the agent"
+                )
+            check = check_class(
+                self._transform_check_config(check_cfg, check_type, check_name)
+            )
+        except CheckConfigError as e:
+            self.logger.warning(
+                "Check cannot be loaded: it reports a failed result",
+                extra={"check_name": check_name, "reason": str(e)},
+            )
+            return UnloadableCheck(
+                check_cfg,
+                interval=self._interval(check_cfg),
+                reason=f"Invalid configuration: {e}",
+                error_type=CheckFailureKind.INVALID_CONFIG,
+            )
+        # swallowed-exceptions: one check that fails to load is that check's failed
+        # result; a raise here would stop every other check on this agent. Its text
+        # can quote a connection string, so the result names its class alone.
+        except Exception as e:
+            self.logger.exception(
+                "Failed to load check",
+                extra={"check_name": check_name},
+            )
+            return UnloadableCheck(
+                check_cfg,
+                interval=self._interval(check_cfg),
+                reason=f"The agent could not load this check: {type(e).__name__}",
+                error_type=CheckFailureKind.UNKNOWN_ERROR,
+            )
+        self.logger.info(
+            "Loaded check",
+            extra={"check_name": check.name, "check_type": check_type},
+        )
+        return check
+
+    def _interval(self, check_cfg: dict[str, Any]) -> float:
+        """Seconds between the check's runs: its own, or the agent's when it has
+        none (the server sends null)."""
+        for seconds in (check_cfg.get("interval_seconds"), self.config.get("interval")):
+            if isinstance(seconds, int | float) and seconds > 0:
+                return seconds
+        return _DEFAULT_INTERVAL
 
     def _transform_check_config(
         self, check_cfg: dict[str, Any], check_type: str, check_name: str
@@ -468,13 +519,16 @@ class CheckManager:
 
         Returns:
             Transformed check configuration for agent
+
+        Raises:
+            CheckConfigError: A TCP target with no usable port.
         """
         agent_check_cfg = {
             "check_id": check_cfg.get("id"),  # UUID from server
             "name": check_cfg.get("display_name"),  # For logging only
             "check_type": check_type,
             "target": check_cfg.get("target"),
-            "interval": check_cfg.get("interval_seconds", 60),
+            "interval": self._interval(check_cfg),
             "timeout": check_cfg.get("timeout_seconds") or 5,
             "enabled": check_cfg.get("enabled", True),
             # Read by the executor: retries after a failed attempt, and the wait between.
@@ -511,25 +565,10 @@ class CheckManager:
         if check_cfg.get("script_code") is not None:
             agent_check_cfg["script_code"] = check_cfg["script_code"]
 
-        # For TCP checks, parse port from target (format: "hostname:port")
         if check_type == "tcp":
-            target = check_cfg.get("target", "")
-            if ":" in target:
-                host, port_str = target.rsplit(":", 1)
-                try:
-                    port = int(port_str)
-                    agent_check_cfg["target"] = host
-                    agent_check_cfg["port"] = port
-                except ValueError:
-                    self.logger.warning(
-                        "Invalid port in TCP check",
-                        extra={"check_name": check_name, "target": target},
-                    )
-            else:
-                self.logger.warning(
-                    "TCP check missing port in target",
-                    extra={"check_name": check_name, "target": target},
-                )
+            agent_check_cfg["target"], agent_check_cfg["port"] = _tcp_endpoint(
+                str(check_cfg.get("target") or "")
+            )
 
         # For HTTP checks, pass verify_ssl setting (defaults to True if not specified)
         if check_type == "http":

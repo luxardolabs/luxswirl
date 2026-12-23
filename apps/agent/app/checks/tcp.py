@@ -5,16 +5,29 @@ TCP Check Module - Implements TCP connection health checks.
 import asyncio
 import contextlib
 import socket
+import time
 from typing import Any
 
+from app.checks._connect_time import handshake_ms
 from app.checks._lookups import LookupTimeoutError, run_blocking
-from app.checks._ssrf_policy import assert_ip_allowed, ip_allowed
-from app.checks.base import BaseCheck
+from app.checks._ssrf_policy import assert_ip_allowed, ip_allowed, is_address
+from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 
 logger = get_logger("luxswirl.agent.checks.tcp")
+
+
+type AddressInfo = tuple[Any, ...]
+
+
+def _timed_lookup(host: str, port: int) -> tuple[list[AddressInfo], float]:
+    """`host`'s addresses, and the milliseconds the resolver took. Timed in the
+    thread it runs on, so the wait for a thread or the event loop is not in it."""
+    begun = time.perf_counter()
+    infos = socket.getaddrinfo(host, port, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    return list(infos), round((time.perf_counter() - begun) * 1000, 2)
 
 
 class EchoTestError(ValueError):
@@ -37,21 +50,26 @@ class TCPCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing
+            CheckConfigError: If required configuration fields are missing
         """
         super().validate_config(config)
 
         if "port" not in config:
-            raise ValueError(
+            raise CheckConfigError(
                 f"TCP check {config.get('name', 'unnamed')} must have a 'port'"
             )
 
         port = config["port"]
         if not isinstance(port, int) or port < 1 or port > 65535:
-            raise ValueError(f"TCP port must be an integer between 1 and 65535: {port}")
+            raise CheckConfigError(
+                f"TCP port must be an integer between 1 and 65535: {port}"
+            )
 
     async def run(self) -> dict[str, Any]:
         """Execute the TCP connection check.
+
+        `latency_ms` is the time the TCP connection took to open. Looking a host
+        name up is not in it: `metrics.tcp.lookup_ms` holds that.
 
         Returns:
             A dictionary containing the check result
@@ -75,10 +93,10 @@ class TCPCheck(BaseCheck):
         # Try connecting with retries
         for _attempt in range(retries):
             try:
-                start_time = self.start_timer()
-
                 # Get address info to handle both IPv4 and IPv6
-                info = await self._get_address_info(host, port)
+                info, lookup_ms = await self._get_address_info(host, port)
+                if lookup_ms is not None:
+                    additional_data["metrics"] = {"tcp": {"lookup_ms": lookup_ms}}
                 if not info:
                     error = f"Could not resolve host: {host}"
                     error_type = CheckFailureKind.NAME_UNRESOLVED
@@ -91,6 +109,7 @@ class TCPCheck(BaseCheck):
                 assert_ip_allowed(socket_address[0])
 
                 # Open connection
+                start_time = self.start_timer()
                 reader, writer = await asyncio.wait_for(
                     asyncio.open_connection(
                         host=socket_address[0],
@@ -101,8 +120,9 @@ class TCPCheck(BaseCheck):
                     timeout=timeout,
                 )
 
-                # Calculate initial connection latency
-                latency_ms = self.stop_timer(start_time)
+                elapsed_ms = self.stop_timer(start_time)
+                measured = handshake_ms(writer)
+                latency_ms = elapsed_ms if measured is None else measured
                 additional_data["connect_latency_ms"] = latency_ms
 
                 try:
@@ -179,7 +199,9 @@ class TCPCheck(BaseCheck):
             **additional_data,
         )
 
-    async def _get_address_info(self, host: str, port: int) -> tuple[Any, ...] | None:
+    async def _get_address_info(
+        self, host: str, port: int
+    ) -> tuple[AddressInfo | None, float | None]:
         """Get socket address information.
 
         Args:
@@ -187,30 +209,35 @@ class TCPCheck(BaseCheck):
             port: The port number
 
         Returns:
-            The first address info the SSRF policy allows, or None if resolution fails
+            The first address info the SSRF policy allows, or None if resolution
+            fails; and the milliseconds the lookup took, or None for an address,
+            which is not looked up.
 
         Raises:
             SsrfBlockedError: It resolves, and every address is blocked.
         """
         try:
-            # Use getaddrinfo to support both IPv4 and IPv6
-            infos = await run_blocking(
-                socket.getaddrinfo, host, port, socket.AF_UNSPEC, socket.SOCK_STREAM
-            )
+            # getaddrinfo, to support both IPv4 and IPv6. It blocks for a name
+            # alone: an address is read where it is.
+            lookup_ms: float | None = None
+            if is_address(host):
+                infos, _ = _timed_lookup(host, port)
+            else:
+                infos, lookup_ms = await run_blocking(_timed_lookup, host, port)
         except socket.gaierror, UnicodeError:
             # Unresolvable, or a name IDNA cannot encode (a label over 63).
-            return None
+            return None, None
         # Only IP addresses (an AF_INET/AF_INET6 sockaddr starts with its address).
         addressed = [
             (info, address) for info in infos if isinstance(address := info[4][0], str)
         ]
         for info, address in addressed:
             if ip_allowed(address):
-                return info
+                return info, lookup_ms
         if addressed:
             # Every address is blocked: refuse, naming the first.
             assert_ip_allowed(addressed[0][1])
-        return None
+        return None, lookup_ms
 
     async def _test_echo(
         self,

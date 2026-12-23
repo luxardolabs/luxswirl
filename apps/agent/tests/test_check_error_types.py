@@ -137,7 +137,7 @@ async def test_a_refused_tcp_connect_is_connection_refused(monkeypatch) -> None:
     info = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 443))
 
     async def address_info(self, host, port):
-        return info
+        return info, None
 
     async def refuse(*args, **kwargs):
         raise ConnectionRefusedError(111, "refused")

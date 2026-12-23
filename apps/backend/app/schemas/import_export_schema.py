@@ -12,7 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import AssignmentMode, CheckType
 from app.schemas.base_schema import EncryptedText, StorableJson, StorableText, TagList
-from app.schemas.check_schema import DnsRecordTypeField, HttpMethodField
+from app.schemas.check_schema import (
+    PORT_DESCRIPTION,
+    DnsRecordTypeField,
+    HttpMethodField,
+)
 
 # The settings an entry may leave out, kept as they are when it does: an export
 # made before they were in it still imports, and changes only what it names.
@@ -69,7 +73,7 @@ class CheckExport(BaseModel):
     )
     record_type: DnsRecordTypeField = None
     nameserver: StorableText | None = Field(default=None, description="DNS nameserver")
-    port: int | None = Field(default=None, description="DNS port")
+    port: int | None = Field(default=None, description=PORT_DESCRIPTION)
     expect_value: StorableText | None = Field(
         default=None, description="Expected DNS answer"
     )

@@ -136,9 +136,12 @@ async def test_tcp_retry_success_carries_no_error_without_kind(monkeypatch) -> N
     calls = {"n": 0}
 
     async def address_info(self, host, port):
-        return info
+        return info, None
 
     class _Writer:
+        def get_extra_info(self, name):
+            return None
+
         def close(self):
             return None
 

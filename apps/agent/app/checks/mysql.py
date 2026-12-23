@@ -96,40 +96,41 @@ class MySQLCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing or invalid
+            CheckConfigError: If required configuration fields are missing or invalid
         """
         super().validate_config(config)
 
         if not AIOMYSQL_AVAILABLE:
-            raise ValueError(
+            raise CheckConfigError(
                 "MySQL check requires aiomysql library. Install with: pip install aiomysql"
             )
 
         if "connection_string" not in config and "target" not in config:
-            raise ValueError(
+            raise CheckConfigError(
                 f"MySQL check {config.get('name', 'unnamed')} must have a 'connection_string' or 'target'"
             )
 
         # Validate connection string format
         connection_string = config.get("connection_string") or config.get("target")
         if not isinstance(connection_string, str):
-            raise ValueError(
+            raise CheckConfigError(
                 f"MySQL connection string must be text, not "
                 f"{type(connection_string).__name__}. "
                 "Expected format: mysql://username:password@host:port/database"
             )
+        # Neither message quotes the string, nor the parser's error, which does.
         try:
-            parsed = urlparse(connection_string)
-            if parsed.scheme not in ["mysql", "mariadb"]:
-                raise ValueError(
-                    f"Invalid MySQL connection string scheme: {parsed.scheme!s}. "
-                    "Must be 'mysql://' or 'mariadb://'"
-                )
-        except Exception as e:
-            raise ValueError(
-                f"Invalid MySQL connection string format: {str(e)}. "
+            scheme = urlparse(connection_string).scheme
+        except ValueError:
+            raise CheckConfigError(
+                "MySQL connection string cannot be parsed. "
                 "Expected format: mysql://username:password@host:port/database"
-            ) from e
+            ) from None
+        if scheme not in ["mysql", "mariadb"]:
+            raise CheckConfigError(
+                "Invalid MySQL connection string scheme: it must be mysql:// or mariadb://. "
+                "Expected format: mysql://username:password@host:port/database"
+            )
 
     def _parse_connection_string(
         self, connection_string: str

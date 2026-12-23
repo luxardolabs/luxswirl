@@ -29,6 +29,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
 from app.shared.logger import get_logger
+from app.shared.tcp_target import join_host_port
 
 logger = get_logger("luxswirl.services.job_to_check")
 
@@ -68,13 +69,9 @@ Candidate = tuple[str, str] | None
 CheckBuilder = Callable[[str, str], CheckCreate]
 
 
-def _host_port(host: str, port: int) -> str:
-    return f"{host}:{port}"
-
-
 def _http_url(host: str, port: int) -> str:
     protocol = "https" if port in [443, 8443] else "http"
-    return f"{protocol}://{host}:{port}"
+    return f"{protocol}://{join_host_port(host, port)}"
 
 
 class JobToCheckCoreService:
@@ -286,7 +283,9 @@ class JobToCheckCoreService:
             db,
             job_id,
             params,
-            JobToCheckCoreService._port_candidates(result, "ssh", "ssh", _host_port),
+            JobToCheckCoreService._port_candidates(
+                result, "ssh", "ssh", join_host_port
+            ),
             JobToCheckCoreService._tcp_builder(params),
             "ssh",
         )
@@ -304,7 +303,7 @@ class JobToCheckCoreService:
             job_id,
             params,
             JobToCheckCoreService._port_candidates(
-                result, "database", "db", _host_port
+                result, "database", "db", join_host_port
             ),
             JobToCheckCoreService._tcp_builder(params),
             "database",

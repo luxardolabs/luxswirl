@@ -32,40 +32,41 @@ class PostgreSQLCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing or invalid
+            CheckConfigError: If required configuration fields are missing or invalid
         """
         super().validate_config(config)
 
         if not ASYNCPG_AVAILABLE:
-            raise ValueError(
+            raise CheckConfigError(
                 "PostgreSQL check requires asyncpg library. Install with: pip install asyncpg"
             )
 
         if "connection_string" not in config and "target" not in config:
-            raise ValueError(
+            raise CheckConfigError(
                 f"PostgreSQL check {config.get('name', 'unnamed')} must have a 'connection_string' or 'target'"
             )
 
         # Validate connection string format
         connection_string = config.get("connection_string") or config.get("target")
         if not isinstance(connection_string, str):
-            raise ValueError(
+            raise CheckConfigError(
                 f"PostgreSQL connection string must be text, not "
                 f"{type(connection_string).__name__}. "
                 "Expected format: postgres://username:password@host:port/database"
             )
+        # Neither message quotes the string, nor the parser's error, which does.
         try:
-            parsed = urlparse(connection_string)
-            if parsed.scheme not in ["postgres", "postgresql"]:
-                raise ValueError(
-                    f"Invalid PostgreSQL connection string scheme: {parsed.scheme!s}. "
-                    "Must be 'postgres://' or 'postgresql://'"
-                )
-        except Exception as e:
-            raise ValueError(
-                f"Invalid PostgreSQL connection string format: {str(e)}. "
+            scheme = urlparse(connection_string).scheme
+        except ValueError:
+            raise CheckConfigError(
+                "PostgreSQL connection string cannot be parsed. "
                 "Expected format: postgres://username:password@host:port/database"
-            ) from e
+            ) from None
+        if scheme not in ["postgres", "postgresql"]:
+            raise CheckConfigError(
+                "Invalid PostgreSQL connection string scheme: it must be postgres:// or postgresql://. "
+                "Expected format: postgres://username:password@host:port/database"
+            )
 
     async def run(self) -> dict[str, Any]:
         """Execute the PostgreSQL check.

@@ -409,7 +409,12 @@ class TestCloneCheck:
         agent = make_agent()
         db.add(agent)
         await db.flush()
-        source = make_check(agent_id=agent.id, check_type="tcp", timeout_seconds=None)
+        source = make_check(
+            agent_id=agent.id,
+            check_type="tcp",
+            target="127.0.0.1:22",
+            timeout_seconds=None,
+        )
         db.add(source)
         await db.flush()
 

@@ -16,7 +16,7 @@ from app.agent.http_client import check_client
 from app.checks._lookups import LookupTimeoutError
 from app.checks._request_error import request_error_type
 from app.checks._ssrf_http import ssrf_guarded_send
-from app.checks.base import BaseCheck
+from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
@@ -45,24 +45,26 @@ class JSONCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing or invalid
+            CheckConfigError: If required configuration fields are missing or invalid
         """
         super().validate_config(config)
 
         # Check that target is a valid URL
         target = config.get("target", "")
         if not target.startswith(("http://", "https://")):
-            raise ValueError(
-                f"JSON check target must start with http:// or https://: {target}"
+            raise CheckConfigError(
+                "JSON check target must start with http:// or https://"
             )
 
         # Check for JSON path
         if "json_path" not in config:
-            raise ValueError(f"JSON check {config.get('name')} must have a 'json_path'")
+            raise CheckConfigError(
+                f"JSON check {config.get('name')} must have a 'json_path'"
+            )
 
         # Check for expected value
         if "expected_value" not in config:
-            raise ValueError(
+            raise CheckConfigError(
                 f"JSON check {config.get('name')} must have an 'expected_value'"
             )
 

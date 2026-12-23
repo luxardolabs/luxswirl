@@ -13,7 +13,7 @@ from typing import Any
 
 from playwright.async_api import Page, async_playwright
 
-from app.checks.base import BaseCheck
+from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.checks.synthetic")
@@ -35,13 +35,13 @@ class SyntheticCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing or invalid
+            CheckConfigError: If required configuration fields are missing or invalid
         """
         super().validate_config(config)
 
         # Synthetic checks require script_code
         if "script_code" not in config or not config["script_code"]:
-            raise ValueError(
+            raise CheckConfigError(
                 f"Synthetic check {config.get('name', 'unknown')} must have 'script_code'"
             )
 

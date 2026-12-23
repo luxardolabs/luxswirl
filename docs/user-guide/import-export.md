@@ -64,7 +64,7 @@ Open the panel and click **Download JSON** — a one-click operation that includ
 | `verify_ssl`                | bool   | No (HTTP, JSON)           | —       | `false` skips certificate verification                                          |
 | `record_type`               | string | No (DNS only)             | —       | A, AAAA, MX, TXT, …                                                             |
 | `nameserver`                | string | No (DNS only)             | —       | The resolver to ask                                                             |
-| `port`                      | int    | No (DNS only)             | —       | The resolver's port                                                             |
+| `port`                      | int    | No (DNS and TCP only)     | —       | DNS: the resolver's port. TCP: the port, when `target` does not hold it         |
 | `expect_value`              | string | No (DNS only)             | —       | An answer the record must contain                                               |
 | `connection_string`         | string | No (MySQL, PostgreSQL)    | —       | `mysql://user:pass@host:3306/db` or `postgresql://…`                            |
 | `query`                     | string | No (MySQL, PostgreSQL)    | —       | The SQL to run                                                                  |

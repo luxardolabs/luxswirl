@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.checks._ssrf_policy import target_allowed
-from app.checks.base import BaseCheck
+from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 
@@ -60,23 +60,23 @@ class DNSCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing
+            CheckConfigError: If required configuration fields are missing
         """
         super().validate_config(config)
 
         if not DNS_AVAILABLE:
-            raise ValueError(
+            raise CheckConfigError(
                 "DNS check requires dnspython library. Install with: pip install dnspython"
             )
 
         if "record_type" not in config:
-            raise ValueError(
+            raise CheckConfigError(
                 f"DNS check {config.get('name', 'unnamed')} must have a 'record_type'"
             )
 
         record_type = config["record_type"].upper()
         if record_type not in self.VALID_RECORD_TYPES:
-            raise ValueError(
+            raise CheckConfigError(
                 f"Invalid DNS record type '{record_type}'. Must be one of: {', '.join(self.VALID_RECORD_TYPES)}"
             )
 
@@ -114,8 +114,6 @@ class DNSCheck(BaseCheck):
         # Try query with retries
         for _attempt in range(retries):
             try:
-                start_time = self.start_timer()
-
                 # Create resolver
                 resolver = dns.asyncresolver.Resolver()
                 resolver.timeout = timeout
@@ -135,6 +133,7 @@ class DNSCheck(BaseCheck):
 
                 # Perform DNS query
                 rdtype = dns.rdatatype.from_text(record_type)
+                start_time = self.start_timer()
                 answers = await resolver.resolve(domain, rdtype)
 
                 # Calculate latency

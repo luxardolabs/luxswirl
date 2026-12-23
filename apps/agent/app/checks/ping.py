@@ -8,7 +8,7 @@ from typing import Any
 
 from app.checks._lookups import LookupTimeoutError
 from app.checks._ssrf_policy import lookup_allowed_addresses
-from app.checks.base import BaseCheck
+from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.subprocess_safe import get_subprocess_config, run_subprocess_safely
@@ -26,14 +26,14 @@ class PingCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing
+            CheckConfigError: If required configuration fields are missing
         """
         super().validate_config(config)
 
         # Check that target is not an HTTP URL
         target = config.get("target", "")
         if target.startswith(("http://", "https://")):
-            raise ValueError(f"Ping check target should not include protocol: {target}")
+            raise CheckConfigError("Ping check target should not include protocol")
 
     async def run(self) -> dict[str, Any]:
         """Execute the ping health check.

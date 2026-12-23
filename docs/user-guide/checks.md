@@ -109,17 +109,17 @@ Test TCP port connectivity, with an optional protocol exchange. **Use for:** dat
 
 **Fields:**
 
-- **Target** (required): hostname or IP, no protocol (e.g. `redis.example.com`, `192.168.1.100`).
-- **Port** (required, 1–65535): e.g. 6379 (Redis), 5432 (PostgreSQL), 3306 (MySQL), 25 (SMTP).
+- **Target** (required): `host:port`, no protocol: `redis.example.com:6379`, `192.168.1.100:5432`. An IPv6 address goes in brackets: `[2001:db8::1]:443`. A target with no port (1–65535) is refused.
+- **Port** (admin API, MCP and import files only): `port` sent beside a target without one is stored in the target. A `port` that differs from the one the target names is refused.
 - **Send String** (optional): data to send after connecting — protocol handshakes (e.g. `PING\r\n` for Redis).
 - **Expect String** (optional, requires Send String): expected response (e.g. `+PONG`).
 - **Timeout** (required, default 2s), **Retries** (required, default 2).
 
-**Succeeds** when the TCP connection establishes (and, if a send string is set, the response matches the expect string). **Reports** connection latency and any data received. **Common issues:** connection refused (port not listening or firewall), timeout, expect-string mismatch (service responded but not as expected).
+**Succeeds** when the TCP connection establishes (and, if a send string is set, the response matches the expect string). **Reports** the time the connection took to open (the handshake alone, as the agent's kernel measured it) and any data received. Looking up a host name is not in the latency: the result's metrics hold it as `tcp.lookup_ms`. **Common issues:** connection refused (port not listening or firewall), timeout, expect-string mismatch (service responded but not as expected).
 
 ```
 Display Name: Redis Availability
-Type: tcp      Target: redis.example.com   Port: 6379
+Type: tcp      Target: redis.example.com:6379
 Send String: PING\r\n   Expect String: +PONG
 Interval: 30s  Timeout: 2s
 ```
@@ -368,14 +368,14 @@ ______________________________________________________________________
 
 ## Troubleshooting
 
-| Symptom                                     | Cause / fix                                                                                                                                                                                           |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Check not executing**                     | Confirm it's enabled (green toggle) and the agent is online and approved; click **Reload** on the agent card to force a sync                                                                          |
-| **No results in the dashboard**             | The check hasn't run yet (wait up to one interval); confirm the agent is sending results (reporter backlog = 0); the "Last Check" column should update                                                |
-| **"Invalid configuration" on create**       | Read the field in the error — common: a scheme in a ping/tcp target, port out of 1–65535, timeout ≥ interval, invalid JSON in headers/body                                                            |
-| **Result error "Invalid configuration: …"** | The agent cannot use the target as written (a host name with a label over 63 characters or a null character, a port that is not a number); edit the check. The agent logs it once, not every interval |
-| **Succeeds locally, fails on the agent**    | The agent is in a different network / DNS / firewall context — SSH to the agent host and test connectivity manually                                                                                   |
-| **Bulk operation didn't affect all checks** | Confirm **Select all matching filters** was clicked; review the active filters (they may exclude some); ensure you have permission                                                                    |
+| Symptom                                     | Cause / fix                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Check not executing**                     | Confirm it's enabled (green toggle) and the agent is online and approved; click **Reload** on the agent card to force a sync                                                                                                                                                                                                    |
+| **No results in the dashboard**             | The check hasn't run yet (wait up to one interval); confirm the agent is sending results (reporter backlog = 0); the "Last Check" column should update                                                                                                                                                                          |
+| **"Invalid configuration" on create**       | Read the field in the error — common: a scheme in a ping/tcp target, port out of 1–65535, timeout ≥ interval, invalid JSON in headers/body                                                                                                                                                                                      |
+| **Result error "Invalid configuration: …"** | The agent cannot run the check as written: a TCP target with no port, a missing setting, a host name with a label over 63 characters or a null character, a port that is not a number, or a check type this agent does not run (update the agent). The check fails at its own interval, and its alerts fire, until it is edited |
+| **Succeeds locally, fails on the agent**    | The agent is in a different network / DNS / firewall context — SSH to the agent host and test connectivity manually                                                                                                                                                                                                             |
+| **Bulk operation didn't affect all checks** | Confirm **Select all matching filters** was clicked; review the active filters (they may exclude some); ensure you have permission                                                                                                                                                                                              |
 
 ______________________________________________________________________
 

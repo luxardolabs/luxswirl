@@ -43,15 +43,15 @@ class HTTPCheck(BaseCheck):
             config: The check configuration to validate
 
         Raises:
-            ValueError: If required configuration fields are missing or invalid
+            CheckConfigError: If required configuration fields are missing or invalid
         """
         super().validate_config(config)
 
         # Check that target is a valid URL
         target = config.get("target", "")
         if not target.startswith(("http://", "https://")):
-            raise ValueError(
-                f"HTTP check target must start with http:// or https://: {target}"
+            raise CheckConfigError(
+                "HTTP check target must start with http:// or https://"
             )
 
     async def run(self) -> dict[str, Any]:

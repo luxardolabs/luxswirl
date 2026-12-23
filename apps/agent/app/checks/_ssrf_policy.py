@@ -6,6 +6,7 @@ and every heartbeat response carry it, so a change reaches the agent within one
 heartbeat, and the checks list sets it before any check first runs.
 """
 
+import ipaddress
 from collections.abc import Mapping
 from typing import Any
 
@@ -127,13 +128,16 @@ def allowed_addresses(host: str) -> list[str]:
 
 
 async def lookup_allowed_addresses(host: str) -> list[str]:
-    """`allowed_addresses`, on the checks' lookup pool.
+    """`allowed_addresses`, on the checks' lookup pool. An address is not looked
+    up, so it is judged where it is, with no thread to wait for.
 
     Raises:
         CheckConfigError: `host` cannot be resolved as written.
         SsrfBlockedError: It resolves, and every address is blocked.
         LookupTimeoutError: The lookup took over `LOOKUP_SECONDS`; it names `host`.
     """
+    if is_address(host):
+        return allowed_addresses(host)
     while True:
         policy = block_private_networks()
         try:
@@ -151,6 +155,15 @@ async def lookup_allowed_addresses(host: str) -> list[str]:
     if addresses and not allowed:
         assert_ip_allowed(addresses[0])
     return allowed
+
+
+def is_address(host: str) -> bool:
+    """Whether `host` is an IP address, which no resolver is asked for."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _allowed_under(host: str, block_private: bool) -> list[str]:

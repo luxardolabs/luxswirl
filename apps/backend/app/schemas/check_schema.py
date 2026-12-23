@@ -36,6 +36,12 @@ DnsRecordTypeField = Annotated[DnsRecordType | None, BeforeValidator(upper_or_no
 # Seconds between a check's retries when none is given.
 DEFAULT_RETRY_INTERVAL_SECONDS = 30
 
+# What `port` means by check type (`app.core.check_port`).
+PORT_DESCRIPTION = (
+    "A dns check's nameserver port, or a tcp check's port, which is stored in its "
+    "target (host:port, an IPv6 address as [addr]:port). Refused for any other type"
+)
+
 
 class CheckBase(BaseSchema):
     """Base schema for Check with common fields."""
@@ -127,7 +133,7 @@ class CheckCreate(CheckBase):
     nameserver: StorableText | None = Field(
         None, max_length=255, description="DNS nameserver"
     )
-    port: int | None = Field(None, ge=1, le=65535, description="Port number")
+    port: int | None = Field(None, ge=1, le=65535, description=PORT_DESCRIPTION)
     expect_value: StorableText | None = Field(
         None, max_length=500, description="Expected DNS value"
     )
@@ -191,7 +197,7 @@ class CheckUpdate(BaseSchema):
     expected_value: StorableText | None = Field(None, max_length=500)
     record_type: DnsRecordTypeField = None
     nameserver: StorableText | None = Field(None, max_length=255)
-    port: int | None = Field(None, ge=1, le=65535)
+    port: int | None = Field(None, ge=1, le=65535, description=PORT_DESCRIPTION)
     expect_value: StorableText | None = Field(None, max_length=500)
     connection_string: StorableText | None = Field(None, max_length=1000)
     query: StorableText | None = Field(None, max_length=5000)
