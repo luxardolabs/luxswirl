@@ -24,7 +24,8 @@ from app.mcp.tools._base import (
     principal,
     text_arg,
 )
-from app.mcp.validators import MCPValidationError, parse_body, validate_uuid
+from app.mcp.tools._changes import changes_arg, changes_schema
+from app.mcp.validators import parse_body, validate_uuid
 from app.models.enum_model import UserRole
 from app.schemas.admin_user_schema import (
     AdminPasswordReset,
@@ -36,19 +37,6 @@ from app.services.core.admin_user_core_service import AdminUserCoreService
 _USER_ID = {"user_id": {"type": "string", "description": "User UUID"}}
 # The per-token password reset limit's name for this surface.
 _RESET_SURFACE = "mcp-password-reset"
-
-
-def _update_schema() -> dict[str, Any]:
-    """`changes` is the route's body; the definitions it refers to sit at the root,
-    where its `#/$defs/...` references look for them."""
-    changes = body_schema(AdminUserUpdate)
-    definitions = changes.pop("$defs", {})
-    return {
-        "type": "object",
-        "properties": {**_USER_ID, "changes": changes},
-        "required": ["user_id", "changes"],
-        "$defs": definitions,
-    }
 
 
 def _reset_schema() -> dict[str, Any]:
@@ -115,7 +103,7 @@ TOOLS: list[Tool] = [
             "change signs the user out; is_active false also ends their API tokens. "
             "The last active admin cannot be demoted or turned off."
         ),
-        inputSchema=_update_schema(),
+        inputSchema=changes_schema(_USER_ID, AdminUserUpdate),
     ),
     Tool(
         name="delete_user",
@@ -193,10 +181,7 @@ async def handle_create_user(arguments: dict[str, Any]) -> list[TextContent]:
 
 async def handle_update_user(arguments: dict[str, Any]) -> list[TextContent]:
     user_id = validate_uuid(arguments.get("user_id"), "user_id")
-    changes = arguments.get("changes")
-    if not isinstance(changes, dict):
-        raise MCPValidationError("changes is required: an object of the fields to set")
-    data = parse_body(AdminUserUpdate, changes)
+    data = changes_arg(AdminUserUpdate, arguments)
     return json_response(
         await AdminUserCoreService.update_user(
             get_db(), principal().user.id, user_id, data

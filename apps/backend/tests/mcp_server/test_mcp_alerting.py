@@ -252,21 +252,8 @@ SCHEMAS = {tool.name: tool.inputSchema for tool in ALL_TOOLS if tool.name in OUR
 
 
 @pytest.mark.parametrize("tool", sorted(SCHEMAS))
-def test_an_input_schema_is_valid_and_its_references_resolve(tool: str) -> None:
-    schema = SCHEMAS[tool]
-    Draft202012Validator.check_schema(schema)
-
-    def references(node: object) -> list[str]:
-        if isinstance(node, dict):
-            own = [node["$ref"]] if isinstance(node.get("$ref"), str) else []
-            return own + [ref for value in node.values() for ref in references(value)]
-        if isinstance(node, list):
-            return [ref for item in node for ref in references(item)]
-        return []
-
-    for reference in references(schema):
-        assert reference.startswith("#/$defs/")
-        assert reference.removeprefix("#/$defs/") in schema["$defs"], reference
+def test_an_input_schema_is_valid(tool: str) -> None:
+    Draft202012Validator.check_schema(SCHEMAS[tool])
 
 
 @pytest.mark.parametrize(
@@ -292,7 +279,7 @@ async def test_each_trigger_s_config_fits_the_schema_and_is_taken(
     schema = Draft202012Validator(SCHEMAS["create_alert"])
     assert schema.is_valid(arguments)
     assert not schema.is_valid({**arguments, "trigger_config": {"no_such": 1}})
-    described = json.dumps(SCHEMAS["create_alert"]["$defs"])
+    described = json.dumps(SCHEMAS["create_alert"]["properties"]["trigger_config"])
     assert f"`{trigger_type}`" in described
 
     alert = await _call(await _token(db, "editor"), "create_alert", **arguments)
@@ -304,13 +291,19 @@ async def test_each_trigger_s_config_fits_the_schema_and_is_taken(
 def test_every_trigger_offers_the_filters_that_narrow_a_global_alert(
     tool: str,
 ) -> None:
-    definitions = SCHEMAS[tool]["$defs"]
-    shapes = [name for name in definitions if name.endswith("Config")]
+    fields = SCHEMAS[tool]["properties"]
+    fields = fields.get("changes", {"properties": fields})["properties"]
+    shapes = fields["trigger_config"]["anyOf"]
     assert len(shapes) == 4
-    assert all("check_filters" in definitions[n]["properties"] for n in shapes)
-    filters = definitions["CheckFilters"]["properties"]
-    assert set(filters) == {"agent_ids", "check_types", "check_names", "tags"}
-    assert all(field["description"] for field in filters.values())
+    for shape in shapes:
+        offered = shape["properties"]["check_filters"]
+        (filters,) = [
+            option["properties"]
+            for option in offered.get("anyOf", [offered])
+            if "properties" in option
+        ]
+        assert set(filters) == {"agent_ids", "check_types", "check_names", "tags"}
+        assert all(field["description"] for field in filters.values())
 
 
 def test_the_update_schemas_offer_only_what_a_change_may_hold() -> None:

@@ -205,6 +205,33 @@ def test_no_tool_schema_holds_a_reference() -> None:
     assert schema["required"] == ["agent_id", "checks"]
 
 
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "update_agent",
+        "update_alert",
+        "update_check",
+        "update_notification_provider",
+        "update_status_page",
+        "update_user",
+    ],
+)
+async def test_an_update_that_leaves_out_changes_is_refused(
+    db: AsyncSession, tool: str
+) -> None:
+    """Fields sent beside the id change nothing, so the caller is told, never
+    answered as if they had."""
+    (id_name,) = [
+        name
+        for name in next(t for t in ALL_TOOLS if t.name == tool).inputSchema["required"]
+        if name != "changes"
+    ]
+    refused = await _refusal(
+        await _token(db, "admin", ["*"]), tool, {id_name: str(uuid4()), "name": "x"}
+    )
+    assert "changes is required" in refused
+
+
 # ── Delete and dependents ───────────────────────────────────────────────────
 
 

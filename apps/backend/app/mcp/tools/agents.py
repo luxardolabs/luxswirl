@@ -21,6 +21,7 @@ from app.mcp.tools._base import (
     principal,
     text_arg,
 )
+from app.mcp.tools._changes import changes_arg
 from app.mcp.validators import parse_body, validate_uuid
 from app.schemas.admin_agent_schema import AdminAgentReason, AdminAgentUpdate
 from app.services.core.admin_agent_core_service import (
@@ -225,7 +226,7 @@ async def handle_get_agent(arguments: dict[str, Any]) -> list[TextContent]:
 
 async def handle_update_agent(arguments: dict[str, Any]) -> list[TextContent]:
     agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
-    data = parse_body(AdminAgentUpdate, arguments.get("changes") or {})
+    data = changes_arg(AdminAgentUpdate, arguments)
     return json_response(
         await AdminAgentCoreService.update_agent(
             get_db(), agent_id, data, actor_is_admin=principal().actor_is_admin

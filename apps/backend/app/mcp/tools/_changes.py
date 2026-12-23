@@ -12,15 +12,11 @@ from app.mcp.validators import MCPValidationError, parse_body
 def changes_schema(
     id_properties: dict[str, Any], body: type[BaseModel]
 ) -> dict[str, Any]:
-    """The input schema of such a tool. The body's shared definitions sit at the
-    schema's root, where its `#/$defs/` references point."""
-    changes = body_schema(body)
-    definitions = changes.pop("$defs", {})
+    """The input schema of such a tool."""
     return {
         "type": "object",
-        "properties": {**id_properties, "changes": changes},
+        "properties": {**id_properties, "changes": body_schema(body)},
         "required": [*id_properties, "changes"],
-        "$defs": definitions,
     }
 
 

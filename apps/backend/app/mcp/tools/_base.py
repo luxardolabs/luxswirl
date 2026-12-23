@@ -95,8 +95,14 @@ def body_schema(schema: type[BaseModel]) -> dict[str, Any]:
     Every `$ref` is replaced by what it names: a reference is read from the root of the
     whole document, so one left in a body nested under a property would name nothing.
     """
-    document = schema.model_json_schema()
-    inlined: dict[str, Any] = _inlined(document, document.pop("$defs", {}))
+    return inlined_schema(schema.model_json_schema())
+
+
+def inlined_schema(document: dict[str, Any]) -> dict[str, Any]:
+    """A whole JSON Schema `document`, each of its references replaced as `body_schema`
+    says."""
+    definitions = document.pop("$defs", {})
+    inlined: dict[str, Any] = _inlined(document, definitions)
     return inlined
 
 

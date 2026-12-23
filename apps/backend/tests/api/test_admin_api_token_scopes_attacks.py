@@ -169,7 +169,7 @@ async def test_checks_only_token_cannot_attach_an_alert_through_bulk_modify(
 
     assert await modify(["checks:read", "checks:write"], body) == 403
     # The checks scope is enough for the rest, and with both the alert is assigned.
-    without = {"check_ids": [str(check.id)], "enabled": False}
+    without = {"check_ids": [str(check.id)], "interval_seconds": 120}
     assert await modify(["checks:read", "checks:write"], without) == 202
     assert await modify(["checks:write", "alerts:write"], body) == 202
 

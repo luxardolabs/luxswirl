@@ -20,6 +20,7 @@ from app.mcp.tools._base import (
     page_args,
     principal,
 )
+from app.mcp.tools._changes import changes_arg
 from app.mcp.validators import parse_body, validate_uuid
 from app.schemas.admin_status_page_schema import (
     MAX_FILTER_GROUPS,
@@ -66,8 +67,7 @@ _PRIVATE = (
 
 
 def _with_page_id(schema: dict[str, Any]) -> dict[str, Any]:
-    """A body's schema that also takes the page's id, its `$defs` left at the root
-    where its references point."""
+    """A body's schema that also takes the page's id."""
     return {
         **schema,
         "properties": {**_PAGE_ID, **schema["properties"]},
@@ -208,7 +208,7 @@ async def handle_create_status_page(arguments: dict[str, Any]) -> list[TextConte
 
 async def handle_update_status_page(arguments: dict[str, Any]) -> list[TextContent]:
     page_id = _page_id(arguments)
-    data = parse_body(AdminStatusPageUpdate, arguments.get("changes") or {})
+    data = changes_arg(AdminStatusPageUpdate, arguments)
     return json_response(
         _with_url(await AdminStatusPageCoreService.update_page(get_db(), page_id, data))
     )

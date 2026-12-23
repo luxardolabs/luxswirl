@@ -16,6 +16,7 @@ from app.mcp.tools._base import (
     DESTRUCTIVE,
     PAGE_PROPERTIES,
     body_schema,
+    inlined_schema,
     page_args,
     principal,
 )
@@ -54,10 +55,8 @@ _TEMPLATE_HELP = (
 def _with_alert_help(schema: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     """`schema`, whose alert fields are `body`'s, saying what each trigger type's
     trigger_config takes and what the message templates may name."""
-    config = trigger_config_json_schema()
-    schema["$defs"] = {**schema.get("$defs", {}), **config.pop("$defs")}
     fields = body["properties"]
-    fields["trigger_config"] = config
+    fields["trigger_config"] = inlined_schema(trigger_config_json_schema())
     for name in ("custom_subject", "custom_message"):
         fields[name]["description"] = _TEMPLATE_HELP
     return schema

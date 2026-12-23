@@ -24,6 +24,7 @@ from app.mcp.tools._base import (
     text_arg,
     without,
 )
+from app.mcp.tools._changes import changes_arg
 from app.mcp.validators import (
     MCPValidationError,
     parse_body,
@@ -359,7 +360,7 @@ async def handle_create_check(arguments: dict[str, Any]) -> list[TextContent]:
 async def handle_update_check(arguments: dict[str, Any]) -> list[TextContent]:
     fields = fields_arg(arguments, CheckResponse)
     check_id = validate_uuid(arguments.get("check_id"), "check_id")
-    data = parse_body(AdminCheckUpdate, arguments.get("changes") or {})
+    data = changes_arg(AdminCheckUpdate, arguments)
     return selected_response(
         await AdminCheckCoreService.update_check(
             get_db(),
