@@ -11,19 +11,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.check_port import require_port_used, tcp_target
 from app.core.check_target_validator import validate_check_target
 from app.models.check_model import Check
-from app.models.enum_model import DATABASE_CHECK_TYPES, CheckType
+from app.models.enum_model import DATABASE_CHECK_TYPES, CheckType, DnsRecordType
 from app.schemas.check_schema import CheckCreate
 from app.services.core.settings_core_service import SettingsCoreService
 
+# What a dns check asks for when it names no record type: without one the agent
+# cannot run it.
+DEFAULT_RECORD_TYPE = DnsRecordType.A
+
 
 def _settled_create(data: CheckCreate) -> CheckCreate:
-    """`data` with a TCP check's port in its target, whichever way it was sent.
+    """`data` with a TCP check's port in its target, whichever way it was sent,
+    and a DNS check's record type named.
 
     Raises:
         ValidationException: A TCP check with no port, or with two that differ,
             or a `port` for a type that never reads one.
     """
     require_port_used(data.check_type, data.port)
+    if data.check_type == CheckType.DNS and data.record_type is None:
+        return data.model_copy(update={"record_type": DEFAULT_RECORD_TYPE})
     if data.check_type != CheckType.TCP:
         return data
     return data.model_copy(
@@ -44,6 +51,10 @@ def _settle_update(check: Check, update_data: MutableMapping[str, Any]) -> None:
     check_type = update_data.get("check_type") or check.check_type
     port = update_data.get("port")
     require_port_used(check_type, port)
+    if check_type == CheckType.DNS and not update_data.get(
+        "record_type", check.record_type
+    ):
+        update_data["record_type"] = DEFAULT_RECORD_TYPE
     if check_type != CheckType.TCP:
         return
     sent = update_data.get("target")
@@ -68,7 +79,7 @@ def clone_endpoint(
     port = overrides.get("port")
     if check_type == CheckType.TCP and "target" not in overrides:
         return tcp_target(target, port, stored=True), None
-    if port is None and check_type == source.check_type == CheckType.DNS:
+    if "port" not in overrides and check_type == source.check_type == CheckType.DNS:
         port = source.port
     return target, port
 

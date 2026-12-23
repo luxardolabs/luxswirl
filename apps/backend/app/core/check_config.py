@@ -20,9 +20,10 @@ out again.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
-from app.schemas.check_schema import CheckCreate
+from app.schemas.check_schema import CheckCreate, CheckUpdate
 
 # The check-type-specific fields that are packed into the `check_config` JSONB
 # rather than stored as columns. A check type absent from this map has no
@@ -88,17 +89,53 @@ def keep_type_fields(config: dict[str, Any], check_type: str) -> dict[str, Any]:
     }
 
 
+# What every check holds: a clone sent one as null keeps its source's.
+_NEVER_NULL = frozenset(
+    {
+        "display_name",
+        "check_type",
+        "target",
+        "enabled",
+        "timeout_seconds",
+        "retry_interval_seconds",
+        "assignment_mode",
+    }
+)
+
+
+def merged_config(
+    current: Mapping[str, Any] | None, updates: Mapping[str, Any], check_type: str
+) -> dict[str, Any]:
+    """The `check_config` after `updates` (`take_config_updates`): a field set to
+    None leaves it, and no other check type's field stays in it."""
+    merged = keep_type_fields({**(current or {}), **updates}, check_type)
+    return {field: value for field, value in merged.items() if _is_set(value)}
+
+
+def clone_overrides(overrides: CheckCreate | CheckUpdate | None) -> dict[str, Any]:
+    """The fields a clone changes from its source: those the caller sent, a null
+    clearing the setting. A schema default nobody sent replaces nothing."""
+    if overrides is None:
+        return {}
+    return {
+        field: value
+        for field, value in overrides.model_dump(exclude_unset=True).items()
+        if value is not None or field not in _NEVER_NULL
+    }
+
+
 def take_config_updates(update_data: dict[str, Any], check_type: str) -> dict[str, Any]:
-    """POP this check type's config fields out of an update dict and return them.
+    """POP this check type's config fields out of an update dict and return them,
+    one sent empty or null as None: the check no longer sets it.
 
     Mutates `update_data`: every config name is removed — the ones for this
     check type into the returned dict, the rest dropped — so what remains is
     only direct model fields and is safe to `setattr`.
     """
     updates = {
-        field: value
+        field: value if _is_set(value := update_data.pop(field)) else None
         for field in TYPE_FIELDS.get(check_type, ())
-        if field in update_data and _is_set(value := update_data.pop(field))
+        if field in update_data
     }
     for field in ALL_CONFIG_FIELDS:
         update_data.pop(field, None)

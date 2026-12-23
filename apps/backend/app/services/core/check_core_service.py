@@ -13,7 +13,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import attributes
 
-from app.core.check_config import keep_type_fields, pack_config, take_config_updates
+from app.core.check_config import (
+    clone_overrides,
+    merged_config,
+    pack_config,
+    take_config_updates,
+)
 from app.core.datetime_utils import utc_now
 from app.core.error_summary import error_summary
 from app.core.exceptions import (
@@ -496,13 +501,9 @@ class CheckCoreService:
 
         Only the fields the caller actually SET override the source; a schema
         default the caller never sent (timeout_seconds=10, enabled=True, ...)
-        must not silently replace the source's value. None also keeps the source.
+        must not silently replace the source's value. A null clears an optional one.
         """
-        override_fields = (
-            overrides.model_dump(exclude_unset=True, exclude_none=True)
-            if overrides
-            else {}
-        )
+        override_fields = clone_overrides(overrides)
 
         # Debug logging for script_code
         source_script_len = len(source.script_code) if source.script_code else 0
@@ -710,11 +711,9 @@ class CheckCoreService:
         type_changes = check_type != check.check_type
         if config_updates or type_changes:
             # Merge into existing check_config; a new type drops the old one's fields.
-            current_config = dict(check.check_config or {})
-            if type_changes:
-                current_config = keep_type_fields(current_config, check_type)
-            current_config.update(config_updates)
-            check.check_config = current_config
+            check.check_config = merged_config(
+                check.check_config, config_updates, check_type
+            )
             # Force SQLAlchemy to detect the JSONB change
             attributes.flag_modified(check, "check_config")
             logger.info(
@@ -1476,7 +1475,7 @@ class CheckCoreService:
         db: AsyncSession,
         source_check_id: UUID,
         target_agent_id: UUID,
-        overrides: CheckCreate | None,
+        overrides: CheckCreate | CheckUpdate | None,
         alert_ids: list[UUID],
         *,
         offered_global_ids: Collection[UUID] | None = None,

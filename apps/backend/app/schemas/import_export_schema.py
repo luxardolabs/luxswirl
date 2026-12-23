@@ -21,6 +21,10 @@ from app.schemas.check_schema import (
 # The settings an entry may leave out, kept as they are when it does: an export
 # made before they were in it still imports, and changes only what it names.
 OPTIONAL_SETTINGS = (
+    "http_method",
+    "expected_status",
+    "json_path",
+    "expected_value",
     "retry_interval_seconds",
     "resend_notification_after",
     "verify_ssl",
@@ -136,10 +140,6 @@ class CheckExport(BaseModel):
             "retry_attempts": self.retry_attempts,
             "enabled": self.enabled,
             "description": self.description,
-            "http_method": self.http_method,
-            "expected_status": self.expected_status,
-            "json_path": self.json_path,
-            "expected_value": self.expected_value,
             "tags": self.tags,
         }
         if self.assignment_mode is not None:
