@@ -1,6 +1,6 @@
 {% from 'macros/form_fields.html' import input, select %}
 <!-- HTTP-specific fields -->
-<div id="http-fields" class="space-y-4 {% if not check or (check.check_type not in ['http', 'json']) %}hidden{% endif %}">
+<fieldset id="http-fields" class="space-y-4 min-w-0 {% if not check or (check.check_type not in ['http', 'json']) %}hidden{% endif %}" {% if not check or (check.check_type not in ['http', 'json']) %}disabled{% endif %}>
     <div class="grid grid-cols-2 gap-4">
         <div>
             <label class="label" for="http_method">HTTP Method</label>
@@ -18,4 +18,4 @@
             <p class="text-xs text-dark-text-muted mt-1">Expected HTTP status code</p>
         </div>
     </div>
-</div>
+</fieldset>

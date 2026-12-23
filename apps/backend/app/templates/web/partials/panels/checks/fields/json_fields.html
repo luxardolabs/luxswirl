@@ -1,6 +1,6 @@
 {% from 'macros/form_fields.html' import input %}
 <!-- JSON-specific fields -->
-<div id="json-fields" class="space-y-4 {% if not check or check.check_type != 'json' %}hidden{% endif %}">
+<fieldset id="json-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'json' %}hidden{% endif %}" {% if not check or check.check_type != 'json' %}disabled{% endif %}>
     <div>
         <label class="label">JSON Path</label>
         {{ input(id=false, name="json_path", value=check.json_path if check and check.json_path is not none else '', placeholder="$.data.status", class="input") }}
@@ -11,4 +11,4 @@
         {{ input(id=false, name="expected_value", value=check.expected_value if check and check.expected_value is not none else '', placeholder="ok", class="input") }}
         <p class="text-xs text-dark-text-muted mt-1">Expected value at JSON path</p>
     </div>
-</div>
+</fieldset>

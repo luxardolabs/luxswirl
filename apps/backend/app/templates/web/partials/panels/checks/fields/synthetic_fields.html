@@ -1,6 +1,6 @@
 {% from 'macros/form_fields.html' import textarea %}
 <!-- Synthetic-specific fields -->
-<div id="synthetic-fields" class="space-y-4 {% if not check or check.check_type != 'synthetic' %}hidden{% endif %}">
+<fieldset id="synthetic-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'synthetic' %}hidden{% endif %}" {% if not check or check.check_type != 'synthetic' %}disabled{% endif %}>
     <!-- Security Warning Banner -->
     <div class="rounded-lg border-2 border-yellow-600 bg-gradient-to-br from-yellow-900/30 to-orange-900/20 p-4 shadow-lg">
         <div class="flex items-start gap-3">
@@ -49,4 +49,4 @@
             Full Playwright API available
         </p>
     </div>
-</div>
+</fieldset>

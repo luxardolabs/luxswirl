@@ -1,6 +1,6 @@
 {% from 'macros/form_fields.html' import textarea %}
 <!-- Bulk Import fields -->
-<div id="bulk-fields" class="space-y-4 {% if not check or check.check_type != 'http-bulk' %}hidden{% endif %}">
+<fieldset id="bulk-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'http-bulk' %}hidden{% endif %}" {% if not check or check.check_type != 'http-bulk' %}disabled{% endif %}>
     <div>
         <label class="label">URLs to Import</label>
         {# The placeholder carries literal &#10; line breaks, so it is built as a
@@ -18,4 +18,4 @@
     <div id="bulk-preview-container">
         <!-- Preview will be loaded here via HTMX -->
     </div>
-</div>
+</fieldset>

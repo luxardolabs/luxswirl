@@ -117,8 +117,8 @@
                     {% for opt in check_type_options %}
                     <option value="{{ opt.value }}" {% if check and check.check_type == opt.value %}selected{% endif %}>{{ opt.label }}</option>
                     {% endfor %}
-                    {# UI-only pseudo-type: switches the form to bulk-import mode, not a real check_type #}
-                    <option value="http-bulk" {% if check and check.check_type == 'http-bulk' %}selected{% endif %}>HTTP Bulk Import</option>
+                    {# UI-only pseudo-type: switches the create form to bulk-import mode, not a real check_type #}
+                    {% if not check %}<option value="http-bulk">HTTP Bulk Import</option>{% endif %}
                 {% endcall %}
                 <p class="text-xs text-dark-text-muted mt-1">Type of health check to perform</p>
             </div>
@@ -153,7 +153,7 @@
             </p>
         </div>
 
-        <!-- Check-type-specific fields (extracted to partials for maintainability) -->
+        <!-- Check-type-specific fields. Each type's section is a fieldset, disabled while it is hidden: a browser posts no field of a disabled one, so two sections can share a field name -->
         {% include 'partials/panels/checks/fields/http_fields.html' %}
         {% include 'partials/panels/checks/fields/json_fields.html' %}
         {% include 'partials/panels/checks/fields/dns_fields.html' %}
@@ -199,8 +199,10 @@
                                     <label class="text-sm font-medium text-dark-text-primary">Verify SSL Certificates</label>
                                     <p class="text-xs text-dark-text-muted mt-1">Disable for self-signed certs</p>
                                 </div>
-                                {{ checkbox(name='verify_ssl',
-                                            checked=(check.verify_ssl if check else true),
+                                {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                                <input type="hidden" name="verify_ssl" value="false">
+                                {{ checkbox(name='verify_ssl', value='true',
+                                            checked=(check.verify_ssl is not sameas false if check else true),
                                             class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
                             </div>
                         </div>

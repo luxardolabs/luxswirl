@@ -1,6 +1,6 @@
 {% from 'macros/form_fields.html' import input, select %}
 <!-- DNS-specific fields -->
-<div id="dns-fields" class="space-y-4 {% if not check or check.check_type != 'dns' %}hidden{% endif %}">
+<fieldset id="dns-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'dns' %}hidden{% endif %}" {% if not check or check.check_type != 'dns' %}disabled{% endif %}>
     <div class="grid grid-cols-2 gap-4">
         <div>
             <label class="label" for="record_type">Record Type</label>
@@ -36,4 +36,4 @@
             <p class="text-xs text-dark-text-muted mt-1">Expected record value (leave empty to skip)</p>
         </div>
     </div>
-</div>
+</fieldset>

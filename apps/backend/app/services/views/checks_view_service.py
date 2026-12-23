@@ -6,6 +6,7 @@ while providing web-specific functionality and data aggregation.
 """
 
 import json
+from collections.abc import Collection
 from typing import Any, cast
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.check_config import TYPE_FIELDS
 from app.core.check_target_validator import CheckTargetBlockedError
 from app.core.exceptions import (
     AgentNotFoundException,
@@ -70,6 +72,10 @@ _SYNTHETIC_ADMIN_DENIED_UPDATE_SCRIPT = (
     "Admin access required: Updating synthetic check scripts requires "
     "administrator privileges. Please contact your administrator."
 )
+
+# The form's settings of any check type that a field left blank clears. A blank
+# timeout or retry count is not one: every check holds those.
+_CLEARED_WHEN_BLANK = ("tags", "depends_on_check_id", "resend_notification_after")
 
 
 class ChecksViewService:
@@ -723,6 +729,7 @@ class ChecksViewService:
             # The form posts the name back as it is: one left unchanged is not
             # sent, so a check stored with a name the input now refuses is
             # still edited.
+            new_type = form_kwargs["check_type"]
             sent_name = (form_kwargs.get("display_name") or "").strip() or None
             update_data = ChecksViewService.transform_form_data_for_update(
                 display_name=None if sent_name == check.display_name else sent_name,
@@ -737,12 +744,7 @@ class ChecksViewService:
                 script_code=form_kwargs.get("script_code"),
                 record_type=form_kwargs.get("record_type"),
                 nameserver=form_kwargs.get("nameserver"),
-                # Every panel posts the DNS panel's port, hidden or not.
-                port=(
-                    form_kwargs.get("port")
-                    if check.check_type == CheckType.DNS
-                    else None
-                ),
+                port=form_kwargs.get("port") if new_type == CheckType.DNS else None,
                 expect_value=form_kwargs.get("expect_value"),
                 connection_string=form_kwargs.get("connection_string"),
                 query=form_kwargs.get("query"),
@@ -757,6 +759,8 @@ class ChecksViewService:
                     "resend_notification_after", ""
                 ),
                 depends_on_check_id=form_kwargs.get("depends_on_check_id"),
+                check_type=None if new_type == check.check_type else new_type,
+                cleared=await ChecksViewService.cleared_fields(request, new_type),
             )
             await CheckCoreService.update_check_with_alerts(
                 db,
@@ -822,9 +826,10 @@ class ChecksViewService:
                 "Clone form received script_code",
                 extra={"script_code_length": len(form_kwargs.get("script_code") or "")},
             )
-            overrides = ChecksViewService.transform_form_data(
+            new_type = form_kwargs["check_type"]
+            overrides = ChecksViewService.transform_form_data_for_update(
                 display_name=display_name.strip(),
-                check_type=form_kwargs["check_type"],
+                check_type=new_type,
                 target=form_kwargs["target"],
                 enabled=form_kwargs["enabled"],
                 interval=form_kwargs["interval"],
@@ -834,6 +839,12 @@ class ChecksViewService:
                 json_path=form_kwargs.get("json_path"),
                 expected_value=form_kwargs.get("expected_value"),
                 script_code=form_kwargs.get("script_code"),
+                record_type=form_kwargs.get("record_type"),
+                nameserver=form_kwargs.get("nameserver"),
+                port=form_kwargs.get("port") if new_type == CheckType.DNS else None,
+                expect_value=form_kwargs.get("expect_value"),
+                connection_string=form_kwargs.get("connection_string"),
+                query=form_kwargs.get("query"),
                 assignment_mode=form_kwargs["assignment_mode"],
                 agent_selector=form_kwargs.get("agent_selector"),
                 description=form_kwargs.get("description", ""),
@@ -845,6 +856,7 @@ class ChecksViewService:
                     "resend_notification_after", ""
                 ),
                 depends_on_check_id=form_kwargs.get("depends_on_check_id"),
+                cleared=await ChecksViewService.cleared_fields(request, new_type),
             )
             cloned_check = await CheckCoreService.clone_check_with_alerts(
                 db,
@@ -1273,6 +1285,18 @@ class ChecksViewService:
         return CheckCreate(**kwargs)
 
     @staticmethod
+    async def cleared_fields(request: Request, check_type: str) -> set[str]:
+        """The settings a check of `check_type` has that the form sent blank. A
+        blank field reads as one not sent once it is parsed, and one not sent
+        keeps the check's value, so this reads the form as posted."""
+        form = await request.form()
+        return {
+            field
+            for field in (*TYPE_FIELDS.get(check_type, ()), *_CLEARED_WHEN_BLANK)
+            if form.get(field) == ""
+        }
+
+    @staticmethod
     def transform_form_data_for_update(
         display_name: str | None = None,
         target: str | None = None,
@@ -1306,6 +1330,8 @@ class ChecksViewService:
         retry_interval_seconds: str | None = None,
         resend_notification_after: str | None = None,
         depends_on_check_id: UUID | None = None,
+        check_type: str | None = None,
+        cleared: Collection[str] = (),
     ) -> CheckUpdate:
         """
         Transform web form data into CheckUpdate schema.
@@ -1314,6 +1340,8 @@ class ChecksViewService:
 
         Args:
             ... (all form fields, all optional)
+            check_type: The type the check changes to, when it changes
+            cleared: The settings whose field was sent blank (`cleared_fields`)
 
         Returns:
             CheckUpdate schema ready for service layer
@@ -1341,6 +1369,7 @@ class ChecksViewService:
         # update, and a field left unset keeps the check's current value.
         provided: dict[str, Any] = {
             "display_name": display_name,
+            "check_type": check_type,
             "target": target,
             "enabled": enabled,
             "interval_seconds": interval,
@@ -1365,6 +1394,7 @@ class ChecksViewService:
             "depends_on_check_id": depends_on_check_id,
         }
         update_data = {k: v for k, v in provided.items() if v is not None}
+        update_data.update(dict.fromkeys(cleared))
         # A submitted-but-empty script or description clears the field.
         if script_code is not None:
             update_data["script_code"] = script_code or None

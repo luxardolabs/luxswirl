@@ -51,6 +51,16 @@ function generateCheckName() {
 }
 
 /**
+ * Show or hide a check type's fieldset. A hidden one is disabled, so its fields
+ * are not posted.
+ */
+function showSection(section, shown) {
+    if (!section) return;
+    section.classList.toggle('hidden', !shown);
+    section.disabled = !shown;
+}
+
+/**
  * Update form fields based on selected check type
  */
 function updateFormFields() {
@@ -72,13 +82,8 @@ function updateFormFields() {
     const targetHint = document.getElementById('target-hint');
 
     // Hide all type-specific fields
-    if (httpFields) httpFields.classList.add('hidden');
-    if (jsonFields) jsonFields.classList.add('hidden');
-    if (dnsFields) dnsFields.classList.add('hidden');
-    if (mysqlFields) mysqlFields.classList.add('hidden');
-    if (postgresFields) postgresFields.classList.add('hidden');
-    if (syntheticFields) syntheticFields.classList.add('hidden');
-    if (bulkFields) bulkFields.classList.add('hidden');
+    [httpFields, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
+        .forEach((section) => showSection(section, false));
     if (verifySslField) verifySslField.classList.add('hidden');
 
     // Show target and display name fields by default, and make them required
@@ -100,7 +105,7 @@ function updateFormFields() {
         case 'http':
             if (targetInput) targetInput.placeholder = 'https://example.com/api/health';
             if (targetHint) targetHint.textContent = 'Full URL including protocol (http:// or https://)';
-            if (httpFields) httpFields.classList.remove('hidden');
+            showSection(httpFields, true);
             if (verifySslField) verifySslField.classList.remove('hidden');
             break;
         case 'http-bulk':
@@ -113,8 +118,8 @@ function updateFormFields() {
                 displayNameField.classList.add('hidden');
                 displayNameInput.required = false;
             }
-            if (bulkFields) bulkFields.classList.remove('hidden');
-            if (httpFields) httpFields.classList.remove('hidden');
+            showSection(bulkFields, true);
+            showSection(httpFields, true);
             if (verifySslField) verifySslField.classList.remove('hidden');
             break;
         case 'tcp':
@@ -124,29 +129,29 @@ function updateFormFields() {
         case 'dns':
             if (targetInput) targetInput.placeholder = 'example.com';
             if (targetHint) targetHint.textContent = 'Domain name to query';
-            if (dnsFields) dnsFields.classList.remove('hidden');
+            showSection(dnsFields, true);
             break;
         case 'json':
             if (targetInput) targetInput.placeholder = 'https://api.example.com/status';
             if (targetHint) targetHint.textContent = 'API endpoint that returns JSON';
-            if (httpFields) httpFields.classList.remove('hidden');
-            if (jsonFields) jsonFields.classList.remove('hidden');
+            showSection(httpFields, true);
+            showSection(jsonFields, true);
             if (verifySslField) verifySslField.classList.remove('hidden');
             break;
         case 'mysql':
             if (targetInput) targetInput.placeholder = 'mysql://username:password@host:3306/database';
             if (targetHint) targetHint.textContent = 'MySQL connection string (or use Connection String field below)';
-            if (mysqlFields) mysqlFields.classList.remove('hidden');
+            showSection(mysqlFields, true);
             break;
         case 'postgres':
             if (targetInput) targetInput.placeholder = 'postgres://username:password@host:5432/database';
             if (targetHint) targetHint.textContent = 'PostgreSQL connection string (or use Connection String field below)';
-            if (postgresFields) postgresFields.classList.remove('hidden');
+            showSection(postgresFields, true);
             break;
         case 'synthetic':
             if (targetInput) targetInput.placeholder = 'https://www.example.com';
             if (targetHint) targetHint.textContent = 'Base URL for synthetic check (used in script)';
-            if (syntheticFields) syntheticFields.classList.remove('hidden');
+            showSection(syntheticFields, true);
             break;
     }
 }
