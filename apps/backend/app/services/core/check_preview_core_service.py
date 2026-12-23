@@ -24,6 +24,7 @@ from app.core.exceptions import ValidationException
 from app.models.enum_model import DATABASE_CHECK_TYPES
 from app.schemas.setting_schema import NetworkProtection
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
+from app.services.core._check_bulk_request import bulk_target
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.ssrf import (
@@ -197,6 +198,8 @@ class CheckPreviewCoreService:
         try:
             check_type, full_url, parsed = CheckCoreService.classify_bulk_url(url_str)
             display_name = bulk_display_name(parsed)
+            # Refused here as the import refuses it.
+            bulk_target(check_type, full_url)
 
             validation_status = "unknown"
             validation_message = (

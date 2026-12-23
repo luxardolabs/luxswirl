@@ -1,11 +1,42 @@
 """The check a bulk-create request asks for, once its URL is classified and named."""
 
+from urllib.parse import urlsplit
+
 from app.models.enum_model import CheckType
 from app.schemas.check_schema import (
     DEFAULT_RETRY_INTERVAL_SECONDS,
     BulkCheckCreateRequest,
     CheckCreate,
 )
+
+
+def bulk_target(check_type: str, url: str) -> str:
+    """The target the check of a bulk item's `url` connects to.
+
+    The scheme of a ping or dns URL only names the check type, so its host alone is
+    the target. An http or database check's target is the URL, and a tcp check's is
+    put in its `host:port` as every tcp check's is (`core.check_port`).
+
+    Raises:
+        ValueError: A ping or dns URL that holds more than a host, or a json one,
+            whose check cannot be made from a URL. The message quotes nothing of it.
+    """
+    if check_type == CheckType.JSON:
+        raise ValueError(
+            "A json check needs a JSON path and an expected value: make it on its own"
+        )
+    if check_type not in (CheckType.PING, CheckType.DNS):
+        return url
+    # The URL parsed when it was classified; its port is read as text, since one
+    # that is no number raises.
+    parts = urlsplit(url)
+    named = parts.netloc.rpartition("]")[2] if "[" in parts.netloc else parts.netloc
+    rest = (parts.path.strip("/"), parts.query, parts.fragment)
+    if not parts.hostname or any(rest) or not {"@", ":"}.isdisjoint(named):
+        raise ValueError(
+            f"A {check_type} check's URL is {check_type}:// and a host alone"
+        )
+    return parts.hostname
 
 
 def bulk_check_create(
@@ -16,7 +47,7 @@ def bulk_check_create(
     return CheckCreate(
         display_name=display_name,
         check_type=CheckType(check_type),
-        target=url,
+        target=bulk_target(check_type, url),
         interval_seconds=req.interval_seconds,
         timeout_seconds=req.timeout_seconds or 10,
         enabled=req.enabled,
