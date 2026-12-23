@@ -55,6 +55,8 @@ Both types need network access, so they run on an **agent**, never the server. `
 }
 ```
 
+**Which networks are left out?** Docker's own: on a host, the bridges Docker names (`docker0`, `br-` and 12 hex digits); in a container, an interface joined to such a bridge. They are told by the interface itself, never by its address, so a LAN inside `172.16.0.0/12` is suggested like any other. A Docker network whose bridge was given a name of its own is listed with the rest.
+
 **Is the suggested network known or a guess?** An agent that can read the network's netmask suggests the network as it is (up to a `/16`, the most one scan takes; of a larger one, the `/24` the agent is in). An agent in a container on Docker's own network sees only that network: it can find the LAN's gateway but not the LAN's size, so it assumes a `/24`. `suggested_scan_guessed` is then `true`, `suggested_scan_note` says why, and the job panel marks the network **(a guess)**: check the real netmask before you scan, or run the agent on the host's network (see [An agent in Docker](agents.md#an-agent-in-docker)).
 
 `network_scan` returns the hosts that answered and their open ports:

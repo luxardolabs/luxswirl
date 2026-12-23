@@ -1,10 +1,11 @@
 """The network_discover job reports the agent's networks as scan targets: its
-interfaces (loopback, link-local and Docker bridges left out), the default
-gateway (looked through a Docker bridge with a TTL-2 ping when it is one), the
+interfaces (loopback, link-local and Docker's networks left out), the default
+gateway (looked through Docker's network with a TTL-2 ping when it is there), the
 ARP neighbours, and a suggested range per interface.
 
-The commands it runs (`ip`, `route`, `ping`) and the /proc files it reads are
-stubbed with real output shapes, so the parsing is what is under test.
+The commands it runs (`ip`, `route`, `ping`), the /proc files it reads and the
+interface drivers the kernel names are stubbed with real output shapes, so the
+parsing is what is under test.
 """
 
 from __future__ import annotations
@@ -50,12 +51,15 @@ Output = tuple[int | None, bytes | None, bytes | None]
 @dataclass
 class Host:
     """What the stubbed host answers: command output by command name, file
-    contents by path, and every command the job ran."""
+    contents by path, the driver behind each interface, whether it is a container,
+    and every command the job ran."""
 
     responders: dict[str, Callable[[tuple[str, ...]], Output]] = field(
         default_factory=dict
     )
     files: dict[str, str] = field(default_factory=dict)
+    drivers: dict[str, str] = field(default_factory=dict)
+    containerized: bool = False
     ran: list[tuple[str, ...]] = field(default_factory=list)
 
 
@@ -81,6 +85,10 @@ def host(monkeypatch: pytest.MonkeyPatch) -> Host:
 
     monkeypatch.setattr(network_discover, "run_subprocess_safely", _run)
     monkeypatch.setattr(network_discover, "Path", _Path)
+    monkeypatch.setattr(network_discover, "interface_driver", stub.drivers.get)
+    monkeypatch.setattr(
+        NetworkDiscoverJob, "_is_containerized", lambda self: stub.containerized
+    )
     return stub
 
 
@@ -242,20 +250,90 @@ async def test_the_fallback_reports_nothing_when_the_name_does_not_resolve(
     assert await NetworkDiscoverJob("j", {})._get_interfaces_fallback() == []
 
 
+def _on(interface: str, address: str, gateway: str) -> Callable[..., Output]:
+    """`ip` on a machine with one interface and a default gateway."""
+    return lambda args: (
+        (0, f"default via {gateway} dev {interface}".encode(), b"")
+        if args[1] == "route"
+        else (0, f"2: {interface}    inet {address} scope global".encode(), b"")
+    )
+
+
+async def test_a_lan_in_the_range_docker_often_uses_is_suggested(host: Host) -> None:
+    host.responders["ip"] = _on("eth0", "172.20.5.9/22", "172.20.4.1")
+
+    result = await NetworkDiscoverJob("j", {}).execute()
+
+    (iface,) = result["interfaces"]
+    assert iface["suggested_scan"] == "172.20.4.0/22"
+    assert iface["has_gateway"] is True
+    assert result["default_gateway"] == "172.20.4.1"
+    assert "docker_gateway" not in result
+    assert not [args for args in host.ran if args[0] == "ping"]
+
+
+async def test_a_container_on_the_lan_itself_suggests_it(host: Host) -> None:
+    host.containerized = True
+    host.drivers["eth0"] = "macvlan"
+    host.responders["ip"] = _on("eth0", "172.20.5.9/22", "172.20.4.1")
+
+    result = await NetworkDiscoverJob("j", {}).execute()
+
+    assert [i["suggested_scan"] for i in result["interfaces"]] == ["172.20.4.0/22"]
+
+
+async def test_a_containers_docker_network_is_left_out_whatever_its_range(
+    host: Host,
+) -> None:
+    host.containerized = True
+    host.drivers["eth0"] = "veth"
+    host.responders["ip"] = _on("eth0", "192.168.80.3/20", "192.168.80.1")
+    host.responders["ping"] = lambda args: (1, TTL_PING, b"")
+
+    result = await NetworkDiscoverJob("j", {}).execute()
+
+    assert result["interfaces"] == []
+    assert result["docker_gateway"] == "192.168.80.1"
+    assert result["real_gateway"] == "192.168.1.1"
+
+
+async def test_a_virtual_machine_or_lxc_guest_on_a_veth_suggests_its_lan(
+    host: Host,
+) -> None:
+    host.drivers["eth0"] = "veth"
+    host.responders["ip"] = _on("eth0", "10.0.70.9/18", "10.0.64.1")
+
+    result = await NetworkDiscoverJob("j", {}).execute()
+
+    assert [i["suggested_scan"] for i in result["interfaces"]] == ["10.0.64.0/18"]
+
+
 @pytest.mark.parametrize(
-    ("cidr", "bridge"),
+    ("name", "docker"),
     [
-        ("172.17.0.0/16", True),
-        ("172.16.0.0/12", True),
-        ("172.31.0.1/32", True),
-        ("172.32.0.0/16", False),
-        ("192.168.1.0/24", False),
-        ("fd00::/64", False),
-        ("nonsense", False),
+        ("docker0", True),
+        ("docker_gwbridge", True),
+        ("br-02ed14e89195", True),
+        ("br-lan", False),
+        ("br0", False),
+        ("vmbr0", False),
+        ("docker0.5", False),
+        ("eth0", False),
     ],
 )
-def test_docker_bridge_ranges(cidr: str, bridge: bool) -> None:
-    assert NetworkDiscoverJob("j", {})._is_docker_bridge_network(cidr) is bridge
+async def test_a_hosts_docker_bridges_are_known_by_dockers_names(
+    host: Host, name: str, docker: bool
+) -> None:
+    host.responders["ip"] = _on(name, "192.168.96.1/20", "10.0.0.1")
+
+    result = await NetworkDiscoverJob("j", {}).execute()
+
+    assert [i["name"] for i in result["interfaces"]] == ([] if docker else [name])
+
+
+def test_the_kernel_names_no_driver_for_an_interface_that_is_not_there() -> None:
+    assert network_discover.interface_driver("nosuch0") is None
+    assert network_discover.interface_driver("a-name-longer-than-any") is None
 
 
 def test_containerised_detection(monkeypatch: pytest.MonkeyPatch) -> None:

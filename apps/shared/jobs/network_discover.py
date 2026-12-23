@@ -5,9 +5,12 @@ Returns information about the agent's network interfaces, making it easy
 for users to choose which networks to scan.
 """
 
+import array
 import asyncio
+import fcntl
 import ipaddress
 import os
+import re
 import socket
 import struct
 import time
@@ -25,6 +28,29 @@ _ASSUMED = (
     "A guess: the agent could not read its network's netmask, so a /24 is assumed. "
     "Check the network's real size before you scan it."
 )
+
+# The names Docker gives the bridges it makes on a host.
+_DOCKER_BRIDGE = re.compile(r"docker0|docker_gwbridge|br-[0-9a-f]{12}")
+
+# Linux's ethtool request for an interface's driver, which needs no privilege
+# (linux/sockios.h, linux/ethtool.h): its command, then 32 bytes for the name.
+_SIOCETHTOOL = 0x8946
+_ETHTOOL_GDRVINFO = 0x00000003
+
+
+def interface_driver(name: str) -> str | None:
+    """The kernel driver behind a network interface (``veth``, ``macvlan``,
+    ``e1000e``), or None when the kernel names none."""
+    info = array.array("B", struct.pack("=I192x", _ETHTOOL_GDRVINFO))
+    address, _ = info.buffer_info()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            fcntl.ioctl(
+                sock, _SIOCETHTOOL, struct.pack("16sP16x", name.encode(), address)
+            )
+    except OSError:
+        return None
+    return info.tobytes()[4:36].split(b"\0")[0].decode(errors="replace") or None
 
 
 def suggest_scan(ip: str, cidr: str, *, netmask_known: bool) -> dict[str, Any]:
@@ -145,8 +171,25 @@ class NetworkDiscoverJob(BaseJob):
                     "Could not get gateway from /proc/net/route", exc_info=True
                 )
 
-        # If we found a gateway, check if it's a Docker bridge
-        if default_gateway and self._is_docker_bridge_network(f"{default_gateway}/32"):
+        # Get network interfaces
+        try:
+            interfaces = await self._get_interfaces_linux()
+        except Exception:
+            self.logger.warning(
+                "Could not get interfaces via 'ip' command",
+                exc_info=True,
+            )
+            # Fallback to socket-based detection
+            interfaces = await self._get_interfaces_fallback()
+
+        docker_interfaces = [
+            iface
+            for iface in interfaces
+            if self._is_docker_interface(iface["name"], is_containerized)
+        ]
+
+        # A gateway on Docker's own network is Docker's, not the LAN's
+        if default_gateway and self._holds(docker_interfaces, default_gateway):
             docker_gateway = default_gateway
             self.logger.info(
                 "Found Docker bridge gateway",
@@ -174,20 +217,8 @@ class NetworkDiscoverJob(BaseJob):
         except Exception:
             self.logger.debug("Could not read ARP table", exc_info=True)
 
-        # Get network interfaces
-        try:
-            interfaces = await self._get_interfaces_linux()
-        except Exception:
-            self.logger.warning(
-                "Could not get interfaces via 'ip' command",
-                exc_info=True,
-            )
-            # Fallback to socket-based detection
-            interfaces = await self._get_interfaces_fallback()
-
         # Filter and enrich interface data
         filtered_interfaces = []
-        docker_interfaces = []
 
         for iface in interfaces:
             # Skip loopback
@@ -198,14 +229,12 @@ class NetworkDiscoverJob(BaseJob):
             if iface.get("ip", "").startswith("169.254."):
                 continue
 
-            # Check if this is a Docker bridge network
-            cidr = iface.get("cidr")
-            if cidr and self._is_docker_bridge_network(cidr):
-                iface["is_docker_bridge"] = True
-                docker_interfaces.append(iface)
-                continue  # Skip Docker bridges by default
+            # Skip Docker's own networks
+            if iface in docker_interfaces:
+                continue
 
             # Add suggested scan range
+            cidr = iface.get("cidr")
             if cidr:
                 try:
                     network = ipaddress.ip_network(cidr, strict=False)
@@ -407,18 +436,23 @@ class NetworkDiscoverJob(BaseJob):
             self.logger.debug("Could not read ARP table", exc_info=True)
         return ips
 
-    def _is_docker_bridge_network(self, cidr: str) -> bool:
-        """Check if network is a Docker bridge network."""
+    def _is_docker_interface(self, name: str, is_containerized: bool) -> bool:
+        """Whether an interface is on Docker's own network, by what it is: a bridge
+        under a name Docker gives one, or a container's own end of one (a veth). Its
+        addresses do not say: Docker takes networks outside 172.16.0.0/12, and a LAN
+        can be inside it."""
+        if _DOCKER_BRIDGE.fullmatch(name):
+            return True
+        return is_containerized and interface_driver(name) == "veth"
+
+    @staticmethod
+    def _holds(interfaces: list[dict[str, Any]], address: str) -> bool:
+        """Whether an address is in the network of one of the interfaces."""
         try:
-            network = ipaddress.ip_network(cidr, strict=False)
-            # Docker uses 172.16.0.0/12 for bridge networks
-            docker_range = ipaddress.IPv4Network("172.16.0.0/12")
-            # Only check IPv4 networks against Docker range
-            if isinstance(network, ipaddress.IPv4Network):
-                return network.subnet_of(docker_range) or network == docker_range
+            ip = ipaddress.ip_address(address)
+        except ValueError:
             return False
-        except Exception:
-            return False
+        return any(ip in ipaddress.ip_network(iface["cidr"]) for iface in interfaces)
 
     def _is_containerized(self) -> bool:
         """Detect if running in a container."""
