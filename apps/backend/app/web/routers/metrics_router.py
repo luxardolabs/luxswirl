@@ -42,7 +42,7 @@ async def get_metrics(
     Authentication:
     - By default: PUBLIC (no auth required) - standard for Prometheus
     - If enabled in settings: requires bearer token
-    - Configure via Settings > API Keys > Prometheus Metrics
+    - Configure via Settings > Registration Keys > Prometheus Metrics
 
     Performance:
     - <1ms response time, no database queries

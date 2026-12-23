@@ -4,7 +4,7 @@ LuxSwirl serves the [Model Context Protocol](https://modelcontextprotocol.io) at
 
 ## Connecting
 
-The server speaks Streamable HTTP at `https://<your LuxSwirl>/mcp` (with or without the trailing slash), POST only: it is stateless and answers in JSON, so it opens no event stream. An agent authenticates with a personal API token, the same `lsw_` token the [admin API](admin-api.md) takes, created in **My Account** → **API Tokens**:
+The server speaks Streamable HTTP at `https://<your LuxSwirl>/mcp` (with or without the trailing slash), POST only: it is stateless and answers in JSON, so it opens no event stream. An agent authenticates with a personal API token, the same `lsw_` token the [admin API](admin-api.md) takes, created in **My Account** → **API Tokens** (a registration key, `luxswirl_rk_`, is for monitoring agents and gets `401` here):
 
 ```json
 {
@@ -21,6 +21,12 @@ The server speaks Streamable HTTP at `https://<your LuxSwirl>/mcp` (with or with
 The token can also be sent as `X-API-Key: lsw_...`, for clients that take no `Authorization` header.
 
 The agent acts as the token's user, narrowed by the token's [scopes](admin-api.md#scopes): it lists and may call only the tools both allow. Give an agent a token made for it, with the least access it needs; **Read only** is enough to diagnose.
+
+In Claude Code:
+
+```bash
+claude mcp add --transport http luxswirl https://luxswirl.example.com/mcp --header "Authorization: Bearer lsw_..."
+```
 
 ## Tools
 

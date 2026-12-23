@@ -73,6 +73,16 @@ async def test_admin_renders_every_moved_template(admin, path):
     assert resp.status_code == 200, (path, resp.status_code, resp.text[:400])
 
 
+async def test_the_registration_keys_page_points_to_the_api_tokens(admin):
+    """A registration key is no API token: MCP and the admin API refuse it, so the page
+    is named for what it holds and says where a token is made."""
+    resp = await admin.get("/settings/registration-keys")
+    assert resp.status_code == 200, resp.text[:300]
+    assert "API Keys" not in resp.text
+    assert "lets a monitoring agent" in resp.text
+    assert "you need an API token instead" in resp.text
+
+
 async def test_admin_error_paths_render_the_settings_card(admin):
     for path, code in [
         # scheduler history uses the global session maker (not overridable here)

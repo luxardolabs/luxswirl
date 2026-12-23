@@ -8,7 +8,7 @@ The Settings section provides centralized configuration for LuxSwirl. From the S
 
 - **Notifications** - Configure notification providers (email, webhook, Home Assistant)
 - **Alerts** - Manage alert rules and triggers
-- **API Keys & Metrics** - Control agent registration keys and the Prometheus metrics endpoint
+- **Registration Keys & Metrics** - Control agent registration keys and the Prometheus metrics endpoint
 - **System Defaults** - Tune check intervals, timeouts, thresholds, security, and retention defaults
 - **User Management** - Manage user accounts, roles, and permissions (admin only)
 - **Component Library** - Brand/design-token reference (admin only)
@@ -33,7 +33,7 @@ The Settings landing page (`/settings`) shows a grid of cards. Each card links t
 
 - **Notifications** → `/settings/notifications`
 - **Alerts** → `/settings/alerts`
-- **API Keys & Metrics** → `/settings/registration-keys`
+- **Registration Keys & Metrics** → `/settings/registration-keys`
 - **System Defaults** → `/settings/defaults`
 - **User Management** → `/settings/users` (admin only)
 - **Component Library** → `/settings/components` (admin only)
@@ -71,7 +71,7 @@ If statistics are available, an overview row shows counts for Notification Provi
 
 The list supports filtering by enabled and global status, with pagination.
 
-### API Keys & Metrics
+### Registration Keys & Metrics
 
 **Path:** `/settings/registration-keys`
 
@@ -114,7 +114,7 @@ ______________________________________________________________________
 
 Registration keys control agent authentication and approval.
 
-**Access:** Settings → API Keys & Metrics (`/settings/registration-keys`)
+**Access:** Settings → Registration Keys & Metrics (`/settings/registration-keys`)
 
 ### Key Concepts
 
@@ -147,7 +147,7 @@ Registration keys control agent authentication and approval.
 
 ### Creating a Registration Key
 
-1. Navigate to **Settings → API Keys & Metrics**
+1. Navigate to **Settings → Registration Keys & Metrics**
 1. Click **Create Registration Key**
 1. **Key Name** (required) — friendly identifier, e.g. "Production Agents"
 1. **Key Value** (optional) — leave blank to auto-generate a secure random key; must be unique
@@ -189,7 +189,7 @@ ______________________________________________________________________
 
 Configure the `/metrics` endpoint for Prometheus scraping.
 
-**Access:** Settings → API Keys & Metrics (`/settings/registration-keys`, same page as Registration Keys)
+**Access:** Settings → Registration Keys & Metrics (`/settings/registration-keys`, same page as Registration Keys)
 
 ### Metrics Configuration Card
 
@@ -401,7 +401,7 @@ These rules hold every password set by any path: the first admin at `/setup` (wh
 
 ### Metrics Settings
 
-**Category:** `metrics` — also surfaced on the API Keys & Metrics page (see [Prometheus Metrics Configuration](#prometheus-metrics-configuration)).
+**Category:** `metrics` — also surfaced on the Registration Keys & Metrics page (see [Prometheus Metrics Configuration](#prometheus-metrics-configuration)).
 
 - **Enable Metrics Endpoint** (`metrics.enabled`, bool) — Default **true**.
 - **Require Authentication** (`metrics.auth_required`, bool) — Default **false**.
@@ -490,7 +490,7 @@ Only new checks are affected; existing checks are unchanged.
 
 ### Configuring Prometheus Metrics with Authentication
 
-1. Go to **Settings → API Keys & Metrics**
+1. Go to **Settings → Registration Keys & Metrics**
 1. Toggle **Require Authentication** on
 1. Click **Generate New Token** and copy it
 1. Add the token to your Prometheus scrape config (Bearer credentials)
@@ -531,7 +531,7 @@ ______________________________________________________________________
 
 ### Metrics Endpoint Not Working (401 / 404)
 
-1. Confirm the endpoint is enabled (Settings → API Keys & Metrics).
+1. Confirm the endpoint is enabled (Settings → Registration Keys & Metrics).
 1. If authentication is required, verify the Bearer token in your Prometheus config; test with `curl -H "Authorization: Bearer <token>" http://server:9000/metrics`.
 1. Generate a fresh token if unsure and update scrapers.
 1. Verify network connectivity / firewall on port 9000.

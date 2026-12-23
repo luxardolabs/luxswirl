@@ -9,12 +9,12 @@
 {% block content %}
 {{ page_header(
     title='Settings',
-    description='Manage registration keys and Prometheus metrics authentication'
+    description='Manage the keys monitoring agents join with, and Prometheus metrics authentication'
 ) }}
 
 {{ settings_nav('registration_keys', current_user, nav) }}
 
-<!-- API Keys Content -->
+<!-- Registration Keys Content -->
 <div class="space-y-6">
     <!-- Prometheus Metrics Section -->
     <div>
@@ -28,7 +28,7 @@
     <!-- Registration Keys Section -->
     <div class="flex items-center justify-between">
         <div>
-            {{ section_header('Registration Keys', 'Shared tokens for agent registration and recovery • ' ~ total_keys ~ ' total keys') }}
+            {{ section_header('Registration Keys', 'Shared tokens for monitoring agents to register and recover with • ' ~ total_keys ~ ' total keys') }}
         </div>
         {{ btn_create(label='New Registration Key', hx_get=create_key_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
     </div>
@@ -40,9 +40,13 @@
             <div class="flex-1 text-sm">
                 <p class="font-semibold text-blue-400 mb-1">About Registration Keys</p>
                 <p class="text-dark-text-muted">
-                    Registration keys are shared tokens that agents use to register and recover their agent-specific keys.
+                    A registration key lets a monitoring agent, the program that runs your checks, join LuxSwirl and recover its own key.
                     Create one key per environment (production, staging, etc.) or per deployment location.
                     Keys are only shown once at creation.
+                </p>
+                <p class="text-dark-text-muted mt-2">
+                    To connect an AI agent (MCP) or a script (admin API), you need an API token instead:
+                    create one under <strong>My Account</strong> → <strong>API Tokens</strong>.
                 </p>
             </div>
         </div>

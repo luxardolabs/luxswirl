@@ -46,7 +46,7 @@ class MetricsViewService:
             if not authorization:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Metrics authentication required. Configure in Settings > API Keys.",
+                    detail="Metrics authentication required. Configure in Settings > Registration Keys.",
                     headers={"WWW-Authenticate": "Bearer"},
                 )
 

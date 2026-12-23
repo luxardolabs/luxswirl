@@ -1,7 +1,7 @@
 """/metrics takes its own optional bearer token, and nothing else.
 
 With `metrics.auth_required` on, the only accepted credential is the
-`metrics.bearer_token` setting (Settings > API Keys). There is no shared admin
+`metrics.bearer_token` setting (Settings > Registration Keys). There is no shared admin
 API token any more, so no other bearer opens the scrape.
 """
 

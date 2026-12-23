@@ -4,7 +4,7 @@ LuxSwirl has **two distinct configuration systems**. This reference documents bo
 
 | System                     | Where it lives                                                                                            | Who sets it                                                                                                                            | When it applies                                     |
 | -------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| **A. Runtime settings**    | The `settings` database table, seeded from `app/core/default_settings.py` (`DEFAULT_SETTINGS`)            | Administrators, via the web UI at **Settings → System Defaults** (and the dedicated Notifications / Alerts / API Keys & Metrics pages) | Immediately — no restart required                   |
+| **A. Runtime settings**    | The `settings` database table, seeded from `app/core/default_settings.py` (`DEFAULT_SETTINGS`)            | Administrators, via the web UI at **Settings → System Defaults** (and the dedicated Notifications / Alerts / Registration Keys & Metrics pages) | Immediately — no restart required                   |
 | **B. Deployment settings** | Environment variables, parsed by Pydantic in `app/core/config.py`; template at `.env.example` (repo root) | Operators, at deploy time (`.env` file or container env)                                                                               | At process start — **requires a restart** to change |
 
 > Runtime settings (System A) are the ones an admin edits live in the UI. Deployment settings (System B) are infrastructure-level: database URL, CORS, secret keys, retention/heartbeat intervals, and the initial admin bootstrap. They are *not* editable from the UI/DB.
@@ -136,7 +136,7 @@ Display and UI behavior defaults.
 
 ### metrics
 
-Prometheus `/metrics` endpoint configuration. Editable at **Settings → API Keys & Metrics**.
+Prometheus `/metrics` endpoint configuration. Editable at **Settings → Registration Keys & Metrics**.
 
 | Key                     | Default | Type   | Allowed / Validation | Description                                                                                |
 | ----------------------- | ------- | ------ | -------------------- | ------------------------------------------------------------------------------------------ |

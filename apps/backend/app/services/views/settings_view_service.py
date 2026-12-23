@@ -327,7 +327,7 @@ class SettingsViewService:
             "create_key_form_url": str(
                 request.app.url_path_for("registration_keys.new")
             ),
-            "page_title": "Settings - API Keys",
+            "page_title": "Settings - Registration Keys",
         }
 
     @staticmethod

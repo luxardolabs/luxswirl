@@ -390,7 +390,7 @@ The AI-agent surface, ported from LuxWX's `app/mcp/` (itself LuxPM's): Streamabl
 
 ### Infrastructure
 
-- `GET /metrics` - Prometheus exposition (optional bearer token from Settings > API Keys)
+- `GET /metrics` - Prometheus exposition (optional bearer token from Settings > Registration Keys)
 - `GET /health` - Server health check (status, version, commit)
 - `GET /health/ready` - Readiness: 200 while the database answers a ping, 503 otherwise (the container healthcheck)
 - `GET /api` - API information
