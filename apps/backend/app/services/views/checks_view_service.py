@@ -137,7 +137,7 @@ class ChecksViewService:
         Get all defaults needed for check forms.
 
         Returns:
-            Dict with check_defaults and alert_defaults
+            Dict with check_defaults, alert_defaults and http_methods
         """
         check_defaults = await SettingsCoreService.get_check_defaults(db)
         alert_defaults = await SettingsCoreService.get_alert_defaults(db)
@@ -145,6 +145,7 @@ class ChecksViewService:
         return {
             "check_defaults": check_defaults,
             "alert_defaults": alert_defaults,
+            "http_methods": [method.value for method in HttpMethod],
         }
 
     # ====================================================================

@@ -5,10 +5,10 @@
         <div>
             <label class="label" for="http_method">HTTP Method</label>
             {% call select(name="http_method", id="http_method", class="input") %}
-                <option value="GET" {% if (check and check.http_method == 'GET') or (not check and check_defaults.http_method == 'GET') or (check and not check.http_method) %}selected{% endif %}>GET</option>
-                <option value="POST" {% if (check and check.http_method == 'POST') or (not check and check_defaults.http_method == 'POST') %}selected{% endif %}>POST</option>
-                <option value="PUT" {% if (check and check.http_method == 'PUT') or (not check and check_defaults.http_method == 'PUT') %}selected{% endif %}>PUT</option>
-                <option value="HEAD" {% if (check and check.http_method == 'HEAD') or (not check and check_defaults.http_method == 'HEAD') %}selected{% endif %}>HEAD</option>
+                {%- set shown_method = (check.http_method or 'GET') if check else check_defaults.http_method %}
+                {% for method in http_methods %}
+                <option value="{{ method }}" {% if method == shown_method %}selected{% endif %}>{{ method }}</option>
+                {% endfor %}
             {% endcall %}
             <p class="text-xs text-dark-text-muted mt-1">HTTP request method</p>
         </div>
