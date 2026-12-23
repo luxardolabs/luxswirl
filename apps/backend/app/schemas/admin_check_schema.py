@@ -24,7 +24,15 @@ from app.schemas.import_export_schema import CheckExport
 from app.schemas.paginated_response_schema import PaginatedResponse
 
 # Fields every check has: a change may set them, never clear them.
-_REQUIRED = ("display_name", "check_type", "target", "enabled", "timeout_seconds")
+_REQUIRED = (
+    "display_name",
+    "check_type",
+    "target",
+    "enabled",
+    "timeout_seconds",
+    "retry_interval_seconds",
+    "assignment_mode",
+)
 
 
 class AdminCheckCreate(CheckCreate):
