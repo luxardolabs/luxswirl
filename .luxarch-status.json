@@ -3363,15 +3363,15 @@
       },
       {
         "rule": "repo.luxpm_backlog_triaged",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.252.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
         "unjudged": [],
-        "fix": "run `/luxpm-audit` (`luxarch --emit luxpm-audit-skill > .claude/skills/luxpm-audit/SKILL.md`): verify each open issue against the code and close it with evidence, park it `on_hold` with `waiting_on`, merge it into its duplicate, or comment what remains; backfill a summary on each unexplained close; then re-issue the receipt. Never close live work to move the count, and leave escalations to the guard maintainer.",
+        "fix": "",
         "example": ""
       },
       {
@@ -4158,20 +4158,20 @@
       }
     ],
     "summary": {
-      "PASS": 85,
-      "FAIL": 2,
+      "PASS": 86,
+      "FAIL": 1,
       "XFAIL": 0,
       "XPASS": 0,
       "INERT": 6
     }
   },
   "summary": {
-    "PASS": 278,
-    "FAIL": 3,
+    "PASS": 279,
+    "FAIL": 2,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "9d0a01ac9b778dcc4212c3ca0722a0b1e8afca8e",
-  "generated_at": "2026-12-23T15:08:29Z"
+  "commit": "587d29f7319cbca7c0d083e74f7550c96a3cef14",
+  "generated_at": "2026-12-23T16:21:12Z"
 }
