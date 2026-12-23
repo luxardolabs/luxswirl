@@ -101,9 +101,8 @@ logging.getLogger().addFilter(_NoRequestText())
 # text stays in the server log.
 _INTERNAL_ERROR = "Error: the tool failed; the server log has the details"
 
-# The largest request body read. No tool's arguments come near it: a check's longest
-# bounded field is its 5,000-character query, and a synthetic script of a megabyte is
-# no script anyone writes.
+# The largest request body read. One check's settings never come near it, and an import
+# holds about 1,500 checks as exported; a larger one is sent in several calls.
 MCP_MAX_BODY = 1024 * 1024
 # The most requests one token may have in flight at once; a request over it is 429.
 MCP_TOKEN_IN_FLIGHT = 4
@@ -440,7 +439,12 @@ class MCPAuthMiddleware:
             messages, within = await _read_body(receive)
         if not within:
             response = JSONResponse(
-                {"error": f"Request body larger than {MCP_MAX_BODY} bytes"},
+                {
+                    "error": (
+                        f"Request body larger than {MCP_MAX_BODY} bytes: "
+                        "send fewer items in each call"
+                    )
+                },
                 status_code=413,
             )
             await response(scope, receive, send)

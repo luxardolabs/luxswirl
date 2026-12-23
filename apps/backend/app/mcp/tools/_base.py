@@ -90,8 +90,28 @@ def bool_arg(value: Any, field_name: str, *, default: bool) -> bool:
 
 
 def body_schema(schema: type[BaseModel]) -> dict[str, Any]:
-    """The JSON Schema of an admin-API body, as a tool's input schema."""
-    return schema.model_json_schema()
+    """The JSON Schema of an admin-API body, as a tool's input schema or part of one.
+
+    Every `$ref` is replaced by what it names: a reference is read from the root of the
+    whole document, so one left in a body nested under a property would name nothing.
+    """
+    document = schema.model_json_schema()
+    inlined: dict[str, Any] = _inlined(document, document.pop("$defs", {}))
+    return inlined
+
+
+def _inlined(node: Any, defs: dict[str, Any]) -> Any:
+    """`node` with each `$ref` into `defs` replaced by the schema it names."""
+    if isinstance(node, list):
+        return [_inlined(item, defs) for item in node]
+    if not isinstance(node, dict):
+        return node
+    whole = {key: _inlined(value, defs) for key, value in node.items() if key != "$ref"}
+    if isinstance(node.get("$ref"), str):
+        return {**_inlined(defs[node["$ref"].rpartition("/")[2]], defs), **whole}
+    if isinstance(whole.get("discriminator"), dict):
+        whole["discriminator"].pop("mapping", None)  # its values are references too
+    return whole
 
 
 # On every tool that removes something, ends access or replaces a secret: an MCP client

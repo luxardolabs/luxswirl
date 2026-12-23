@@ -9,6 +9,7 @@ than the retention are pruned by the job purge task.
 
 import asyncio
 import ipaddress
+import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -31,6 +32,7 @@ from app.core.provider_config_mask import (
     audited_provider_config,
     endpoint_origin,
 )
+from app.core.target_origin import target_origin
 from app.crud.mcp_tool_call_crud import MCPToolCallCRUD
 from app.models.enum_model import MCPDenialCode
 from app.models.mcp_tool_call_model import MCPToolCall
@@ -71,6 +73,8 @@ _OWN_CREDENTIAL = re.compile(
 )
 # The settings whose value is no secret, so a change to one is kept as it was made.
 _PLAIN_SETTINGS = frozenset(entry["key"] for entry in DEFAULT_SETTINGS) - GENERATED_KEYS
+# The arguments that say where a check connects.
+_ADDRESSES = frozenset({"connection_string", "target", "nameserver", "url"})
 
 # What a synthetic script is stored as: its size alone.
 _SCRIPT_SIZE = re.compile(r"<\d+ characters>")
@@ -131,10 +135,42 @@ def _kept(text: str) -> str:
         return _credentials_masked(storable)
     if len(storable) > MASKED_LENGTH:
         return f"<{len(storable)} characters>"
-    masked = _credentials_masked(storable)
+    return _cut(_credentials_masked(storable), len(storable))
+
+
+def _cut(masked: str, sent: int) -> str:
+    """`masked` to at most `ARGUMENT_LENGTH`, saying it was `sent` characters."""
     if len(masked) <= ARGUMENT_LENGTH:
         return masked
-    return f"{_whole_tokens(masked, ARGUMENT_LENGTH)}... <{len(storable)} characters>"
+    return f"{_whole_tokens(masked, ARGUMENT_LENGTH)}... <{sent} characters>"
+
+
+def _kept_document(text: str) -> str:
+    """JSON sent as text (a client that encodes an argument twice) as a row keeps it:
+    masked as the structure it holds, so what a key hides stays hidden. Text that only
+    looks like JSON cannot be read for its keys, and is kept by its size alone."""
+    if len(text) > MASKED_LENGTH or _CUT_NOTE.search(text[-64:]):
+        return _kept(text)
+    try:
+        decoded = json.loads(text)
+        masked = _masked(None, decoded, KeyNames(), False)
+    except ValueError, RecursionError:
+        return f"<{len(text)} characters>" if '":' in text else _kept(text)
+    # Never masked again as one text: a value's mask would run on into the JSON after it.
+    shown = storable_text(text) if masked == decoded else json.dumps(masked)
+    return _cut(shown, len(text))
+
+
+def _kept_address(name: str, text: str) -> str:
+    """A check's address as a row keeps it: a connection string by its host and port
+    alone, and any other whose host cannot be read with certainty (a password holding
+    `/`, `?` or `#` splits its URL early, past what `mask_credentials` reads) likewise."""
+    if len(text) > MASKED_LENGTH or _SCRIPT_SIZE.fullmatch(text):
+        return _kept(text)  # its size alone
+    origin = target_origin(storable_text(text))
+    if name == "connection_string" or HIDDEN in origin:
+        return _kept(origin)
+    return _kept(text)
 
 
 def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object:
@@ -164,10 +200,16 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
     if isinstance(value, list):
         return [_masked(None, item, names, hidden) for item in value]
     if isinstance(value, str):
-        return "***" if hidden and value else _kept(value)
+        if hidden and value:
+            return HIDDEN
+        if name in _ADDRESSES:
+            return _kept_address(name, value)
+        if value.lstrip()[:1] in ("{", "["):
+            return _kept_document(value)
+        return _kept(value)
     # A number or flag under a key naming a secret is hidden as a string is: a
     # digits-only key or PIN sent as a JSON number is still the secret.
-    return "***" if hidden and value is not None else value
+    return HIDDEN if hidden and value is not None else value
 
 
 def storable_text(text: str) -> str:

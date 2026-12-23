@@ -52,9 +52,15 @@ def authorize_tool_call(*, principal: ApiPrincipal, tool_name: str) -> None:
 
     # 2. Capability.
     for scope in gate.scopes:
-        if not scope_grants(principal.scopes, scope):
-            raise AuthorizationError(
-                MCPDenialCode.SCOPE_INSUFFICIENT,
-                f"Tool {tool_name} requires scope {scope}",
-                required_scope=scope,
-            )
+        require_tool_scope(principal, tool_name, scope)
+
+
+def require_tool_scope(principal: ApiPrincipal, tool_name: str, scope: str) -> None:
+    """Refuse the call unless the token grants `scope`. A handler calls it for a scope
+    only some of its tool's calls need, which its arguments decide."""
+    if not scope_grants(principal.scopes, scope):
+        raise AuthorizationError(
+            MCPDenialCode.SCOPE_INSUFFICIENT,
+            f"Tool {tool_name} requires scope {scope}",
+            required_scope=scope,
+        )

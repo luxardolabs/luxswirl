@@ -1,0 +1,289 @@
+"""Check tools beyond one check's settings: delete, dependents, bulk, export, import.
+
+Each wraps the call the matching /api/v1/admin route makes, with the caller's
+authority over a synthetic check (`actor_is_admin`: the user's role and the token's
+`checks:admin`), so a tool never does what its route would refuse.
+"""
+
+from typing import Any
+
+from mcp.types import TextContent, Tool
+
+from app.mcp.authorization import require_tool_scope
+from app.mcp.context import get_db
+from app.mcp.formatting import json_response, text_response
+from app.mcp.tools._base import DESTRUCTIVE, body_schema, principal
+from app.mcp.validators import MCPValidationError, parse_body, validate_uuid
+from app.schemas.admin_check_schema import (
+    AdminBulkChecks,
+    AdminBulkCreate,
+    AdminBulkModify,
+    AdminCheckDependents,
+    AdminCheckImport,
+)
+from app.services.core.admin_check_core_service import AdminCheckCoreService
+from app.services.core.check_transfer_core_service import CheckTransferCoreService
+
+_CHECK_ID = {"check_id": {"type": "string", "description": "Check UUID"}}
+_AGENT_ID = {"agent_id": {"type": "string", "description": "Agent UUID"}}
+
+_READ_THE_JOB = (
+    "Runs in the background: returns the maintenance job at once, and "
+    "get_maintenance_job with its id says how it ended (counts and first errors)."
+)
+_WHOLE_SELECTION = (
+    "Takes 1 to 10,000 check ids. An unknown id refuses the whole call, and so does a "
+    "synthetic check unless the caller is an admin whose token grants checks:admin."
+)
+# /mcp reads at most 1 MiB of a request (`MCP_MAX_BODY`).
+_BODY_LIMIT = "A larger call is refused whole (HTTP 413), so split it."
+
+
+def _with_id(id_property: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """`body`, an object schema, with the id its route takes in the path beside it."""
+    return {
+        **body,
+        "properties": {**id_property, **body["properties"]},
+        "required": [*id_property, *body.get("required", [])],
+    }
+
+
+def _body(arguments: dict[str, Any], id_name: str) -> dict[str, Any]:
+    """`arguments` without the id its route takes in the path."""
+    return {key: value for key, value in arguments.items() if key != id_name}
+
+
+_DEPENDENTS = body_schema(AdminCheckDependents)
+
+TOOLS: list[Tool] = [
+    Tool(
+        name="delete_check",
+        description=(
+            "Delete a check and all its results, for good. To stop a check and keep "
+            "its history, use disable_check."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": _CHECK_ID,
+            "required": ["check_id"],
+        },
+        annotations=DESTRUCTIVE,
+    ),
+    Tool(
+        name="list_check_dependents",
+        description=(
+            "The checks that depend on a check: while it is down, their notifications "
+            "are held back."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": _CHECK_ID,
+            "required": ["check_id"],
+        },
+    ),
+    Tool(
+        name="set_check_dependents",
+        description=(
+            "Make exactly these checks depend on a check. dependent_ids is the whole "
+            "set: a dependent it leaves out is detached, and an empty list detaches "
+            "them all. Returns how many were added and removed."
+        ),
+        inputSchema=_with_id(_CHECK_ID, {**_DEPENDENTS, "required": ["dependent_ids"]}),
+    ),
+    Tool(
+        name="bulk_create_checks",
+        description=(
+            "Create one check per URL on an agent, all with one call, each given the "
+            "alerts in alert_ids (which needs alerts:write too). An http:// or "
+            "https:// URL, or one with no scheme, makes an http check; tcp://host:port "
+            "and other schemes make the check type they name. To make checks of mixed "
+            "types with every setting, use import_checks. Takes up to 10,000 URLs in "
+            f"at most 1 MiB, about 100 bytes a URL. {_BODY_LIMIT} {_READ_THE_JOB}"
+        ),
+        inputSchema=body_schema(AdminBulkCreate),
+    ),
+    Tool(
+        name="bulk_enable_checks",
+        description=(
+            f"Turn many checks on, now. {_WHOLE_SELECTION} Returns how many succeeded "
+            "and failed."
+        ),
+        inputSchema=body_schema(AdminBulkChecks),
+    ),
+    Tool(
+        name="bulk_disable_checks",
+        description=(
+            f"Turn many checks off, now. {_WHOLE_SELECTION} Returns how many succeeded "
+            "and failed."
+        ),
+        inputSchema=body_schema(AdminBulkChecks),
+    ),
+    Tool(
+        name="bulk_update_checks",
+        description=(
+            "Make the same change to many checks: interval_seconds, timeout_seconds, "
+            "retry_attempts, agent_id (moves them to that agent) or alert_id (assigns "
+            f"that alert to them). {_WHOLE_SELECTION} {_READ_THE_JOB}"
+        ),
+        inputSchema=body_schema(AdminBulkModify),
+    ),
+    Tool(
+        name="bulk_delete_checks",
+        description=(
+            f"Delete many checks and all their results, for good. {_WHOLE_SELECTION} "
+            f"{_READ_THE_JOB}"
+        ),
+        inputSchema=body_schema(AdminBulkChecks),
+        annotations=DESTRUCTIVE,
+    ),
+    Tool(
+        name="export_checks",
+        description=(
+            "Every check of an agent with all its settings, in the form import_checks "
+            "takes: pass its `checks` list on, to copy an agent's checks to another "
+            "agent or another LuxSwirl server. It carries the checks' credentials "
+            "(connection strings, URLs with passwords), so it is an admin's. The "
+            "result is whole, not paged, and about 900 bytes a check: about 100 KB for "
+            "110 checks."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": _AGENT_ID,
+            "required": ["agent_id"],
+        },
+    ),
+    Tool(
+        name="import_checks",
+        description=(
+            "Create many checks of any type on an agent with one call, from "
+            "export_checks' `checks` or a list you write (only name, check_type and "
+            "target are required). mode `merge` skips a check whose name the agent "
+            "has; `replace` overwrites it. depends_on names another check of the same "
+            "agent or list. One bad entry refuses the call and names it. Takes up to "
+            "10,000 checks in at most 1 MiB: about 1,500 as exported, more without "
+            f"the null fields. {_BODY_LIMIT} {_READ_THE_JOB}"
+        ),
+        inputSchema=_with_id(_AGENT_ID, body_schema(AdminCheckImport)),
+        annotations=DESTRUCTIVE,
+    ),
+]
+
+
+async def handle_delete_check(arguments: dict[str, Any]) -> list[TextContent]:
+    await AdminCheckCoreService.delete_check(
+        get_db(),
+        validate_uuid(arguments.get("check_id"), "check_id"),
+        actor_is_admin=principal().actor_is_admin,
+    )
+    return text_response("Check deleted")
+
+
+async def handle_list_check_dependents(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await AdminCheckCoreService.list_dependents(
+            get_db(),
+            principal().user.role,
+            validate_uuid(arguments.get("check_id"), "check_id"),
+        )
+    )
+
+
+async def handle_set_check_dependents(arguments: dict[str, Any]) -> list[TextContent]:
+    check_id = validate_uuid(arguments.get("check_id"), "check_id")
+    # The route's body defaults to the empty set, which detaches every dependent: a
+    # call that forgot the list is told so instead.
+    if "dependent_ids" not in arguments:
+        raise MCPValidationError("dependent_ids is required ([] detaches them all)")
+    data = parse_body(AdminCheckDependents, _body(arguments, "check_id"))
+    return json_response(
+        await AdminCheckCoreService.set_dependents(
+            get_db(), check_id, data, actor_is_admin=principal().actor_is_admin
+        )
+    )
+
+
+async def handle_bulk_create_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    data = parse_body(AdminBulkCreate, arguments)
+    # As on the route (`ScopedBulkCreate`): assigning alerts reaches their family.
+    if data.alert_ids:
+        require_tool_scope(principal(), "bulk_create_checks", "alerts:write")
+    return json_response(
+        await CheckTransferCoreService.enqueue_bulk_create(
+            get_db(), principal().user.id, data.agent_id, data.items, data.alert_ids
+        )
+    )
+
+
+async def _bulk_set_enabled(
+    arguments: dict[str, Any], *, enabled: bool
+) -> list[TextContent]:
+    return json_response(
+        await AdminCheckCoreService.bulk_set_enabled(
+            get_db(),
+            parse_body(AdminBulkChecks, arguments),
+            enabled=enabled,
+            actor_is_admin=principal().actor_is_admin,
+        )
+    )
+
+
+async def handle_bulk_enable_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    return await _bulk_set_enabled(arguments, enabled=True)
+
+
+async def handle_bulk_disable_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    return await _bulk_set_enabled(arguments, enabled=False)
+
+
+async def handle_bulk_update_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await AdminCheckCoreService.enqueue_bulk_modify(
+            get_db(),
+            principal().user.id,
+            parse_body(AdminBulkModify, arguments),
+            actor_is_admin=principal().actor_is_admin,
+        )
+    )
+
+
+async def handle_bulk_delete_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await AdminCheckCoreService.enqueue_bulk_delete(
+            get_db(),
+            principal().user.id,
+            parse_body(AdminBulkChecks, arguments),
+            actor_is_admin=principal().actor_is_admin,
+        )
+    )
+
+
+async def handle_export_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await CheckTransferCoreService.export_document(
+            get_db(), validate_uuid(arguments.get("agent_id"), "agent_id")
+        )
+    )
+
+
+async def handle_import_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
+    data = parse_body(AdminCheckImport, _body(arguments, "agent_id"))
+    return json_response(
+        await CheckTransferCoreService.enqueue_import_checks(
+            get_db(), principal().user.id, agent_id, data.mode, data.checks
+        )
+    )
+
+
+HANDLERS = {
+    "delete_check": handle_delete_check,
+    "list_check_dependents": handle_list_check_dependents,
+    "set_check_dependents": handle_set_check_dependents,
+    "bulk_create_checks": handle_bulk_create_checks,
+    "bulk_enable_checks": handle_bulk_enable_checks,
+    "bulk_disable_checks": handle_bulk_disable_checks,
+    "bulk_update_checks": handle_bulk_update_checks,
+    "bulk_delete_checks": handle_bulk_delete_checks,
+    "export_checks": handle_export_checks,
+    "import_checks": handle_import_checks,
+}

@@ -71,15 +71,28 @@ REGISTRY: dict[str, ToolGate] = {
     "unsnooze_alert_check": ToolGate(("alerts:write",)),
     "update_alert": ToolGate(("alerts:write",), _EDITOR),
     # --- Checks -------------------------------------------------------------
+    # bulk_create_checks needs alerts:write too when it assigns alerts, which its
+    # handler judges from the arguments, as the route does.
+    "bulk_create_checks": ToolGate(("checks:write",), _EDITOR),
+    "bulk_delete_checks": ToolGate(("checks:write",), _EDITOR),
+    "bulk_disable_checks": ToolGate(("checks:write",), _EDITOR),
+    "bulk_enable_checks": ToolGate(("checks:write",), _EDITOR),
+    "bulk_update_checks": ToolGate(("checks:write",), _EDITOR),
     "clone_check": ToolGate(("checks:write",), _EDITOR),
     "create_check": ToolGate(("checks:write",), _EDITOR),
+    "delete_check": ToolGate(("checks:write",), _EDITOR),
     "disable_check": ToolGate(("checks:write",), _EDITOR),
     "enable_check": ToolGate(("checks:write",), _EDITOR),
+    # An export carries every credential, and an import may replace any check.
+    "export_checks": ToolGate(("checks:read",), _ADMIN),
     "get_check": ToolGate(("checks:read",)),
     "get_check_history": ToolGate(("checks:read",)),
     "get_check_results": ToolGate(("checks:read",)),
     "get_check_summary": ToolGate(("checks:read",)),
+    "import_checks": ToolGate(("checks:admin",), _ADMIN),
+    "list_check_dependents": ToolGate(("checks:read",)),
     "list_checks": ToolGate(("checks:read",)),
+    "set_check_dependents": ToolGate(("checks:write",), _EDITOR),
     "update_check": ToolGate(("checks:write",), _EDITOR),
     # --- Jobs ---------------------------------------------------------------
     "cancel_maintenance_job": ToolGate(("jobs:write",), _EDITOR),

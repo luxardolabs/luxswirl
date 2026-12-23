@@ -69,7 +69,7 @@ def test_a_change_needs_an_editor_unless_its_route_takes_any_user() -> None:
 def test_an_unregistered_tool_is_denied() -> None:
     with pytest.raises(AuthorizationError) as raised:
         authorize_tool_call(
-            principal=_principal(UserRole.ADMIN, ("*",)), tool_name="delete_check"
+            principal=_principal(UserRole.ADMIN, ("*",)), tool_name="no_such_tool"
         )
     assert raised.value.code == MCPDenialCode.UNKNOWN_TOOL
 

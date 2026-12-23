@@ -13,6 +13,7 @@ from mcp.types import TextContent, Tool
 from app.mcp.tools import (
     agents,
     alerts,
+    check_bulk,
     checks,
     jobs,
     meta,
@@ -28,6 +29,7 @@ from app.mcp.tools._base import ToolError
 _MODULES = [
     meta,
     checks,
+    check_bulk,
     agents,
     alerts,
     notifications,

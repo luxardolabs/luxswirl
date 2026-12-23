@@ -10,7 +10,11 @@ lives in `app/core/authorization`:
 """
 
 from app.mcp.authorization.errors import AuthorizationError
-from app.mcp.authorization.gates import authorize_tool_call, may_call
+from app.mcp.authorization.gates import (
+    authorize_tool_call,
+    may_call,
+    require_tool_scope,
+)
 from app.mcp.authorization.registry import (
     META_TOOLS,
     REGISTRY,
@@ -30,4 +34,5 @@ __all__ = [
     "is_meta_tool",
     "may_call",
     "registered_tools",
+    "require_tool_scope",
 ]
