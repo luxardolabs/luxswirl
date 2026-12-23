@@ -1,6 +1,7 @@
 """
 Alert coverage CRUD - what decides which checks an alert covers: its scope, the
-per-check state of an alert-check pair, and the facts a filter reads.
+per-check state of an alert-check pair, the facts a filter reads, and the pairs
+held back for an outage from before the alert covered them.
 
 A global alert needs no mapping row to cover a check: a row holds only what is
 particular to the pair (switched off, snoozed, overrides).
@@ -12,12 +13,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, delete, false, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.alert_check_mapping_model import AlertCheckMapping
+from app.models.alert_hold_model import AlertHold
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.enum_model import AlertTriggerType
@@ -45,16 +47,20 @@ class AlertCoverageCRUD:
         db: AsyncSession, check_id: UUID
     ) -> list[tuple[Alert, datetime | None]]:
         """The enabled alerts mapped to the check, and every enabled global one
-        not switched off for it, each with its pair's `held_since`. A global
+        not switched off for it, each with when its pair was held. A global
         alert's filters are the caller's to apply. One statement."""
         result = await db.execute(
-            select(Alert, AlertCheckMapping.held_since)
+            select(Alert, AlertHold.held_since)
             .outerjoin(
                 AlertCheckMapping,
                 and_(
                     AlertCheckMapping.alert_id == Alert.id,
                     AlertCheckMapping.check_id == check_id,
                 ),
+            )
+            .outerjoin(
+                AlertHold,
+                and_(AlertHold.alert_id == Alert.id, AlertHold.check_id == check_id),
             )
             .where(
                 Alert.is_enabled.is_(True),
@@ -143,23 +149,44 @@ class AlertCoverageCRUD:
         result = await db.execute(select(Alert.id).where(Alert.is_global.is_(True)))
         return set(result.scalars().all())
 
+    @staticmethod
+    async def held_checks(db: AsyncSession, alert_id: UUID) -> dict[UUID, datetime]:
+        """The checks held back for the alert, each with since when."""
+        result = await db.execute(
+            select(AlertHold.check_id, AlertHold.held_since).where(
+                AlertHold.alert_id == alert_id
+            )
+        )
+        return {check_id: held_since for check_id, held_since in result.all()}
+
     # ── Writes (flushed; the session owner commits) ───────────────────────────
 
     @staticmethod
     async def switch_off(
-        db: AsyncSession, alert_ids: Collection[UUID], check_id: UUID
+        db: AsyncSession, alert_ids: Collection[UUID], check_ids: Collection[UUID]
     ) -> None:
-        """Switch these alerts off for the check, whether or not the pair has a
-        row; a snooze on it ends, since there is nothing left to hold back."""
-        if not alert_ids:
+        """Switch these global alerts off for these checks, whether or not a pair
+        has a row; a snooze or hold on it ends, since there is nothing left to
+        hold back. An alert or check deleted meanwhile is passed over. Two
+        statements, however many pairs."""
+        if not alert_ids or not check_ids:
             return
+        pairs = (
+            select(func.gen_random_uuid(), Alert.id, Check.id, false())
+            .join(Check, true())
+            .where(
+                Alert.id.in_(list(alert_ids)),
+                Alert.is_global.is_(True),
+                Check.id.in_(list(check_ids)),
+            )
+            .order_by(Alert.id, Check.id)
+        )
         await db.execute(
             pg_insert(AlertCheckMapping)
-            .values(
-                [
-                    {"alert_id": alert_id, "check_id": check_id, "is_enabled": False}
-                    for alert_id in sorted(alert_ids)
-                ]
+            .from_select(
+                ["id", "alert_id", "check_id", "is_enabled"],
+                pairs,
+                include_defaults=False,
             )
             .on_conflict_do_update(
                 constraint="uq_alert_check",
@@ -168,6 +195,12 @@ class AlertCoverageCRUD:
                     "snoozed_until": None,
                     "updated_at": func.now(),
                 },
+            )
+        )
+        await db.execute(
+            delete(AlertHold).where(
+                AlertHold.alert_id.in_(list(alert_ids)),
+                AlertHold.check_id.in_(list(check_ids)),
             )
         )
 
@@ -200,17 +233,14 @@ class AlertCoverageCRUD:
         )
 
     @staticmethod
-    async def end_hold(db: AsyncSession, alert_id: UUID, check_id: UUID) -> None:
-        """Clear the pair's `held_since`: the outage it held back is over."""
-        await db.execute(
-            update(AlertCheckMapping)
-            .where(
-                AlertCheckMapping.alert_id == alert_id,
-                AlertCheckMapping.check_id == check_id,
-            )
-            .values(held_since=None)
-            .execution_options(synchronize_session=False)
-        )
+    async def end_hold(
+        db: AsyncSession, alert_id: UUID, check_id: UUID | None = None
+    ) -> None:
+        """End the alert's hold on the check, or every hold of the alert."""
+        statement = delete(AlertHold).where(AlertHold.alert_id == alert_id)
+        if check_id is not None:
+            statement = statement.where(AlertHold.check_id == check_id)
+        await db.execute(statement)
 
 
 def mapped_pairs(

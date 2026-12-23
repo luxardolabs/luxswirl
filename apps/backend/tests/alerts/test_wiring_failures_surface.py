@@ -17,10 +17,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core.exceptions import ValidationException
+from app.schemas.check_schema import CheckCreate
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
 from fixtures.factories import make_agent, make_alert, make_check
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -77,21 +78,36 @@ class TestAlertCoreServiceSyncCheckAlerts:
         assert await AlertCoreService.get_alert_ids_for_check(db, check.id) == set()
 
 
-class TestCheckCoreServiceAssignAlertsToCheck:
-    async def test_already_assigned_is_satisfied_not_an_error(self, db: AsyncSession):
-        """This entry point takes a raw list, not a set difference, so a repeat
-        assignment is the state the caller asked for — and only THAT is caught."""
+class TestCreateCheckWithAlerts:
+    @staticmethod
+    def _data() -> CheckCreate:
+        return CheckCreate(
+            display_name="wired-check", check_type="ping", target="127.0.0.1"
+        )
+
+    async def test_an_alert_named_twice_is_assigned_once(self, db: AsyncSession):
         check, alert = await _check_and_alert(db)
 
-        await CheckCoreService.assign_alerts(db, check.id, [alert.id])
-        await CheckCoreService.assign_alerts(db, check.id, [alert.id])
+        made = await CheckCoreService.create_check_with_alerts(
+            db, check.agent_id, self._data(), [alert.id, alert.id]
+        )
 
-        assert await AlertCoreService.get_alert_ids_for_check(db, check.id) == {
-            alert.id
-        }
+        assert await AlertCoreService.get_alert_ids_for_check(db, made.id) == {alert.id}
 
-    async def test_anything_else_propagates(self, db: AsyncSession, monkeypatch):
+    async def test_an_alert_that_does_not_exist_reaches_the_caller(
+        self, db: AsyncSession
+    ):
         check, _alert = await _check_and_alert(db)
+
+        with pytest.raises(IntegrityError):
+            await CheckCoreService.create_check_with_alerts(
+                db, check.agent_id, self._data(), [uuid4()]
+            )
+
+    async def test_a_failure_to_assign_reaches_the_caller(
+        self, db: AsyncSession, monkeypatch
+    ):
+        check, alert = await _check_and_alert(db)
 
         async def _boom(*_args, **_kwargs):
             raise RuntimeError("mapping insert failed")
@@ -99,18 +115,6 @@ class TestCheckCoreServiceAssignAlertsToCheck:
         monkeypatch.setattr(AlertCoreService, "add_check", _boom)
 
         with pytest.raises(RuntimeError):
-            await CheckCoreService.assign_alerts(db, check.id, [uuid4()])
-
-    async def test_a_validation_error_is_the_only_one_absorbed(
-        self, db: AsyncSession, monkeypatch
-    ):
-        """Narrow by TYPE, not by breadth: a ValidationException that is NOT the
-        duplicate case is still absorbed here, which is the price of catching by
-        type — but everything outside that type must still surface."""
-        check, alert = await _check_and_alert(db)
-
-        async def _validation(*_args, **_kwargs):
-            raise ValidationException("Check already added to this alert")
-
-        monkeypatch.setattr(AlertCoreService, "add_check", _validation)
-        await CheckCoreService.assign_alerts(db, check.id, [alert.id])  # no raise
+            await CheckCoreService.create_check_with_alerts(
+                db, check.agent_id, self._data(), [alert.id]
+            )

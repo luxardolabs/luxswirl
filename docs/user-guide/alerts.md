@@ -139,7 +139,9 @@ Specific: "Customer Portal Down"  · Status Change, 1 failure  · PagerDuty, Ema
 **What a global alert covers.** Every check, those that exist when it is created or enabled and those made later, by any path. It is decided when each result is evaluated, from the check as it is then. Two things narrow it:
 
 - **Check filters** (`check_filters`, set through the [admin API](admin-api.md#alerts) or MCP; the form does not show them and keeps them on save): agents, check types, names (`*` and `?` are wildcards) and tags. A check must match every filter given, and have all the tags named. A check that gains or loses a tag comes under the alert, or leaves it, at its next result.
-- **One check switched off:** untick the alert on the check's edit form. It stays off for that check until ticked again. A snooze is per check in the same way.
+- **One check switched off:** untick the alert on the check's form, when creating, cloning or editing it (the bulk URL form switches it off for every check it makes). It stays off for that check until ticked again. A snooze is per check in the same way.
+
+The check forms show every global alert ticked unless it is switched off for the check. One with filters is ticked too, and says which: whether it applies depends on the check as it is saved. An alert created while a form was open is not switched off by saving it.
 
 **A check already down** when an alert starts to cover it is notified at its next failed result, once: the results stored before count toward its consecutive failures.
 

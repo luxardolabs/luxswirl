@@ -10,7 +10,7 @@ while the first is queued is one.
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 from uuid import UUID, uuid5
 
@@ -210,8 +210,12 @@ class CheckTransferCoreService:
         agent_id: UUID,
         requests: Sequence[BulkCheckCreateRequest],
         alert_ids: list[UUID],
+        *,
+        offered_global_ids: Collection[UUID] = (),
     ) -> MaintenanceJobResponse:
-        """Queue one check per URL on the agent, each given the alerts.
+        """Queue one check per URL on the agent, each given the alerts. A global
+        alert covers them unless it was offered and left out of `alert_ids`:
+        that one is switched off for each.
 
         Raises:
             AgentNotFoundException: If there is no such agent
@@ -235,6 +239,9 @@ class CheckTransferCoreService:
             "agent_id": str(agent_id),
             "requests": [r.model_dump(mode="json") for r in requests],
             "alert_ids": [str(a) for a in alerts],
+            "switched_off_alert_ids": sorted(
+                str(a) for a in set(offered_global_ids) - set(alerts)
+            ),
         }
         job = await MaintenanceJobCoreService.enqueue(
             db,

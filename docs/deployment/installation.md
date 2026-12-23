@@ -767,6 +767,17 @@ sudo sed -i 's/^TAG=.*/TAG=<old version>/' .env
 sudo ./backup.sh restore backups/luxswirl-<time>
 ```
 
+The database is then as it was at that backup: what was recorded since is gone. **To go back to 2026.12.1 and keep it**, undo the newer release's database changes first, while its version is still the one in `.env`:
+
+```bash
+sudo docker compose stop luxswirl_server luxswirl_agent
+sudo docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini downgrade 4e8b1d7c2a90
+sudo git checkout v2026.12.1
+sudo ./setup.sh
+```
+
+Do not skip the `downgrade`: the older `setup.sh` stops at `Can't locate revision`, and 2026.12.1 started on the newer database without it leaves the checks made since the upgrade out of every global alert. Take your other agents back to the same release.
+
 ### Manual Installation Upgrades
 
 ```bash
@@ -802,6 +813,23 @@ sudo systemctl start luxswirl_server luxswirl-agent
 sudo systemctl status luxswirl_server
 sudo journalctl -u luxswirl_server -f
 ```
+
+**Rollback** to 2026.12.1, keeping what was recorded since. The `downgrade` comes first, while the newer code is still in place:
+
+```bash
+sudo systemctl stop luxswirl_server luxswirl-agent
+sudo -u luxswirl -i
+cd /opt/luxswirl && source venv/bin/activate
+(cd apps/backend && PYTHONPATH=. python -m alembic downgrade 4e8b1d7c2a90)
+git checkout v2026.12.1
+(cd apps/backend && poetry install --only main) && (cd apps/agent && poetry install --only main)
+cp -r apps/shared/. apps/backend/app/shared/
+cp -r apps/shared/. apps/agent/app/shared/
+exit
+sudo systemctl start luxswirl_server luxswirl-agent
+```
+
+To go back to the dump instead, restore `pre_upgrade.dump` by [TimescaleDB's procedure](https://docs.timescale.com/self-hosted/latest/backup-and-restore/logical-backup/) in place of the `downgrade`.
 
 ______________________________________________________________________
 

@@ -40,6 +40,23 @@ class CheckFilters(BaseModel):
         None, max_length=100, description="Checks that have all of these tags"
     )
 
+    @property
+    def summary(self) -> str:
+        """The filters given, in words; empty when there are none."""
+        given = []
+        if self.tags:
+            given.append(f"every tag of {', '.join(self.tags)}")
+        if self.check_types:
+            given.append(f"type {' or '.join(self.check_types)}")
+        if self.check_names:
+            given.append(f"name like {' or '.join(self.check_names)}")
+        if self.agent_ids:
+            named = len(self.agent_ids)
+            given.append(
+                f"on {'the agent' if named == 1 else f'one of {named} agents'} it names"
+            )
+        return "; ".join(given)
+
 
 class StatusChangeConfig(BaseModel):
     """`status_change` and `repeated_failure`: fire on a status after N in a row."""

@@ -84,12 +84,6 @@ class AlertCheckMapping(
         comment="Notifications for this alert-check relationship are snoozed until this timestamp - NULL means not snoozed",
     )
 
-    held_since: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        comment="The alert came to cover the check while it was already down: that outage is not announced. NULL once it ends",
-    )
-
     # Relationships
     alert: Mapped[Alert] = relationship(
         "Alert",

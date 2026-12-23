@@ -44,6 +44,7 @@ from app.core.liveness import (
     offline_at,
     silent_after,
 )
+from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.db import worker_session
@@ -250,6 +251,7 @@ class SilenceAlertCoreService:
             now - silent_after(c.interval_seconds, missed) for c, _, _ in targets
         )
         latest = await CheckResultCRUD.latest_result_times(db, check_ids, since)
+        held = await AlertCoverageCRUD.held_checks(db, alert.id)
 
         notices: list[_Notice] = []
         silent: list[tuple[Check, list[Agent], SendDecision, datetime | None]] = []
@@ -290,11 +292,8 @@ class SilenceAlertCoreService:
             mapping = pairs[check.id]
             if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
                 continue
-            if (
-                mapping
-                and mapping.held_since
-                and expected_from + threshold < mapping.held_since
-            ):
+            held_since = held.get(check.id)
+            if held_since is not None and expected_from + threshold < held_since:
                 # Silent since before the alert came to cover it.
                 continue
 
@@ -428,6 +427,7 @@ class SilenceAlertCoreService:
         pairs = AlertCoverageCoreService.pairs_among(
             alert, [check for check, _, _ in assigned]
         )
+        held_checks = await AlertCoverageCRUD.held_checks(db, alert.id)
         agents: dict[UUID, Agent] = {}
         # Each agent the alert came to cover at an instant, through every one
         # of its checks: held for an outage that began before.
@@ -435,8 +435,7 @@ class SilenceAlertCoreService:
         for check, _, check_agents in assigned:
             if check.id not in pairs:
                 continue
-            mapping = pairs[check.id]
-            since = mapping.held_since if mapping else None
+            since = held_checks.get(check.id)
             for agent in check_agents:
                 known = held.get(agent.id) if agent.id in agents else since
                 held[agent.id] = min(known, since) if known and since else None

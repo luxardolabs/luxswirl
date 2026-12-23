@@ -86,7 +86,7 @@ class AlertCoverageCoreService:
         db: AsyncSession, check: Check
     ) -> list[tuple[Alert, datetime | None]]:
         """The enabled alerts that cover the check, each with when its pair was
-        held (`AlertCheckMapping.held_since`)."""
+        held (`AlertHold`), None when it is not."""
         return [
             (alert, held_since)
             for alert, held_since in await AlertCoverageCRUD.enabled_alerts_on_check(

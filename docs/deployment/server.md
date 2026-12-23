@@ -340,6 +340,19 @@ docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/ale
 docker compose --env-file .env.prod --profile nginx up -d
 ```
 
+**To roll it back** to 2026.12.1, keeping what was recorded since, undo the newer release's database changes while `.env.prod` still names it:
+
+```bash
+docker compose --env-file .env.prod stop luxswirl_server luxswirl_agent
+docker compose --env-file .env.prod run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini downgrade 4e8b1d7c2a90
+git checkout v2026.12.1
+sed -i 's/^TAG=.*/TAG=2026.12.1/' .env.prod
+docker compose --env-file .env.prod --profile nginx up -d
+docker compose --env-file .env.prod restart nginx     # it looks the server's address up once, at its start
+```
+
+To go back to `before-upgrade.dump` instead, restore it by [TimescaleDB's procedure](https://docs.timescale.com/self-hosted/latest/backup-and-restore/logical-backup/) in place of the `downgrade`.
+
 **To hand it to `setup.sh`** and use the shorter commands from then on:
 
 ```bash
@@ -356,6 +369,8 @@ chmod 600 .env.prod && mv .env.prod env.prod.old
 ```bash
 docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
 ```
+
+A database a newer release migrated is another matter: the older server starts on it, with the warning `Database is ahead of this build`, but its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. Go back with the newer release's `downgrade`, or a backup: [Upgrading](installation.md#upgrading).
 
 ## Troubleshooting
 

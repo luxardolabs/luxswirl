@@ -33,8 +33,6 @@ from app.schemas.auth_schema import AuthedUser
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckCreate,
-    CheckCreateUrls,
-    CheckFormUrls,
     CheckInDB,
     CheckUpdate,
 )
@@ -50,6 +48,11 @@ from app.services.core.check_preview_core_service import CheckPreviewCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.services.views._check_form_urls import (
+    build_alerts_page_url,
+    build_check_create_urls,
+    build_check_form_urls,
+)
 from app.services.views._job_status import build_job_status_context
 from app.shared.logger import get_logger
 from app.web.hx_responses import hx_close_panel_and_refresh, hx_empty_with_toast
@@ -67,47 +70,6 @@ _SYNTHETIC_ADMIN_DENIED_UPDATE_SCRIPT = (
     "Admin access required: Updating synthetic check scripts requires "
     "administrator privileges. Please contact your administrator."
 )
-
-
-def build_alerts_page_url(request: Request) -> str:
-    """Where the check form sends someone with no alerts configured yet.
-
-    A page, not a check action — so it is NOT in CheckFormUrls: that bundle is
-    keyed on a check_id, and the CREATE form has no check yet. Putting it there
-    made /checks/create-form raise UndefinedError on `form_urls`.
-    """
-    return str(request.url_for("settings.alerts").path)
-
-
-def build_check_create_urls(request: Request) -> CheckCreateUrls:
-    """The check form panel's check-independent actions, resolved by route name.
-
-    Every mode of the panel (create, edit, clone) renders the assignment-mode
-    selector and the bulk-import preview, so every mode's context carries these.
-    """
-
-    def u(name: str) -> str:
-        return str(request.app.url_path_for(name))
-
-    return CheckCreateUrls(
-        create=u("checks.create"),
-        assignment_mode_selector=u("checks.assignment_mode_selector"),
-        bulk_preview=u("checks.bulk_preview"),
-    )
-
-
-def build_check_form_urls(request: Request, check_id: UUID) -> CheckFormUrls:
-    """Resolve the check form / dependents panel hrefs by route name."""
-
-    def u(name: str) -> str:
-        return str(request.url_for(name, check_id=check_id).path)
-
-    return CheckFormUrls(
-        clone=u("checks.clone"),
-        update=u("checks.update"),
-        dependents=u("check_dependents.index"),
-        update_dependents=u("check_dependents.update"),
-    )
 
 
 class ChecksViewService:
@@ -256,19 +218,31 @@ class ChecksViewService:
         )
 
     @staticmethod
+    async def _alert_picker(
+        db: AsyncSession, check_id: UUID | None = None
+    ) -> dict[str, Any]:
+        """The form's alerts and which of them are ticked: those on the check,
+        or, for one not made yet, every global one."""
+        return {
+            "alerts": await AlertCoreService.list_alert_options(db),
+            "assigned_alert_ids": await AlertCoreService.get_alert_ids_for_check(
+                db, check_id
+            )
+            if check_id
+            else await AlertCoreService.get_alert_ids_for_new_check(db),
+        }
+
+    @staticmethod
     async def get_check_create_form_data(db: AsyncSession) -> dict[str, Any]:
         """
         Get all data needed for check create form.
 
         Returns:
-            Dict with agents and alerts lists
+            Dict with agents, alerts, and assigned_alert_ids
         """
-        agents = await AgentCoreService.list_agent_options(db)
-        alerts = await AlertCoreService.list_alert_options(db)
-
         return {
-            "agents": agents,
-            "alerts": alerts,
+            "agents": await AgentCoreService.list_agent_options(db),
+            **(await ChecksViewService._alert_picker(db)),
         }
 
     @staticmethod
@@ -285,10 +259,6 @@ class ChecksViewService:
             db, check_id, include_script_code=True
         )
         agents = await AgentCoreService.list_agent_options(db)
-        alerts = await AlertCoreService.list_alert_options(db)
-        assigned_alert_ids = await AlertCoreService.get_alert_ids_for_check(
-            db, check.id
-        )
         # The picker lists the agents that take checks. One whose owner is not
         # among them (archived, say) shows that owner, chosen and labelled with
         # its status, so the form neither hides it nor makes the user pick another.
@@ -302,8 +272,7 @@ class ChecksViewService:
             "check": check,
             "agents": agents,
             "unlisted_owner": unlisted_owner,
-            "alerts": alerts,
-            "assigned_alert_ids": assigned_alert_ids,
+            **(await ChecksViewService._alert_picker(db, check.id)),
         }
 
     @staticmethod
@@ -314,16 +283,13 @@ class ChecksViewService:
         Get all data needed for check clone form.
 
         Returns:
-            Dict with source_check, agents, alerts
+            Dict with source_check, agents, alerts, and assigned_alert_ids
         """
         source_check = await CheckApiCoreService.get_check_view(db, check_id)
-        agents = await AgentCoreService.list_agent_options(db)
-        alerts = await AlertCoreService.list_alert_options(db)
-
         return {
             "source_check": source_check,
-            "agents": agents,
-            "alerts": alerts,
+            "agents": await AgentCoreService.list_agent_options(db),
+            **(await ChecksViewService._alert_picker(db, source_check.id)),
         }
 
     @staticmethod
@@ -396,7 +362,7 @@ class ChecksViewService:
             # The panel is one template in three modes; it branches on this, so
             # every context must name its mode (fw.jinja_strict_undefined).
             "mode": "create",
-            "assigned_alert_ids": [],
+            "assigned_alert_ids": form_data["assigned_alert_ids"],
             "agents": form_data["agents"],
             "unlisted_owner": None,
             "alerts": form_data["alerts"],
@@ -459,9 +425,7 @@ class ChecksViewService:
             "agents": form_data["agents"],
             "unlisted_owner": None,
             "alerts": form_data["alerts"],
-            "assigned_alert_ids": await AlertCoreService.get_alert_ids_for_check(
-                db, check.id
-            ),
+            "assigned_alert_ids": form_data["assigned_alert_ids"],
             "available_check_tags": await CheckCoreService.get_all_check_tags(db),
             "available_tags": await AgentCoreService.list_agent_tags(db),
             "eligible_parent_checks": await CheckDependencyCoreService.list_eligible_parent_rows(
@@ -658,6 +622,7 @@ class ChecksViewService:
                 resolved_id,
                 check_data,
                 form_kwargs.get("alert_ids", []),
+                offered_global_ids=form_kwargs.get("offered_global_ids", []),
                 actor_is_admin=current_user.role == "admin",
             )
             logger.info(
@@ -723,6 +688,7 @@ class ChecksViewService:
                 form_kwargs["agent_id"],
                 bulk_requests,
                 list(form_kwargs.get("alert_ids", [])),
+                offered_global_ids=form_kwargs.get("offered_global_ids", []),
             )
         except AgentNotFoundException as e:
             return ChecksViewService.error_response(request, current_user, str(e), 404)
@@ -797,6 +763,7 @@ class ChecksViewService:
                 check.id,
                 update_data,
                 form_kwargs.get("alert_ids", []),
+                offered_global_ids=form_kwargs.get("offered_global_ids", []),
                 actor_is_admin=current_user.role == "admin",
             )
             logger.info(
@@ -885,6 +852,7 @@ class ChecksViewService:
                 target_agent_id=resolved_id,
                 overrides=overrides,
                 alert_ids=form_kwargs.get("alert_ids", []),
+                offered_global_ids=form_kwargs.get("offered_global_ids", []),
                 actor_is_admin=current_user.role == "admin",
             )
             logger.info(

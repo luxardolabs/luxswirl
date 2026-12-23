@@ -223,6 +223,9 @@ class AlertOption(BaseSchema):
     is_enabled: bool
     is_global: bool
     notify_on_recovery: bool
+    filter_summary: str = Field(
+        "", description="What narrows a global alert, in words; empty: nothing does"
+    )
 
 
 @dataclass(frozen=True)

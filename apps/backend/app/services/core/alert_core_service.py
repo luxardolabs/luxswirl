@@ -6,7 +6,7 @@ Evaluating check results against alerts and sending their notifications is
 `alert_evaluation_core_service`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -268,7 +268,12 @@ class AlertCoreService:
     async def list_alert_options(db: AsyncSession) -> list[AlertOption]:
         """Every alert as a picker option."""
         alerts, _ = await AlertCoreService.list_alerts(db, limit=1000)
-        return [AlertOption.model_validate(alert) for alert in alerts]
+        options = [AlertOption.model_validate(alert) for alert in alerts]
+        for option, alert in zip(options, alerts, strict=True):
+            filters = AlertCoverageCoreService.filters(alert.trigger_config)
+            if alert.is_global and filters is not None:
+                option.filter_summary = filters.summary
+        return options
 
     @staticmethod
     async def count_alerts(db: AsyncSession) -> int:
@@ -382,6 +387,10 @@ class AlertCoreService:
             )
 
         alert = await AlertCRUD.save_alert(db, alert)
+        if not alert.is_enabled:
+            # A disabled alert sees no outage end, so a hold kept through that
+            # could hold back a later one.
+            await AlertCoverageCRUD.end_hold(db, alert_id)
 
         logger.info("Updated alert", extra={"alert_id": str(alert_id)})
 
@@ -538,10 +547,17 @@ class AlertCoreService:
         return await AlertCoverageCoreService.alert_ids_on_check(db, check_id)
 
     @staticmethod
+    async def get_alert_ids_for_new_check(db: AsyncSession) -> set[UUID]:
+        """The alerts ticked for a check not made yet: every global one."""
+        return await AlertCoverageCRUD.list_global_alert_ids(db)
+
+    @staticmethod
     async def sync_check_alerts(
         db: AsyncSession,
         check_id: UUID,
         alert_ids: list[UUID],
+        *,
+        offered_global_ids: Collection[UUID] | None = None,
     ) -> None:
         """
         Sync alert assignments for a check.
@@ -554,6 +570,8 @@ class AlertCoreService:
             db: Database session
             check_id: Check UUID
             alert_ids: List of alert IDs to assign
+            offered_global_ids: The global alerts the list was chosen from: one
+                made since is not among them, and is left on. None for all.
         """
         # Get current assignments
         current_alert_ids = await AlertCoreService.get_alert_ids_for_check(db, check_id)
@@ -573,7 +591,10 @@ class AlertCoreService:
         global_ids = await AlertCoverageCRUD.list_global_alert_ids(db)
         removed = current_alert_ids - new_alert_ids
         added = new_alert_ids - current_alert_ids
-        await AlertCoverageCRUD.switch_off(db, removed & global_ids, check_id)
+        unticked = removed & global_ids
+        if offered_global_ids is not None:
+            unticked &= set(offered_global_ids)
+        await AlertCoverageCRUD.switch_off(db, unticked, [check_id])
         await AlertCoverageCRUD.switch_on(db, added & global_ids, [check_id])
 
         # Remove from alerts that are no longer selected
@@ -649,6 +670,14 @@ class AlertCoreService:
             extra={"check_count": len(check_ids)},
         )
         return len(check_ids)
+
+    @staticmethod
+    async def switch_off_for_checks(
+        db: AsyncSession, alert_ids: Collection[UUID], check_ids: Collection[UUID]
+    ) -> None:
+        """Switch global alerts off for these checks alone; an id that names no
+        global alert is passed over."""
+        await AlertCoverageCRUD.switch_off(db, alert_ids, check_ids)
 
     @staticmethod
     async def _give_global_pair_a_row(

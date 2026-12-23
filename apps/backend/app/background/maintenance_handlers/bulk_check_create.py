@@ -4,6 +4,7 @@ job.params expects {
     "agent_id": "uuid",
     "requests": [BulkCheckCreateRequest dict, ...],
     "alert_ids": ["uuid", ...] | [],
+    "switched_off_alert_ids": ["uuid", ...] | [],  (global alerts, optional)
 }.
 
 The job runs for its owner only while they may still edit, and keeps what it
@@ -88,6 +89,11 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
     alert_errors: list[str] = []
     check_ids = [r.check_id for r in result.results if r.check_id]
     if check_ids:
+        await AlertCoreService.switch_off_for_checks(
+            db,
+            [UUID(a) for a in job.params.get("switched_off_alert_ids") or []],
+            check_ids,
+        )
         for alert_id_str in alert_ids:
             if not alert_id_str:
                 continue

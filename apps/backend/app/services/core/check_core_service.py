@@ -1430,60 +1430,24 @@ class CheckCoreService:
         return bulk_display_name(parsed)
 
     @staticmethod
-    async def assign_alerts(
-        db: AsyncSession, check_id: UUID, alert_ids: list[UUID]
-    ) -> None:
-        """
-        Assign multiple alerts to a check.
-
-        Args:
-            db: Database session
-            check_id: Check UUID
-            alert_ids: List of alert IDs to assign
-
-        Raises:
-            CheckNotFoundException: If check not found
-        """
-
-        # Verify check exists
-        await CheckCoreService.get_check_by_id(db, check_id)
-
-        # Add check to each alert. Unlike AlertCoreService.assign_alerts this
-        # takes a raw list rather than a set difference, so "already added" is a
-        # real possibility and is the state the caller asked for — that one is
-        # caught by TYPE and treated as satisfied. Everything else propagates:
-        # swallowing it would return success while the check was wired to
-        # fewer alerts than requested.
-        for alert_id in alert_ids:
-            try:
-                await AlertCoreService.add_check(db, alert_id, check_id)
-            # swallowed-exceptions: add_check's one ValidationException is "already
-            # added", the state the caller asked for: nothing is dropped.
-            except ValidationException:
-                logger.debug(
-                    "Check already assigned to alert — nothing to do",
-                    extra={"check_id": str(check_id), "alert_id": str(alert_id)},
-                )
-
-        logger.info(
-            "Assigned check to alerts",
-            extra={"check_id": str(check_id), "alert_count": len(alert_ids)},
-        )
-
-    @staticmethod
     async def create_check_with_alerts(
         db: AsyncSession,
         agent_id: UUID,
         data: CheckCreate,
         alert_ids: list[UUID],
         *,
+        offered_global_ids: Collection[UUID] = (),
         actor_is_admin: bool = False,
     ) -> CheckView:
-        """Create a check and assign the supplied alerts in one workflow."""
+        """Create a check and assign the supplied alerts in one workflow. A
+        global alert covers it unless it was offered (`offered_global_ids`) and
+        left out of `alert_ids`: that one is switched off for the check."""
         check = await CheckCoreService.create_check(
             db, agent_id, data, actor_is_admin=actor_is_admin
         )
-        await CheckCoreService.assign_alerts(db, check.id, alert_ids)
+        await AlertCoreService.sync_check_alerts(
+            db, check.id, alert_ids, offered_global_ids=offered_global_ids
+        )
         return CheckView.model_validate(check)
 
     @staticmethod
@@ -1493,14 +1457,18 @@ class CheckCoreService:
         data: CheckUpdate,
         alert_ids: list[UUID] | None = None,
         *,
+        offered_global_ids: Collection[UUID] | None = None,
         actor_is_admin: bool = False,
     ) -> CheckView:
-        """Update a check and optionally sync the alert assignment list."""
+        """Update a check and optionally sync the alert assignment list
+        (`offered_global_ids` as `AlertCoreService.sync_check_alerts` takes it)."""
         check = await CheckCoreService.update_check(
             db, check_id, data, actor_is_admin=actor_is_admin
         )
         if alert_ids is not None:
-            await AlertCoreService.sync_check_alerts(db, check.id, alert_ids)
+            await AlertCoreService.sync_check_alerts(
+                db, check.id, alert_ids, offered_global_ids=offered_global_ids
+            )
         return CheckView.model_validate(check)
 
     @staticmethod
@@ -1511,9 +1479,11 @@ class CheckCoreService:
         overrides: CheckCreate | None,
         alert_ids: list[UUID],
         *,
+        offered_global_ids: Collection[UUID] | None = None,
         actor_is_admin: bool = False,
     ) -> CheckView:
-        """Clone a check and assign the supplied alerts in one workflow."""
+        """Clone a check and assign the supplied alerts in one workflow
+        (`offered_global_ids` as `AlertCoreService.sync_check_alerts` takes it)."""
         cloned_check = await CheckCoreService.clone_check(
             db,
             source_check_id,
@@ -1521,7 +1491,9 @@ class CheckCoreService:
             overrides,
             actor_is_admin=actor_is_admin,
         )
-        await AlertCoreService.sync_check_alerts(db, cloned_check.id, alert_ids)
+        await AlertCoreService.sync_check_alerts(
+            db, cloned_check.id, alert_ids, offered_global_ids=offered_global_ids
+        )
         return CheckView.model_validate(cloned_check)
 
     @staticmethod

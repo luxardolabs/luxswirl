@@ -45,6 +45,9 @@ class CheckFormFields:
     # verbatim, and a factory sentinel fails list validation. as_dict()
     # hands the view service the empty list it expects.
     alert_ids: Annotated[list[UUID] | None, Form()] = None
+    # The global alerts the panel showed, ticked or not: one made since the
+    # panel opened is not among them, so saving never switches it off.
+    offered_global_ids: Annotated[list[UUID] | None, Form()] = None
     assignment_mode: Annotated[str, Form()] = "manual"
     agent_selector: Annotated[str | None, Form()] = None
     record_type: Annotated[str | None, Form()] = None
@@ -65,6 +68,7 @@ class CheckFormFields:
         """The field mapping the view services take."""
         fields = asdict(self)
         fields["alert_ids"] = fields["alert_ids"] or []
+        fields["offered_global_ids"] = fields["offered_global_ids"] or []
         return fields
 
 

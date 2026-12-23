@@ -285,18 +285,21 @@
 
             {% if alerts and alerts|length > 0 %}
             <p class="text-sm text-dark-text-muted">
-                Select which alerts should monitor this check
+                Select which alerts should monitor this check. A global alert does unless you untick it here, which switches it off for this check alone
             </p>
 
             <div class="card p-4 max-h-64 overflow-y-auto space-y-2">
                 {% for alert in alerts %}
                 <label class="flex items-start gap-3 p-3 border border-dark-border rounded-lg hover:border-brand-500/30 transition-colors cursor-pointer">
                     {{ checkbox(name="alert_ids", value=alert.id, checked=(assigned_alert_ids and alert.id in assigned_alert_ids), class="mt-1 w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
+                    {% if alert.is_global %}
+                    <input type="hidden" name="offered_global_ids" value="{{ alert.id }}">
+                    {% endif %}
                     <div class="flex-1">
                         <div class="flex items-center gap-2 mb-1">
                             <span class="font-medium text-dark-text-primary">{{ alert.name }}</span>
                             {% if alert.is_global %}
-                            <span class="px-1.5 py-0.5 text-xs font-medium rounded bg-purple-600/20 text-purple-400" title="This alert applies to all checks globally">
+                            <span class="px-1.5 py-0.5 text-xs font-medium rounded bg-purple-600/20 text-purple-400">
                                 Global
                             </span>
                             {% endif %}
@@ -308,6 +311,15 @@
                         </div>
                         {% if alert.description %}
                         <p class="text-xs text-dark-text-muted">{{ alert.description }}</p>
+                        {% endif %}
+                        {% if alert.is_global %}
+                        <p class="text-xs text-dark-text-secondary">
+                            {% if alert.filter_summary %}
+                            Applies when the check matches its filters: {{ alert.filter_summary }}
+                            {% else %}
+                            Applies to every check
+                            {% endif %}
+                        </p>
                         {% endif %}
                         <div class="flex items-center gap-2 mt-1">
                             {{ badge(alert.trigger_type.replace('_', ' ').title(), 'info') }}
