@@ -78,7 +78,14 @@ _SYNTHETIC_ADMIN_DENIED_UPDATE_SCRIPT = (
 _CLEARED_WHEN_BLANK = ("tags", "depends_on_check_id", "resend_notification_after")
 
 # What an edit or a clone reads from the form by itself; the rest it takes as is.
-_READ_APART = ("agent_id", "alert_ids", "check_type", "display_name", "port")
+_READ_APART = (
+    "agent_id",
+    "alert_ids",
+    "check_type",
+    "display_name",
+    "offered_global_ids",
+    "port",
+)
 
 
 class ChecksViewService:
