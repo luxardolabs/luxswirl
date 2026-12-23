@@ -59,7 +59,7 @@ ______________________________________________________________________
 
 **Dependencies**:
 
-- Docker 20.10+ and Docker Compose 2.24+
+- Git, Docker 20.10+ and Docker Compose 2.24+
 - OR Python 3.14+ and PostgreSQL 14+ with TimescaleDB 2.11+
 
 **Network**:

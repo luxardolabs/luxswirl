@@ -8,7 +8,7 @@ ______________________________________________________________________
 
 **Required**:
 
-- Docker, with Compose 2.24 or later
+- Git, and Docker with Compose 2.24 or later
 - 2 GB RAM minimum
 - 10 GB disk space
 

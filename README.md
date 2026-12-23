@@ -111,7 +111,7 @@ ______________________________________________________________________
 
 ## Quick start
 
-**You need:** Docker with Compose 2.24 or later, about 2 GB of RAM and 10 GB of disk.
+**You need:** Git, Docker with Compose 2.24 or later, about 2 GB of RAM and 10 GB of disk.
 
 ```bash
 git clone https://github.com/luxardolabs/luxswirl.git
