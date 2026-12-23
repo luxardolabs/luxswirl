@@ -269,6 +269,8 @@ ______________________________________________________________________
   "is_containerized": true,
   "inferred_network": "10.50.0.0/24",  // Added by enrichment
   "suggested_scan": "10.50.0.0/24",    // Added by enrichment
+  "suggested_scan_guessed": true,      // Added by enrichment: no netmask was seen
+  "suggested_scan_note": "A guess: ...",   // Added by enrichment
   "network_size": 256,                 // Added by enrichment (optional)
   "warning": "Agent in container mode..."  // Added by enrichment
 }
@@ -300,9 +302,10 @@ ______________________________________________________________________
 **Enrichment strategies:**
 
 1. **Strategy 1:** Container mode with real gateway (TTL tracing found host gateway)
-   - Set `inferred_network` from gateway IP
+   - An interface holds the gateway: use its netmask
+   - None does: assume the /24 around the gateway, `suggested_scan_guessed: true`
 1. **Strategy 2:** Host mode with interfaces
-   - Copy first interface's `suggested_scan` to top-level `inferred_network`
+   - Hold each interface's `suggested_scan` to the netmask it reports, then copy the first's to top-level `inferred_network`
 1. **Strategy 3:** Container mode without gateway
    - Add warning, no scan suggestion
 

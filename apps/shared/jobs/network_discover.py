@@ -18,6 +18,43 @@ from pydantic import BaseModel, ConfigDict
 
 from ..subprocess_safe import get_subprocess_config, run_subprocess_safely
 from .base import BaseJob
+from .network_scan import MAX_SCAN_ADDRESSES
+
+# What is said of a suggested network the agent could not see the size of.
+_ASSUMED = (
+    "A guess: the agent could not read its network's netmask, so a /24 is assumed. "
+    "Check the network's real size before you scan it."
+)
+
+
+def suggest_scan(ip: str, cidr: str, *, netmask_known: bool) -> dict[str, Any]:
+    """The scan suggested for an interface: its whole network when the agent read the
+    netmask and one scan takes it all, and whether it is a guess.
+
+    Raises:
+        ValueError: ``cidr`` or ``ip`` is not an address
+    """
+    network = ipaddress.ip_network(cidr, strict=False)
+    if not netmask_known:
+        return {
+            "suggested_scan": str(network),
+            "suggested_scan_guessed": True,
+            "suggested_scan_note": _ASSUMED,
+        }
+    if network.num_addresses <= MAX_SCAN_ADDRESSES:
+        return {
+            "suggested_scan": str(network),
+            "suggested_scan_guessed": False,
+            "suggested_scan_note": None,
+        }
+    return {
+        "suggested_scan": str(ipaddress.ip_network(f"{ip}/24", strict=False)),
+        "suggested_scan_guessed": False,
+        "suggested_scan_note": (
+            f"A part of the network: {network} is larger than one scan takes (a /16), "
+            "so this is the /24 the agent is in."
+        ),
+    }
 
 
 class NetworkDiscoverParams(BaseModel):
@@ -72,7 +109,9 @@ class NetworkDiscoverJob(BaseJob):
                         "cidr": "192.168.1.0/24",
                         "gateway": "192.168.1.1",
                         "is_up": true,
-                        "suggested_scan": "192.168.1.0/24"
+                        "suggested_scan": "192.168.1.0/24",
+                        "suggested_scan_guessed": false,
+                        "suggested_scan_note": null
                     }
                 ],
                 "hostname": "agent-host",
@@ -170,15 +209,13 @@ class NetworkDiscoverJob(BaseJob):
             if cidr:
                 try:
                     network = ipaddress.ip_network(cidr, strict=False)
-                    # Suggest smaller ranges for large networks
-                    if network.num_addresses > 256:
-                        # For /16 or larger, suggest /24 based on the interface IP
-                        ip_parts = iface["ip"].split(".")
-                        suggested = f"{ip_parts[0]}.{ip_parts[1]}.{ip_parts[2]}.0/24"
-                    else:
-                        suggested = str(network)
-
-                    iface["suggested_scan"] = suggested
+                    iface.update(
+                        suggest_scan(
+                            iface["ip"],
+                            cidr,
+                            netmask_known=not iface.get("netmask_assumed"),
+                        )
+                    )
                     iface["network_size"] = network.num_addresses
                     iface["is_docker_bridge"] = False
 
@@ -464,8 +501,37 @@ class NetworkDiscoverJob(BaseJob):
 
         return interfaces
 
+    async def _connected_network(
+        self, ip: str
+    ) -> tuple[str, ipaddress.IPv4Network] | None:
+        """The interface whose own network holds ``ip``, and that network, from the
+        kernel's route table (/proc/net/route), which carries each netmask."""
+        try:
+            address = ipaddress.IPv4Address(ip)
+            table = await asyncio.to_thread(Path("/proc/net/route").read_text)
+        except OSError, ValueError:
+            return None
+        header, *rows = [line.split() for line in table.splitlines() if line.strip()]
+        found: list[tuple[str, ipaddress.IPv4Network]] = []
+        for fields in rows:
+            row = dict(zip(header, fields, strict=False))
+            try:
+                destination, gateway, mask = (
+                    # Hex, in the host's byte order
+                    ipaddress.IPv4Address(struct.pack("=L", int(row[name], 16)))
+                    for name in ("Destination", "Gateway", "Mask")
+                )
+                network = ipaddress.IPv4Network(f"{destination}/{mask}")
+            except KeyError, ValueError, struct.error:
+                continue
+            if network.prefixlen and not int(gateway) and address in network:
+                found.append((row["Iface"], network))
+        return max(found, key=lambda one: one[1].prefixlen, default=None)
+
     async def _get_interfaces_fallback(self) -> list[dict[str, Any]]:
-        """Fallback method using socket module."""
+        """The host's own address, for a host without the 'ip' command. Its netmask is
+        read from the route table; one that is not there is assumed to be a /24, and
+        the interface says so (``netmask_assumed``)."""
         interfaces = []
 
         # Get hostname and resolve it
@@ -473,16 +539,20 @@ class NetworkDiscoverJob(BaseJob):
             hostname = socket.gethostname()
             local_ip = socket.gethostbyname(hostname)
 
-            # Assume /24 network
-            network = ipaddress.ip_network(f"{local_ip}/24", strict=False)
+            connected = await self._connected_network(local_ip)
+            name, network = connected or (
+                "default",
+                ipaddress.IPv4Network(f"{local_ip}/24", strict=False),
+            )
 
             interfaces.append(
                 {
-                    "name": "default",
+                    "name": name,
                     "ip": local_ip,
-                    "netmask": "255.255.255.0",
+                    "netmask": str(network.netmask),
                     "cidr": str(network),
-                    "prefix_length": 24,
+                    "prefix_length": network.prefixlen,
+                    "netmask_assumed": connected is None,
                     "is_up": True,
                 }
             )

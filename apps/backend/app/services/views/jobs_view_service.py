@@ -25,6 +25,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.job_api_core_service import JobApiCoreService
 from app.services.core.job_core_service import JOB_CLASSES, JobCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.shared.jobs.network_scan import params_to_scan
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.jobs")
@@ -73,11 +74,15 @@ def build_discover_view(request: Request, job: JobInDB) -> dict[str, Any]:
     def form_url(subnet: str | None) -> str | None:
         if not subnet:
             return None
+        try:
+            params = params_to_scan(subnet)
+        except ValueError:
+            params = {"subnet": subnet}  # the form says what is wrong with it
         query = urlencode(
             {
                 "job_type": "network_scan",
                 "agent_id": job.runner_token,
-                "prefill_params": json.dumps({"subnet": subnet}),
+                "prefill_params": json.dumps(params),
             }
         )
         return f"{base}?{query}"

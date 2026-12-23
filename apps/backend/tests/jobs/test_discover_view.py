@@ -14,6 +14,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from app.services.views.jobs_view_service import build_discover_view
+from app.shared.jobs.network_scan import NetworkScanParams
+from pydantic import ValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -63,3 +65,20 @@ def test_an_empty_result_offers_nothing() -> None:
     )
 
     assert view == {"inferred_scan_url": None, "discover_interfaces": []}
+
+
+def test_a_large_network_opens_a_form_whose_scan_is_accepted() -> None:
+    """A /18 at the defaults could outlast a scan's time, and the form would be
+    refused: the link carries params that fit."""
+    job = SimpleNamespace(
+        runner_token="agent-1",
+        result={"inferred_network": "10.0.64.0/18", "interfaces": []},
+    )
+
+    url = build_discover_view(_Request(), job)["inferred_scan_url"]
+
+    params = json.loads(parse_qs(urlparse(url).query)["prefill_params"][0])
+    assert params["subnet"] == "10.0.64.0/18"
+    NetworkScanParams.model_validate(params)
+    with pytest.raises(ValidationError):
+        NetworkScanParams.model_validate({"subnet": "10.0.64.0/18"})

@@ -33,6 +33,12 @@ def _subnets_of(
     return list(network.subnets(new_prefix=prefix))
 
 
+# The most addresses one scan takes: a /16.
+MAX_SCAN_ADDRESSES = 65536
+
+# The most hosts one scan looks at at once.
+MAX_CONCURRENT_HOSTS = 500
+
 # The most ports one scan probes on each host.
 MAX_SCAN_PORTS = 1024
 
@@ -129,7 +135,7 @@ class NetworkScanParams(BaseModel):
     max_concurrent: int = Field(
         100,
         ge=10,
-        le=500,
+        le=MAX_CONCURRENT_HOSTS,
         description="Maximum concurrent host scans (higher = faster but more CPU/network load)",
     )
 
@@ -146,7 +152,7 @@ class NetworkScanParams(BaseModel):
             network = ipaddress.ip_network(v, strict=False)
         except ValueError as e:
             raise ValueError(f"Invalid subnet CIDR notation: {e}") from e
-        if network.num_addresses > 65536:
+        if network.num_addresses > MAX_SCAN_ADDRESSES:
             raise ValueError(
                 f"Network too large ({network.num_addresses} hosts). Maximum is 65536 (/16)"
             )
@@ -184,6 +190,24 @@ class NetworkScanParams(BaseModel):
                 "max_concurrent or lower timeout"
             )
         return self
+
+
+def params_to_scan(subnet: str) -> dict[str, Any]:
+    """The params that scan ``subnet`` within the time a scan may run: the subnet alone
+    where the defaults do, else with the most hosts at once and the longest timeout per
+    host that still fits."""
+    fields = NetworkScanParams.model_fields
+    timeout: int = fields["timeout"].default
+    hosts = ipaddress.ip_network(subnet, strict=False).num_addresses
+    if hosts * timeout / fields["max_concurrent"].default <= SCAN_TIMEOUT_SECONDS:
+        return {"subnet": subnet}
+    return {
+        "subnet": subnet,
+        "max_concurrent": MAX_CONCURRENT_HOSTS,
+        "timeout": max(
+            1, min(timeout, SCAN_TIMEOUT_SECONDS * MAX_CONCURRENT_HOSTS // hosts)
+        ),
+    }
 
 
 class NetworkScanJob(BaseJob):
@@ -279,7 +303,7 @@ class NetworkScanJob(BaseJob):
             raise ValueError(f"Invalid subnet: {subnet} - {e}") from e
 
         # Limit network size for safety
-        if network.num_addresses > 65536:
+        if network.num_addresses > MAX_SCAN_ADDRESSES:
             raise ValueError(
                 f"Network too large ({network.num_addresses} hosts). Maximum is 65536 (/16)"
             )

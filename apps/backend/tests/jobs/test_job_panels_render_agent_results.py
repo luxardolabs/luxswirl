@@ -45,6 +45,7 @@ DISCOVER = {
 
 
 def _discover_html(result: dict[str, Any]) -> str:
+    result = {**result, "interfaces": [dict(i) for i in result["interfaces"]]}
     enriched = NetworkDiscoverCoreService.enrich_result(result)
     return templates.env.get_template(
         "partials/jobs/network_discover_detail.html"
@@ -52,7 +53,9 @@ def _discover_html(result: dict[str, Any]) -> str:
         job=SimpleNamespace(result=enriched, agent_id="a", job_type="network_discover"),
         job_result=panel_result("network_discover", enriched),
         inferred_scan_url=None,
-        discover_interfaces=[],
+        discover_interfaces=[
+            {**iface, "scan_url": None} for iface in enriched["interfaces"]
+        ],
     )
 
 
@@ -75,6 +78,32 @@ def test_a_discover_result_from_a_container_says_so() -> None:
 
     assert "172.17.0.1" in html
     assert "No (Host mode)" not in html
+
+
+def test_a_network_whose_size_the_agent_could_not_see_is_shown_as_a_guess() -> None:
+    guessed = _discover_html(
+        {
+            **DISCOVER,
+            "interfaces": [],
+            "is_containerized": True,
+            "real_gateway": "10.0.0.1",
+            "docker_gateway": "172.17.0.1",
+        }
+    )
+    known = _discover_html(
+        {
+            **DISCOVER,
+            "interfaces": [
+                {**DISCOVER["interfaces"][0], "suggested_scan": "192.168.1.0/24"}
+            ],
+        }
+    )
+
+    assert "10.0.0.0/24" in guessed
+    assert "(a guess)" in guessed
+    assert "Check the network&#39;s real netmask" in guessed
+    assert "192.168.1.0/24" in known
+    assert "guess" not in known
 
 
 def _scan_result(ports: list[int], *, chunks: int | None = None) -> dict[str, Any]:

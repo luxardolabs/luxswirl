@@ -10,13 +10,27 @@ Handles server-side business logic for network_discover jobs:
 import ipaddress
 from typing import Any
 
+from app.shared.jobs.network_discover import suggest_scan
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.jobs.network_discover")
 
+# A suggested scan, whether it is a guess, and what to know about it.
+_SUGGESTION_KEYS = ("suggested_scan", "suggested_scan_guessed", "suggested_scan_note")
+
 
 class NetworkDiscoverCoreService:
     """Server-side service for network_discover job results."""
+
+    @staticmethod
+    def result_counts(result: dict[str, Any]) -> dict[str, Any]:
+        """A discovery in short: how many interfaces, and the network it suggests."""
+        interfaces = result.get("interfaces")
+        return {
+            "interfaces_found": len(interfaces) if isinstance(interfaces, list) else 0,
+            "suggested_scan": result.get("suggested_scan"),
+            "suggested_scan_guessed": result.get("suggested_scan_guessed"),
+        }
 
     @staticmethod
     def enrich_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -26,6 +40,8 @@ class NetworkDiscoverCoreService:
         Takes raw data from agent (gateways, interfaces, ARP neighbors) and adds:
         - inferred_network: Best guess at the network to scan
         - suggested_scan: Recommended scan target
+        - suggested_scan_guessed: Whether its size is a guess, the netmask unseen
+        - suggested_scan_note: What to know about it, or None
         - warnings: Helpful messages about containerization, recommendations
 
         Args:
@@ -77,46 +93,37 @@ class NetworkDiscoverCoreService:
                     exc_info=True,
                 )
 
-        # Strategy 1: Infer network from real gateway (beyond Docker)
+        reported = [i for i in interfaces or [] if isinstance(i, dict)]
+        for iface in reported:
+            NetworkDiscoverCoreService._suggest_for_interface(iface)
+
+        # Strategy 1: a gateway found beyond Docker. Its network is an interface's when
+        # the agent has one there (and so its netmask), else a guess.
         if real_gateway:
-            try:
-                gateway_ip = ipaddress.ip_address(real_gateway)
-                parts = str(gateway_ip).split(".")
-
-                # Common pattern: .1 is gateway, assume /24 network
-                # Conservative approach - suggest /24 to avoid scanning huge ranges
-                if parts[3] == "1":
-                    inferred_network = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
-                else:
-                    # Gateway not .1, still assume /24 for safety
-                    inferred_network = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
-
+            known = NetworkDiscoverCoreService._interface_of(real_gateway, reported)
+            suggestion = (
+                {key: known[key] for key in _SUGGESTION_KEYS}
+                if known
+                else NetworkDiscoverCoreService._guess_from_gateway(real_gateway)
+            )
+            if suggestion:
+                enriched.update(suggestion)
+                inferred_network = suggestion["suggested_scan"]
                 enriched["inferred_network"] = inferred_network
-                enriched["suggested_scan"] = inferred_network
-
                 logger.info(
                     "Inferred network from gateway",
                     extra={
                         "inferred_network": inferred_network,
                         "real_gateway": real_gateway,
+                        "guessed": suggestion["suggested_scan_guessed"],
                     },
                 )
-
-                # Add helpful warning about containerization
                 enriched["warning"] = (
                     f"Agent is running in container mode. "
                     f"Discovered real gateway {real_gateway} via TTL tracing. "
-                    f"Suggested network: {inferred_network}. "
+                    f"Suggested network: {inferred_network}"
+                    f"{' (a guess)' if suggestion['suggested_scan_guessed'] else ''}. "
                     f"For full interface visibility, consider using 'network_mode: host'."
-                )
-
-            # swallowed-exceptions: the inferred network is an extra hint on
-            # top of the discovery result, not the result itself.
-            except Exception:
-                logger.debug(
-                    "Could not infer network from gateway",
-                    extra={"real_gateway": real_gateway},
-                    exc_info=True,
                 )
 
         # Strategy 2: Use interface suggested scans (if running in host mode)
@@ -124,7 +131,7 @@ class NetworkDiscoverCoreService:
             # Use the first interface's suggested scan (sorted by priority)
             first_iface = interfaces[0]
             if "suggested_scan" in first_iface:
-                enriched["suggested_scan"] = first_iface["suggested_scan"]
+                enriched.update({key: first_iface.get(key) for key in _SUGGESTION_KEYS})
                 enriched["inferred_network"] = first_iface["suggested_scan"]
                 logger.info(
                     "Using interface suggested scan",
@@ -139,3 +146,58 @@ class NetworkDiscoverCoreService:
             )
 
         return enriched
+
+    @staticmethod
+    def _suggest_for_interface(iface: dict[str, Any]) -> None:
+        """Hold the scan the agent suggests for an interface to the netmask it reports,
+        and say whether it is a guess: an older agent suggests the /24 it is in
+        whatever the netmask, and names the interface `default` when it assumed one."""
+        if "suggested_scan" not in iface:
+            return
+        assumed = iface.get("netmask_assumed", iface.get("name") == "default")
+        try:
+            iface.update(
+                suggest_scan(
+                    str(iface.get("ip")),
+                    str(iface.get("cidr")),
+                    netmask_known=not assumed,
+                )
+            )
+        except ValueError:
+            logger.debug(
+                "Kept the agent's own suggestion for an interface",
+                extra={"interface_name": iface.get("name")},
+            )
+
+    @staticmethod
+    def _interface_of(
+        gateway: object, interfaces: list[dict[str, Any]]
+    ) -> dict[str, Any] | None:
+        """The interface whose network holds `gateway`, once it has a suggestion."""
+        for iface in interfaces:
+            try:
+                network = ipaddress.ip_network(str(iface.get("cidr")), strict=False)
+                holds = ipaddress.ip_address(str(gateway)) in network
+            except ValueError:
+                continue
+            if holds and all(key in iface for key in _SUGGESTION_KEYS):
+                return iface
+        return None
+
+    @staticmethod
+    def _guess_from_gateway(gateway: object) -> dict[str, Any] | None:
+        """The /24 around a gateway whose network's size the agent cannot see."""
+        try:
+            network = ipaddress.IPv4Network(f"{gateway}/24", strict=False)
+        except ValueError:
+            return None
+        return {
+            "suggested_scan": str(network),
+            "suggested_scan_guessed": True,
+            "suggested_scan_note": (
+                "A guess: the agent is in a container and sees only the container's "
+                f"network. It found the gateway {gateway} but cannot see its network's "
+                "size, so a /24 is assumed. Check the network's real netmask before you "
+                "scan it, or run the agent on the host's network to have it read."
+            ),
+        }

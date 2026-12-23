@@ -235,6 +235,15 @@ ______________________________________________________________________
 1. Open the target agent → **Import/Export** → **Import Checks** → upload the JSON.
 1. Review the imported checks and click **Import X Checks** — they're created and begin executing immediately.
 
+### An agent in Docker
+
+A container on Docker's own network reaches things from an address of its own, which matters in two places:
+
+- **A site on the agent's own machine.** The site sees the request come from the container's Docker address (usually `172.16.0.0/12`), not from the LAN. An allowlist of LAN addresses answers `403`, and the check fails although the site is up for everyone else. Allow the Docker range (`docker network inspect <network>` shows the exact subnet), or run the agent on the host's network.
+- **Network discovery.** The container cannot see the LAN's netmask, so the network it suggests is a guess (see [Jobs](jobs.md#results)).
+
+The `standalone-agent` profile in `compose.yml` runs an agent on the host's network: `docker compose --profile standalone-agent up -d luxswirl_agent_standalone`. It shares its container name with the bundled `luxswirl_agent`, so one machine runs one or the other.
+
 ### Investigating performance issues
 
 1. Open the agent detail page and set the range to **24 Hours** or **3 Days**.

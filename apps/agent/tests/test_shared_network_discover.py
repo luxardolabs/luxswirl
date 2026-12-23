@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import pytest
 from app.shared.jobs import network_discover
 from app.shared.jobs.network_discover import NetworkDiscoverJob
+from app.shared.jobs.network_scan import NetworkScanParams, params_to_scan
 
 pytestmark = pytest.mark.unit
 
@@ -105,8 +106,12 @@ async def test_networks_are_reported_with_gateway_and_neighbours(host: Host) -> 
     assert eth0["has_gateway"] is True
     assert eth0["suggested_scan"] == "192.168.1.0/24"
     assert eth0["netmask"] == "255.255.255.0"
-    # a /16 suggests the /24 the agent sits in
-    assert corp0["suggested_scan"] == "10.20.30.0/24"
+    # the whole network the netmask names, not the /24 the agent sits in
+    assert corp0["suggested_scan"] == "10.20.0.0/16"
+    assert (eth0["suggested_scan_guessed"], corp0["suggested_scan_guessed"]) == (
+        False,
+        False,
+    )
     assert corp0["network_size"] == 65536
     assert "real_gateway" not in result
 
@@ -168,6 +173,62 @@ async def test_without_the_ip_command_the_host_address_is_used(
     assert result["default_gateway"] is None
     (iface,) = result["interfaces"]
     assert (iface["name"], iface["cidr"]) == ("default", "10.9.8.0/24")
+    # nothing told it the netmask, so the /24 is a guess and says so
+    assert iface["netmask_assumed"] is True
+    assert iface["suggested_scan_guessed"] is True
+    assert "A guess" in iface["suggested_scan_note"]
+
+
+async def test_without_the_ip_command_the_netmask_is_read_from_the_route_table(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(network_discover.socket, "gethostname", lambda: "agent-host")
+    monkeypatch.setattr(
+        network_discover.socket, "gethostbyname", lambda name: "10.0.70.9"
+    )
+    host.files["/proc/net/route"] = (
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "eth0\t00000000\t0140000A\t0003\t0\t0\t0\t00000000\n"
+        "eth0\t0040000A\t00000000\t0001\t0\t0\t0\t00C0FFFF\n"
+        "eth1\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n"
+        "eth2\tnonsense\n"
+    )
+
+    result = await NetworkDiscoverJob("j", {}).execute()
+
+    (iface,) = result["interfaces"]
+    assert (iface["name"], iface["cidr"], iface["netmask"]) == (
+        "eth0",
+        "10.0.64.0/18",
+        "255.255.192.0",
+    )
+    assert iface["netmask_assumed"] is False
+    assert (iface["suggested_scan"], iface["suggested_scan_guessed"]) == (
+        "10.0.64.0/18",
+        False,
+    )
+    assert result["default_gateway"] == "10.0.64.1"
+
+
+def test_a_network_larger_than_one_scan_takes_suggests_the_part_the_agent_is_in() -> (
+    None
+):
+    suggestion = network_discover.suggest_scan(
+        "10.20.30.40", "10.0.0.0/8", netmask_known=True
+    )
+
+    assert suggestion["suggested_scan"] == "10.20.30.0/24"
+    assert suggestion["suggested_scan_guessed"] is False
+    assert "larger than one scan takes" in suggestion["suggested_scan_note"]
+
+
+@pytest.mark.parametrize("prefix", range(16, 31))
+def test_a_suggested_network_can_be_scanned_with_the_params_that_go_with_it(
+    prefix: int,
+) -> None:
+    subnet = f"10.0.0.0/{prefix}"
+    params = NetworkScanParams.model_validate(params_to_scan(subnet))
+    assert params.subnet == subnet
 
 
 async def test_the_fallback_reports_nothing_when_the_name_does_not_resolve(

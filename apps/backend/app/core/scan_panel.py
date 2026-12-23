@@ -28,6 +28,8 @@ _DISCOVER_PANEL_KEYS = (
     "network_size",
     "real_gateway",
     "recommendations",
+    "suggested_scan_guessed",
+    "suggested_scan_note",
     "warning",
 )
 _SCAN_PANEL_KEYS = (

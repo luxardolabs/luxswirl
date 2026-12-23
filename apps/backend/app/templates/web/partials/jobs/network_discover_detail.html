@@ -66,6 +66,9 @@
             <div>
                 <span class="text-dark-text-muted">Inferred Network:</span>
                 <span class="text-green-300 ml-2 font-mono font-bold text-lg">{{ result.inferred_network }}</span>
+                {% if result.suggested_scan_guessed %}
+                <span class="text-yellow-400 ml-2 text-sm">(a guess)</span>
+                {% endif %}
             </div>
             {% if result.network_size %}
             <div>
@@ -74,6 +77,10 @@
             </div>
             {% endif %}
         </div>
+
+        {% if result.suggested_scan_note %}
+        <p class="text-sm text-yellow-300">{{ result.suggested_scan_note }}</p>
+        {% endif %}
 
         {% set scan_svg %}<span class="w-4 h-4 mr-2 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/cpu-chip.svg" %}</span>{% endset %}
         {{ text_btn(scan_svg, 'Scan This Network →', style='primary', type='button', hx_get=inferred_scan_url, hx_target='#panel-container', hx_swap='innerHTML', extra_classes='w-full mt-4') }}
@@ -99,10 +106,13 @@
                     <td class="font-mono text-sm text-dark-text-primary">{{ iface.name }}</td>
                     <td class="font-mono text-sm text-dark-text-secondary">{{ iface.ip }}</td>
                     <td class="font-mono text-sm text-dark-text-secondary">{{ iface.cidr or '-' }}</td>
-                    <td class="font-mono text-sm text-dark-text-secondary">{{ iface.gateway or '-' }}</td>
+                    <td class="font-mono text-sm text-dark-text-secondary">{{ iface.get('gateway') or '-' }}</td>
                     <td>
                         {% if iface.get('suggested_scan') %}
                         <code class="text-xs bg-dark-bg-primary px-2 py-1 rounded text-green-300">{{ iface.suggested_scan }}</code>
+                        {% if iface.get('suggested_scan_guessed') %}
+                        <span class="text-xs text-yellow-400 ml-1">(a guess)</span>
+                        {% endif %}
                         {% else %}
                         <span class="text-dark-text-muted">-</span>
                         {% endif %}
