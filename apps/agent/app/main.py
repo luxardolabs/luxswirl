@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import logging
 import os
+import resource
 import signal
 import sys
 from importlib.metadata import PackageNotFoundError
@@ -53,6 +54,9 @@ def _resolve_version() -> str:
 
 
 __version__ = _resolve_version()
+
+# The open files the agent asks for: far more than its checks and one scan hold at once.
+OPEN_FILES = 65536
 
 # The fleet logging setup, once per process, at import: before the first line is
 # logged. LOG__LEVEL (the server's spelling, kept for existing deployments), else
@@ -123,7 +127,10 @@ async def main() -> int:
         # Run the agent
         logger.info(
             "Starting LuxSwirl Agent",
-            extra={"version": __version__},
+            extra={
+                "version": __version__,
+                "open_files_limit": _raise_open_files_limit(),
+            },
         )
         _install_signal_handlers(agent, logger)
         if not await agent.run():
@@ -192,6 +199,21 @@ def _config_is_valid(config: dict[str, Any], logger: Any) -> bool:
         logger.exception("Invalid server_url", extra={"error_type": type(exc).__name__})
         return False
     return validate_config(config, "agent")
+
+
+def _raise_open_files_limit() -> int:
+    """Raise this process's open-files limit as far as its hard limit allows, and return it.
+
+    Every check and scan holds files (a socket, a running ping). Containers usually start with a
+    limit of 1,024 under a far higher hard one, and a check that cannot open a file fails as if
+    its target were down.
+    """
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = OPEN_FILES if hard == resource.RLIM_INFINITY else min(OPEN_FILES, hard)
+    if soft != resource.RLIM_INFINITY and soft < wanted:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+        return wanted
+    return soft
 
 
 def _install_signal_handlers(agent: LuxSwirlAgent, logger: Any) -> None:

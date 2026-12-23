@@ -29,7 +29,7 @@ Both types need network access, so they run on an **agent**, never the server. `
 | `subnet`         | Yes      | —                               | CIDR notation (e.g. `192.168.1.0/24`); maximum `/16` (65,536 hosts)      |
 | `ports`          | No       | `22,80,443,3306,5432,8080,8443` | Comma-separated; each `1–65535`. Empty list = ping-only (no port scan)   |
 | `timeout`        | No       | `10`                            | Seconds per host (`1–30`) for ping + DNS + ports. Raise on slow networks |
-| `max_concurrent` | No       | `100`                           | Hosts scanned at once (`10–500`). Higher = faster but more agent load    |
+| `max_concurrent` | No       | `100`                           | Hosts scanned at once, over the whole subnet (`10–500`)                  |
 
 `network_discover` takes no parameters — it detects the topology automatically.
 
@@ -153,23 +153,24 @@ ______________________________________________________________________
 
 - **Fast scan:** high `max_concurrent` (200–500), low `timeout` (5s), few ports.
 - **Thorough scan:** lower `max_concurrent` (50–100), higher `timeout` (15s), more ports.
-- **Large networks (`/16`):** keep `max_concurrent` lower so you don't overwhelm the agent.
+- **Large networks:** each silent address is waited on for the whole `timeout`, so a scan can take *addresses × `timeout` ÷ `max_concurrent`* seconds. One that could pass the 10-minute limit is refused when you create it. A `/20` fits the defaults; a `/16` needs `max_concurrent` 500 and a `timeout` of 4 or less.
 
-Scans are network- and file-descriptor-heavy (one connection per concurrent host), with moderate CPU and low memory. If the agent shows CPU >80%, file-descriptor use >80%, queue depth >50, or jobs time out: reduce `max_concurrent`, raise `timeout`, split the scan into smaller subnets, or distribute scans across more agents.
+A scan runs one ping per host being scanned and opens at most 256 connections at once. If the agent's machine runs out of something to look with (open files, processes, memory), the job **fails** and says so: a completed scan has looked at every address.
 
 ______________________________________________________________________
 
 ## Troubleshooting
 
-| Symptom               | Likely cause                                                  | Fix                                                                                                                |
-| --------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Stuck in `pending`    | Agent offline or not pulling jobs                             | Confirm the agent is online; check its logs; reload it; wait ~60s for the next pull                                |
-| Stuck in `assigned`   | Agent received it but is busy                                 | Check agent resource use; wait, or cancel and retry at higher priority                                             |
-| Stuck in `running`    | Long-running scan                                             | Large scans can take 10+ min; check agent logs; if truly stuck, cancel and adjust parameters                       |
-| `failed` with timeout | Exceeded the job timeout                                      | Smaller subnet, higher `max_concurrent`, or split into multiple jobs                                               |
-| Scan finds no hosts   | Wrong subnet, firewall, or network unreachable from the agent | Verify the CIDR; `docker exec luxswirl_agent ping <host>`; run `network_discover` first; allow ICMP from the agent |
-| Incomplete results    | `timeout` too low or hosts slow                               | Raise `timeout` (15–20s); lower `max_concurrent`                                                                   |
-| Can't delete a job    | Insufficient permission, or already purged                    | Confirm your account can modify jobs; refresh (it may have auto-purged)                                            |
+| Symptom                                                         | Likely cause                                                    | Fix                                                                                                                |
+| --------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Stuck in `pending`                                              | Agent offline or not pulling jobs                               | Confirm the agent is online; check its logs; reload it; wait ~60s for the next pull                                |
+| Stuck in `assigned`                                             | Agent received it but is busy                                   | Check agent resource use; wait, or cancel and retry at higher priority                                             |
+| Stuck in `running`                                              | Long-running scan                                               | Large scans can take 10+ min; check agent logs; if truly stuck, cancel and adjust parameters                       |
+| `failed` with timeout                                           | Exceeded the job timeout                                        | Smaller subnet, higher `max_concurrent`, or split into multiple jobs                                               |
+| Scan finds no hosts                                             | Wrong subnet, firewall, or network unreachable from the agent   | Verify the CIDR; `docker exec luxswirl_agent ping <host>`; run `network_discover` first; allow ICMP from the agent |
+| Incomplete results                                              | `timeout` too low or hosts slow                                 | Raise `timeout` (15–20s); lower `max_concurrent`                                                                   |
+| `failed`, "could not run ping" or "could not open a connection" | The agent's machine is short of open files, processes or memory | Lower `max_concurrent`, or raise the agent container's limits                                                      |
+| Can't delete a job                                              | Insufficient permission, or already purged                      | Confirm your account can modify jobs; refresh (it may have auto-purged)                                            |
 
 ______________________________________________________________________
 

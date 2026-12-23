@@ -9,6 +9,7 @@ way the agent's job processor drives it.
 from __future__ import annotations
 
 import asyncio
+import errno
 import socket
 import time
 from collections.abc import AsyncIterator
@@ -100,6 +101,11 @@ async def test_a_large_subnet_is_scanned_in_slash_24_chunks(pings) -> None:
         "127.0.1.0/24",
     ]
     assert result["hosts_scanned"] == 510
+    # .255 and .0 between the two parts are hosts; the network's own two ends are not.
+    pinged = {command[-1] for command in pings}
+    assert len(pings) == len(pinged) == 510
+    assert {"127.0.0.255", "127.0.1.0"} <= pinged
+    assert not {"127.0.0.0", "127.0.1.255"} & pinged
     assert [h["ip"] for h in result["discovered_hosts"]] == ["127.0.0.1"]
 
 
@@ -133,16 +139,146 @@ def test_the_parameter_schema_defaults() -> None:
         NetworkScanParams(subnet="192.168.1.0/24", ports=[22, 70000])
 
 
-@pytest.mark.parametrize("error", [TimeoutError, OSError])
-async def test_a_ping_that_errors_counts_as_no_answer(
-    error, monkeypatch: pytest.MonkeyPatch
+async def test_a_ping_that_times_out_counts_as_no_answer(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def _run(*args: str, **_: object) -> int:
-        raise error
+        raise TimeoutError
 
     monkeypatch.setattr(network_scan, "run_subprocess_no_output", _run)
 
     assert await NetworkScanJob("j", {})._ping_host("127.0.0.1", 1) is False
+
+
+@pytest.mark.parametrize("subnet", ["127.0.0.0/30", "127.0.0.0/23"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError(errno.EMFILE, "Too many open files"),
+        BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable"),
+        FileNotFoundError(errno.ENOENT, "No such file or directory"),
+    ],
+)
+async def test_a_scan_that_cannot_run_ping_fails_and_says_why(
+    error, subnet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host nobody looked at is never reported as down."""
+
+    async def _run(*args: str, **_: object) -> int:
+        raise error
+
+    monkeypatch.setattr(network_scan, "run_subprocess_no_output", _run)
+    monkeypatch.setattr(network_scan, "_SHORTAGE_WAITS", (0.0,))
+
+    outcome = await NetworkScanJob("j", {"subnet": subnet, "ports": []}).run()
+
+    assert outcome["status"] == "failed"
+    assert outcome["result"] is None
+    assert "could not run ping" in outcome["error"]
+    assert error.strerror in outcome["error"]
+
+
+async def test_a_passing_shortage_is_waited_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = iter([OSError(errno.EMFILE, "Too many open files"), None])
+
+    async def _run(*args: str, **_: object) -> int:
+        if (error := next(answers)) is not None:
+            raise error
+        return 0
+
+    monkeypatch.setattr(network_scan, "run_subprocess_no_output", _run)
+    monkeypatch.setattr(network_scan, "_SHORTAGE_WAITS", (0.0,))
+
+    assert await NetworkScanJob("j", {})._ping_host("127.0.0.1", 1) is True
+
+
+async def test_a_port_that_cannot_be_tried_fails_the_scan(
+    pings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _connect(*_: object) -> None:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr(network_scan.asyncio, "open_connection", _connect)
+    monkeypatch.setattr(network_scan, "_SHORTAGE_WAITS", (0.0,))
+
+    outcome = await NetworkScanJob("j", {"subnet": "127.0.0.1/32", "ports": [9]}).run()
+
+    assert outcome["status"] == "failed"
+    assert "could not open a connection" in outcome["error"]
+
+
+async def test_max_concurrent_holds_over_every_part_of_a_large_subnet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    running = most = 0
+
+    async def _run(*args: str, **_: object) -> int:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.001)
+        running -= 1
+        return 1
+
+    monkeypatch.setattr(network_scan, "run_subprocess_no_output", _run)
+
+    result = await NetworkScanJob(
+        "j", {"subnet": "127.0.0.0/21", "ports": [], "max_concurrent": 50, "timeout": 5}
+    ).execute()
+
+    assert result["hosts_scanned"] == 2046
+    assert most == 50
+
+
+async def test_open_connections_are_bounded_over_every_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trying = most = 0
+
+    async def _run(*args: str, **_: object) -> int:
+        return 0
+
+    async def _connect(*_: object) -> None:
+        nonlocal trying, most
+        trying += 1
+        most = max(most, trying)
+        await asyncio.sleep(0.001)
+        trying -= 1
+        raise ConnectionRefusedError
+
+    async def _name(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr(network_scan, "run_subprocess_no_output", _run)
+    monkeypatch.setattr(network_scan.asyncio, "open_connection", _connect)
+    monkeypatch.setattr(NetworkScanJob, "_resolve_hostname", _name)
+
+    await NetworkScanJob(
+        "j",
+        {"subnet": "127.0.0.0/25", "ports": list(range(1, 19)), "max_concurrent": 126},
+    ).execute()
+
+    assert most == network_scan.MAX_OPEN_CONNECTIONS
+
+
+@pytest.mark.parametrize(
+    ("params", "fits"),
+    [
+        ({"subnet": "10.0.0.0/20"}, True),
+        ({"subnet": "10.0.0.0/16", "timeout": 4, "max_concurrent": 500}, True),
+        ({"subnet": "10.0.0.0/21", "timeout": 5, "max_concurrent": 150}, True),
+        ({"subnet": "10.0.0.0/16"}, False),
+        ({"subnet": "10.0.0.0/16", "timeout": 5, "max_concurrent": 500}, False),
+    ],
+)
+def test_a_scan_that_cannot_end_in_time_is_refused(params, fits) -> None:
+    if fits:
+        NetworkScanParams(**params)
+        return
+    with pytest.raises(ValidationError, match="a scan is stopped after 10"):
+        NetworkScanParams(**params)
 
 
 async def test_windows_pings_with_its_own_flags(
@@ -214,7 +350,8 @@ def test_a_scan_never_reaches_the_cloud_metadata_range(subnet: str) -> None:
 )
 def test_a_scan_of_a_private_network_is_allowed(subnet: str) -> None:
     """Sweeping the LAN is what scans are for, whatever block_private_networks says."""
-    assert NetworkScanParams(subnet=subnet).subnet == subnet
+    params = NetworkScanParams(subnet=subnet, timeout=4, max_concurrent=500)
+    assert params.subnet == subnet
 
 
 async def test_a_metadata_scan_reaching_the_agent_is_refused_before_any_probe(

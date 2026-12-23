@@ -8,14 +8,16 @@ Performs:
 """
 
 import asyncio
+import contextlib
+import errno
 import ipaddress
 import platform
 import socket
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..ssrf import network_cloud_metadata_overlap
 from ..subprocess_safe import get_subprocess_config, run_subprocess_no_output
@@ -33,6 +35,66 @@ def _subnets_of(
 
 # The most ports one scan probes on each host.
 MAX_SCAN_PORTS = 1024
+
+# The longest a scan may run, in seconds.
+SCAN_TIMEOUT_SECONDS = 600
+
+# The most TCP connections one scan has open at once, over all its hosts. With the 500 hosts a
+# scan may ping at once, it stays under 1,024 open files, the usual limit of a process.
+MAX_OPEN_CONNECTIONS = 256
+
+# What the agent's own machine answers when it has nothing left to look with: open files,
+# processes, memory, buffers or local ports. It says nothing about the host asked for.
+_SHORTAGES = frozenset(
+    {
+        errno.EMFILE,
+        errno.ENFILE,
+        errno.EAGAIN,
+        errno.ENOMEM,
+        errno.ENOBUFS,
+        errno.EADDRNOTAVAIL,
+    }
+)
+
+# How long to wait, in seconds, before each new try after a shortage.
+_SHORTAGE_WAITS = (0.2, 1.0, 3.0)
+
+
+class ScanIncompleteError(RuntimeError):
+    """The agent could not look at a host, so the scan cannot say what is there."""
+
+
+def _first(group: BaseExceptionGroup[ScanIncompleteError]) -> ScanIncompleteError:
+    """One of a group's errors, which all say the same: the agent ran short."""
+    for error in group.exceptions:
+        return _first(error) if isinstance(error, BaseExceptionGroup) else error
+    raise AssertionError("unreachable: a group holds an error")
+
+
+async def _looked[T](look: Callable[[], Awaitable[T]], what: str) -> T:
+    """The answer of ``look``, tried again while the agent's machine is short of something.
+
+    Raises:
+        ScanIncompleteError: if the shortage lasts
+        OSError: any other error, the network's own answer
+    """
+    for wait in _SHORTAGE_WAITS:
+        try:
+            return await look()
+        except OSError as e:
+            if e.errno not in _SHORTAGES:
+                raise
+        await asyncio.sleep(wait)
+    try:
+        return await look()
+    except OSError as e:
+        if e.errno not in _SHORTAGES:
+            raise
+        raise ScanIncompleteError(
+            f"The agent could not {what} ({e.strerror}), so the scan was stopped: its results "
+            "would show hosts as down that nobody looked at. Lower max_concurrent, or raise "
+            "the agent's limits"
+        ) from e
 
 
 class NetworkScanParams(BaseModel):
@@ -108,6 +170,21 @@ class NetworkScanParams(BaseModel):
                     )
         return list(dict.fromkeys(v))
 
+    @model_validator(mode="after")
+    def validate_duration(self) -> NetworkScanParams:
+        """Refuse a scan that cannot end in time when most addresses are silent, as they are
+        in most networks: each silent one is waited on for the whole ``timeout``."""
+        hosts = ipaddress.ip_network(self.subnet, strict=False).num_addresses
+        seconds = hosts * self.timeout / self.max_concurrent
+        if seconds > SCAN_TIMEOUT_SECONDS:
+            raise ValueError(
+                f"Scanning {hosts} addresses, {self.max_concurrent} at once with a "
+                f"{self.timeout}s timeout, can take {seconds / 60:.0f} minutes, and a scan is "
+                f"stopped after {SCAN_TIMEOUT_SECONDS // 60}. Scan a smaller subnet, raise "
+                "max_concurrent or lower timeout"
+            )
+        return self
+
 
 class NetworkScanJob(BaseJob):
     """
@@ -124,8 +201,7 @@ class NetworkScanJob(BaseJob):
     params_schema = NetworkScanParams
 
     # Job-level timeout: Maximum time for ENTIRE scan (not per-host)
-    # Large networks (/16) can take 10+ minutes to scan completely
-    default_timeout_seconds = 600  # 10 minutes
+    default_timeout_seconds = SCAN_TIMEOUT_SECONDS
 
     # Execution requirements
     requires_agent = True  # Cannot run on server (needs ping, network access)
@@ -133,6 +209,32 @@ class NetworkScanJob(BaseJob):
     # Display metadata
     display_name = "Network Scan"
     display_description = "Scan a subnet to discover active hosts and open ports"
+
+    def __init__(self, job_id: str, params: dict[str, Any]):
+        super().__init__(job_id, params)
+        self._connections = asyncio.Semaphore(MAX_OPEN_CONNECTIONS)
+
+    async def _scan_hosts(
+        self,
+        hosts: Sequence[str],
+        at_once: asyncio.Semaphore,
+        timeout: int,
+        ports: list[int],
+    ) -> list[dict[str, Any]]:
+        """The hosts that answer. ``at_once`` is the whole scan's, whatever part this is."""
+        found: list[dict[str, Any]] = []
+
+        async def scan_host(ip: str) -> None:
+            async with at_once:
+                result = await self._scan_single_host(ip, timeout, ports)
+            if result:
+                found.append(result)
+
+        # A group, so the first host that cannot be looked at ends the others too.
+        async with asyncio.TaskGroup() as group:
+            for ip in hosts:
+                group.create_task(scan_host(ip))
+        return found
 
     async def execute(self) -> dict[str, Any]:
         """
@@ -192,7 +294,10 @@ class NetworkScanJob(BaseJob):
             },
         )
 
-        # For large networks, break into /24 chunks and scan in parallel
+        # One count of hosts for the whole scan, however many parts it is split into
+        at_once = asyncio.Semaphore(max_concurrent)
+
+        # Large networks are reported by /24
         chunk_metrics = None
         if network.prefixlen < 24 and network.num_addresses > 256:
             total_ips = network.num_addresses - 2  # Exclude network and broadcast
@@ -209,34 +314,25 @@ class NetworkScanJob(BaseJob):
                 "Scanning all subnets in parallel",
                 extra={
                     "chunk_count": len(chunks),
-                    "max_concurrent_per_subnet": max_concurrent,
+                    "max_concurrent": max_concurrent,
                 },
             )
-            discovered_hosts, chunk_metrics = await self._scan_chunked(
-                network, timeout, ports, max_concurrent
-            )
+            try:
+                discovered_hosts, chunk_metrics = await self._scan_chunked(
+                    network, timeout, ports, at_once
+                )
+            except* ScanIncompleteError as incomplete:
+                raise _first(incomplete) from None
             hosts_count = total_ips
         else:
             # Small network - scan directly
-            hosts = list(network.hosts())
-            discovered_hosts = []
-
-            # Create semaphore for concurrency control
-            sem = asyncio.Semaphore(max_concurrent)
-
-            async def scan_host(ip: str) -> None:
-                """Scan a single host."""
-                async with sem:
-                    result = await self._scan_single_host(
-                        ip,
-                        timeout=timeout,
-                        ports=ports,
-                    )
-                    if result:
-                        discovered_hosts.append(result)
-
-            # Scan all hosts concurrently
-            await asyncio.gather(*[scan_host(str(ip)) for ip in hosts])
+            hosts = [str(ip) for ip in network.hosts()]
+            try:
+                discovered_hosts = await self._scan_hosts(
+                    hosts, at_once, timeout, ports
+                )
+            except* ScanIncompleteError as incomplete:
+                raise _first(incomplete) from None
             hosts_count = len(hosts)
 
         # Sort by IP
@@ -299,7 +395,7 @@ class NetworkScanJob(BaseJob):
         network: ipaddress.IPv4Network | ipaddress.IPv6Network,
         timeout: int,
         ports: list[int],
-        max_concurrent: int,
+        at_once: asyncio.Semaphore,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """
         Scan a large network by breaking it into /24 chunks and scanning in parallel.
@@ -308,13 +404,14 @@ class NetworkScanJob(BaseJob):
             network: The large network to scan
             timeout: Ping timeout
             ports: Ports to scan
-            max_concurrent: Max concurrent scans per chunk
+            at_once: The whole scan's count of hosts being looked at
 
         Returns:
             List of all discovered hosts across all chunks
         """
         # Break network into /24 subnets
         chunks = _subnets_of(network, 24)
+        edges = {network.network_address, network.broadcast_address}
         start_time = time.time()
 
         self.logger.info(
@@ -344,19 +441,10 @@ class NetworkScanJob(BaseJob):
                 },
             )
 
-            chunk_hosts: list[dict[str, Any]] = []
-            hosts = list(chunk_network.hosts())
-
-            # Create semaphore for this chunk
-            sem = asyncio.Semaphore(max_concurrent)
-
-            async def scan_host(ip: str) -> None:
-                async with sem:
-                    result = await self._scan_single_host(ip, timeout, ports)
-                    if result:
-                        chunk_hosts.append(result)
-
-            await asyncio.gather(*[scan_host(str(ip)) for ip in hosts])
+            # Only the whole network's first and last address are no host's: a .0 or .255
+            # inside it is one like any other.
+            hosts = [str(ip) for ip in chunk_network if ip not in edges]
+            chunk_hosts = await self._scan_hosts(hosts, at_once, timeout, ports)
 
             chunk_duration = time.time() - chunk_start
             completed_chunks += 1
@@ -392,14 +480,12 @@ class NetworkScanJob(BaseJob):
             "Scanning chunks concurrently",
             extra={"chunk_count": len(chunks)},
         )
-        results = await asyncio.gather(
-            *[scan_chunk(chunk, i) for i, chunk in enumerate(chunks)]
-        )
-
-        # Flatten results
-        all_hosts = []
-        for chunk_results in results:
-            all_hosts.extend(chunk_results)
+        async with asyncio.TaskGroup() as group:
+            parts = [
+                group.create_task(scan_chunk(chunk, i))
+                for i, chunk in enumerate(chunks)
+            ]
+        all_hosts = [host for part in parts for host in part.result()]
 
         total_duration = time.time() - start_time
         self.logger.info(
@@ -465,6 +551,9 @@ class NetworkScanJob(BaseJob):
 
         Returns:
             True if host responds, False otherwise
+
+        Raises:
+            ScanIncompleteError: if ping could not be run, which says nothing of the host
         """
         subprocess_config = get_subprocess_config({})
 
@@ -478,16 +567,22 @@ class NetworkScanJob(BaseJob):
             cmd = ["ping", "-c", "1", "-W", str(timeout), ip]
 
         try:
-            returncode = await run_subprocess_no_output(
-                *cmd,
-                timeout=float(timeout),
-                grace_seconds=subprocess_config["grace_seconds"],
-                kill_timeout=subprocess_config["kill_timeout"],
+            returncode = await _looked(
+                lambda: run_subprocess_no_output(
+                    *cmd,
+                    timeout=float(timeout),
+                    grace_seconds=subprocess_config["grace_seconds"],
+                    kill_timeout=subprocess_config["kill_timeout"],
+                ),
+                "run ping",
             )
-            return returncode == 0
-
-        except TimeoutError, OSError:
+        except TimeoutError:
             return False
+        except OSError as e:
+            raise ScanIncompleteError(
+                f"The agent could not run ping ({e.strerror or type(e).__name__})"
+            ) from e
+        return returncode == 0
 
     async def _resolve_hostname(self, ip: str, timeout: int = 5) -> str | None:
         """
@@ -563,25 +658,32 @@ class NetworkScanJob(BaseJob):
 
         Returns:
             List of open ports
+
+        Raises:
+            ScanIncompleteError: if a connection could not be tried
         """
         open_ports = []
 
         async def check_port(port: int) -> None:
             """Check if a single port is open."""
-            try:
-                # Try to connect
-                reader, writer = await asyncio.wait_for(
-                    asyncio.open_connection(ip, port),
-                    timeout=timeout,
-                )
-                writer.close()
-                await writer.wait_closed()
+            async with self._connections:
+                try:
+                    _, writer = await _looked(
+                        lambda: asyncio.wait_for(
+                            asyncio.open_connection(ip, port), timeout=timeout
+                        ),
+                        "open a connection",
+                    )
+                except OSError:
+                    # Closed or filtered: refused, unreachable or no answer in time
+                    return
                 open_ports.append(port)
-            except TimeoutError, OSError, ConnectionRefusedError:
-                # Port closed or filtered
-                pass
+                writer.close()
+                with contextlib.suppress(OSError):
+                    await writer.wait_closed()
 
-        # Check all ports concurrently
-        await asyncio.gather(*[check_port(port) for port in ports])
+        async with asyncio.TaskGroup() as group:
+            for port in ports:
+                group.create_task(check_port(port))
 
         return sorted(open_ports)
