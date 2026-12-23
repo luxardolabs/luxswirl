@@ -353,7 +353,7 @@ async def _mapped(db: AsyncSession, alert: Alert) -> dict[Any, bool]:
         ),
         {"a": alert.id},
     )
-    return {check_id: is_enabled for check_id, is_enabled in rows}
+    return dict(rows.all())
 
 
 async def test_a_held_pair_gets_no_mapping_row(db: AsyncSession) -> None:
@@ -383,9 +383,9 @@ async def test_the_downgrade_leaves_the_older_release_what_it_reads(
     db: AsyncSession,
 ) -> None:
     alert = await _global(db, "status_change", consecutive_failures=1)
-    disabled = await _global(db, "status_change", is_enabled=False)
+    muted = await _global(db, "status_change", is_enabled=False)
     held, fine, before, off = [await _check(db, r) for r in (DOWN, UP, UP, UP)]
-    for row, days in ((alert, 5), (disabled, 5), (held, 3), (before, 9), (off, 3)):
+    for row, days in ((alert, 5), (muted, 5), (held, 3), (before, 9), (off, 3)):
         await _made_at(db, row, days)
     await _upgrade(db)
     await AlertCoreService.switch_off_for_checks(db, [alert.id], [off.id])
@@ -394,9 +394,11 @@ async def test_the_downgrade_leaves_the_older_release_what_it_reads(
 
     assert await db.scalar(text("SELECT to_regclass('alert_holds')")) is None
     # The check made after the alert is watched, one switched off stays off. The
-    # held pair and the check older than the alert are as before the upgrade.
+    # held pair and the check older than the alert are as before the upgrade. A
+    # muted alert watches the checks made after it once it is enabled again.
     assert await _mapped(db, alert) == {fine.id: True, off.id: False}
-    assert await _mapped(db, disabled) == {}
+    made_after = dict.fromkeys((held.id, fine.id, off.id), True)
+    assert await _mapped(db, muted) == made_after
 
     await _upgrade(db)
     assert await _held(db, alert) == {held.id}

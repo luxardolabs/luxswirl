@@ -23,10 +23,11 @@ holds are found before any lock is taken, each check by index probes and never a
 scan of its results; `alerts` and `checks` are locked against writes only while
 the foreign keys are added, last.
 
-The downgrade drops the holds. It gives each enabled global alert a mapping row
-for the checks made after it, as the older release does when it makes a check:
-one made since the upgrade has none, and would be left unwatched. A pair held
-back is left without, as it was before the upgrade.
+The downgrade drops the holds. It gives each global alert a mapping row for the
+checks made after it, as the older release does when it makes a check: one made
+since the upgrade has none, and would be left unwatched. A disabled alert gets
+them too, so one muted for the maintenance watches those checks once it is
+enabled again. A pair held back is left without, as it was before the upgrade.
 
 Revision ID: 6d2f8c4b1e57
 Revises: 4e8b1d7c2a90
@@ -335,7 +336,7 @@ def downgrade() -> None:
         "INSERT INTO alert_check_mappings (id, alert_id, check_id, is_enabled) "
         "SELECT gen_random_uuid(), a.id, c.id, true FROM alerts a "
         "JOIN checks c ON c.created_at >= a.created_at "
-        "WHERE a.is_global AND a.is_enabled AND a.deleted_at IS NULL "
+        "WHERE a.is_global AND a.deleted_at IS NULL "
         "AND NOT EXISTS (SELECT 1 FROM alert_holds h "
         "WHERE h.alert_id = a.id AND h.check_id = c.id) "
         "ON CONFLICT ON CONSTRAINT uq_alert_check DO NOTHING"
