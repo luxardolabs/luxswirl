@@ -13,6 +13,7 @@ import httpx
 import jsonata
 
 from app.agent.http_client import check_client
+from app.checks._accepted_status import accepted_statuses
 from app.checks._lookups import LookupTimeoutError
 from app.checks._request_error import request_error_type
 from app.checks._ssrf_http import ssrf_guarded_send
@@ -55,6 +56,7 @@ class JSONCheck(BaseCheck):
             raise CheckConfigError(
                 "JSON check target must start with http:// or https://"
             )
+        accepted_statuses(config)
 
         # Check for JSON path
         if "json_path" not in config:
@@ -80,7 +82,7 @@ class JSONCheck(BaseCheck):
         timeout = cfg.get("timeout", 3)
         retries = cfg.get("retries", 1)
         verify = cfg.get("verify_ssl", True)
-        expected_status = cfg.get("expected_status", 200)
+        accepted = accepted_statuses(cfg)
 
         # JSON-specific configuration
         json_path = cfg["json_path"]
@@ -187,11 +189,11 @@ class JSONCheck(BaseCheck):
             )
 
         # Check status code first
-        if http_response.status_code != expected_status:
+        if not accepted.allows(http_response.status_code):
             return self.create_result(
                 success=False,
                 latency_ms=latency,
-                error=f"Status code {http_response.status_code} != expected {expected_status}",
+                error=accepted.refusal(http_response.status_code),
                 error_type=CheckFailureKind.HTTP_STATUS,
                 response={
                     "status_code": http_response.status_code,

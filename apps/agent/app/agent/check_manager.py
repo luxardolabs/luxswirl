@@ -543,6 +543,8 @@ class CheckManager:
             agent_check_cfg["method"] = check_cfg["http_method"]
         if check_cfg.get("expected_status") is not None:
             agent_check_cfg["expected_status"] = check_cfg["expected_status"]
+        if check_cfg.get("accepted_statuses") is not None:
+            agent_check_cfg["accepted_statuses"] = check_cfg["accepted_statuses"]
         if check_cfg.get("json_path") is not None:
             agent_check_cfg["json_path"] = check_cfg["json_path"]
         if check_cfg.get("expected_value") is not None:

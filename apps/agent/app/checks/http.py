@@ -17,11 +17,13 @@ from cryptography.hazmat.backends import default_backend
 from cryptography.utils import CryptographyDeprecationWarning
 
 from app.agent.http_client import check_client
+from app.checks._accepted_status import accepted_statuses
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._request_error import request_error_type
 from app.checks._ssrf_http import ssrf_guarded_send
 from app.checks._ssrf_policy import ip_allowed, lookup_allowed_addresses
 from app.checks.base import BaseCheck, CheckConfigError
+from app.shared.accepted_status import AcceptedStatuses
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
@@ -53,6 +55,7 @@ class HTTPCheck(BaseCheck):
             raise CheckConfigError(
                 "HTTP check target must start with http:// or https://"
             )
+        accepted_statuses(config)
 
     async def run(self) -> dict[str, Any]:
         """Execute the HTTP health check.
@@ -72,7 +75,6 @@ class HTTPCheck(BaseCheck):
         timeout = cfg.get("timeout", 3)
         retries = cfg.get("retries", 1)
         verify = cfg.get("verify_ssl", True)
-        expected_status = cfg.get("expected_status", 200)
 
         # Optional request parameters
         headers = cfg.get("headers", {})
@@ -80,7 +82,7 @@ class HTTPCheck(BaseCheck):
 
         # Additional validation options
         validate_options = {
-            "status": expected_status,
+            "accepted": accepted_statuses(cfg),
             "content_regex": cfg.get("content_regex"),
             "header_checks": cfg.get("header_checks", {}),
             "max_response_time": cfg.get("max_response_time"),
@@ -222,19 +224,10 @@ class HTTPCheck(BaseCheck):
         kinds: list[CheckFailureKind] = []
 
         # Check status code
-        expected_status = options.get("status", 200)
-        if isinstance(expected_status, list):
-            if response.status_code not in expected_status:
-                errors.append(
-                    f"Status code {response.status_code} not in expected list: {expected_status}"
-                )
-                kinds.append(CheckFailureKind.HTTP_STATUS)
-        else:
-            if response.status_code != expected_status:
-                errors.append(
-                    f"Status code {response.status_code} != expected {expected_status}"
-                )
-                kinds.append(CheckFailureKind.HTTP_STATUS)
+        accepted: AcceptedStatuses = options["accepted"]
+        if not accepted.allows(response.status_code):
+            errors.append(accepted.refusal(response.status_code))
+            kinds.append(CheckFailureKind.HTTP_STATUS)
 
         # Check response time if max is specified
         max_time = options.get("max_response_time")
