@@ -48,6 +48,7 @@ from app.models.enum_model import (
     CheckHealthStatus,
     CheckType,
 )
+from app.schemas.check_judging_schema import Judging
 from app.schemas.check_schema import (
     AgentCheckCounts,
     BulkCheckCreateRequest,
@@ -59,7 +60,7 @@ from app.schemas.check_schema import (
     CheckView,
 )
 from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
-from app.services.core._agent_features import Judging, judging, require_judged
+from app.services.core._agent_features import judging, require_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused

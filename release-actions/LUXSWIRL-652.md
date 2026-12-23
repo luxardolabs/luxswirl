@@ -4,3 +4,4 @@
 - **Run migration 031** (`setup.sh` does it): it adds one empty column to the agents table.
 - **Going back to an earlier release:** give every check with several statuses one expected status first. An earlier release does not read the list, and judges the check by 200.
 - **Network discovery tells Docker's networks by their interface**, so a LAN inside `172.16.0.0/12` is suggested, and Docker's own networks are not, whatever their range. It runs on the agent.
+- **A replicate or distribute check must name its agents.** One sent with no `agent_selector` is refused with a `422`; it was stored, and ran nowhere. A script that makes one sends the selector with it.

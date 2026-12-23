@@ -8,7 +8,6 @@ after it is saved (a move, a tag, an older version put back).
 """
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -20,6 +19,7 @@ from app.crud.agent_crud import AgentCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode
+from app.schemas.check_judging_schema import Judging
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 
@@ -27,16 +27,6 @@ logger = get_logger("luxswirl.services.agent_features")
 
 # How many agents a refusal names.
 _NAMED = 5
-
-
-@dataclass(frozen=True)
-class Judging:
-    """What a check is judged by, and what decides the agents that judge it."""
-
-    statuses: frozenset[str]
-    agent: Agent
-    mode: str | None
-    selector: dict[str, Any] | None
 
 
 def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
