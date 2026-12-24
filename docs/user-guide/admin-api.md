@@ -398,4 +398,4 @@ Every request a valid token makes is recorded, whatever its answer: the user and
 
 ## Rate limit
 
-Each token may make `security.admin_api_rate_limit` requests (default `300/minute`, env `SECURITY__ADMIN_API_RATE_LIMIT`). The limit is per token, not per address, so several scripts behind one address do not share it. Past the limit, a request gets `429`.
+Each token may make `security.admin_api_rate_limit` requests (default `300/minute`, env `SECURITY__ADMIN_API_RATE_LIMIT`). The budget is one for the whole API: every request a token authenticates spends it, whatever route it names and whatever the answer (a `403` or a `422` counts as a `200` does). It is per token, not per address, so several scripts behind one address do not share it. Past it, a request gets `429` with `Retry-After`, and is not listed in API Activity. A password reset also has a stricter limit of its own.

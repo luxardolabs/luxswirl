@@ -79,6 +79,7 @@ async def mcp_client(token: str) -> AsyncIterator[McpClient]:
     """The MCP app, mounted as app.main mounts it, called with `token`."""
     rate_limit.credential_attempts.reset()
     rate_limit.mcp_token_calls.reset()
+    rate_limit.admin_token_calls.reset()
     manager = StreamableHTTPSessionManager(
         app=mcp_server, json_response=True, stateless=True
     )

@@ -24,8 +24,9 @@ Ported from LuxWX's app/mcp/server.py (itself LuxPM's), with these adaptations:
    audit row is written (the server stopping) still writes one, shielded, with its
    arguments counted rather than kept.
 
-TRANSACTION OWNERSHIP: no session is held across a request. Authentication stamps
-the token's `last_used_at` in its own short transaction; `call_tool` owns each call's
+TRANSACTION OWNERSHIP: no session is held across a request. Authentication, before
+the body is read and again after it, stamps the token's `last_used_at` in its own
+short transaction; `call_tool` owns each call's
 (`worker_session`, the app's non-request owner). Tool handlers are CONSUMERS and
 never commit. The streamable-HTTP GET (a server-to-client event stream) and DELETE
 (ending a session) have no use in this stateless, JSON-only server and are refused.
@@ -458,6 +459,17 @@ class MCPAuthMiddleware:
                 status_code=413,
             )
             await response(scope, receive, send)
+            return
+
+        # Judged again now that the body is in: a client may hold it back for as
+        # long as it likes, and the token may have been revoked, or its user
+        # demoted or disabled, meanwhile. Before the in-flight check, never
+        # between it and its count.
+        async with worker_session() as db:
+            principal = await ApiTokenCoreService.authenticate(db, token)
+        if principal is None:
+            rate_limit.credential_attempts.count(_MCP_AUTH_SURFACE, client_ip)
+            await _unauthorized(request)(scope, receive, send)
             return
 
         token_id = principal.token_id

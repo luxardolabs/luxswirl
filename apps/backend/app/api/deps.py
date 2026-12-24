@@ -32,6 +32,7 @@ from app.core.config import settings
 from app.core.exceptions import AgentNotFoundException
 from app.core.rate_limit import (
     CredentialAttempt,
+    admin_token_calls,
     limiter,
     registration_rate_limit,
     reserve_key_recovery_attempt,
@@ -332,8 +333,12 @@ UploadingAgentId = Annotated[VerifiedAgent, Depends(require_uploading_agent)]
 # ── The admin API: a user's API token, with that user's role ─────────────────
 #
 # Every token is 32 random bytes, so a guess is not worth rate-limiting at the
-# refusal; each route's limit is per token (`api_token_rate_limit_key`). There
-# is no auth-disabled mode here: a request with no token acts as nobody.
+# refusal. An authenticated request spends its token's one budget
+# (`admin_token_calls`), whatever its route then answers. There is no
+# auth-disabled mode here: a request with no token acts as nobody.
+
+# The admin token budget's name in its limiter.
+_ADMIN_CALLS_SURFACE = "admin-api-token-calls"
 
 
 async def require_api_user(
@@ -344,7 +349,8 @@ async def require_api_user(
     """The user whose unrevoked, unexpired API token authenticated this request.
 
     The request is marked for its audit row (`app/api/audit_middleware.py`), so
-    every authenticated call is recorded, whatever its route answers.
+    every authenticated call is recorded, whatever its route answers. One past
+    the token's budget is refused (429) before it is marked: it writes no row.
     """
     token = bearer_value(authorization)
     principal = await ApiTokenCoreService.authenticate(db, token) if token else None
@@ -353,6 +359,13 @@ async def require_api_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=refusal(authorization, token),
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    wait = admin_token_calls.retry_after(_ADMIN_CALLS_SURFACE, str(principal.token_id))
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests for this API token",
+            headers={"Retry-After": str(wait)},
         )
     mark_authenticated(request, principal)
     return principal

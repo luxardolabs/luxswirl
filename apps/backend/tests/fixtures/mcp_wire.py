@@ -79,6 +79,7 @@ async def mcp_http() -> AsyncIterator[httpx.AsyncClient]:
     """
     rate_limit.credential_attempts.reset()
     rate_limit.mcp_token_calls.reset()
+    rate_limit.admin_token_calls.reset()
     rate_limit.mcp_password_resets.reset()
     manager = StreamableHTTPSessionManager(
         app=mcp_server, json_response=True, stateless=True

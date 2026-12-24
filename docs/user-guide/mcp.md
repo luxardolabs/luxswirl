@@ -133,6 +133,8 @@ The agent reads the Email type's fields (`list_notification_provider_types`), cr
 
 If the server stops while a call's audit row is still waiting to be written, the row is written anyway, with its arguments counted (`arguments_not_kept`) rather than kept.
 
+The token is checked again once the whole request has arrived, so a token revoked, or a user demoted or disabled, while a client holds its request open does not act with the rights it had.
+
 A call with no accepted token gets `401` with a `WWW-Authenticate: Bearer` challenge. It says whether no token was sent or the one sent is not accepted; an unknown, a revoked and an expired token read the same. A registration key is told it is one.
 
 ## Audit log

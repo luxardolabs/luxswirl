@@ -338,6 +338,10 @@ class KeyedLimiter:
 # middleware). Only a refused token counts; a client at the limit is refused before
 # its token is looked up.
 credential_attempts = KeyedLimiter("10/minute")
+# Requests one API token may make over the whole admin API, whatever route each names
+# and whatever it is answered. The routes' own decorators count only a request that
+# passed its dependencies, each route apart; they stay for the stricter ones.
+admin_token_calls = KeyedLimiter(settings.security.admin_api_rate_limit)
 # Requests one API token may make over /mcp: the admin API's own budget, every part
 # of it, read once at import as the admin routers' decorators read it.
 mcp_token_calls = KeyedLimiter(settings.security.admin_api_rate_limit)
