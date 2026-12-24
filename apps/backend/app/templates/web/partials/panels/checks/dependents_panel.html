@@ -45,14 +45,21 @@
 
             <div class="flex items-center justify-between text-xs text-dark-text-muted">
                 <span id="dependents-selected-count">
-                    {{ current_dependent_ids|length }} of {{ candidates|length }} selected
+                    {{ shown_dependent_ids|length }} of {{ candidates|length }} selected
                 </span>
+                {% if hidden_dependent_count %}
+                <span>Hidden by the filters, and kept: {{ hidden_dependent_count }}</span>
+                {% endif %}
                 <div class="flex gap-2">
                     {{ text_btn(check_svg, 'Select all matching', style='secondary', size='sm', type='button', extra_attrs='data-dep-select-all') }}
                     {{ text_btn(clear_svg, 'Clear all', style='secondary', size='sm', type='button', extra_attrs='data-dep-clear') }}
                 </div>
             </div>
 
+            {# The dependents listed, ticked: a save detaches no other. #}
+            {% for dependent_id in shown_dependent_ids %}
+            <input type="hidden" name="shown_dependent_ids" value="{{ dependent_id }}">
+            {% endfor %}
             <div id="dependents-list"
                  class="card max-h-[28rem] overflow-y-auto divide-y divide-dark-border">
                 {% if candidates %}

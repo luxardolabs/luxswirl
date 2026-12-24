@@ -6,6 +6,7 @@ child's notifications are suppressed. Dependencies are single-level (a
 parent has no parent of its own) and never self-referencing.
 """
 
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -47,8 +48,10 @@ class CheckDependencyCoreService:
         child_check_ids: list[UUID],
         *,
         actor_is_admin: bool,
+        detachable: Collection[UUID] | None = None,
     ) -> tuple[int, int]:
-        """Replace the set of children that depend on a parent.
+        """Replace the set of children that depend on a parent. With `detachable`,
+        only those can be detached: any other child it has stays.
 
         Returns (added, removed). Children that already have a different parent
         are reparented to this one. Children that are themselves parents are
@@ -66,6 +69,8 @@ class CheckDependencyCoreService:
         # the parent). A child kept as it is is written nothing and read as
         # stored, unheld, so a delete of the parent never waits on this.
         listed = {c.id for c in await CheckCRUD.list_dependents(db, parent_check_id)}
+        if detachable is not None:
+            desired |= listed.difference(detachable)
         written = desired ^ listed
         attaching = bool(desired - listed)
         guarded = await CheckCRUD.agent_ids_of(db, written)

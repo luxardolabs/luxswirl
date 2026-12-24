@@ -36,7 +36,7 @@ async def test_saving_the_dependents_form_with_none_ticked_clears_them(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     """A form with no box ticked sends no dependent_ids field at all; that reads
-    as an empty list, not a refused request."""
+    as an empty list, not a refused request, and detaches those the panel listed."""
     agent = make_agent()
     db.add(agent)
     await db.flush()
@@ -47,7 +47,9 @@ async def test_saving_the_dependents_form_with_none_ticked_clears_them(
     db.add(child)
     await db.flush()
 
-    resp = await client.post(f"/checks/{parent.id}/dependents", data={})
+    resp = await client.post(
+        f"/checks/{parent.id}/dependents", data={"shown_dependent_ids": str(child.id)}
+    )
 
     assert resp.status_code == 200, resp.text[:300]
     await db.refresh(child)

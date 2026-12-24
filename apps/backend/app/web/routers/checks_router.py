@@ -7,10 +7,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, Path, Query, Request
 from fastapi.responses import HTMLResponse, Response
+from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import CheckNotFoundException
-from app.core.query_params import CheckTypeFilter, SearchFilter, TagFilter
+from app.core.query_params import (
+    CheckTypeFilter,
+    SearchFilter,
+    TagFilter,
+    empty_to_none,
+)
 from app.core.rate_limit import (
     BULK_PREVIEW_RATE_LIMIT,
     limiter,
@@ -18,6 +24,9 @@ from app.core.rate_limit import (
 )
 from app.db import get_db
 from app.schemas.check_bulk_form_schema import BulkActionForm, BulkModifyForm
+from app.services.views.check_dependents_view_service import (
+    CheckDependentsViewService,
+)
 from app.services.views.checks_view_service import ChecksViewService
 from app.services.views.status_view_service import StatusViewService
 from app.shared.logger import get_logger
@@ -50,7 +59,12 @@ async def assignment_mode_selector(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
     assignment_mode: Annotated[str, Query()] = "manual",
-) -> HTMLResponse:
+    check_id: Annotated[
+        UUID | None,
+        BeforeValidator(empty_to_none),
+        Query(description="The check edited or cloned"),
+    ] = None,
+) -> Response:
     """Return assignment selector UI based on mode."""
     context = await ChecksViewService.build_assignment_mode_selector_context(
         db, request, current_user, assignment_mode
@@ -257,7 +271,7 @@ async def dependents_panel(
 ) -> Response:
     """Side-panel: manage which checks depend on this one."""
     try:
-        context = await ChecksViewService.build_dependents_panel_context(
+        context = await CheckDependentsViewService.build_panel_context(
             db,
             request,
             current_user,
@@ -286,9 +300,12 @@ async def update_dependents(
     current_user: EditorUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     dependent_ids: Annotated[list[str], Form(default_factory=list)],
+    shown_dependent_ids: Annotated[list[UUID], Form(default_factory=list)],
 ) -> HTMLResponse:
-    added, removed = await ChecksViewService.set_dependents(
-        db, check_id, dependent_ids, current_user
+    """Save the panel: the ticked checks attached, and of the dependents it listed
+    those unticked detached. One its filters hid stays."""
+    added, removed = await CheckDependentsViewService.set_dependents(
+        db, check_id, dependent_ids, shown_dependent_ids, current_user
     )
     msg = f"Updated dependents: +{added} −{removed}"
     return hx_empty_with_toast(
