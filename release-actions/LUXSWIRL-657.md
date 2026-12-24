@@ -69,7 +69,7 @@
 
 - **Hourly history is kept at least 90 days** (`database.hourly_aggregate_retention_days`); a lower value is refused, and a stored one is treated as 90.
 - **Screenshots and traces are kept as long as `database.artifacts_retention_days` says.** They were deleted after 30 days whatever it said, so an install set higher uses more disk.
-- **`SERVER__DEFAULT_RETENTION_DAYS` is what Reset returns to.** An install where it was set can show another number than its database keeps: save the number you want once.
+- **Check Results Retention now shows what the database really keeps.** Where `SERVER__DEFAULT_RETENTION_DAYS` was set, or a 1.0 release's Reset was used, it could say 90 while results were kept for another number of days. The first start puts the real number in the setting and logs it; it deletes nothing and changes nothing about how long results are kept. Look at it after the upgrade and save another number if you want one. `SERVER__DEFAULT_RETENTION_DAYS` is what Reset returns to.
 - **Five settings that did nothing are gone** (`404`): `system.metrics_ttl_seconds`, `system.max_history_points`, `system.agent_active_window_minutes`, `job.default_timeout_seconds`, `job.synthetic_timeout_seconds`.
 
 **Dashboard and status pages**

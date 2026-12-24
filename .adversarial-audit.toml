@@ -1,176 +1,443 @@
 # The whole-platform adversarial audit's record (/adversarial-audit, luxarch adversarial-audit-skill).
-# [profile] is the owner's statement of what an attacker wants here; [slices.*] records what was attacked.
-
-[profile]
-written = "2026-12-23"
-commit = "ea23c2ae"
-crown_jewels = [
-  "code execution on an agent host: authoring, changing, moving or enabling a synthetic check (Python run by exec()) without being an admin, or getting past the script's AST validation",
-  "credentials held at rest: check targets and configs (database connection strings, HTTP auth headers, DNS and API secrets), notification provider configs (webhook URLs, SMTP and Home Assistant secrets), and the field-encryption key that protects them",
-  "agent identity: agent keys, recovery secrets and registration keys, which let a party register, impersonate or recover an agent and read every check config it is sent",
-  "accounts: user passwords and sessions, lsw_ API tokens and their scopes, the metrics bearer token, and the admin role itself (first-run setup, user management, role changes)",
-  "monitoring integrity: forged, suppressed or misattributed check results, heartbeats or job results that hide an outage, silence an alert, or raise false ones",
-  "the server's network position: any path that makes the server or an agent connect where the operator did not allow (SSRF via checks, notification providers, bulk preview, artifacts)",
-]
-actors = [
-  "anonymous visitors: /login, the first-run setup wizard, public status pages (/status/{slug}), /health, /api, /static, /metrics when no token is set",
-  "signed-in viewers, editors and admins of the web UI (one organisation; roles, not tenants)",
-  "admin API callers holding an lsw_ token whose scopes narrow its user's role",
-  "MCP clients holding an lsw_ token (/mcp: a tool for every admin API operation, app/mcp/authorization/registry.py)",
-  "agents: approved agents with their key, pending agents with their recovery secret, and anyone holding a registration key",
-  "the targets the agents check, whose responses (bodies, headers, DNS records, query rows, screenshots, traces) flow back as results and artifacts shown in the UI",
-  "a peer on the server's network that can reach it directly or forge X-Forwarded-For / Host",
-]
-boundaries = [
-  "check results, heartbeats and job results posted by agents: response_data, metrics, errors and scan hosts rendered to every signed-in user",
-  "artifact uploads from agents (screenshots, Playwright traces) and their download and trace viewer",
-  "synthetic check scripts (exec() on the agent, validated by AST)",
-  "outbound fetches: check targets, webhook and Home Assistant providers, SMTP, the bulk preview probe",
-  "check import (JSON file), bulk create and network-scan-to-checks (maintenance jobs that hold secrets in encrypted params)",
-  "request metadata used for trust: X-Forwarded-For (rate-limit keys, audit addresses), Host, Origin (same-origin guard)",
-  "MCP request bodies and tool arguments, and the audit rows written from them",
-  "log lines and audit rows, which must carry no credential (log_redaction.scrub, credential_mask)",
-]
-hot_spots = [
-  { path = "apps/backend/app/mcp/server.py", why = "the sweep cannot read MCPAuthMiddleware, so every MCP tool's auth is unknown; four MCP breaks are already open (LUXSWIRL-544..547)" },
-  { path = "apps/backend/app/mcp/authorization/registry.py", why = "the scope and role of every MCP tool, most of them never attacked: a wrong row opens an admin operation" },
-  { path = "apps/backend/app/mcp/tools/users.py", why = "creates users, changes roles and resets passwords over MCP" },
-  { path = "apps/backend/app/mcp/tools/registration_keys.py", why = "issues the key that lets an agent register, over MCP" },
-  { path = "apps/backend/app/services/core/check_transfer_core_service.py", why = "an export hands out every secret a check holds, and an import can write synthetic checks" },
-  { path = "apps/backend/app/services/core/alert_evaluation_core_service.py", why = "decides whether an outage is announced" },
-  { path = "apps/backend/app/services/core/_agent_heartbeat.py", why = "an agent's word on what it can do now decides which checks it is sent" },
-  { path = "apps/backend/app/core/synthetic_security.py", why = "the only control between a synthetic script and code execution on the agent host" },
-  { path = "apps/backend/app/api/v1/routers/agent_router.py", why = "registration, key recovery and heartbeat: every agent credential is issued or proved here, and pending agents reach it with a recovery secret" },
-  { path = "apps/backend/app/services/core/agent_core_service.py", why = "agent approval, revoke, regenerate and synthetic placement rules (who may move a synthetic check onto an agent)" },
-  { path = "apps/backend/app/services/core/auth_core_service.py", why = "sign-in, lockout and password change; two race fixes in the last week (LUXSWIRL-446, LUXSWIRL-541)" },
-  { path = "apps/backend/app/web/routers/admin_bootstrap_router.py", why = "anonymous first-run setup creates the first admin" },
-  { path = "apps/backend/app/web/routers/status_pages_router.py", why = "the only anonymous pages that render monitoring data" },
-  { path = "apps/backend/app/core/credential_mask.py", why = "what a viewer, /metrics and the logs see of every credential; missed 16 forms before (LUXSWIRL-481)" },
-  { path = "apps/backend/app/core/target_origin.py", why = "a viewer's view of a target, and the Prometheus target label" },
-  { path = "apps/shared/ssrf.py", why = "every outbound address judgment for checks, providers and the preview" },
-  { path = "apps/backend/app/notifications/providers/_vetted_http.py", why = "webhook and Home Assistant posting, with DNS pinning" },
-  { path = "apps/backend/app/api/v1/routers/artifact_router.py", why = "binary uploads from agents, later served to editors" },
-  { path = "apps/backend/app/core/request_helpers.py", why = "the client address behind every rate limit and audit row (X-Forwarded-For trust)" },
-]
-out_of_scope = [
-  { path = "apps/agent/app/checks/synthetic.py", why = "an admin running code on an agent is the feature (SECURITY.md); only a non-admin reaching it, or a script getting past the AST validation, is in scope" },
-  { path = "apps/backend/app/web/routers/settings_router.py#logo-demo", why = "a static design page with no data" },
-  { path = "tenancy", why = "single organisation by design (SECURITY.md: not multi-tenant); role boundaries between viewer, editor and admin are in scope, cross-tenant is not" },
-]
-history = [
-  "OWASP API Top 10 pre-publish audit, 13 findings (LUXSWIRL-190)",
-  "mask_credentials missed 16 credential forms, read by viewers and unauthenticated /metrics (LUXSWIRL-481)",
-  "a MySQL credential exposed in a tracked checks cache; rotated and history rewritten (LUXSWIRL-532)",
-  "X-Forwarded-For forgeable from any private peer, a fresh rate-limit bucket per request (LUXSWIRL-431)",
-  "SSRF: webhook re-resolution, IPv6-mapped IPv4, unix sockets, cloud metadata ranges (LUXSWIRL-504, 505, 510)",
-  "viewers downloading raw traces and screenshots (LUXSWIRL-484); job errors and results unmasked to viewers (LUXSWIRL-485)",
-  "sign-in and password change racing a reset or unlock (LUXSWIRL-446, LUXSWIRL-541)",
-  "MCP: unbounded queued calls and lost audit rows (LUXSWIRL-502); open: wrong-token burst past the limit, body read before the in-flight check, IPv6 not folded to /64, unbounded audit row (LUXSWIRL-544..547)",
-  "agent-protocol adversarial pass, 8 breaks fixed (LUXSWIRL-294)",
-  "whole-platform audits of 2026-11-14 and 2026-12-09, 42 issues (LUXSWIRL-566), among them an admin's read-and-write token rewriting synthetic checks (LUXSWIRL-567) and future-dated results hiding an outage (LUXSWIRL-568)",
-]
-scale = { users = 10, concurrent_writers = 2 }  # self-hosted, one organisation (SECURITY.md): a handful of operators, rarely two editing the same records at once
-
-[profile.surface]   # copied verbatim from the sweep's `surface:` line (backend target; the agent target is all zero)
-routes = 252
-anon = 1
-money = 0
-credential = 33
-upload = 11
-webhook = 1
-mounts = 1
-jobs = 40
-tools = 95
-server_config = 0
-client_input = 0
-
-[slices."apps/backend/app:api/v1/routers/agent_router"]
-fingerprint = "9af5bba9daefaf411f815125fb23e3ef791747fd2ba067b6921a9868892a0ca6"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = ["5e6ad3f1"]
-
-[slices."apps/backend/app:main"]
-fingerprint = "8a72708ae4acc876e046731e44389a7469c2e492387964b2d900217e840b3186"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = ["5e6ad3f1"]
-
-[slices."apps/backend/app:mcp/tools/alerts"]
-fingerprint = "95efa58a304ea0051623bf662524bd6b1bb21f6bf25ea7ad6487a682dcfa05b1"
-commit = "154f58e3"
-date = "2026-11-14"
-epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-585"]
-
-[slices."apps/backend/app:mcp/tools/checks"]
-fingerprint = "676653e136c22035cd30e057a4c25eff1fb43cc15a15f0576f69529ca2dbd051"
-commit = "154f58e3"
-date = "2026-11-14"
-epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-567", "LUXSWIRL-579", "LUXSWIRL-511", "LUXSWIRL-581", "LUXSWIRL-582"]
-
-[slices."apps/backend/app:mcp/tools/jobs"]
-fingerprint = "2c7d085a0724100b25ed8404d8cca0ee18307b8174245b43d95c2b93a1ca418f"
-commit = "154f58e3"
-date = "2026-11-14"
-epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-572", "LUXSWIRL-573", "LUXSWIRL-583", "LUXSWIRL-584", "LUXSWIRL-587"]
-
-[slices."apps/backend/app:web/routers/auth_router"]
-fingerprint = "9e7b4c95d95aadaf567660cf04515ae790b51d225556714cc93b40d70cb58fe9"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = ["5e6ad3f1"]
-
-[slices."apps/backend/app:web/routers/agents_router#setup"]
-fingerprint = "8e7c288d318c71ed71bf80d7fc7d3409bc47ae97f9bc4874118355e219fd6a8b"
-commit = "154f58e3"
-date = "2026-11-14"
-epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-570", "LUXSWIRL-587"]
-
-[slices."apps/backend/app:web/routers/status_pages_router#status"]
-fingerprint = "1e2856f8919dd16970b153bc4ca57c1b3edf8463dd8c99a12268362107ac96bb"
-commit = "154f58e3"
-date = "2026-11-14"
-epic = "LUXSWIRL-566"
-findings = ["LUXSWIRL-571", "LUXSWIRL-576", "LUXSWIRL-587"]
+# [profile] is the owner's statement of what an attacker wants here;
 
 [slices."apps/backend/app:api/v1/routers/admin_agent_router#admin"]
-fingerprint = "8ad4ed525a69209a9e15b2e254f8e3ede641404ca8f3bf42bf92048d628d0a53"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = ["5e6ad3f1"]
+fingerprint = "ae292f3dbfe08eff2784ad736f4908e887c22d9b5b3a51123c7bcd9f2569a983"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["272da3d5", "f2df79b2", "c7390f45"]
 
 [slices."apps/backend/app:api/v1/routers/admin_user_router"]
-fingerprint = "d75fc7a1a53f4fb28dbea0c9dec6092a51fdad7c0a3e53f8251b8f471e840376"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = ["5e6ad3f1"]
+fingerprint = "7561664337f887b7a7ffc288e4250431fbe2896067a9de76def705c61fabdf63"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["17632bef", "d4691a7a", "16a615a8"]
+
+[slices."apps/backend/app:api/v1/routers/agent_router"]
+fingerprint = "b23b729cff0817d7db9be7ffc699a209aee99357ce83979434d22e4f0d860c4d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["85c52c70", "57c0f693", "5fbb9eec"]
+
+[slices."apps/backend/app:main"]
+fingerprint = "9ddc53e9f313d0b9fd94208316387a4a080e035d8df2b5ad0f1a61ac9278563d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["5ccc1282", "67cb481a", "3a0f2910"]
+
+[slices."apps/backend/app:mcp/tools/agents"]
+fingerprint = "50f23c9e673d925c01ece02cd08e4e729b72ac22cfcd8727e8d57cc5f545d309"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["5fbb9eec", "617e6c70", "584dfdd0", "8288f522"]
+
+[slices."apps/backend/app:mcp/tools/alerts"]
+fingerprint = "09db6730a2a9a0b4ec3d105e89813bf72877bb1681ec3a7b3c4a1c8a1a965a6c"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["a6e6ae0d", "39e40849", "8b50ed18", "768dd4d5"]
+
+[slices."apps/backend/app:mcp/tools/check_bulk"]
+fingerprint = "49005884ddb06dd0d1600bc5c6372954187d11ddfba687411c569b6987f51e41"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["dce7c0a2", "24c5f8cd", "29a99de6"]
+
+[slices."apps/backend/app:mcp/tools/checks"]
+fingerprint = "9878851c3ce72cb521780ca790fd41581aa2f2b6b8d5ba18df258f32394a5c33"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["39e5c8c5", "3a21e4e1", "ac070ac9", "759f16bf", "fe7c8842"]
+
+[slices."apps/backend/app:mcp/tools/jobs"]
+fingerprint = "9eb9c3a6fac6cc5f9531e87ee4b51b55c481e0b3b34f4701586c75993958a306"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["50f5ac00", "c7390f45", "b8a01ff6", "c33f43fa", "c617c50b", "ead273c7", "fc0db674", "877845b2"]
+
+[slices."apps/backend/app:mcp/tools/notifications"]
+fingerprint = "0e3b73700e0cc2351cc288703bee711545c59cfdfe55f337d769920a736363ce"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["45106099", "ff396911", "0ac2a9f6"]
+
+[slices."apps/backend/app:mcp/tools/registration_keys"]
+fingerprint = "fb1e9aaf11002037e9528f98ea5a836b0bc414b1dda514b8444aebce254baf8d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["59e7ae4f", "ad657161", "e2126474"]
+
+[slices."apps/backend/app:mcp/tools/scheduler"]
+fingerprint = "d8eac4268c1907933ee9f9601b8e9d8265ff81d5eddc4affd92c8b23127de023"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f17a7f1b", "9ab9a278", "bc1475f2", "53ef0066", "064ae7ca"]
+
+[slices."apps/backend/app:mcp/tools/settings"]
+fingerprint = "3edf50d5d9f1ddb10418247b4913d5cc44321f60c374eaadb2c73debf0af0940"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f17a7f1b", "9ab9a278", "bc1475f2", "53ef0066", "064ae7ca"]
+
+[slices."apps/backend/app:mcp/tools/status_pages"]
+fingerprint = "072bd768e518b4cf6a737e5487faa406936922fdb8be6e6172832af0a5435837"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["1ba35f40", "790d7870", "aa47cfb5", "305411f1"]
+
+[slices."apps/backend/app:mcp/tools/users"]
+fingerprint = "cfd3daa3fbcbf74e96e5e79f761282411e15055982514d60f81d1935fd400782"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["5ccc1282", "ad657161"]
 
 [slices."apps/backend/app:web/routers/agents_router#agents"]
-fingerprint = "bafdbdcf72316387a628351a1bb5920ee399ebc46ab8c7d9e7fc1a4717bca209"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = ["5e6ad3f1"]
+fingerprint = "61ebae0d98ffbebef5d34197a233c4cd6e76a1ada43f601d9f9a5a5af17f3046"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["cb89095b", "502cb932", "e6d14875", "16a615a8", "cd984a1e"]
+
+[slices."apps/backend/app:web/routers/agents_router#setup"]
+fingerprint = "8be87eff2fc8b86a5294091b2df0abd1a4058dc66197441f8ea888223369f33d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["cb89095b", "502cb932", "e6d14875", "16a615a8", "cd984a1e"]
+
+[slices."apps/backend/app:web/routers/auth_router"]
+fingerprint = "2c63a03a4bb4e11dbffdfaf79534686e0c4eb40a6f8a7ef78fdf68b092d76de1"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["811b0b8a", "ffce6ea9", "ed052949", "3451e546", "08a9b7d7"]
 
 [slices."apps/backend/app:web/routers/profile_router"]
-fingerprint = "6b3f378976f6a6626190535220f84f777e4edb6791f524ead5f93578bb2b23e0"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = []
+fingerprint = "50a668261a3e1648ff694fe7545f74ca56442f4e99aa1de22fe7bcc8206c8abd"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["811b0b8a", "ffce6ea9", "ed052949", "3451e546", "08a9b7d7"]
 
 [slices."apps/backend/app:web/routers/users_router"]
-fingerprint = "acf7a0c29ea530fb3c65ab8e9a50c86462819e79463c2d31b45c2513bfe18442"
-commit = "573aaee3"
-date = "2026-12-09"
-epic = "LUXSWIRL-566"
-findings = ["5e6ad3f1"]
+fingerprint = "547d4c51c8f262271cd301fe05006405525e178e6f146088494e5a9bba731326"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["17632bef", "d4691a7a", "16a615a8"]
+
+[slices."apps/backend/app:api/v1/routers/admin_agent_router#agent"]
+fingerprint = "400ab49d8e2b03e3da3d7002b0aa655463e67f47d98213000b37b9cf9f8748fc"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["272da3d5", "f2df79b2", "c7390f45"]
+
+[slices."apps/backend/app:api/v1/routers/admin_alert_router"]
+fingerprint = "207046508083011ce4e3a6fe96f2215a7714155ad7ed2466ba09a6c23362a347"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["a6e6ae0d", "39e40849", "8b50ed18", "768dd4d5"]
+
+[slices."apps/backend/app:api/v1/routers/admin_check_result_router"]
+fingerprint = "b2812782658f52188b32b3e1bc981b54509d8302826e7c48c37108a7b108f352"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["39e5c8c5", "3a21e4e1", "ac070ac9", "759f16bf", "fe7c8842"]
+
+[slices."apps/backend/app:api/v1/routers/admin_check_router#bulk"]
+fingerprint = "9f2140524ec7415f0b4d5effd69256daab97a7fc8c7b2c7d5240de543b20e9d7"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["b26c27e0", "2c5075eb", "272da3d5", "aa69009c", "37487c4a", "10170f15"]
+
+[slices."apps/backend/app:api/v1/routers/admin_check_router#count"]
+fingerprint = "9f2140524ec7415f0b4d5effd69256daab97a7fc8c7b2c7d5240de543b20e9d7"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["39e5c8c5", "3a21e4e1", "ac070ac9", "759f16bf", "fe7c8842"]
+
+[slices."apps/backend/app:api/v1/routers/admin_check_router#root"]
+fingerprint = "9f2140524ec7415f0b4d5effd69256daab97a7fc8c7b2c7d5240de543b20e9d7"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["39e5c8c5", "3a21e4e1", "ac070ac9", "759f16bf", "fe7c8842"]
+
+[slices."apps/backend/app:api/v1/routers/admin_check_router#{check_id}"]
+fingerprint = "9f2140524ec7415f0b4d5effd69256daab97a7fc8c7b2c7d5240de543b20e9d7"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["39e5c8c5", "3a21e4e1", "ac070ac9", "759f16bf", "fe7c8842"]
+
+[slices."apps/backend/app:api/v1/routers/admin_job_router"]
+fingerprint = "913048aecb4318561fa491745bf1e0fc71e52aff9a7b680db3f127a961373f0a"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["50f5ac00", "c7390f45", "b8a01ff6", "c33f43fa", "c617c50b", "ead273c7", "fc0db674", "877845b2"]
+
+[slices."apps/backend/app:api/v1/routers/admin_notification_provider_router"]
+fingerprint = "43dc7ca5d5ddd56169fbee12c9c017841faf4da450ee8a08e62dcc6635bd53cc"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["c88ecaa3", "53968d72", "994fd9bd", "b045725e"]
+
+[slices."apps/backend/app:api/v1/routers/admin_registration_key_router"]
+fingerprint = "bf352939e8f1d2eb4812e0d5779401ca114afdb2ee89feffa1c31a18fd57950c"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["cb89095b", "502cb932", "e6d14875", "16a615a8", "cd984a1e"]
+
+[slices."apps/backend/app:api/v1/routers/admin_scheduler_router"]
+fingerprint = "347b4cd0dd989668a832c38df616e1735067bba134e102ec40e5702017e212bc"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f17a7f1b", "9ab9a278", "bc1475f2", "53ef0066", "064ae7ca"]
+
+[slices."apps/backend/app:api/v1/routers/admin_setting_router"]
+fingerprint = "7341e3101ad83824b1dfeec24bf2bb06f2f07b520e1a5fa046a5d020104d7dcc"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f17a7f1b", "9ab9a278", "bc1475f2", "53ef0066", "064ae7ca"]
+
+[slices."apps/backend/app:api/v1/routers/admin_status_page_router"]
+fingerprint = "e816d5e6a9250cdf42a320b162c79153322e1d81a332a6f1ef1bc585aa53a14c"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["1ba35f40", "790d7870", "aa47cfb5", "305411f1"]
+
+[slices."apps/backend/app:entry-points"]
+fingerprint = "eec3a7fd422deb434e4245b6c52778b9218ad73d7ad4396495796d4541294c4c"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["41a651bb", "1e215c7c", "5f72f97c", "97c0160d", "064ae7ca", "492078b6"]
+
+[slices."apps/backend/app:jobs"]
+fingerprint = "0caacd841f173eb8976e0e7e0f920eaf56d9bd4d24616d7929744474274e4083"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f827212f", "87ec5000", "0689b5ec", "8288f522"]
+
+[slices."apps/backend/app:web/routers/agents_router#maintenance"]
+fingerprint = "3d8d0b66f8efcddf38d92e87a0767c0333219deeed164304d268e8313c0addf2"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["272da3d5", "f2df79b2", "c7390f45"]
+
+[slices."apps/backend/app:web/routers/alerts_router"]
+fingerprint = "d164fef98a58e9dc03ec9c8c4559bac50083c58a8c9d85e89f3fe77fb9650334"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["a6e6ae0d", "39e40849", "8b50ed18", "768dd4d5"]
+
+[slices."apps/backend/app:web/routers/checks_router#bulk-action"]
+fingerprint = "074c25f2ec1f95e117e65e7f8ed3cf7b97736f095d35969c2aa51ae5c0529b2d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["b26c27e0", "2c5075eb", "272da3d5", "aa69009c", "37487c4a", "10170f15"]
+
+[slices."apps/backend/app:web/routers/checks_router#bulk-modify"]
+fingerprint = "074c25f2ec1f95e117e65e7f8ed3cf7b97736f095d35969c2aa51ae5c0529b2d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["b26c27e0", "2c5075eb", "272da3d5", "aa69009c", "37487c4a", "10170f15"]
+
+[slices."apps/backend/app:web/routers/checks_router#create"]
+fingerprint = "074c25f2ec1f95e117e65e7f8ed3cf7b97736f095d35969c2aa51ae5c0529b2d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["eab515fa", "35ea5ee5", "20be2412", "daceb22b", "0b604327", "349ab83e", "7a66f847", "7f6116a4"]
+
+[slices."apps/backend/app:web/routers/checks_router#{check_id}"]
+fingerprint = "074c25f2ec1f95e117e65e7f8ed3cf7b97736f095d35969c2aa51ae5c0529b2d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["eab515fa", "35ea5ee5", "20be2412", "daceb22b", "0b604327", "349ab83e", "7a66f847", "7f6116a4"]
+
+[slices."apps/backend/app:web/routers/import_export_router"]
+fingerprint = "97770d4c9ede9c62c40a4d211a9981a240cdb127029ca96926748b8708258f71"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["b26c27e0", "2c5075eb", "272da3d5", "aa69009c", "37487c4a", "10170f15"]
+
+[slices."apps/backend/app:web/routers/jobs_router#create"]
+fingerprint = "35f5f9ac1a858de4ba55ac9acb619b754198d423987138e4dcce16114925d430"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["50f5ac00", "c7390f45", "b8a01ff6", "c33f43fa", "c617c50b", "ead273c7", "fc0db674", "877845b2"]
+
+[slices."apps/backend/app:web/routers/jobs_router#{job_id}"]
+fingerprint = "35f5f9ac1a858de4ba55ac9acb619b754198d423987138e4dcce16114925d430"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["50f5ac00", "c7390f45", "b8a01ff6", "c33f43fa", "c617c50b", "ead273c7", "fc0db674", "877845b2"]
+
+[slices."apps/backend/app:web/routers/notification_providers_router"]
+fingerprint = "3f149f2bac871f9b37af9c0abfb2ac44f48833b205fbfa27700e4605312e4964"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["c88ecaa3", "53968d72", "994fd9bd", "b045725e"]
+
+[slices."apps/backend/app:web/routers/registration_keys_router"]
+fingerprint = "3ab8e088f4918b4099574dce33d0ce14d9825fc212e501793872f04477ab55a1"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["cb89095b", "502cb932", "e6d14875", "16a615a8", "cd984a1e"]
+
+[slices."apps/backend/app:web/routers/scheduler_router"]
+fingerprint = "a7726868194634a613ca8f59d00ef6eec507936c313773ff80d20134df1ce970"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f17a7f1b", "9ab9a278", "bc1475f2", "53ef0066", "064ae7ca"]
+
+[slices."apps/backend/app:web/routers/settings_router"]
+fingerprint = "77cef709162da86dae243117927174b19cb577dc7b9eaf1d5af453203db40292"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f17a7f1b", "9ab9a278", "bc1475f2", "53ef0066", "064ae7ca"]
+
+[slices."apps/backend/app:web/routers/status_pages_router#status-pages"]
+fingerprint = "2fc873cf21f726a525b4ef74230bc0975d035229b0ce11b4a65e1f0ff219651c"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["1ba35f40", "790d7870", "aa47cfb5", "305411f1"]
+
+[slices."apps/backend/app:web/routers/agents_router#artifacts"]
+fingerprint = "a39806db238b724cce3730102ea84b2365d7042f64c9284c726126e73692abbd"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["1ba35f40", "790d7870", "aa47cfb5", "305411f1"]
+
+[slices."apps/backend/app:web/routers/agents_router#check"]
+fingerprint = "9c6495dc98a967e8d107d4bbb794ee927e3a4e01509309cf936ce10322f9e354"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["cb89095b", "502cb932", "e6d14875", "16a615a8", "cd984a1e"]
+
+[slices."apps/backend/app:web/routers/agents_router#metrics"]
+fingerprint = "a59d36c189bb5b2bbc042872be1bc2882393cf3957901908a4711b8a0dbf3e5f"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["cb89095b", "502cb932", "e6d14875", "16a615a8", "cd984a1e"]
+
+[slices."apps/backend/app:web/routers/agents_router#notification-logs"]
+fingerprint = "4ce9194b1d4e4330a7710cf717fddbba85e52bbe3df4bdf6f1bd2bb139e4bf6f"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["a6e6ae0d", "39e40849", "8b50ed18", "768dd4d5"]
+
+[slices."apps/backend/app:web/routers/api_activity_router"]
+fingerprint = "ebeed32bcf9b0955a87f430e53d661a41d5bbe969c5c79dce480852056db64ad"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["811b0b8a", "ffce6ea9", "ed052949", "3451e546", "08a9b7d7"]
+
+[slices."apps/backend/app:web/routers/checks_router#bulk-preview"]
+fingerprint = "074c25f2ec1f95e117e65e7f8ed3cf7b97736f095d35969c2aa51ae5c0529b2d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["b26c27e0", "2c5075eb", "272da3d5", "aa69009c", "37487c4a", "10170f15"]
+
+[slices."apps/backend/app:web/routers/checks_router#create-form"]
+fingerprint = "074c25f2ec1f95e117e65e7f8ed3cf7b97736f095d35969c2aa51ae5c0529b2d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["eab515fa", "35ea5ee5", "20be2412", "daceb22b", "0b604327", "349ab83e", "7a66f847", "7f6116a4"]
+
+[slices."apps/backend/app:web/routers/database_health_router"]
+fingerprint = "2f017e0dfe2fa0b74f1be8ccd88cde20d55dcf07ea89f5985e5b61ebc4415509"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["f17a7f1b", "9ab9a278", "bc1475f2", "53ef0066", "064ae7ca"]
+
+[slices."apps/backend/app:web/routers/jobs_router#create-form"]
+fingerprint = "35f5f9ac1a858de4ba55ac9acb619b754198d423987138e4dcce16114925d430"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["50f5ac00", "c7390f45", "b8a01ff6", "c33f43fa", "c617c50b", "ead273c7", "fc0db674", "877845b2"]
+
+[slices."apps/backend/app:web/routers/jobs_router#partials"]
+fingerprint = "35f5f9ac1a858de4ba55ac9acb619b754198d423987138e4dcce16114925d430"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["50f5ac00", "c7390f45", "b8a01ff6", "c33f43fa", "c617c50b", "ead273c7", "fc0db674", "877845b2"]
+
+[slices."apps/backend/app:web/routers/jobs_router#root"]
+fingerprint = "35f5f9ac1a858de4ba55ac9acb619b754198d423987138e4dcce16114925d430"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["50f5ac00", "c7390f45", "b8a01ff6", "c33f43fa", "c617c50b", "ead273c7", "fc0db674", "877845b2"]
+
+[slices."apps/backend/app:web/routers/status_pages_router#status"]
+fingerprint = "2fc873cf21f726a525b4ef74230bc0975d035229b0ce11b4a65e1f0ff219651c"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["1ba35f40", "790d7870", "aa47cfb5", "305411f1"]
+
+[slices."apps/backend/app:web/routers/status_router"]
+fingerprint = "61c45d6818a914fb42a36055d7a9d957daf2264f63b7c2216c28cc145fd4281d"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["1ba35f40", "790d7870", "aa47cfb5", "305411f1"]
+
+[slices."apps/agent/app:entry-points"]
+fingerprint = "d984d27977e22ede45c48aec2a0b82525f9609c69e4156b9a7884ca5510b1e13"
+commit = "53ef0066"
+date = "2026-12-24"
+epic = "LUXSWIRL-657"
+findings = ["a82a26ef", "23b6eab6", "d340e1a3", "5f750798", "c93b38b8", "b185d9fa", "6a1bb7c0", "4942507c", "141f647d", "6baf74ec", "bc3b4957"]
