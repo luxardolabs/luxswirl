@@ -247,14 +247,23 @@ async def test_a_large_json_answer_is_queried_beside_the_agents_other_tasks() ->
 
 
 async def test_a_json_query_ends_at_the_checks_timeout() -> None:
-    body = b"[" + b'{"a":1},' * 200_000 + b"{}]"
-    async with _answering(body) as (port, _):
-        result = await JSONCheck(
-            _cfg("json", port, json_path="$map($, function($v){$v.a})", timeout=0.5)
-        ).run()
+    """However it is ended (it stops itself, or its process is killed), a query with
+    no answer in time is a check that timed out, as every other check is."""
+    async with _answering(b"{}") as (port, _):
+        check = JSONCheck(
+            _cfg(
+                "json",
+                port,
+                json_path="$count($map([1..9000000], function($v){$v*2}))",
+                timeout=2,
+            )
+        )
+        begun = time.monotonic()
+        with pytest.raises(TimeoutError):
+            await check.run()
 
-    assert result["success"] is False
-    assert "Evaluation timeout" in result["error"]
+    # Far less than the query takes, however loaded the machine.
+    assert time.monotonic() - begun < 20
 
 
 @pytest.mark.parametrize(

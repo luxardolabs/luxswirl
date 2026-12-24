@@ -20,7 +20,7 @@ from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import TextQuestion, Verdict
 from app.checks._lookups import LookupTimeoutError, run_blocking
-from app.checks._request_error import request_error_type
+from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
 from app.checks._ssrf_policy import ip_allowed, lookup_allowed_addresses
 from app.checks.base import BaseCheck, CheckConfigError
@@ -91,12 +91,15 @@ class HTTPCheck(BaseCheck):
         # A port out of range would reach the connect as an OverflowError;
         # reading it here raises ValueError instead.
         try:
-            _ = urlparse(target).port
-        except ValueError as e:
+            parsed = urlparse(target)
+            _ = parsed.port
+        # The parser's message quotes what it read as a port, which can be the start
+        # of a password holding a `/`, `?` or `#`.
+        except ValueError:
             return self.create_result(
                 success=False,
                 latency_ms=None,
-                error=f"Invalid URL: {e}",
+                error=INVALID_URL,
                 error_type=CheckFailureKind.INVALID_CONFIG,
             )
 
@@ -199,6 +202,7 @@ class HTTPCheck(BaseCheck):
                     encoding=http_response.encoding or "utf-8",
                     seconds=deadline - time.monotonic(),
                 ),
+                host=parsed.hostname or "",
             )
 
         # Validate response

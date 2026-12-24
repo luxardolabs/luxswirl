@@ -67,20 +67,19 @@ ICMP ping to test network connectivity and latency. **Use for:** verifying a ser
 **Fields:**
 
 - **Target** (required): hostname or IP — **no** `http://`/`https://` (✅ `example.com`, `192.168.1.1`).
-- **Count** (optional, default 1, range 1–10): ping packets to send; higher = more accurate latency.
 - **Timeout** (required, default 1s), **Retries** (required, default 2).
 
-**Succeeds** if at least one packet replies within the timeout (packet loss < 100%). **Reports** average round-trip latency, packet loss %, and min/max/avg (if count > 1). **Common issues:** "ping failed" (target unreachable, ICMP blocked by firewall, wrong hostname); high packet loss (congestion or unstable connection); timeout (distant target or path issue).
+**Succeeds** if at least one packet replies within the timeout (packet loss < 100%). **Reports** the round-trip latency and packet loss of the one packet each attempt sends. **Common issues:** "ping failed" (target unreachable, ICMP blocked by firewall, wrong hostname); high packet loss (congestion or unstable connection); timeout (distant target or path issue).
 
 ```
 Display Name: Production Server Ping
 Type: ping     Target: prod-server-01.example.com
-Interval: 60s  Timeout: 2s  Retries: 2  Count: 3
+Interval: 60s  Timeout: 2s  Retries: 2
 ```
 
 ### 2. HTTP / HTTPS
 
-Monitor web endpoints, APIs, and HTTP services with advanced validation. **Use for:** API health checks, website availability, SSL-certificate expiry tracking, response-time monitoring, status-code validation, content (regex) validation.
+Monitor web endpoints, APIs, and HTTP services by the status they answer. **Use for:** API health checks, website availability, SSL-certificate expiry tracking, response-time monitoring, status-code validation. To check what an answer says, use a [JSON](#4-json) check.
 
 **Fields:**
 
@@ -94,50 +93,36 @@ Monitor web endpoints, APIs, and HTTP services with advanced validation. **Use f
 
 - **Verify SSL** (optional): the create form pre-checks this, so new HTTP/JSON checks verify SSL by default. The global `check.default_verify_ssl` setting (Settings → Checks) ships seeded **false** — it's the form that defaults a new check to on, not the global setting. Uncheck to allow self-signed certs (not recommended for production).
 
-- **Follow Redirects** (optional, default true): follow 301/302.
-
-- **Max Response Time** (optional): fail if the response exceeds this (ms).
-
-- **Headers** (optional, JSON): e.g. `{"Authorization": "Bearer token123"}`.
-
-- **Body** (optional): request body for POST/PUT.
-
-- **Content Regex** (optional): a regex that must match in the response body (e.g. `"status":"ok"`).
-
-- **Header Checks** (optional, JSON): validate response headers (e.g. `{"Content-Type": "application/json"}`).
+The request is sent with no body and no headers of your own, and redirects (301, 302, ...) are always followed. To be told of a slow answer, use a [Latency Threshold alert](alerts.md).
 
 **Response size.** The agent reads at most **32 MiB** of an answer, counted as decompressed, for HTTP and JSON checks alike. A compressed answer is also refused when what any one of its layers unpacks to is larger. Past the limit the check fails with "The response is larger than 32 MiB": point it at a status endpoint rather than a download, or use the `HEAD` method.
 
-**Costly queries and patterns.** A JSON query or a regex that could run long, or one over a large answer, runs in a separate process on the agent, which is ended at the check's timeout, so it never holds up the agent's other checks. At most four run at once; a check waiting for its turn is still held to its own timeout. One that needs more than 1 GiB of memory fails the check with "The response takes over 1024 MiB of memory to read".
+**Costly queries.** A JSON query that could run long, or one over a large answer, runs in a separate process on the agent, which is ended at the check's timeout, so it never holds up the agent's other checks. At most four run at once, and at most two for one target host, so one slow target never holds up the checks of the others; a check waiting for its turn is still held to its own timeout. One that needs more than 1 GiB of memory fails the check with "The response takes over 1024 MiB of memory to read".
 
-**Succeeds** when the status matches, the response arrives within timeout, and (if set) the content regex, header checks, and max response time all pass. **Reports** latency, status code, response size, and — for HTTPS — SSL certificate info (subject, issuer, expiration date, days until expiry, expiring/expired warnings), which feed SSL-expiry alerts. **Common issues:** SSL errors (expired/mismatched/self-signed cert), timeout, wrong status code, content-validation failure.
+**Succeeds** when the status matches, the response arrives within the timeout, and it is within the size limit. **Reports** latency, status code, response size, and — for HTTPS — SSL certificate info (subject, issuer, expiration date, days until expiry, expiring/expired warnings), which feed SSL-expiry alerts. **Common issues:** SSL errors (expired/mismatched/self-signed cert), timeout, wrong status code.
 
 ```
 Display Name: Production API Health
 Type: http     Target: https://api.example.com/health
 Method: GET    Expected Status: 200
 Interval: 60s  Timeout: 5s
-Content Regex: "status":"healthy"      Max Response Time: 1000
 ```
 
 ### 3. TCP
 
-Test TCP port connectivity, with an optional protocol exchange. **Use for:** database connectivity (without running queries), service-port availability (Redis, Memcached…), protocol-level checks (SMTP, POP3…), firewall validation.
+Test TCP port connectivity: the check opens a connection and closes it, sending nothing. **Use for:** database connectivity (without running queries), service-port availability (Redis, Memcached…), mail and other service ports (SMTP, POP3…), firewall validation.
 
 **Fields:**
 
 - **Target** (required): `host:port`, no protocol: `redis.example.com:6379`, `192.168.1.100:5432`. An IPv6 address goes in brackets: `[2001:db8::1]:443`. A target with no port (1–65535) is refused.
 - **Port** (admin API, MCP and import files only): `port` sent beside a target without one is stored in the target. A `port` that differs from the one the target names is refused.
-- **Send String** (optional): data to send after connecting — protocol handshakes (e.g. `PING\r\n` for Redis).
-- **Expect String** (optional, requires Send String): expected response (e.g. `+PONG`).
 - **Timeout** (required, default 2s), **Retries** (required, default 2).
 
-**Succeeds** when the TCP connection establishes (and, if a send string is set, the response matches the expect string). **Reports** the time the connection took to open (the handshake alone, as the agent's kernel measured it) and any data received. Looking up a host name is not in the latency: the result's metrics hold it as `tcp.lookup_ms`. **Common issues:** connection refused (port not listening or firewall), timeout, expect-string mismatch (service responded but not as expected).
+**Succeeds** when the TCP connection establishes. **Reports** the time the connection took to open (the handshake alone, as the agent's kernel measured it). Looking up a host name is not in the latency: the result's metrics hold it as `tcp.lookup_ms`. **Common issues:** connection refused (port not listening or firewall), timeout. An open port does not prove the service behind it answers: use a MySQL, PostgreSQL or HTTP check where one fits.
 
 ```
 Display Name: Redis Availability
 Type: tcp      Target: redis.example.com:6379
-Send String: PING\r\n   Expect String: +PONG
 Interval: 30s  Timeout: 2s
 ```
 
@@ -148,11 +133,20 @@ An HTTP check with JSON-response validation using JSONata queries (Uptime Kuma c
 **Fields:**
 
 - **Target** (required): full URL (same as HTTP). **Method** (optional, default GET).
-- **Headers** (optional): auto-adds `Content-Type: application/json`. **Body** (optional).
+- The request carries `Content-Type: application/json`, no body and no headers of your own.
 - **JSON Path** (required): a JSONata query expression (examples below).
-- **Expected Value** (required): the expected result — string, number, boolean, or array (e.g. `"ok"`, `200`, `true`, `["a","b"]`).
-- **Comparison Type** (optional, default `equals`): `equals` (exact, case-sensitive), `contains` (substring), `regex`, `gt`, `lt`, `gte`, `lte` (numeric).
+- **Expected Value** (required): the text the query's result must equal, written without quotes (`ok`, `200`, `true`), as follows.
 - **Verify SSL** (optional): create form pre-checks it; the global `check.default_verify_ssl` setting is seeded false.
+
+| The query's result                   | Equals                                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Text                                 | The same text, case-sensitive: `ok`                                                               |
+| `true` or `false`                    | Its own name alone, in any case: `true`, `false`. Never `1`, `0` or another word                  |
+| A number                             | The same number: `200`, `0.5`. A whole number is written without a decimal point (`3`, not `3.0`) |
+| `null`, or a path that finds nothing | Nothing: the check fails                                                                          |
+| An array or an object                | Nothing: make it a value with a function, such as `$count(...)` or `$join(...)`                   |
+
+Equality is the only comparison. For any other, put it in the query and expect `true`: `queue.depth < 100`, `$contains(status, "ok")`, `$not(maintenance)`.
 
 **JSONata query examples:**
 
@@ -167,12 +161,12 @@ $sum(orders.*.total)                     // sum function → 1250.50
 users[age > 18 and status="active"]      // predicate → array of adult active users
 ```
 
-**Succeeds** when the request returns 200, the body is valid JSON, the query runs without error, and its result matches the expected value under the comparison type. **Reports** latency, the query result, and the match status. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch, type mismatch (comparing string to number). Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
+**Succeeds** when the request returns 200, the body is valid JSON, the query runs without error, and its result equals the expected value. **Reports** latency and, on a failure, the value found. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch. Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
 
 ```
 Display Name: API Status Check
 Type: json     Target: https://api.example.com/status   Method: GET
-JSON Path: data.health.status    Expected Value: "healthy"   Comparison Type: equals
+JSON Path: data.health.status    Expected Value: healthy
 Interval: 60s
 ```
 
@@ -185,8 +179,7 @@ Validate DNS resolution and record values. **Use for:** DNS-server availability,
 - **Target** (required): the domain to query (e.g. `example.com`, `_dmarc.example.com`).
 - **Record Type** (required): A, AAAA, CNAME, MX, TXT, NS, PTR, SOA, SRV, CAA.
 - **Nameserver** (optional, default `1.1.1.1`): the DNS server to query (`1.1.1.1` Cloudflare, `8.8.8.8` Google, or a custom server). **Port** (optional, default 53).
-- **Expect Value** (optional): validates that at least one returned record matches (e.g. A record `93.184.216.34`, TXT `v=spf1 include:_spf.example.com ~all`).
-- **Expect Count** (optional): the number of records must match (e.g. 4 A records for a load-balanced service).
+- **Expect Value** (optional): at least one returned record must contain this text, in any case (e.g. A record `93.184.216.34`, TXT `v=spf1 include:_spf.example.com ~all`).
 - **Timeout** (required, default 5s), **Retries** (required, default 2).
 
 | Type      | Purpose                | Example value                         |
@@ -204,7 +197,7 @@ Validate DNS resolution and record values. **Use for:** DNS-server availability,
 
 A TXT record split into several strings (any record over 255 bytes) is read as one value, its strings joined with nothing between, as SPF and DKIM read them; a byte that is not UTF-8 shows as its escape (`\xff`).
 
-**Succeeds** when the query returns ≥1 record (and matches expect value / count if set). **Reports** latency, the returned records and count, TTL, the authoritative flag, and (for CNAME) the canonical name. **Common issues:** NXDOMAIN (domain doesn't exist), no records of that type, timeout, value mismatch.
+**Succeeds** when the query returns ≥1 record (and one contains the expect value, if set). **Reports** latency, the returned records and count, TTL, the authoritative flag, and (for CNAME) the canonical name. **Common issues:** NXDOMAIN (domain doesn't exist), no records of that type, timeout, value mismatch.
 
 ```
 Display Name: Primary DNS A Record
@@ -222,7 +215,7 @@ Test MySQL/MariaDB connectivity and execute a query. **Use for:** database avail
 - **Query** (optional, default `SELECT 1`): use read-only `SELECT`s — e.g. `SELECT COUNT(*) FROM users WHERE active = 1`, `SHOW STATUS LIKE 'Threads_connected'`, `SELECT @@read_only`.
 - **Timeout** (required, default 5s), **Retries** (required, default 2).
 
-**Succeeds** when the connection establishes, the query runs without error, and results return within the timeout. **Reports** connection latency, query latency, total latency, row count, column names, and an error-type classification on failure (connection / syntax / timeout). **Common issues:** connection refused (not listening/firewall), authentication failed, database missing or insufficient permissions, query timeout (slow query or load), SQL syntax error.
+**Succeeds** when the connection establishes, the query runs without error, and results return within the timeout and within the size limit: **16 MiB** and **100,000 rows**, past which the check fails with "The database's answer is larger than ...". Count in the query (`SELECT COUNT(*)`) rather than returning rows. **Reports** connection latency, query latency, total latency, row count, column names, and an error-type classification on failure (connection / syntax / timeout). **Common issues:** connection refused (not listening/firewall), authentication failed, database missing or insufficient permissions, query timeout (slow query or load), SQL syntax error.
 
 **Security:** create a dedicated **read-only** monitoring user with minimal (SELECT-only) permissions; connection strings and the check target/config are **encrypted at rest** (Fernet, AES-128-CBC + HMAC) and passwords are scrubbed from logs; ensure the agent can reach the database (firewall). Prefer simple queries (avoid table scans), monitor connection vs query latency separately, alert on slow queries (>1000ms), and test against a replica first.
 
@@ -235,7 +228,7 @@ Interval: 60s  Timeout: 5s
 
 ### 7. PostgreSQL
 
-Test PostgreSQL connectivity and execute a query. Same metrics, common issues, and security model as MySQL.
+Test PostgreSQL connectivity and execute a query. Same metrics, size limit, common issues, and security model as MySQL.
 
 **Fields:**
 
@@ -270,7 +263,6 @@ Execute Playwright scripts for browser-based monitoring and user-journey testing
 
 - **Target** (required): the URL to start the browser session.
 - **Script Code** (required): Python executed with access to a Playwright `page` object; must return a dict with at least `status`. May include `steps`, `errors`, and any custom fields.
-- **Headless** (optional, default true): set false for debugging (requires a display server).
 - **Timeout** (required, default 30s): script execution timeout, separate from Playwright's own timeouts.
 - **Retries** (required, default 2).
 
@@ -311,7 +303,7 @@ return {
 ```
 Display Name: User Login Flow
 Type: synthetic   Target: https://app.example.com/login
-Timeout: 30s      Headless: true
+Timeout: 30s
 Script Code:
   await page.goto("https://app.example.com/login")
   await page.fill("#email", "test@example.com")

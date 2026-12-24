@@ -266,6 +266,52 @@ async def test_a_waiting_check_is_held_to_its_own_timeout() -> None:
     assert took < 5
 
 
+async def test_one_targets_slow_answers_leave_room_for_the_others() -> None:
+    """A target holds two of the four at most, however many checks ask it."""
+    async with _serving(NAMES) as bad, _serving(HEALTHY) as good:
+        slow = [
+            asyncio.create_task(_run(_cfg(bad, json_path=SQUARE, timeout=60)))
+            for _ in range(6)
+        ]
+        async with asyncio.timeout(20):
+            while len(_children()) < 2:
+                await asyncio.sleep(0.02)
+        healthy = _cfg(good, expected_value=1000)
+        healthy["target"] = f"http://localhost:{good}/"
+        result = await _run(healthy)
+        held = len(_children())
+        still = [each.done() for each in slow]
+        for each in slow:
+            each.cancel()
+        await asyncio.gather(*slow, return_exceptions=True)
+
+    assert isinstance(result, dict) and result["success"] is True, result
+    # The two, and the one kept that answered the other target.
+    assert held == 3
+    assert still == [False] * 6
+
+
+async def test_closing_while_a_query_runs_leaves_its_answer_and_no_process() -> None:
+    """The agent closes the processes as it stops: a check still running gets its
+    answer, one asked after it too, and neither leaves its process behind."""
+    looping = "$count($map([1..100000], function($v){$v*2}))"
+    async with _serving(b"{}") as port:
+        cfg = _cfg(port, json_path=looping, expected_value=100_000, timeout=60)
+        run = asyncio.create_task(_run(cfg))
+        async with asyncio.timeout(20):
+            await _child()
+        await _answer_process.aclose_all()
+        assert not run.done()
+        during = await run
+        left = await _drained()
+        after = await _run(cfg)
+
+    for result in (during, after):
+        assert isinstance(result, dict) and result["success"] is True, result
+    assert left == []
+    assert await _drained() == []
+
+
 async def test_a_process_that_is_killed_is_the_checks_failure() -> None:
     async with _serving(NAMES) as port:
         run = asyncio.create_task(_run(_cfg(port, json_path=SQUARE)))
@@ -375,6 +421,39 @@ async def test_an_answer_that_is_not_json_reads_the_same_at_any_size() -> None:
 
     assert errors[0] == errors[1]
     assert errors[0].startswith("Failed to parse response as JSON: Expecting value")
+
+
+@pytest.mark.parametrize("size", [0, 100_000])
+async def test_a_pattern_no_search_can_hold_is_the_checks_configuration(
+    size: int,
+) -> None:
+    async with _serving(b"a" * size) as port:
+        result = await HTTPCheck(
+            _cfg(port, check_type="http", content_regex="a{4294967296}")
+        ).run()
+
+    assert result["error_kind"] == CheckFailureKind.INVALID_CONFIG
+
+
+@pytest.mark.parametrize(
+    ("body", "pattern"),
+    [
+        pytest.param(b"1" * 9_900_000, r"\d\d\d\d-\d\d-\d\d", id="a large text"),
+        pytest.param(b"a" * 60_000, "a" * 499 + "b", id="a long pattern"),
+    ],
+)
+async def test_a_pattern_costly_for_its_text_is_searched_in_a_process(
+    body: bytes, pattern: str
+) -> None:
+    async with _serving(body) as port:
+        result = await _run(
+            _cfg(port, check_type="http", content_regex=pattern), HTTPCheck
+        )
+        used = _children()
+
+    assert isinstance(result, dict)
+    assert result["error_kind"] == CheckFailureKind.CONTENT_MISMATCH
+    assert len(used) == 1
 
 
 async def test_a_content_pattern_is_searched_in_an_answer_of_any_size() -> None:

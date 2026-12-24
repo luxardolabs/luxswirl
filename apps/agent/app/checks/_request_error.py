@@ -13,6 +13,12 @@ from app.shared.check_error import CheckFailureKind
 from app.shared.ssrf import SsrfBlockedError
 from app.shared.ssrf_http import NoAddressError
 
+# The error of a target that does not parse. It quotes nothing of it.
+INVALID_URL = (
+    "Invalid URL: its host or port cannot be read. In a user name or password, "
+    "write / as %2F, ? as %3F, # as %23 and @ as %40"
+)
+
 
 def _chain(error: BaseException) -> list[BaseException]:
     """`error` and every exception behind it (`__cause__`, else `__context__`),

@@ -28,9 +28,10 @@ _QUICK_PATH_CHARS = 500
 # The most a query costs there: the answer's bytes times the query's parts, each
 # part reading the answer at most once.
 _QUICK_QUERY_COST = 200_000
-# The most a pattern costs there: the length searched, times itself again for each
-# repeat (a repeat can start at every place and run to the end).
+# The most a pattern costs there: its own length times the length searched, times
+# that again for each repeat (a repeat can start at every place and run to the end).
 _QUICK_SEARCH_COST = 10_000_000
+_QUICK_PATTERN_CHARS = 500
 _REPEATS = frozenset("*+?{")
 
 # The binary operators and functions that read what they are given once.
@@ -55,7 +56,11 @@ _ALARM_GRACE_SECONDS = 5.0
 _MOST_HELD_BYTES = 64 << 20
 
 type Failure = Literal[
-    "invalid_response", "content_mismatch", "invalid_config", "unknown_error"
+    "invalid_response",
+    "content_mismatch",
+    "invalid_config",
+    "timeout_error",
+    "unknown_error",
 ]
 
 
@@ -90,6 +95,13 @@ class Verdict:
     success: bool
     error: str | None = None
     failure: Failure | None = None
+
+
+# jsonata's code for a query that ran past its time.
+_QUERY_TIMED_OUT = "D1012"
+
+# What `re` raises for a pattern it cannot read or hold.
+_BAD_PATTERN = (re.error, OverflowError, RecursionError)
 
 
 class JSONPathError(Exception):
@@ -153,10 +165,15 @@ def _is_quick_query(size: int, path: str) -> bool:
 def _is_quick_search(pattern: str, text_chars: int) -> bool:
     """Whether a search for `pattern` in so long a text is bounded. A group may be
     repeated, or hold choices that multiply, so none is."""
-    if "(" in pattern:
+    if (
+        "(" in pattern
+        or text_chars > _QUICK_BYTES
+        or len(pattern) > _QUICK_PATTERN_CHARS
+    ):
         return False
     repeats = sum(pattern.count(each) for each in _REPEATS)
-    return repeats < 10 and max(text_chars, 1) ** (1 + repeats) <= _QUICK_SEARCH_COST
+    cost = len(pattern) * math.pow(max(text_chars, 1), 1 + min(repeats, 10))
+    return cost <= _QUICK_SEARCH_COST
 
 
 def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
@@ -185,6 +202,7 @@ def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
 
     Raises:
         JSONPathError: If the query cannot be resolved or is invalid
+        TimeoutError: It ran past `seconds`
     """
     # Handle empty path - return entire document
     if not path:
@@ -198,6 +216,8 @@ def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
     except MemoryError:
         raise
     except Exception as e:
+        if isinstance(e, jsonata.JException) and e.error == _QUERY_TIMED_OUT:
+            raise TimeoutError("The query ran out of time") from e
         # JSONata exceptions may contain technical details, make them user-friendly
         error_msg = str(e)
 
@@ -232,9 +252,10 @@ def _compare_values(
     # Convert expected value to appropriate type if needed
     try:
         if isinstance(actual, bool):
-            # Handle boolean values
-            if isinstance(expected, str):
-                expected = expected.lower() == "true"
+            # A boolean equals its own name alone: never "1", "0", "ok" or a
+            # number (to Python, False == 0).
+            named = {"true": True, "false": False}
+            expected = named.get(str(expected).lower(), str(expected))
         elif isinstance(actual, int):
             # Handle integer values
             expected = int(expected)
@@ -321,7 +342,7 @@ def _compared(actual: Any, question: JsonQuestion) -> Verdict:
         success, error = _compare_values(actual, question.expected, question.comparison)
     except MemoryError:
         raise
-    except re.error as e:
+    except _BAD_PATTERN as e:
         return _failed(str(e), "invalid_config")
     # swallowed-exceptions: the failure is the check's result, sent with its reason.
     except Exception as e:
@@ -350,6 +371,8 @@ def _json_verdict(content: bytes, question: JsonQuestion, *, quick: bool) -> Ver
         actual = _resolve_json_path(parsed, question.path, question.seconds)
     except JSONPathError as e:
         return _failed(f"JSON path error: {e}", "invalid_response")
+    except TimeoutError as e:
+        return _failed(str(e), "timeout_error")
     if quick and question.comparison == "regex":
         searched = isinstance(actual, str) and isinstance(question.expected, str)
         if searched and not _is_quick_search(question.expected, len(actual)):
@@ -362,7 +385,7 @@ def _text_verdict(content: bytes, question: TextQuestion) -> Verdict:
     text = content.decode(question.encoding, errors="replace")
     try:
         found = re.search(question.pattern, text) is not None
-    except re.error as e:
+    except _BAD_PATTERN as e:
         return _failed(str(e), "invalid_config")
     if found:
         return Verdict(True)

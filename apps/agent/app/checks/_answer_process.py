@@ -16,6 +16,7 @@ no environment, so none of the agent's secrets, and no file. It may hold at most
 import asyncio
 import contextlib
 import sys
+import weakref
 from asyncio.subprocess import DEVNULL, PIPE, Process
 from pathlib import Path
 
@@ -25,6 +26,9 @@ from app.shared.logger import get_logger
 
 # The most processes at once. A check past it waits, within its own timeout.
 MAX_PROCESSES = 4
+# The most of them for the checks of one target host, so a target whose answers are
+# slow to read never holds up the checks of every other.
+MAX_PER_HOST = 2
 # The most memory of one: what the largest answer a check reads takes, parsed.
 MAX_MEMORY_BYTES = 1 << 30
 # How long past a question's own time its process is waited for: a query that ends
@@ -84,18 +88,24 @@ class AnswerProcesses:
 
     def __init__(self, most: int = MAX_PROCESSES) -> None:
         self._slots = asyncio.Semaphore(most)
+        # Each host's own slots, kept while a check of it holds or awaits one.
+        self._host_slots: weakref.WeakValueDictionary[str, asyncio.Semaphore] = (
+            weakref.WeakValueDictionary()
+        )
         self._idle: list[Process] = []
         self._closed = False
 
-    async def verdict(self, content: bytes, question: Question) -> Verdict:
-        """The verdict on `question`. A process that ends before it answers (killed
+    async def verdict(self, content: bytes, question: Question, host: str) -> Verdict:
+        """The verdict on `question` of an answer the check of target `host` got,
+        at most `MAX_PER_HOST` at once for one host. A process that ends before it answers (killed
         for its memory, or crashed) is the check's failure, by name.
 
         Raises:
             TimeoutError: There is none within the question's time.
         """
+        host_slots = self._host_slots.setdefault(host, asyncio.Semaphore(MAX_PER_HOST))
         async with asyncio.timeout(max(0.0, question.seconds) + _GRACE_SECONDS):
-            async with self._slots:
+            async with host_slots, self._slots:
                 return await self._answered(content, question)
 
     async def _answered(self, content: bytes, question: Question) -> Verdict:
@@ -160,17 +170,21 @@ def _of_this_loop() -> AnswerProcesses:
     return found
 
 
-async def answer(content: bytes, question: Question) -> Verdict:
-    """The verdict on `question` of `content`: at once for a small, bounded question,
-    else from a process, so no other task of the agent waits on it.
+async def answer(content: bytes, question: Question, *, host: str) -> Verdict:
+    """The verdict on `question` of `content`, the answer of a check's target `host`:
+    at once for a small, bounded question, else from a process, so no other task of
+    the agent waits on it.
 
     Raises:
-        TimeoutError: There is none within the question's time.
+        TimeoutError: There is none within the question's time, whether the query
+            stopped itself or its process was ended.
     """
-    quick = _answer_query.quick_verdict(content, question)
-    if quick is not None:
-        return quick
-    return await _of_this_loop().verdict(content, question)
+    verdict = _answer_query.quick_verdict(content, question)
+    if verdict is None:
+        verdict = await _of_this_loop().verdict(content, question, host)
+    if verdict.failure == "timeout_error":
+        raise TimeoutError(verdict.error)
+    return verdict
 
 
 async def aclose_all() -> None:

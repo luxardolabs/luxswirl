@@ -57,7 +57,7 @@ There are two surfaces with slightly different key names:
 
 **Import/Export JSON** — uses `name` plus `interval`/`timeout` (instead of `display_name`/`interval_seconds`/`timeout_seconds`). Supported keys: `name`, `check_type`, `target`, `interval`, `timeout`, `retry_attempts`, `enabled`, `description`, `http_method`, `expected_status`, `accepted_statuses`, `json_path`, `expected_value`, `tags`.
 
-> **Note on JSON comparisons:** the agent supports a `comparison_type` (`equals`, `contains`, `regex`, `greater_than`/`gt`, `less_than`/`lt`, `not_equals`/`ne`) that defaults to `equals`. It is applied agent-side; the create/import schema does not persist a custom comparison, so JSON checks created through the form or an import use `equals`.
+> **Note on JSON comparisons:** a JSON check compares for equality only (see [Checks → JSON](../user-guide/checks.md#4-json) for what each kind of value equals). For any other comparison, put it in `json_path` and expect `"true"`, such as `queue.depth < 100`.
 
 ______________________________________________________________________
 
@@ -144,7 +144,7 @@ ______________________________________________________________________
 
 ## JSON API Checks
 
-JSON checks fetch a URL, parse the response as JSON, and evaluate a **JSONata** expression (`json_path`) against `expected_value`. The default comparison is equality.
+JSON checks fetch a URL, parse the response as JSON, and evaluate a **JSONata** expression (`json_path`) against `expected_value`. The comparison is equality.
 
 ### Simple Field Validation
 

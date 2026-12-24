@@ -16,7 +16,7 @@ from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import JsonQuestion
 from app.checks._lookups import LookupTimeoutError
-from app.checks._request_error import request_error_type
+from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
@@ -65,6 +65,10 @@ class JSONCheck(BaseCheck):
 
         Returns:
             A dictionary containing the check result
+
+        Raises:
+            TimeoutError: The query had no answer within `timeout`. The executor
+                reports it as it does every check that runs out of time.
         """
         # The run's own deadline: the executor gives the whole run `timeout`.
         deadline = time.monotonic() + self.config.get("timeout", 3)
@@ -91,12 +95,15 @@ class JSONCheck(BaseCheck):
         # A port out of range would reach the connect as an OverflowError;
         # reading it here raises ValueError instead.
         try:
-            _ = urlparse(target).port
-        except ValueError as e:
+            parsed = urlparse(target)
+            _ = parsed.port
+        # The parser's message quotes what it read as a port, which can be the start
+        # of a password holding a `/`, `?` or `#`.
+        except ValueError:
             return self.create_result(
                 success=False,
                 latency_ms=None,
-                error=f"Invalid URL: {e}",
+                error=INVALID_URL,
                 error_type=CheckFailureKind.INVALID_CONFIG,
             )
 
@@ -197,6 +204,7 @@ class JSONCheck(BaseCheck):
                 comparison=cfg.get("comparison_type", "equals"),
                 seconds=deadline - time.monotonic(),
             ),
+            host=parsed.hostname or "",
         )
         return self.create_result(
             success=verdict.success,
