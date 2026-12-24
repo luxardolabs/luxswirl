@@ -52,7 +52,7 @@ async def test_a_soft_delete_of_a_revoked_key_keeps_its_revocation(worker_db) ->
         await s.commit()
 
     async with worker_db() as s:
-        await svc.delete_key(s, key_id, hard_delete=False, deleted_by="tests")
+        await svc.delete_key(s, key_id, hard_delete=False, revoked_by="tests")
         await s.commit()
 
     row = await _row(worker_db, key_id)
@@ -67,7 +67,7 @@ async def test_a_soft_delete_of_an_active_key_revokes_it(worker_db) -> None:
     key_id = await _create(worker_db, "del-active")
 
     async with worker_db() as s:
-        await svc.delete_key(s, key_id, hard_delete=False, deleted_by="tests")
+        await svc.delete_key(s, key_id, hard_delete=False, revoked_by="tests")
         await s.commit()
 
     row = await _row(worker_db, key_id)

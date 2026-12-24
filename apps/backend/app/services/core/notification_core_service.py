@@ -3,7 +3,6 @@ Notification service - business logic for notification provider operations.
 """
 
 import asyncio
-import contextlib
 import errno
 import os
 import ssl
@@ -663,8 +662,13 @@ class NotificationCoreService:
         the ones that cannot be read."""
         shown: dict[str, Any] = {}
         for name, value in config.items():
-            with contextlib.suppress(ConfigFieldError):
+            try:
                 shown |= read_config(schema, {name: value}, stored=True)
+            except ConfigFieldError as e:
+                logger.warning(
+                    "Stored provider setting not usable, left out of its form",
+                    extra={"field": name, "error": e},
+                )
         return shown
 
     @staticmethod

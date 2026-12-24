@@ -61,7 +61,7 @@ async def test_revoke_key_is_committed(worker_db) -> None:
 async def test_delete_key_is_committed(worker_db, hard: bool) -> None:
     key_id, _ = await _create(worker_db)
     async with worker_db() as s:
-        await svc.delete_key(s, key_id, hard_delete=hard, deleted_by="tests")
+        await svc.delete_key(s, key_id, hard_delete=hard, revoked_by="tests")
         await s.commit()
     stored = await _stored(worker_db, key_id)
     if hard:

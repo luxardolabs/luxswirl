@@ -161,7 +161,7 @@ def read_config(
                 raise
             logger.warning(
                 "Stored provider setting not usable, its default used instead",
-                extra={"field": name, "reason": str(e)},
+                extra={"field": name, "error": e},
             )
             if "default" in field:
                 read[name] = field["default"]

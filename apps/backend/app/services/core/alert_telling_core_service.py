@@ -92,7 +92,7 @@ class AlertTellingCoreService:
         """Whether the recovery row `recovery`, about to be delivered, tells of
         the end of an outage no provider was sent. One with no outage recorded
         before it (its rows purged) is delivered."""
-        state = OUTAGE_STATES.get(recovery.alert.trigger_type)
+        state = AlertTellingCoreService._outage_state(recovery.alert)
         if state is None:
             return False
         delivery = await NotificationLogCRUD.outage_delivery(
@@ -101,13 +101,21 @@ class AlertTellingCoreService:
         return bool(delivery.ended or delivery.awaiting) and not delivery.sent
 
     @staticmethod
+    def _outage_state(alert: Alert) -> str | None:
+        """The state the alert's outages are recorded in, or None for one that
+        has none: an SSL alert, or a trigger type this release does not know."""
+        if alert.trigger_type is None:
+            return None
+        return OUTAGE_STATES.get(alert.trigger_type)
+
+    @staticmethod
     async def _delivery(
         db: AsyncSession, alert: Alert, outage: NotificationLog
     ) -> OutageDelivery | None:
         """What became of the outage's notifications, or None when `outage` is
         not in the state its alert's outages are recorded in (an SSL alert's
         row, or one an older release wrote its own way)."""
-        state = OUTAGE_STATES.get(alert.trigger_type)
+        state = AlertTellingCoreService._outage_state(alert)
         if state is None or outage.notification_hash != state:
             return None
         return await NotificationLogCRUD.outage_delivery(db, outage, state)

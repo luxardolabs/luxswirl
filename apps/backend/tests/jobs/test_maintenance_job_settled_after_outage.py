@@ -70,19 +70,16 @@ async def test_it_is_failed_and_the_queue_goes_on(
                 raise RuntimeError("the connection was reset")
 
     monkeypatch.setattr(maintenance_worker, "worker_session", session)
-    monkeypatch.setattr(maintenance_worker, "_POLL_IDLE_SECONDS", 0.02)
-    monkeypatch.setattr(maintenance_worker, "_POLL_ERROR_BACKOFF_SECONDS", 0.02)
     monkeypatch.setitem(
         maintenance_worker.HANDLERS, MaintenanceJobKind.AGENT_DELETE, handler
     )
-    loop = asyncio.create_task(maintenance_worker._maintenance_worker_loop())
+    await maintenance_worker.start_maintenance_worker()
     try:
-        async with asyncio.timeout(20):
+        async with asyncio.timeout(30):
             while (await _status(worker_db, second))[0] != "done":
                 await asyncio.sleep(0.05)
     finally:
-        loop.cancel()
-        await asyncio.gather(loop, return_exceptions=True)
+        await maintenance_worker.stop_maintenance_worker()
 
     status, error = await _status(worker_db, first)
     if refused_sessions:

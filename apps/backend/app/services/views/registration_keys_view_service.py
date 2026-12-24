@@ -87,7 +87,7 @@ class RegistrationKeysViewService:
         """Take a key out of use, as the signed-in user: it is revoked, and its
         record kept. One already revoked stays as recorded."""
         await RegistrationKeyCoreService.delete_key(
-            db, key_id, deleted_by=current_user.username
+            db, key_id, revoked_by=current_user.username
         )
         logger.info(
             "Deleted registration key",

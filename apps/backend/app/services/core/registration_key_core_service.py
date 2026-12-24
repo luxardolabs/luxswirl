@@ -217,7 +217,7 @@ class RegistrationKeyCoreService:
         db: AsyncSession,
         key_id: UUID,
         *,
-        deleted_by: str,
+        revoked_by: str,
         hard_delete: bool = False,
     ) -> None:
         """
@@ -226,7 +226,7 @@ class RegistrationKeyCoreService:
         Args:
             db: Database session
             key_id: Key UUID
-            deleted_by: Username of the admin deleting the key, recorded as who
+            revoked_by: Username of the admin deleting the key, recorded as who
                 revoked it
             hard_delete: If True, permanently delete; if False, soft delete (revoke)
 
@@ -252,7 +252,7 @@ class RegistrationKeyCoreService:
         else:
             # Soft delete (revoke)
             await RegistrationKeyCRUD.revoke(
-                db, key_id, revoked_by=deleted_by, reason="Deleted by admin"
+                db, key_id, revoked_by=revoked_by, reason="Deleted by admin"
             )
             logger.info(
                 "Soft deleted (revoked) registration key",
