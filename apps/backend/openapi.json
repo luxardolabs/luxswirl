@@ -8133,10 +8133,23 @@
         "type": "string"
       },
       "JobChecksCreated": {
-        "description": "What a create-checks request made: a host whose check exists is skipped.",
+        "description": "What a create-checks request made: a host whose check exists is skipped, and\none no check can be made for (its address is blocked, its name too long) is\nrefused, the others' checks still made.",
         "properties": {
           "created": {
             "title": "Created",
+            "type": "integer"
+          },
+          "errors": {
+            "description": "The first refused checks, each named with the reason",
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "refused": {
+            "default": 0,
+            "title": "Refused",
             "type": "integer"
           },
           "skipped": {

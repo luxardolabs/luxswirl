@@ -190,7 +190,9 @@ async def test_the_ports_no_other_kind_covers_become_tcp_checks(
         made = await mcp.call("create_checks_from_job", call)
         again = await mcp.call("create_checks_from_job", call)
 
-    assert (made, again) == ({"created": 2, "skipped": 0}, {"created": 0, "skipped": 2})
+    none_refused = {"refused": 0, "errors": []}
+    assert made == {"created": 2, "skipped": 0, **none_refused}
+    assert again == {"created": 0, "skipped": 2, **none_refused}
     assert await _targets(db, agent_id) == [
         ("tcp_10_1_0_6_1883", "tcp", "10.1.0.6:1883"),
         ("tcp_pve_lan_8006", "tcp", "pve.lan:8006"),

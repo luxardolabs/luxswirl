@@ -92,7 +92,8 @@ TOOLS: list[Tool] = [
             "network_scan's hosts, on an agent. Kind tcp makes a TCP check for every "
             "open port web, ssh and database do not cover, or for exactly the ports "
             "in `ports`. `checks` is the same body as POST "
-            "/api/v1/admin/jobs/{id}/checks. A host whose check exists is skipped; "
+            "/api/v1/admin/jobs/{id}/checks. A host whose check exists is skipped, and one "
+            "no check can be made for is refused and named, the others still made; "
             "a request that would make more than 10,000 checks makes none."
         ),
         inputSchema={

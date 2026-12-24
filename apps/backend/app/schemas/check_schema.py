@@ -619,7 +619,8 @@ class CheckFormUrls:
 
 @dataclass
 class BulkCheckCreateSummary:
-    """How many checks a bulk-create made and how many it passed over.
+    """How many checks a bulk-create made, how many it passed over, and how many
+    were refused, the first few named with the reason.
 
     Distinct from BulkCheckResult above, which is ONE row of a bulk create —
     a single URL and what became of it. This is the tally for the whole run.
@@ -627,3 +628,5 @@ class BulkCheckCreateSummary:
 
     created_count: int
     skipped_count: int
+    refused_count: int = 0
+    errors: list[str] = field(default_factory=list[str])

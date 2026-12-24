@@ -118,7 +118,14 @@ class AdminJobChecks(BaseModel):
 
 
 class JobChecksCreated(BaseModel):
-    """What a create-checks request made: a host whose check exists is skipped."""
+    """What a create-checks request made: a host whose check exists is skipped, and
+    one no check can be made for (its address is blocked, its name too long) is
+    refused, the others' checks still made."""
 
     created: int
     skipped: int
+    refused: int = 0
+    errors: list[str] = Field(
+        default_factory=list[str],
+        description="The first refused checks, each named with the reason",
+    )

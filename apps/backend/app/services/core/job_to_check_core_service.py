@@ -8,6 +8,7 @@ checks. Encodes the domain rules:
   - port classification (which ports map to which check kinds)
   - duplicate detection against existing checks for the agent, under the
     agent's row lock so two requests at once never both make a check
+  - a host no check can be made for is counted and named, the others still made
   - at most BULK_MAX checks per request, refused before any is made
   - which scan_params fields are honored
 
@@ -18,8 +19,11 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.check_target_validator import CheckTargetBlockedError
+from app.core.error_summary import validation_summary
 from app.core.exceptions import CheckSharesSeriesException
 from app.core.scan_check_names import (
     CATEGORY_PREFIX,
@@ -75,6 +79,21 @@ class QuickCheckParams:
 # host the scan result gives no usable address for (counted as skipped).
 Candidate = tuple[str, str] | None
 CheckBuilder = Callable[[str, str], CheckCreate]
+
+# How many refused checks a summary names, and how much of a target it shows.
+_ERRORS_NAMED = 10
+_TARGET_SHOWN = 80
+# The fields a scan host fills in; every other one is the request's own.
+_HOST_FIELDS = frozenset({"display_name", "target"})
+
+
+def _host_refusal(error: ValidationError | CheckTargetBlockedError) -> str | None:
+    """Why a scan host's own name or address is refused; None when what is refused is
+    a setting the request gives every check."""
+    if isinstance(error, CheckTargetBlockedError):
+        return str(error)
+    fields = {e["loc"][0] if e["loc"] else "" for e in error.errors()}
+    return validation_summary(error) if fields <= _HOST_FIELDS else None
 
 
 class JobToCheckCoreService:
@@ -167,7 +186,9 @@ class JobToCheckCoreService:
         The agent's check names are held (`CheckCoreService.hold_check_names`)
         before they are read, to the transaction's end, so a second request for the same
         agent waits for this one's checks and then skips them. A request that
-        would make more than BULK_MAX checks is refused before any is made.
+        would make more than BULK_MAX checks is refused before any is made. A
+        check refused for its host's own name or address, before any write, is
+        counted and named, and the others are made.
         """
         await CheckCoreService.hold_check_names(db, params.agent_id)
         existing = await CheckCoreService.list_checks_for_agent(db, params.agent_id)
@@ -189,6 +210,8 @@ class JobToCheckCoreService:
             )
 
         created_count = 0
+        refused_count = 0
+        errors: list[str] = []
         for name, target in planned:
             try:
                 await CheckCoreService.create_check(
@@ -200,6 +223,14 @@ class JobToCheckCoreService:
                 # skipped as a name the agent has is. Refused before any write.
                 skipped_count += 1
                 continue
+            except (ValidationError, CheckTargetBlockedError) as e:
+                refusal = _host_refusal(e)
+                if refusal is None:
+                    raise
+                refused_count += 1
+                if len(errors) < _ERRORS_NAMED:
+                    errors.append(f"{target[:_TARGET_SHOWN]}: {refusal}")
+                continue
             created_count += 1
         if created_count:
             await CheckCoreService.mark_checks_changed(db, params.agent_id)
@@ -210,10 +241,14 @@ class JobToCheckCoreService:
                 "check_kind": check_kind,
                 "created_count": created_count,
                 "skipped_count": skipped_count,
+                "refused_count": refused_count,
                 "job_id": str(job_id),
             },
         )
-        return BulkCheckCreateSummary(created_count, skipped_count), None
+        return (
+            BulkCheckCreateSummary(created_count, skipped_count, refused_count, errors),
+            None,
+        )
 
     @staticmethod
     async def create_ping_checks_from_job(

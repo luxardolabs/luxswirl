@@ -257,6 +257,12 @@ def bulk_check_response(
     message = f"✓ Created {result.created_count} {success_label}"
     if result.skipped_count > 0:
         message += f", skipped {result.skipped_count} existing"
+    if result.refused_count > 0:
+        message += f". Refused {result.refused_count}: {'; '.join(result.errors)}"
+        if result.refused_count > len(result.errors):
+            message += "; and others"
+        if result.created_count == 0:
+            return error_partial(request, current_user, message.removeprefix("✓ "))
     return templates.TemplateResponse(
         request,
         "partials/success_message.html",

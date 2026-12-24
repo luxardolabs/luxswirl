@@ -274,5 +274,8 @@ class AdminJobCoreService:
         if summary is None:
             raise ValidationException(error or "The job has no scan result")
         return JobChecksCreated(
-            created=summary.created_count, skipped=summary.skipped_count
+            created=summary.created_count,
+            skipped=summary.skipped_count,
+            refused=summary.refused_count,
+            errors=summary.errors,
         )

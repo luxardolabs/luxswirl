@@ -7,6 +7,7 @@ become checks, one kind per request, skipping those that exist.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -36,6 +37,9 @@ SCAN_RESULT = {
     ],
     "scan_params": {"timeout": 10, "ports": [22, 80, 443, 5432], "max_concurrent": 100},
 }
+
+# What a create-checks answer adds when no host is refused.
+_NONE_REFUSED: dict[str, Any] = {"refused": 0, "errors": []}
 
 
 @pytest_asyncio.fixture
@@ -378,14 +382,14 @@ async def test_a_scan_s_hosts_become_checks_once(
     resp = await client.post(f"{JOBS}/{job_id}/checks", json=body, headers=editor)
 
     assert resp.status_code == 201, resp.text
-    assert api_body(resp) == {"created": 2, "skipped": 0}
+    assert api_body(resp) == {"created": 2, "skipped": 0, **_NONE_REFUSED}
     checks = {c.target: c for c in await _checks(db, target)}
     assert set(checks) == {"http://192.168.7.10:80", "https://nas:443"}
     assert all(c.retry_attempts == 0 for c in checks.values())
     assert all(c.tags == ["scan"] for c in checks.values())
 
     again = await client.post(f"{JOBS}/{job_id}/checks", json=body, headers=editor)
-    assert api_body(again) == {"created": 0, "skipped": 2}
+    assert api_body(again) == {"created": 0, "skipped": 2, **_NONE_REFUSED}
     assert len(await _checks(db, target)) == 2
 
 
@@ -528,7 +532,7 @@ async def test_one_scan_never_makes_two_checks_of_one_name(
     )
 
     assert resp.status_code == 201, resp.text
-    assert api_body(resp) == {"created": 1, "skipped": 1}
+    assert api_body(resp) == {"created": 1, "skipped": 1, **_NONE_REFUSED}
     names = [c.display_name for c in await _checks(db, target)]
     assert len(names) == len(set(names)) == 1
 
@@ -665,7 +669,7 @@ async def test_a_scans_other_open_ports_become_tcp_checks(
     resp = await client.post(f"{JOBS}/{job_id}/checks", headers=editor, json=body)
 
     assert resp.status_code == 201, resp.text
-    assert api_body(resp) == {"created": len(made), "skipped": 0}
+    assert api_body(resp) == {"created": len(made), "skipped": 0, **_NONE_REFUSED}
     checks = await _checks(db, agent_id)
     assert {c.target for c in checks} == made
     assert {c.check_type for c in checks} == {"tcp"}
