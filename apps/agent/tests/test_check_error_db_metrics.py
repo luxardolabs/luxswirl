@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from uuid import uuid4
 
 import asyncpg
@@ -26,7 +27,24 @@ async def _allowed(*args, **kwargs) -> None:
     return None
 
 
+class _Transport(asyncio.Transport):
+    """A connection's transport: its driver's protocol can be stood in front of."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.protocol: asyncio.BaseProtocol = asyncio.Protocol()
+
+    def get_protocol(self) -> asyncio.BaseProtocol:
+        return self.protocol
+
+    def set_protocol(self, protocol: asyncio.BaseProtocol) -> None:
+        self.protocol = protocol
+
+
 class _Conn:
+    def __init__(self) -> None:
+        self._transport = _Transport()
+
     async def fetch(self, query):
         return []
 

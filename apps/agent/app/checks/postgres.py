@@ -5,6 +5,11 @@ PostgreSQL Check Module - Implements PostgreSQL database health checks.
 from typing import Any
 from urllib.parse import urlparse
 
+from app.checks._answer_limit import (
+    AnswerTooLargeError,
+    PostgresRows,
+    limited_answer,
+)
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared import ssrf
@@ -126,7 +131,8 @@ class PostgreSQLCheck(BaseCheck):
                 query_start_time = self.start_timer()
 
                 # Execute query
-                result = await conn.fetch(query)
+                with limited_answer(conn._transport, PostgresRows()):
+                    result = await conn.fetch(query)
 
                 query_latency_ms = self.stop_timer(query_start_time)
                 additional_data["query_latency_ms"] = query_latency_ms
@@ -147,6 +153,11 @@ class PostgreSQLCheck(BaseCheck):
                 success = True
                 break
 
+            except AnswerTooLargeError as e:
+                # Not retried: a retry would read as much again.
+                error = str(e)
+                error_type = CheckFailureKind.INVALID_RESPONSE
+                break
             except asyncpg.InvalidPasswordError:
                 error = "Authentication failed - invalid username or password"
                 error_type = CheckFailureKind.AUTHENTICATION_ERROR

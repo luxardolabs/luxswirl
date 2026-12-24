@@ -7,10 +7,12 @@ no TLS is refused before the login is sent (aiomysql alone would go on in plain
 text). The user name and password are used as written, with no percent-decoding.
 """
 
+import asyncio
 import ssl
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from app.checks._answer_limit import AnswerTooLargeError, limited_answer
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind, error_category
@@ -28,6 +30,8 @@ logger = get_logger("luxswirl.agent.checks.mysql")
 
 # CLIENT_SSL: the capability flag a server's handshake sets when it speaks TLS.
 _CLIENT_SSL = 0x800
+# How many rows are read before the event loop's other tasks get a turn.
+_ROWS_A_TURN = 500
 _TLS_ON = frozenset({"true", "1", "yes", "required"})
 _TLS_OFF = frozenset({"false", "0", "no"})
 
@@ -230,28 +234,39 @@ class MySQLCheck(BaseCheck):
                 # Measure query time
                 query_start_time = self.start_timer()
 
-                # Execute query
-                async with conn.cursor() as cursor:
-                    await cursor.execute(query)
-                    result = await cursor.fetchall()
+                # Execute query. The rows are counted as they come, never held.
+                with limited_answer(conn._writer.transport) as limited:
+                    async with conn.cursor(aiomysql.SSCursor) as cursor:
+                        await cursor.execute(query)
+                        columns = [desc[0] for desc in cursor.description or ()]
+                        row_count = 0
+                        while await cursor.fetchone() is not None:
+                            row_count += 1
+                            limited.count_rows(1)
+                            if row_count % _ROWS_A_TURN == 0:
+                                # Rows already received are read with no wait, so
+                                # the agent's other tasks get their turn here.
+                                await asyncio.sleep(0)
 
-                    query_latency_ms = self.stop_timer(query_start_time)
-                    additional_data["query_latency_ms"] = query_latency_ms
+                query_latency_ms = self.stop_timer(query_start_time)
+                additional_data["query_latency_ms"] = query_latency_ms
 
-                    # Calculate total latency
-                    total_latency_ms = self.stop_timer(start_time)
+                # Calculate total latency
+                total_latency_ms = self.stop_timer(start_time)
 
-                    # Store query result info (row count, not actual data for security)
-                    row_count = len(result) if result else 0
-                    additional_data["row_count"] = row_count
-
-                    # Extract column names if available
-                    if cursor.description:
-                        columns = [desc[0] for desc in cursor.description]
-                        additional_data["columns"] = columns
+                # Store query result info (row count, not actual data for security)
+                additional_data["row_count"] = row_count
+                if columns:
+                    additional_data["columns"] = columns
 
                 # If we get here, the check succeeded
                 success = True
+                break
+
+            except AnswerTooLargeError as e:
+                # Not retried: a retry would read as much again.
+                error = str(e)
+                error_type = CheckFailureKind.INVALID_RESPONSE
                 break
 
             except MySQLTlsUnavailableError:
