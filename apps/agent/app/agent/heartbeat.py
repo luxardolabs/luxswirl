@@ -39,7 +39,9 @@ from app.shared.agent_protocol import response_data as protocol_response_data
 from app.shared.logger import get_logger
 
 if TYPE_CHECKING:
+    from app.agent.check_executor import CheckExecutor
     from app.agent.credentials import AgentCredentials
+    from app.agent.health import HealthMonitor
     from app.agent.job_processor import JobProcessor
     from app.agent.reporter import Reporter
     from app.checks.base import BaseCheck
@@ -112,9 +114,9 @@ class HeartbeatSender:
 
         # Dynamic configuration (can be updated via heartbeat response)
         self.heartbeat_interval = config.get("heartbeat_interval", 60)
-        self.max_concurrent_checks = config.get("max_concurrent_checks", 200)
-        self.watchdog_interval = config.get("watchdog_interval", 30)
-        self.watchdog_stall_threshold = config.get("watchdog_stall_threshold", 3)
+        # What each setting the server has given was before it: a cleared one
+        # goes back to it.
+        self._started_with: dict[str, Any] = {}
 
         # Config version tracking: the first heartbeat response sets the
         # baseline, and every change after it (to or from None too) reloads.
@@ -160,7 +162,9 @@ class HeartbeatSender:
         self.ip_address: str | None = None
         self.checks: list[BaseCheck] = []
         self.result_queue: asyncio.Queue[dict[str, Any]] | None = None
-        self.semaphore: asyncio.Semaphore | None = None
+        # What the server's settings for the checks and the watchdog apply to.
+        self.check_executor: CheckExecutor | None = None
+        self.health_monitor: HealthMonitor | None = None
 
     async def send_heartbeat(self) -> None:
         """Send periodic heartbeat to server with agent health metrics."""
@@ -339,28 +343,8 @@ class HeartbeatSender:
                                 # once it can be.
                                 self.credentials.retry_unsaved()
 
-                            # Update intervals if provided
-                            new_heartbeat_interval = response_data.get(
-                                "heartbeat_interval", self.heartbeat_interval
-                            )
-                            if new_heartbeat_interval != self.heartbeat_interval:
-                                self.logger.info(
-                                    "Updating heartbeat_interval",
-                                    extra={
-                                        "from_seconds": self.heartbeat_interval,
-                                        "to_seconds": new_heartbeat_interval,
-                                    },
-                                )
-                                self.heartbeat_interval = new_heartbeat_interval
-
-                            # Update reporter configuration if provided
-                            self._update_reporter_config(response_data)
-
-                            # Update performance tuning configuration if provided
-                            self._update_performance_config(response_data)
-
-                            # Update logging configuration if provided
-                            self._update_logging_config(response_data)
+                            # The settings an operator gives this agent
+                            self._apply_settings(response_data)
 
                             # The SSRF policy every check enforces
                             apply_server_policy(response_data)
@@ -454,174 +438,70 @@ class HeartbeatSender:
 
         self.logger.info("Heartbeat sender stopped")
 
-    def _update_reporter_config(self, response_data: dict[str, Any]) -> None:
-        """Update reporter configuration from heartbeat response."""
-        reporter_updates = {}
+    def _apply_settings(self, response_data: dict[str, Any]) -> None:
+        """Apply the settings a heartbeat's answer carries, each where it is used.
 
-        if (
-            "report_interval" in response_data
-            and response_data["report_interval"] is not None
-        ):
-            new_val = response_data["report_interval"]
-            if new_val != self.reporter.report_interval:
+        A null is a setting the operator cleared: it goes back to the value the
+        agent started with, its own configuration's. A setting the answer leaves
+        out (an older server's) is left as it is. `check_sync_interval`
+        is read by `_sync_checks`: the server sends its default for a cleared one.
+        """
+        places: dict[str, tuple[object, str]] = {
+            "heartbeat_interval": (self, "heartbeat_interval"),
+            "report_interval": (self.reporter, "report_interval"),
+            "report_batch_size": (self.reporter, "batch_size"),
+            "report_max_files_per_batch": (self.reporter, "max_files_per_batch"),
+            "report_process_interval": (self.reporter, "process_interval"),
+            "report_max_queue_size": (self.reporter, "max_queue_size"),
+            "report_backpressure_threshold": (self.reporter, "backpressure_threshold"),
+            "max_concurrent_checks": (self.check_executor, "max_concurrent_checks"),
+            "watchdog_interval": (self.health_monitor, "watchdog_interval"),
+            "watchdog_stall_threshold": (
+                self.health_monitor,
+                "watchdog_stall_threshold",
+            ),
+        }
+        for name, (user, attribute) in places.items():
+            if name not in response_data or user is None:
+                continue
+            current = getattr(user, attribute)
+            # Read before the first change: what the agent started with.
+            started = self._started_with.setdefault(name, current)
+            given = response_data[name]
+            value = started if given is None else given
+            if value != current:
                 self.logger.info(
-                    "Updating report_interval",
+                    "Updating a setting from the server",
                     extra={
-                        "from_seconds": self.reporter.report_interval,
-                        "to_seconds": new_val,
+                        "setting": name,
+                        "from_value": current,
+                        "to_value": value,
+                        "cleared": given is None,
                     },
                 )
-                self.reporter.report_interval = new_val
-                reporter_updates["report_interval"] = new_val
+                setattr(user, attribute, value)
+        if "log_level" in response_data:
+            self._apply_log_level(response_data["log_level"])
 
-        if (
-            "report_batch_size" in response_data
-            and response_data["report_batch_size"] is not None
-        ):
-            new_val = response_data["report_batch_size"]
-            if new_val != self.reporter.batch_size:
-                self.logger.info(
-                    "Updating report_batch_size",
-                    extra={"from_value": self.reporter.batch_size, "to_value": new_val},
-                )
-                self.reporter.batch_size = new_val
-                reporter_updates["report_batch_size"] = new_val
-
-        if (
-            "report_max_files_per_batch" in response_data
-            and response_data["report_max_files_per_batch"] is not None
-        ):
-            new_val = response_data["report_max_files_per_batch"]
-            if new_val != self.reporter.max_files_per_batch:
-                self.logger.info(
-                    "Updating report_max_files_per_batch",
-                    extra={
-                        "from_value": self.reporter.max_files_per_batch,
-                        "to_value": new_val,
-                    },
-                )
-                self.reporter.max_files_per_batch = new_val
-                reporter_updates["report_max_files_per_batch"] = new_val
-
-        if (
-            "report_process_interval" in response_data
-            and response_data["report_process_interval"] is not None
-        ):
-            new_val = response_data["report_process_interval"]
-            if new_val != self.reporter.process_interval:
-                self.logger.info(
-                    "Updating report_process_interval",
-                    extra={
-                        "from_seconds": self.reporter.process_interval,
-                        "to_seconds": new_val,
-                    },
-                )
-                self.reporter.process_interval = new_val
-                reporter_updates["report_process_interval"] = new_val
-
-        if (
-            "report_max_queue_size" in response_data
-            and response_data["report_max_queue_size"] is not None
-        ):
-            new_val = response_data["report_max_queue_size"]
-            if new_val != self.reporter.max_queue_size:
-                self.logger.info(
-                    "Updating report_max_queue_size",
-                    extra={
-                        "from_value": self.reporter.max_queue_size,
-                        "to_value": new_val,
-                    },
-                )
-                self.reporter.max_queue_size = new_val
-                reporter_updates["report_max_queue_size"] = new_val
-
-        if (
-            "report_backpressure_threshold" in response_data
-            and response_data["report_backpressure_threshold"] is not None
-        ):
-            new_val = response_data["report_backpressure_threshold"]
-            if new_val != self.reporter.backpressure_threshold:
-                self.logger.info(
-                    "Updating report_backpressure_threshold",
-                    extra={
-                        "from_value": self.reporter.backpressure_threshold,
-                        "to_value": new_val,
-                    },
-                )
-                self.reporter.backpressure_threshold = new_val
-                reporter_updates["report_backpressure_threshold"] = new_val
-
-    def _update_performance_config(self, response_data: dict[str, Any]) -> None:
-        """Update performance tuning configuration from heartbeat response."""
-        if (
-            "max_concurrent_checks" in response_data
-            and response_data["max_concurrent_checks"] is not None
-        ):
-            new_val = response_data["max_concurrent_checks"]
-            if new_val != self.max_concurrent_checks:
-                self.logger.info(
-                    "Updating max_concurrent_checks",
-                    extra={
-                        "from_value": self.max_concurrent_checks,
-                        "to_value": new_val,
-                    },
-                )
-                # Update the semaphore by recreating it
-                if self.semaphore:
-                    self.semaphore = asyncio.Semaphore(new_val)
-                self.max_concurrent_checks = new_val
-
-        if (
-            "watchdog_interval" in response_data
-            and response_data["watchdog_interval"] is not None
-        ):
-            new_val = response_data["watchdog_interval"]
-            if new_val != self.watchdog_interval:
-                self.logger.info(
-                    "Updating watchdog_interval",
-                    extra={
-                        "from_seconds": self.watchdog_interval,
-                        "to_seconds": new_val,
-                    },
-                )
-                self.watchdog_interval = new_val
-
-        if (
-            "watchdog_stall_threshold" in response_data
-            and response_data["watchdog_stall_threshold"] is not None
-        ):
-            new_val = response_data["watchdog_stall_threshold"]
-            if new_val != self.watchdog_stall_threshold:
-                self.logger.info(
-                    "Updating watchdog_stall_threshold",
-                    extra={
-                        "from_value": self.watchdog_stall_threshold,
-                        "to_value": new_val,
-                    },
-                )
-                self.watchdog_stall_threshold = new_val
-
-    def _update_logging_config(self, response_data: dict[str, Any]) -> None:
-        """Update logging configuration from heartbeat response."""
-        if "log_level" in response_data and response_data["log_level"] is not None:
-            new_level = response_data["log_level"].upper()
-            current_level = logging.getLevelName(self.logger.level)
-            if new_level != current_level:
-                self.logger.info(
-                    "Updating log_level",
-                    extra={"from_level": current_level, "to_level": new_level},
-                )
-                # Update logger level
-                numeric_level = getattr(logging, new_level, None)
-                if isinstance(numeric_level, int):
-                    self.logger.setLevel(numeric_level)
-                    # Also update root logger
-                    logging.getLogger().setLevel(numeric_level)
-                else:
-                    self.logger.warning(
-                        "Invalid log level",
-                        extra={"new_level": new_level},
-                    )
+    def _apply_log_level(self, given: str | None) -> None:
+        """The level every logger of the agent takes from the root, or the one the
+        agent started with for a null."""
+        root = logging.getLogger()
+        started = self._started_with.setdefault("log_level", root.level)
+        level = started if given is None else getattr(logging, given.upper(), None)
+        if not isinstance(level, int):
+            self.logger.warning("Invalid log level", extra={"new_level": given})
+        elif level != root.level:
+            self.logger.info(
+                "Updating a setting from the server",
+                extra={
+                    "setting": "log_level",
+                    "from_value": logging.getLevelName(root.level),
+                    "to_value": logging.getLevelName(level),
+                    "cleared": given is None,
+                },
+            )
+            root.setLevel(level)
 
     async def _sync_checks(self, response_data: dict[str, Any]) -> None:
         """Re-fetch the checks when the server's version of this agent's check

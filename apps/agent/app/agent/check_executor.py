@@ -60,12 +60,25 @@ class CheckExecutor:
         self.metrics = metrics
         self.check_stats = check_stats
         self.semaphore = semaphore
+        self._max_concurrent_checks: int = config.get("max_concurrent_checks", 200)
         self.result_queue = result_queue
         self.last_state = last_state
         self.run_id = run_id
         self.logger = logger
         # Each check's last configuration error, so it is logged once.
         self._config_errors: dict[str, str] = {}
+
+    @property
+    def max_concurrent_checks(self) -> int:
+        """The most checks that run at once. The server can change it: a check
+        already running keeps the slot it holds, and those that start from then on
+        are held to the new limit."""
+        return self._max_concurrent_checks
+
+    @max_concurrent_checks.setter
+    def max_concurrent_checks(self, most: int) -> None:
+        self._max_concurrent_checks = most
+        self.semaphore = asyncio.Semaphore(most)
 
     async def run_check(self, check: BaseCheck) -> None:
         """

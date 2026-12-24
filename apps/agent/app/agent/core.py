@@ -218,7 +218,7 @@ class LuxSwirlAgent:
         self.heartbeat_sender.ip_address = self.ip_address
         self.heartbeat_sender.checks = self.checks
         self.heartbeat_sender.result_queue = self.result_queue
-        self.heartbeat_sender.semaphore = self.semaphore
+        self.heartbeat_sender.check_executor = self.check_executor
 
         # Health monitor
         self.health_monitor = HealthMonitor(
@@ -231,6 +231,7 @@ class LuxSwirlAgent:
             watchdog_stall_threshold=self.watchdog_stall_threshold,
             heartbeat_interval=self.heartbeat_interval,
         )
+        self.heartbeat_sender.health_monitor = self.health_monitor
 
         # Lifecycle manager
         self.lifecycle_manager = LifecycleManager(
