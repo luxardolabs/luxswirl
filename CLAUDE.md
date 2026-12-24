@@ -177,7 +177,7 @@ All checks inherit from `BaseCheck` (in `apps/agent/app/checks/base.py`) which p
 Available check types (in `apps/agent/app/checks/`):
 
 - `ping.py` - ICMP ping checks with cross-platform command handling
-- `http.py` - HTTP/HTTPS endpoint checks
+- `http.py` - HTTP/HTTPS endpoint checks (this and `json.py` read at most `MAX_BODY_BYTES`, 32 MiB decompressed, of an answer: `_ssrf_http.py`)
 - `tcp.py` - TCP port connectivity checks
 - `json.py` - JSON API validation checks using JSONata query language
 - `dns.py` - DNS query checks (A, AAAA, MX, TXT, etc.)

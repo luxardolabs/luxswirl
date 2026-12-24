@@ -20,7 +20,7 @@ from app.agent.http_client import check_client
 from app.checks._accepted_status import accepted_statuses
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._request_error import request_error_type
-from app.checks._ssrf_http import ssrf_guarded_send
+from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
 from app.checks._ssrf_policy import ip_allowed, lookup_allowed_addresses
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.accepted_status import AcceptedStatuses
@@ -135,6 +135,14 @@ class HTTPCheck(BaseCheck):
                     latency_ms=None,
                     error=str(e),
                     error_type=CheckFailureKind.NAME_UNRESOLVED,
+                )
+            except ResponseTooLargeError as e:
+                # Not retried: a retry would read as much again.
+                return self.create_result(
+                    success=False,
+                    latency_ms=None,
+                    error=str(e),
+                    error_type=request_error_type(e),
                 )
             except (
                 httpx.RequestError,
