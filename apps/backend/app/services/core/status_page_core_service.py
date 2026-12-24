@@ -18,6 +18,7 @@ from app.core.exceptions import (
     StatusPageNotFoundException,
     ValidationException,
 )
+from app.core.storable_text import storable_text
 from app.crud.status_page_crud import StatusPageCRUD
 from app.models.status_page_model import StatusPage
 from app.schemas.admin_status_page_schema import (
@@ -212,6 +213,9 @@ class StatusPageCoreService:
         Returns:
             StatusPage object or None if not found
         """
+        # No page has a slug no column can hold (an address may name one, "%00").
+        if not storable_text(slug):
+            return None
         return await StatusPageCRUD.get_by_slug(db, slug)
 
     @staticmethod

@@ -20,6 +20,7 @@ from app.mcp.tools._base import (
     page_args,
     principal,
     text_arg,
+    without,
 )
 from app.mcp.tools._changes import changes_arg
 from app.mcp.validators import parse_body, validate_uuid
@@ -254,7 +255,7 @@ async def _act(
 
 
 def _reason(arguments: dict[str, Any]) -> AdminAgentReason:
-    return parse_body(AdminAgentReason, {"reason": arguments.get("reason")})
+    return parse_body(AdminAgentReason, without(arguments, "agent_id"))
 
 
 async def handle_approve_agent(arguments: dict[str, Any]) -> list[TextContent]:

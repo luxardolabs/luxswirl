@@ -1,7 +1,7 @@
 """Input validation for MCP tool handlers.
 
-Port of LuxWX's `app/mcp/validators.py`: the UUID and integer-range checks,
-verbatim. Agent-supplied arguments are untrusted: they arrive from an LLM that
+Port of LuxWX's `app/mcp/validators.py`: the UUID and integer-range checks.
+Agent-supplied arguments are untrusted: they arrive from an LLM that
 may hallucinate ids or ask for a year of results. Every handler validates
 before touching a service, and raises MCPValidationError with a message naming
 what is valid so the agent can self-correct on the next turn.
@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 from app.core.error_summary import validation_summary
 
 _UUID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
 )
 
 
@@ -31,7 +31,7 @@ def validate_uuid(value: Any, field_name: str = "id") -> UUID:
     """Parse a UUID argument."""
     if not value:
         raise MCPValidationError(f"{field_name} is required")
-    if not isinstance(value, str) or not _UUID_RE.match(value):
+    if not isinstance(value, str) or not _UUID_RE.fullmatch(value):
         raise MCPValidationError(f"Invalid UUID for {field_name}: {value!r}")
     return UUID(value)
 

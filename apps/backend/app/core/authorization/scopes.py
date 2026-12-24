@@ -49,7 +49,7 @@ def parse_scope_string(scope: str) -> tuple[str, str]:
     """Split a scope into (family, action). `*` is normalized to (`*`, `*`)."""
     if scope == "*":
         return "*", "*"
-    if not _SCOPE_PATTERN.match(scope):
+    if not _SCOPE_PATTERN.fullmatch(scope):
         raise ValueError(f"Invalid scope syntax: {scope!r}")
     family, action = scope.split(":", 1)
     return family, action
