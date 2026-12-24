@@ -25,13 +25,15 @@
 - **An agent can run up to 4 short-lived child processes**, at most 1 GiB each, inside `AGENT_MEM_LIMIT`.
 - **A per-agent check limit or watchdog setting takes effect** for the first time. Look at any you stored.
 - **Each agent loads its checks once more** after the upgrade.
+- **An agent sets a damaged store of unsent results aside** as `pending_reports.db.damaged-<time>` in its reports directory and goes on. It never deletes those files: remove them when you like.
 
 **Alerts**
 
 - **Expect some late alerts just after the upgrade.** An outage still going on that nobody was told of is announced at its next failed result. An outage whose delivery failed for good is tried again after an hour, then hourly while it lasts.
 - **A check several agents run is down while any of them fails**, on the dashboard and status pages as in alerts. One may turn Down where it showed Up. A Distribute check keeps its status while it moves between agents.
-- **An alert switched on again, or given another kind of trigger, tells of what it finds**: an outage, a silence or an expiring certificate going on is announced again.
+- **An alert switched on again, or given another kind of trigger, tells of what it finds**: an outage, a silence or an expiring certificate going on is announced again, and the end of one it had told of is told. One not yet delivered to anybody is told once.
 - **An alert whose `on_status` has no `"error"` is refused** (`422`). It never worked; stored ones still load.
+- **With "notify on recovery" off, the next certificate to expire is announced**; after a renewal it was not. A certificate warning that reached nobody is told late.
 - **A disabled or silent parent check no longer mutes the checks that depend on it.**
 - **An agent whose clock is slow no longer raises "no data" alerts.**
 - **`max_resends` counts for the whole outage**, late announcements included.
@@ -39,7 +41,7 @@
 **Notification providers**
 
 - **Slack and Discord need a relay or an email address.** They refuse LuxSwirl's own webhook message; the guides said otherwise.
-- **Saving refuses what cannot be sent:** recipients separated by semicolons or with a trailing comma, more than one From address, a URL with no host, the headers `Content-Length` and `Transfer-Encoding`. A stored provider with no usable recipient or host fails each delivery, naming the field.
+- **Saving refuses what cannot be sent:** recipients separated by semicolons, more than one From address, a URL with no host, the headers `Content-Length` and `Transfer-Encoding`. A stored provider with no usable recipient or host fails each delivery, naming the field; a stored From address keeps sending however it was written.
 - **`verify_ssl` is on or off.** A provider that held a CA file's path there uses normal verification now: have the server trust that CA, or turn verification off.
 - **Timeouts are whole seconds:** 1 to 60 for webhooks and Home Assistant, 1 to 300 for email. A longer stored one is read as the most allowed. The API refuses a config outside these with a `422`, also one read back and sent unchanged.
 - **Notifications a rate limit held back no longer count towards it.** The window is at most a year.
@@ -50,6 +52,7 @@
 - **A `replace` import clears a setting its entry names as `null`**, and keeps one it leaves out. A replace from an export restores the check as it was exported.
 - **An entry with a value out of range refuses the whole call** over the admin API and MCP (`422`); the web upload reports that entry alone.
 - **Export again the checks you rely on.** An earlier export can hold `"match_mode": "ANY"` for a check that matched as `all`; an import reads it as `any`.
+- **A DNS check's nameserver is an IP address.** A DNS-over-HTTPS or DNS-over-TLS address, or a host name, never worked: it is refused on save, clone and import, and a stored one keeps failing, with a clear reason.
 - **A new check tag holds no comma**, and a new Replicate or Distribute check must name agents: a selector that can match none is refused.
 - **One web bulk action takes at most 10,000 checks.** A bulk update that changed nothing ends `failed`, and a finished job names what it skipped.
 - **A new check sent with no retries takes the setting `check.default_retry_attempts`.** It took 2 whatever the setting.
@@ -58,6 +61,7 @@
 
 - **A pending or rejected agent cannot be given a key.** An agent whose key was revoked before its approval registers again, and that new entry is the one to approve.
 - **An approval is refused when the agent's tags changed after the page was loaded.** Reload it and read them.
+- **Cancelling or deleting a running job stops it** at the agent's next heartbeat, once both sides are upgraded.
 - **Jobs stuck in `running` or `assigned` are marked failed** at the first cleanup after the upgrade. An agent runs a job only once the server has answered its start.
 - **The stale-agent cleanup keeps an agent whose Replicate or Distribute check a live agent still runs**, and names it under `kept`.
 
@@ -71,6 +75,7 @@
 **Dashboard and status pages**
 
 - **Some figures change.** A disabled check is `unknown`, in the admin API and MCP too. Agents that do not report, and the checks of archived agents, are left out of the counts and the 24-hour rate.
+- **A status page that leaves checks out reads "No Known Issues"**, not "All Systems Operational", and says some are not shown. A dynamic group past 1,000 checks shows the failing ones first.
 - **A public page can be 15 seconds behind.** A group stored as collapsed shows closed. A new page address holds ASCII letters and digits only.
 
 **Admin API, MCP and Prometheus**
