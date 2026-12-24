@@ -25,6 +25,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_failure import stored_kind
+from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.percent import shown_percent
@@ -158,6 +159,9 @@ class AdminCheckResultCoreService:
 
         `until` defaults to now and `since` to 24 hours before it; the window
         must run forward, span at most 31 days and start in 1970 or later.
+        With no `until` the page also holds the results a fast agent clock
+        stamped ahead of now, as far as a report's are stored
+        (`RESULT_CLOCK_TOLERANCE`), as the summary counts them.
         """
         check = await CheckCoreService.get_check_by_id(db, check_id)
         end = _utc(until, "until") if until is not None else utc_now()
@@ -166,6 +170,8 @@ class AdminCheckResultCoreService:
             raise ValidationException("`since` must be before `until`")
         if end - start > MAX_WINDOW:
             raise ValidationException("The window spans at most 31 days")
+        if until is None:
+            end += RESULT_CLOCK_TOLERANCE
         page = max(1, page)
         rows, total = await CheckResultCoreService.list_results_page(
             db, check_id, start, end, skip=(page - 1) * per_page, limit=per_page

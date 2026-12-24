@@ -790,7 +790,7 @@ class CheckResultCRUD:
         - <= 8h: 2-minute buckets
         - <= 24h: 5-minute buckets
         - <= 72h: 30-minute buckets
-        - > 72h: 1-hour buckets, wider past 500 hours so the whole range fits
+        - > 72h: 1-hour buckets, wider from 499 hours so the whole range fits
           the 500-bucket cap
 
         Returns:
@@ -815,7 +815,10 @@ class CheckResultCRUD:
         elif hours <= 72:
             bucket = timedelta(minutes=30)
         else:
-            bucket = timedelta(hours=math.ceil(hours / 500))
+            # The hour beyond is for a window that starts inside a bucket and for
+            # results stamped ahead within the clock tolerance: the cap below
+            # keeps the oldest buckets, so one bucket too many drops the newest.
+            bucket = timedelta(hours=math.ceil((hours + 1) / 499))
 
         history_query = text(
             """

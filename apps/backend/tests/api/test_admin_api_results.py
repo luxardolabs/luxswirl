@@ -281,6 +281,36 @@ async def test_the_summary_counts_the_window_and_names_the_latest(
     assert body["latest"]["id"] == str(latest.id)
 
 
+async def test_the_page_holds_a_result_a_fast_clock_stamped_ahead(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """One stored within the clock tolerance is on the page as it is in the summary,
+    unless `until` names an earlier end; the window's start does not move for it."""
+    viewer = await _as(db, "viewer")
+    check = await _check(db)
+    ahead = await _result(db, check, -200 / 60)
+    oldest = await _result(db, check, 24 * 60 - 2)
+
+    path = f"{CHECKS}/{check.id}"
+    page = api_body(await client.get(f"{path}/results", headers=viewer))
+    summary = api_body(await client.get(f"{path}/summary", headers=viewer))
+    until_now = api_body(
+        await client.get(
+            f"{path}/results", params={"until": utc_now().isoformat()}, headers=viewer
+        )
+    )
+    month = await client.get(
+        f"{path}/results",
+        params={"since": (utc_now() - timedelta(days=31, seconds=-5)).isoformat()},
+        headers=viewer,
+    )
+
+    assert [item["id"] for item in page["items"]] == [str(ahead.id), str(oldest.id)]
+    assert summary["total"] == 2
+    assert [item["id"] for item in until_now["items"]] == [str(oldest.id)]
+    assert month.status_code == 200, month.text
+
+
 async def test_the_summary_of_a_check_with_no_results(
     db: AsyncSession, client: AsyncClient
 ) -> None:
