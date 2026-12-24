@@ -115,6 +115,12 @@ from app.web.templates import templates
 # time, so the uvicorn --reload worker (which re-imports this module) gets it too.
 configure_logging(**logging_options())
 
+# How long a stop waits for the requests in flight before it cancels them. Docker
+# kills the server ten seconds after it asks it to stop, and the lifespan's own
+# shutdown needs what is left: the scheduler's jobs (STOP_JOBS_SECONDS) and leases,
+# then the workers.
+STOP_REQUESTS_SECONDS = 4
+
 # Create module-level logger for middleware (before lifespan)
 logger = get_logger("luxswirl.server")
 
@@ -170,18 +176,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "that check a password or key cannot be switched off. Remove it from "
             "the env file.",
         )
-    await bootstrap_on_startup()
-
-    # Startup runs outside the request lifecycle, so worker_session() owns this
-    # transaction: it commits the defaults on a clean exit, rolls back on error.
-    async with worker_session() as db:
-        # Ensure default settings exist
     if settings.server.default_retention_days < MIN_RETENTION_DAYS:
         logger.warning(
             "SERVER__DEFAULT_RETENTION_DAYS is below the fewest days check results "
             "are kept: a new install starts with that minimum",
             extra={"minimum_days": MIN_RETENTION_DAYS},
         )
+    await bootstrap_on_startup()
+
+    # Startup runs outside the request lifecycle, so worker_session() owns this
+    # transaction: it commits the defaults on a clean exit, rolls back on error.
+    async with worker_session() as db:
+        # Ensure default settings exist
         await SettingsCoreService.ensure_default_settings(db)
         logger.info("Default settings initialized")
 
@@ -528,4 +534,5 @@ if __name__ == "__main__":
         port=settings.server.port,
         log_level=settings.logging.level.lower(),
         log_config=None,
+        timeout_graceful_shutdown=STOP_REQUESTS_SECONDS,
     )

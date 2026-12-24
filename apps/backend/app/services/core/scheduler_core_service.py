@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import (
@@ -47,6 +48,16 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.scheduler")
 
+# How long a stop waits for the jobs it cancelled to end, and then to give the
+# leases back: Docker kills the server ten seconds after it asks it to stop.
+STOP_JOBS_SECONDS = 2.0
+_RELEASE_SECONDS = 1.5
+
+# A lease this process took: the job's key and the token that holds it.
+type _Lease = tuple[str, UUID]
+# A run of a job, scheduled or by hand.
+type _Run = asyncio.Task[None] | asyncio.Task[SchedulerRunResult]
+
 
 class SchedulerCoreService:
     """Custom async scheduler with PostgreSQL persistence."""
@@ -54,11 +65,14 @@ class SchedulerCoreService:
     def __init__(self) -> None:
         self._running = False
         self._task: asyncio.Task[None] | None = None
-        # Strong references to the dispatched job tasks. asyncio holds only a
+        # Each lease this process holds, with the run it is for (None until that
+        # starts): what a stop gives back.
+        self._leases: dict[_Lease, _Run | None] = {}
+        # Strong references to the runs, scheduled and by hand. asyncio holds only a
         # WEAK reference to a running task, so a bare `create_task(...)` can be
         # garbage-collected mid-await: the lease stays held until it expires and
         # the job looks dispatched while nothing ran it.
-        self._dispatched: set[asyncio.Task[None]] = set()
+        self._dispatched: set[_Run] = set()
         self.job_functions: dict[str, Callable[..., Coroutine[Any, Any, Any]]] = {}
         self._register_job_functions()
 
@@ -88,13 +102,57 @@ class SchedulerCoreService:
         logger.info("Async scheduler started")
 
     async def stop(self) -> None:
-        """Stop the scheduler."""
+        """Stop the scheduler: end its running jobs and give their leases back, so
+        a job cut off here runs again at the next start."""
         self._running = False
         if self._task:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
+            self._task = None
+        runs = set(self._dispatched)
+        if runs:
+            for run in runs:
+                run.cancel()
+            # A job's failure while it is cut off is read here, and is no news.
+            ended, outlasting = await asyncio.wait(runs, timeout=STOP_JOBS_SECONDS)
+            await asyncio.gather(*ended, return_exceptions=True)
+            if outlasting:
+                logger.warning(
+                    "Jobs outlasted the stop; their leases recover them",
+                    extra={"jobs": len(outlasting)},
+                )
+        # What no run gave back itself: cut off before it began. A run that goes on
+        # keeps its lease, so no other server starts the job.
+        left = [
+            lease for lease, run in self._leases.items() if run is None or run.done()
+        ]
+        if left:
+            try:
+                async with asyncio.timeout(_RELEASE_SECONDS):
+                    for lease in left:
+                        await self._give_back(lease)
+            except TimeoutError:
+                logger.warning("Job leases not given back in time; they lapse")
         logger.info("Async scheduler stopped")
+
+    async def _give_back(self, lease: _Lease) -> None:
+        """Release a lease in a transaction of its own: a cut-off run's own
+        rolls back."""
+        try:
+            async with worker_session() as db:
+                await JobConfigurationCRUD.release_lease(db, *lease)
+        except Exception:
+            # The database gone, say: whoever stops the run goes on.
+            logger.exception(
+                "Job lease not given back; it lapses", extra={"job_key": lease[0]}
+            )
+        self._leases.pop(lease, None)
+
+    def _keep(self, run: _Run) -> None:
+        """Hold a run's task until it ends."""
+        self._dispatched.add(run)
+        run.add_done_callback(self._dispatched.discard)
 
     async def _scheduler_loop(self) -> None:
         """Main scheduler loop - runs every 10 seconds."""
@@ -114,7 +172,7 @@ class SchedulerCoreService:
 
         Uses SELECT FOR UPDATE SKIP LOCKED for distributed locking.
         """
-        dispatch: list[tuple[str, UUID]] = []
+        dispatch: list[_Lease] = []
         async with worker_session() as db:
             now = datetime.now(UTC)
 
@@ -128,17 +186,29 @@ class SchedulerCoreService:
                 job.lease_token = lease_token
                 job.lease_expires_at = now + timedelta(seconds=lease_duration)
                 dispatch.append((job.job_key, lease_token))
+            # Before the commit, so a stop that cuts the commit off knows them.
+            self._leases.update(dict.fromkeys(dispatch))
 
         # worker_session commits the leases on clean block exit above. Dispatch
         # only after that — _execute_job opens its own session and re-verifies
         # each lease.
-        for job_key, lease_token in dispatch:
-            task = asyncio.create_task(self._execute_job(job_key, lease_token))
-            self._dispatched.add(task)
-            task.add_done_callback(self._dispatched.discard)
+        for lease in dispatch:
+            run = asyncio.create_task(self._execute_job(*lease))
+            self._leases[lease] = run
+            self._keep(run)
 
     async def _execute_job(self, job_key: str, lease_token: UUID) -> None:
-        """Execute a single job."""
+        """Execute a single job; one that is cut off gives its lease back."""
+        try:
+            await self._run_scheduled(job_key, lease_token)
+        except asyncio.CancelledError:
+            await self._give_back((job_key, lease_token))
+            raise
+        finally:
+            self._leases.pop((job_key, lease_token), None)
+
+    async def _run_scheduled(self, job_key: str, lease_token: UUID) -> None:
+        """Run a job this call holds the lease of, and record the run."""
         async with worker_session() as db:
             # Verify we still hold the lease
             job = await JobConfigurationCRUD.get_by_job_key_with_lease(
@@ -447,12 +517,25 @@ class SchedulerCoreService:
             SchedulerJobBusyException: A run of the job (scheduled or by hand)
                 holds its lease.
         """
+        # A task of its own: a request cut off cancels every await of its own
+        # cleanup too, and the run's must finish (its session, its lease).
+        run = asyncio.create_task(self._run_by_hand(job_key))
+        self._keep(run)
+        try:
+            return await asyncio.shield(run)
+        except asyncio.CancelledError:
+            run.cancel()
+            with anyio.CancelScope(shield=True):
+                await asyncio.wait({run})
+            raise
+
+    async def _run_by_hand(self, job_key: str) -> SchedulerRunResult:
+        """Lease the job, run it and give the lease back, however the run ends."""
         lease_token = await self._lease_for_manual_run(job_key)
         try:
             return await self._run_leased_by_hand(job_key)
         finally:
-            async with worker_session() as db:
-                await JobConfigurationCRUD.release_lease(db, job_key, lease_token)
+            await self._give_back((job_key, lease_token))
 
     async def _lease_for_manual_run(self, job_key: str) -> UUID:
         """Take the job's lease, as the scheduler does for a due job, so no other
@@ -468,6 +551,7 @@ class SchedulerCoreService:
                 db, job_key, lease_token, now, expires_at
             ):
                 raise SchedulerJobBusyException(job_key)
+            self._leases[job_key, lease_token] = asyncio.current_task()
             return lease_token
 
     async def _run_leased_by_hand(self, job_key: str) -> SchedulerRunResult:
