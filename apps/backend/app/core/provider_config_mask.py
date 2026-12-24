@@ -80,7 +80,7 @@ def shown_provider_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _shown_field(key: str, value: object) -> object:
-    if value == "":
+    if value in ("", {}):
         return value
     if key in URL_FIELDS and value is not None:
         origin = endpoint_origin(value)

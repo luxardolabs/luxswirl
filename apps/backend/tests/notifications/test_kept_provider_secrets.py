@@ -236,6 +236,7 @@ async def test_a_credential_in_an_address_is_hidden(
         ({"Host": "attacker.test"}, 422),
         ({"hOST ": "attacker.test"}, 422),
         ('{"Host": "attacker.test"}', 422),
+        ({"Host": "Hooks.example.test"}, 200),  # the URL's own
         ({"X-Other": "1"}, 200),  # control
     ],
 )
@@ -271,3 +272,36 @@ async def test_the_mask_is_never_stored_in_a_url(
 
     assert resp.status_code == status, resp.text
     assert await _stored(db, pid) == before
+
+
+async def test_empty_headers_hold_nothing_back(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    headers, pid, shown = await _made(
+        db, client, "webhook", {**HOOK, "additional_headers": {}}
+    )
+    moved = {**shown, "post_url": "https://new.example.test/hook"}
+
+    resp = await _patch(client, headers, pid, moved)
+
+    assert resp.status_code == 200, resp.text
+    assert await _stored(db, pid) == moved
+
+
+async def test_headers_saved_before_the_rules_do_not_stop_an_edit(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """A stored Content-Length is left out of each send, and of what is kept."""
+    headers, pid, shown = await _made(db, client, "webhook", HOOK)
+    row = await db.get(NotificationProvider, pid)
+    assert row is not None
+    row.config = {
+        **HOOK,
+        "additional_headers": {**HOOK["additional_headers"], "Content-Length": "5"},
+    }
+    await db.flush()
+
+    resp = await _patch(client, headers, pid, {**shown, "timeout": 20})
+
+    assert resp.status_code == 200, resp.text
+    assert await _stored(db, pid) == {**HOOK, "timeout": 20}

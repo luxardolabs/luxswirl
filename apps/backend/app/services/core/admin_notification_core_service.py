@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credential_mask import mask_url_paths
 from app.core.exceptions import ValidationException
+from app.core.http_header import without_framing
 from app.core.provider_config_mask import shown_provider_config, with_stored_secrets
 from app.core.target_origin import shown_target
 from app.models.enum_model import NotificationStatus, UserRole
@@ -44,12 +45,16 @@ _DESTINATION = ("post_url", "hostname", "port", "security")
 
 
 def _host_header(settings: dict[str, Any]) -> list[str]:
-    """What a webhook's own headers name as its host: a shared front sends the
-    request where it says."""
+    """The Host a webhook's request names, its headers' or its URL's own: a shared
+    front sends the request where it says."""
     headers = settings.get("additional_headers")
-    if not isinstance(headers, dict):
-        return []
-    return [str(v) for k, v in headers.items() if str(k).strip().lower() == "host"]
+    named = [
+        str(value).strip().lower()
+        for name, value in (headers.items() if isinstance(headers, dict) else ())
+        if str(name).strip().lower() == "host"
+    ]
+    url = str(settings.get("post_url") or "")
+    return named or [url.partition("://")[2].partition("/")[0].lower()]
 
 
 def _checks_certificate(settings: dict[str, Any]) -> bool:
@@ -137,6 +142,10 @@ class AdminNotificationCoreService:
             whole, kept = with_stored_secrets(data.config or {}, stored)
         except ValueError as e:
             raise ValidationException(str(e)) from e
+        headers = whole.get("additional_headers")
+        if "additional_headers" in kept and isinstance(headers, dict):
+            # Saved before these were refused, and hidden, so nobody can drop them.
+            whole["additional_headers"] = without_framing(headers)
         if kept:
             before = AdminNotificationCoreService._settings(provider_type, stored)
             after = AdminNotificationCoreService._settings(provider_type, whole)

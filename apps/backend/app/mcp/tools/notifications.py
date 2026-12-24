@@ -54,7 +54,7 @@ def _update_schema() -> dict[str, Any]:
     schema["properties"]["changes"]["properties"]["config"]["description"] = (
         f"{_CONFIG_HELP} Replaces the stored config whole, so send every field. A "
         "secret sent as get_notification_provider shows it (***) keeps the stored "
-        "one, unless the change sends it to another host, port or security, or turns "
+        "one, unless the change sends it to another URL, host, port, security or Host header, or turns "
         "certificate checks off."
     )
     return schema
