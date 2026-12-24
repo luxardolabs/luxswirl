@@ -111,8 +111,7 @@ class UserCoreService:
     async def get_user(self, db: AsyncSession, user_id: UUID) -> UserResponse | None:
         """The user as the web seam holds it — a DTO, not the ORM row.
 
-        get_user_by_id stays ORM: update_user, delete_user and unlock_user all
-        mutate what it returns.
+        A change reads the row itself, locked (`UserCRUD.get_by_id_for_update`).
         """
         user = await self.get_user_by_id(db, user_id)
         return UserResponse.model_validate(user) if user else None
@@ -122,20 +121,15 @@ class UserCoreService:
         """Whether `user_id` is, right now, an active editor or admin."""
         if user_id is None:
             return False
-        user = await UserCRUD.get_by_id(db, user_id)
-        return (
-            user is not None
-            and user.is_active
-            and user.role in (UserRole.EDITOR, UserRole.ADMIN)
-        )
+        role = await UserCRUD.active_role(db, user_id)
+        return role in (UserRole.EDITOR, UserRole.ADMIN)
 
     @staticmethod
     async def is_active_admin(db: AsyncSession, user_id: UUID | None) -> bool:
         """Whether `user_id` is, right now, an active admin (a job's owner, say)."""
         if user_id is None:
             return False
-        user = await UserCRUD.get_by_id(db, user_id)
-        return user is not None and user.is_active and user.role == UserRole.ADMIN
+        return await UserCRUD.active_role(db, user_id) == UserRole.ADMIN
 
     @staticmethod
     async def require_active_admin(db: AsyncSession, actor_id: UUID) -> None:
@@ -211,8 +205,16 @@ class UserCoreService:
             UserNotFoundException: No user has the id.
             LastActiveAdminException: The change leaves no active admin.
         """
-        # Get user
-        user = await self.get_user_by_id(db, user_id)
+        update_data = user_data.model_dump(exclude_unset=True)
+        stays_active_admin = (
+            update_data.get("role", UserRole.ADMIN) == UserRole.ADMIN
+            and update_data.get("is_active", True) is True
+        )
+        if not stays_active_admin:
+            await UserCRUD.hold_admin_removal(db)
+        # Locked and read again: a disable that meets an enable of the same user
+        # waits for it, and is judged (and written) on what it stored.
+        user = await UserCRUD.get_by_id_for_update(db, user_id)
         if not user:
             raise UserNotFoundException(user_id)
 
@@ -221,13 +223,8 @@ class UserCoreService:
         was_active = user.is_active
         role_changed = False
 
-        update_data = user_data.model_dump(exclude_unset=True)
-        await self._assert_an_active_admin_remains(
-            db,
-            user,
-            stays_active_admin=update_data.get("role", user.role) == UserRole.ADMIN
-            and update_data.get("is_active", user.is_active) is True,
-        )
+        if not stays_active_admin:
+            await self._assert_an_active_admin_remains(db, user)
 
         # Update fields
         for field, value in update_data.items():
@@ -277,17 +274,15 @@ class UserCoreService:
             raise ValidationException("The user could not be updated") from e
 
     @staticmethod
-    async def _assert_an_active_admin_remains(
-        db: AsyncSession, user: User, *, stays_active_admin: bool
-    ) -> None:
-        """Refuse a change that leaves no active admin to sign in and manage users.
+    async def _assert_an_active_admin_remains(db: AsyncSession, user: User) -> None:
+        """Refuse to stop `user` being an active admin when no other is left to sign
+        in and manage users. The caller holds `UserCRUD.hold_admin_removal`.
 
         Raises:
             LastActiveAdminException: `user` is the last active admin and would
                 stop being one.
         """
-        is_active_admin = user.role == UserRole.ADMIN and user.is_active
-        if not is_active_admin or stays_active_admin:
+        if user.role != UserRole.ADMIN or not user.is_active:
             return
         if await UserCRUD.count_other_active_admins(db, user.id) == 0:
             raise LastActiveAdminException(
@@ -316,12 +311,12 @@ class UserCoreService:
         """
         if actor_id is not None and actor_id == user_id:
             raise ValidationException("Cannot delete your own account")
-        # Get user
-        user = await self.get_user_by_id(db, user_id)
+        await UserCRUD.hold_admin_removal(db)
+        user = await UserCRUD.get_by_id_for_update(db, user_id)
         if not user:
             raise UserNotFoundException(user_id)
 
-        await self._assert_an_active_admin_remains(db, user, stays_active_admin=False)
+        await self._assert_an_active_admin_remains(db, user)
 
         # Delete user (cascade will delete sessions)
         await UserCRUD.delete_user(db, user)

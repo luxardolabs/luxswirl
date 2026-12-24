@@ -19,6 +19,10 @@ from app.models.user_model import User
 # two-key space does not overlap the one-key space other advisory locks use.
 _LOGIN_LOCK_CLASS = 1_826_301_557
 
+# The first key of the advisory lock every change that could leave one active
+# admin fewer takes (the second is 0: there is one such lock for the server).
+_ADMIN_REMOVAL_LOCK_CLASS = 1_826_301_558
+
 
 class UserCRUD:
     """Database queries for users."""
@@ -181,11 +185,12 @@ class UserCRUD:
 
     @staticmethod
     async def get_by_id_for_update(db: AsyncSession, user_id: UUID) -> User | None:
-        """The user, re-read and row-locked until the transaction ends, for a
-        password change or an unlock: a sign-in for the account (which locks the
-        same row) waits for the change to commit and then checks the new hash, so
-        it cannot open a session the change's session purge misses; and a change
-        that waited on a locking sign-in reads the lock that sign-in wrote."""
+        """The user, re-read and row-locked until the transaction ends, for any
+        change to them: a sign-in for the account (which locks the same row) waits
+        for the change to commit and then checks the new hash, so it cannot open a
+        session the change's session purge misses; a change that waited on a
+        locking sign-in reads the lock that sign-in wrote; and of two changes to
+        one user the second is judged on what the first stored."""
         result = await db.execute(
             select(User)
             .where(User.id == user_id)
@@ -207,6 +212,17 @@ class UserCRUD:
     async def get_by_id(db: AsyncSession, user_id: UUID) -> User | None:
         result = await db.execute(select(User).where(User.id == user_id))
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def active_role(db: AsyncSession, user_id: UUID) -> UserRole | None:
+        """The role the user holds as committed now; None for no user or an inactive
+        one. The column, not the row: a session that has already loaded the user (a
+        web request's has, to sign them in) keeps the values it first read."""
+        return (
+            await db.execute(
+                select(User.role).where(User.id == user_id, User.is_active.is_(True))
+            )
+        ).scalar_one_or_none()
 
     @staticmethod
     async def count_active(db: AsyncSession) -> int:
@@ -261,17 +277,25 @@ class UserCRUD:
     @staticmethod
     async def count_other_active_admins(db: AsyncSession, user_id: UUID) -> int:
         """Active admins other than `user_id`: the ones who could still sign in.
-
-        Every active admin row is locked until the transaction ends, so two
-        requests each removing a different admin run one after the other: the
-        second reads the first's committed change, not the row as it was.
-        """
+        A caller that removes an admin on the answer holds `hold_admin_removal`."""
         result = await db.execute(
-            select(User.id)
-            .where(User.role == UserRole.ADMIN, User.is_active.is_(True))
-            .with_for_update()
+            select(func.count(User.id)).where(
+                User.role == UserRole.ADMIN,
+                User.is_active.is_(True),
+                User.id != user_id,
+            )
         )
-        return sum(1 for admin_id in result.scalars() if admin_id != user_id)
+        return result.scalar_one()
+
+    @staticmethod
+    async def hold_admin_removal(db: AsyncSession) -> None:
+        """Hold, until the transaction ends, the one lock of every change that could
+        leave an active admin fewer. Two requests each removing a different admin
+        run one after the other, and the second counts the admins the first left.
+        Taken before the user's row, so neither holds a row the other waits for."""
+        await db.execute(
+            select(func.pg_advisory_xact_lock(_ADMIN_REMOVAL_LOCK_CLASS, 0))
+        )
 
     @staticmethod
     async def count_locked(db: AsyncSession) -> int:

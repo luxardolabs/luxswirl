@@ -1,8 +1,8 @@
 """Two admins removing each other at the same moment still leave one active admin.
 
-Each request alone sees another active admin and passes the check. The check
-locks the active admin rows, so the second request waits for the first to
-commit, then reads that committed change and is refused.
+Each request alone sees another active admin and passes the check. Changes that
+could remove an admin run one at a time, so the second request waits for the
+first to commit, then counts the admins it left and is refused.
 """
 
 from __future__ import annotations
