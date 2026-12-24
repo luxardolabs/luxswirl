@@ -4,7 +4,7 @@ Check CRUD - database queries for check operations.
 
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import datetime
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 from uuid import UUID
 
 from sqlalchemy import (
@@ -75,6 +75,16 @@ def raise_if_name_taken(error: IntegrityError, display_name: str) -> None:
     unique index refusing `display_name`; return for any other refusal."""
     if NAME_CONSTRAINT in str(error.orig):
         raise CheckNameTakenException(display_name) from error
+
+
+class SeriesName(NamedTuple):
+    """What a check's metrics series are labelled with."""
+
+    check_id: UUID
+    name: str
+    type: str
+    # The one agent that runs it: a manual check's own, None for a placed one.
+    only_agent_id: UUID | None
 
 
 class CheckCRUD:
@@ -905,6 +915,44 @@ class CheckCRUD:
         # unbounded-reads: the silence pass resolves every enabled check's assigned agents; all are the input
         result = await db.execute(select(Check).where(Check.enabled.is_(True)))
         return list(result.scalars().all())
+
+    @staticmethod
+    async def list_placed_owned_by(db: AsyncSession, agent_id: UUID) -> list[Check]:
+        """The enabled replicate and distribute checks `agent_id` owns: those its
+        delete takes from whichever agents run them."""
+        # unbounded-reads: each is resolved to the agents that run it, so all are the input
+        result = await db.execute(
+            select(Check).where(
+                Check.agent_id == agent_id,
+                Check.enabled.is_(True),
+                Check.assignment_mode != AssignmentMode.MANUAL,
+            )
+        )
+        return list(result.scalars().all())
+
+    @staticmethod
+    async def list_series_names(db: AsyncSession) -> list[SeriesName]:
+        """What every check's metrics series are labelled with, less its target
+        (encrypted, so not read here)."""
+        # unbounded-reads: each scrape drops the series of the checks no longer here, so all are the input, narrow columns
+        result = await db.execute(
+            select(
+                Check.id,
+                Check.display_name,
+                Check.check_type,
+                Check.assignment_mode,
+                Check.agent_id,
+            )
+        )
+        return [
+            SeriesName(
+                check_id,
+                name,
+                kind,
+                agent_id if mode == AssignmentMode.MANUAL else None,
+            )
+            for check_id, name, kind, mode, agent_id in result
+        ]
 
     @staticmethod
     async def list_without_parent(

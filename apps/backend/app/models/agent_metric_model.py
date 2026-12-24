@@ -71,23 +71,24 @@ class AgentMetric(Base):
         comment="Max queue size since last heartbeat",
     )
 
-    # Check execution stats (since last heartbeat)
+    # Check execution stats: the agent's running totals since its process
+    # started, so a restart sets them back
     checks_executed: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
-        comment="Checks executed since last heartbeat",
+        comment="Checks executed since agent start",
     )
 
     checks_succeeded: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
-        comment="Successful checks since last heartbeat",
+        comment="Successful checks since agent start",
     )
 
     checks_failed: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
-        comment="Failed checks since last heartbeat",
+        comment="Failed checks since agent start",
     )
 
     avg_check_duration_ms: Mapped[float | None] = mapped_column(

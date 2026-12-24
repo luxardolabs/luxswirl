@@ -665,6 +665,7 @@ class AgentCoreService:
         try:
             MetricsCollectorCoreService.update_agent_status(agent)
             MetricsCollectorCoreService.update_agent_metrics(metric, agent)
+            MetricsCollectorCoreService.count_agent_errors(metric, agent)
         # swallowed-exceptions: metrics are downstream of ingestion — a
         # Prometheus update must not reject the agent's heartbeat.
         except Exception:

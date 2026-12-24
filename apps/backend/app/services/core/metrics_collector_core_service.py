@@ -11,17 +11,22 @@ Performance:
 """
 
 import time
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, generate_latest
+from prometheus_client.core import CounterMetricFamily
+from prometheus_client.registry import Collector
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, seen_live
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
+from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.shared.logger import get_logger
 
@@ -127,8 +132,6 @@ agent_up = Gauge(
     ["agent"],
     registry=registry,
 )
-# The agent labels the last refresh exported, so the next one drops any gone.
-_agent_up_labels: set[str] = set()
 
 agent_last_seen = Gauge(
     "luxswirl_agent_last_seen",
@@ -165,25 +168,44 @@ agent_queue_max_size = Gauge(
     registry=registry,
 )
 
-agent_checks_executed_total = Counter(
+
+class _AgentTotals(Collector):
+    """A counter per agent whose value the agent keeps: its heartbeat carries the
+    running total since its process started, so the value is set, never added to.
+    It falls back when the agent restarts, which Prometheus reads as a reset."""
+
+    def __init__(self, name: str, documentation: str) -> None:
+        self._name = name
+        self._documentation = documentation
+        self._totals: dict[str, int] = {}
+        registry.register(self)
+
+    def collect(self) -> Iterator[CounterMetricFamily]:
+        family = CounterMetricFamily(self._name, self._documentation, labels=["agent"])
+        for label, total in self._totals.items():
+            family.add_metric([label], total)
+        yield family
+
+    def set(self, label: str, total: int) -> None:
+        self._totals[label] = total
+
+    def remove(self, label: str) -> None:
+        self._totals.pop(label, None)
+
+
+agent_checks_executed_total = _AgentTotals(
     "luxswirl_agent_checks_executed_total",
     "Total number of checks executed by agent",
-    ["agent"],
-    registry=registry,
 )
 
-agent_checks_succeeded_total = Counter(
+agent_checks_succeeded_total = _AgentTotals(
     "luxswirl_agent_checks_succeeded_total",
     "Total number of successful checks",
-    ["agent"],
-    registry=registry,
 )
 
-agent_checks_failed_total = Counter(
+agent_checks_failed_total = _AgentTotals(
     "luxswirl_agent_checks_failed_total",
     "Total number of failed checks",
-    ["agent"],
-    registry=registry,
 )
 
 agent_avg_check_duration_ms = Gauge(
@@ -206,6 +228,57 @@ agent_warnings_total = Counter(
     ["agent"],
     registry=registry,
 )
+
+# Every metric labelled by an agent alone, and the agent labels written to them
+# since the server started: a label whose agent is gone is dropped from them all.
+_AGENT_METRICS: tuple[Gauge | Counter | _AgentTotals, ...] = (
+    agent_up,
+    agent_last_seen,
+    agent_cpu_percent,
+    agent_memory_mb,
+    agent_queue_depth,
+    agent_queue_max_size,
+    agent_checks_executed_total,
+    agent_checks_succeeded_total,
+    agent_checks_failed_total,
+    agent_avg_check_duration_ms,
+    agent_errors_total,
+    agent_warnings_total,
+)
+_agent_labels: set[str] = set()
+
+
+# One exported series: its gauge and its label values.
+type _Series = tuple[Gauge, tuple[str, ...]]
+
+
+@dataclass
+class _CheckSeries:
+    """What one agent's results of one check wrote: the labels every one of its
+    series carries, and each series."""
+
+    agent: str
+    check: str
+    type: str
+    target: str
+    written: set[_Series] = field(default_factory=set)
+
+
+# By the agent and the check that wrote them, so the series of either go with it.
+_check_series: dict[tuple[UUID, UUID], _CheckSeries] = {}
+# How many of those wrote each series: it goes with the last of them.
+_series_writers: dict[_Series, int] = {}
+
+
+def _drop_check_series(key: tuple[UUID, UUID]) -> None:
+    """Stop exporting what `key` wrote, but a series another key writes too."""
+    for series in _check_series.pop(key).written:
+        _series_writers[series] -= 1
+        if _series_writers[series] == 0:
+            del _series_writers[series]
+            gauge, values = series
+            gauge.remove(*values)
+
 
 # ============================================================================
 # SYSTEM METRICS (server-wide aggregates, refreshed periodically)
@@ -313,72 +386,80 @@ class MetricsCollectorCoreService:
             check: Check configuration
             agent: Agent that executed the check
         """
-        labels = {
-            "agent": agent_label(agent.agent_name, agent.id),
-            "check": check.display_name,
-            "type": check.check_type,
-            "target": target_origin(check.target),
-        }
+        agent_name = agent_label(agent.agent_name, agent.id)
+        name = check.display_name
+        kind = check.check_type
+        target = target_origin(check.target)
+
+        key = (agent.id, check.id)
+        series = _check_series.get(key)
+        labels = (agent_name, name, kind, target)
+        if series is not None and labels != (
+            series.agent,
+            series.check,
+            series.type,
+            series.target,
+        ):
+            # Renamed, retyped or retargeted since its last result.
+            _drop_check_series(key)
+            series = None
+        if series is None:
+            series = _check_series[key] = _CheckSeries(*labels)
+        written = series.written
+
+        def export(gauge: Gauge, values: tuple[str, ...], value: float) -> None:
+            gauge.labels(*values).set(value)
+            if (gauge, values) not in written:
+                written.add((gauge, values))
+                writers = _series_writers.get((gauge, values), 0)
+                _series_writers[gauge, values] = writers + 1
 
         # Core check metrics
-        check_success.labels(**labels).set(1 if result.success else 0)
-        check_up.labels(**labels).set(1)  # Just received result, so it's up
+        export(check_success, labels, 1 if result.success else 0)
+        export(check_up, labels, 1)  # Just received result, so it's up
 
         if result.latency_ms is not None:
-            check_latency_seconds.labels(**labels).set(result.latency_ms / 1000.0)
+            export(check_latency_seconds, labels, result.latency_ms / 1000.0)
 
-        check_last_execution_time.labels(**labels).set(result.timestamp.timestamp())
+        export(check_last_execution_time, labels, result.timestamp.timestamp())
 
         # HTTP-specific metrics
-        if check.check_type == "http" and result.http_status_code:
-            http_labels = {
-                "agent": agent_label(agent.agent_name, agent.id),
-                "check": check.display_name,
-                "target": target_origin(check.target),
-                "code": str(result.http_status_code),
-            }
-            check_http_status_code.labels(**http_labels).set(1)
+        if kind == "http" and result.http_status_code:
+            export(
+                check_http_status_code,
+                (agent_name, name, target, str(result.http_status_code)),
+                1,
+            )
 
         # Check-type-specific metrics from metrics JSON field
         metrics_data = result.get_metrics()
 
         # DNS metrics
-        if check.check_type == "dns" and "dns" in metrics_data:
-            dns_labels = {
-                "agent": agent_label(agent.agent_name, agent.id),
-                "check": check.display_name,
-                "target": target_origin(check.target),
-            }
+        if kind == "dns" and "dns" in metrics_data:
             dns = metrics_data["dns"]
-
+            dns_labels = (agent_name, name, target)
             if "ttl" in dns:
-                check_dns_ttl.labels(**dns_labels).set(dns["ttl"])
+                export(check_dns_ttl, dns_labels, dns["ttl"])
             if "record_count" in dns:
-                check_dns_record_count.labels(**dns_labels).set(dns["record_count"])
+                export(check_dns_record_count, dns_labels, dns["record_count"])
 
         # Database metrics (MySQL/PostgreSQL)
-        if (
-            check.check_type in ("mysql", "postgres")
-            and check.check_type in metrics_data
-        ):
-            db_labels = {
-                "agent": agent_label(agent.agent_name, agent.id),
-                "check": check.display_name,
-                "type": check.check_type,
-                "target": target_origin(check.target),
-            }
-            db_metrics = metrics_data[check.check_type]
-
+        if kind in ("mysql", "postgres") and kind in metrics_data:
+            db_metrics = metrics_data[kind]
             if "connection_latency_ms" in db_metrics:
-                check_db_connection_latency_seconds.labels(**db_labels).set(
-                    db_metrics["connection_latency_ms"] / 1000.0
+                export(
+                    check_db_connection_latency_seconds,
+                    labels,
+                    db_metrics["connection_latency_ms"] / 1000.0,
                 )
             if "query_latency_ms" in db_metrics:
-                check_db_query_latency_seconds.labels(**db_labels).set(
-                    db_metrics["query_latency_ms"] / 1000.0
+                export(
+                    check_db_query_latency_seconds,
+                    labels,
+                    db_metrics["query_latency_ms"] / 1000.0,
                 )
             if "row_count" in db_metrics:
-                check_db_row_count.labels(**db_labels).set(db_metrics["row_count"])
+                export(check_db_row_count, labels, db_metrics["row_count"])
 
     @staticmethod
     def update_agent_status(agent: Agent) -> None:
@@ -390,7 +471,9 @@ class MetricsCollectorCoreService:
         Args:
             agent: Agent to update metrics for
         """
-        labels = {"agent": agent_label(agent.agent_name, agent.id)}
+        label = agent_label(agent.agent_name, agent.id)
+        labels = {"agent": label}
+        _agent_labels.add(label)
 
         # Online by the one liveness rule: last seen within its silence
         # threshold for its own heartbeat interval.
@@ -411,7 +494,9 @@ class MetricsCollectorCoreService:
             metric: Agent metric data
             agent: Agent that reported the metrics
         """
-        labels = {"agent": agent_label(agent.agent_name, agent.id)}
+        label = agent_label(agent.agent_name, agent.id)
+        labels = {"agent": label}
+        _agent_labels.add(label)
 
         # Resource usage
         if metric.cpu_percent is not None:
@@ -425,13 +510,13 @@ class MetricsCollectorCoreService:
         if metric.queue_max_size is not None:
             agent_queue_max_size.labels(**labels).set(metric.queue_max_size)
 
-        # Check throughput (use counter.inc() not set())
-        if metric.checks_executed is not None and metric.checks_executed > 0:
-            agent_checks_executed_total.labels(**labels).inc(metric.checks_executed)
-        if metric.checks_succeeded is not None and metric.checks_succeeded > 0:
-            agent_checks_succeeded_total.labels(**labels).inc(metric.checks_succeeded)
-        if metric.checks_failed is not None and metric.checks_failed > 0:
-            agent_checks_failed_total.labels(**labels).inc(metric.checks_failed)
+        # Check throughput: the agent's own running totals
+        if metric.checks_executed is not None:
+            agent_checks_executed_total.set(label, metric.checks_executed)
+        if metric.checks_succeeded is not None:
+            agent_checks_succeeded_total.set(label, metric.checks_succeeded)
+        if metric.checks_failed is not None:
+            agent_checks_failed_total.set(label, metric.checks_failed)
 
         # Average check duration
         if metric.avg_check_duration_ms is not None:
@@ -439,7 +524,21 @@ class MetricsCollectorCoreService:
                 metric.avg_check_duration_ms
             )
 
-        # Error tracking
+    @staticmethod
+    def count_agent_errors(metric: AgentMetric, agent: Agent) -> None:
+        """
+        Add the errors and warnings a heartbeat reports since the one before.
+
+        Called once per heartbeat, never on a rebuild: a stored heartbeat was
+        counted when it arrived.
+
+        Args:
+            metric: The heartbeat's metric data
+            agent: Agent that reported it
+        """
+        label = agent_label(agent.agent_name, agent.id)
+        labels = {"agent": label}
+        _agent_labels.add(label)
         if metric.errors_count is not None and metric.errors_count > 0:
             agent_errors_total.labels(**labels).inc(metric.errors_count)
         if metric.warnings_count is not None and metric.warnings_count > 0:
@@ -448,10 +547,11 @@ class MetricsCollectorCoreService:
     @staticmethod
     async def refresh_agent_status(db: AsyncSession) -> None:
         """
-        Refresh agent up/down status based on current time vs last_seen.
+        Refresh agent up/down status based on current time vs last_seen, and drop
+        the series of every agent and check that is gone.
 
         Called on every Prometheus scrape to ensure up metric is current.
-        Very fast query - just gets agent_name and last_seen for all agents.
+        Two narrow reads: every agent's liveness, every check's name and place.
 
         Args:
             db: Database session
@@ -469,11 +569,39 @@ class MetricsCollectorCoreService:
             labels.add(label)
             agent_up.labels(agent=label).set(1 if is_up else 0)
         # An agent archived, deleted or renamed since the last scrape is no
-        # longer exported, so nothing reads it as down.
-        for gone in _agent_up_labels - labels:
-            agent_up.remove(gone)
-        _agent_up_labels.clear()
-        _agent_up_labels.update(labels)
+        # longer exported, so nothing reads it as down, nor its last figures as
+        # today's.
+        for gone in _agent_labels - labels:
+            for metric in _AGENT_METRICS:
+                metric.remove(gone)
+        _agent_labels.clear()
+        _agent_labels.update(labels)
+
+        await MetricsCollectorCoreService._drop_gone_checks(db, labels)
+
+    @staticmethod
+    async def _drop_gone_checks(db: AsyncSession, agent_labels: set[str]) -> None:
+        """Drop the series of each check deleted, renamed, retyped or (a manual
+        one) moved to another agent since they were written, or written under an
+        agent label no longer exported. (A check given another target drops its
+        old one's at its next result.)"""
+        if not _check_series:
+            return
+        stored = {row.check_id: row for row in await CheckCRUD.list_series_names(db)}
+
+        def is_gone(key: tuple[UUID, UUID], series: _CheckSeries) -> bool:
+            agent_id, check_id = key
+            check = stored.get(check_id)
+            return (
+                check is None
+                or series.agent not in agent_labels
+                or (series.check, series.type) != (check.name, check.type)
+                or (check.only_agent_id not in (None, agent_id))
+            )
+
+        gone = [key for key, series in _check_series.items() if is_gone(key, series)]
+        for key in gone:
+            _drop_check_series(key)
 
     @staticmethod
     def update_system_metrics(metrics: dict[str, Any]) -> None:

@@ -99,6 +99,22 @@ def build_agent_urls(request: Request, agent_id: UUID) -> AgentUrls:
     )
 
 
+def checks_run_between(totals: list[int | None]) -> list[int | None]:
+    """How many checks ran between each heartbeat and the one before, from the
+    running totals the heartbeats carry. A total lower than the last is a restarted
+    agent's: what it has run since. None where there is nothing to count from: the
+    first heartbeat, and one with no total."""
+    runs: list[int | None] = []
+    last: int | None = None
+    for total in totals:
+        if total is None or last is None:
+            runs.append(None)
+        else:
+            runs.append(total - last if total >= last else total)
+        last = last if total is None else total
+    return runs
+
+
 class AgentData:
     """Data structure for agent list display."""
 
@@ -185,6 +201,9 @@ class AgentsViewService:
             # Sparklines with smart bucketing (max 200 samples for performance)
             all_metrics = metrics_by_agent[agent.id]
 
+            checks_run = checks_run_between([m.checks_executed for m in all_metrics])
+            checks_executed_sparkline: list[int | None] = []
+
             # Smart bucketing: ~200 samples max, but use appropriate aggregation per metric
             max_samples = 200
             # post-db-filter: every sample in the window is drawn or bucketed into the sparkline
@@ -202,9 +221,7 @@ class AgentsViewService:
                     m.queue_depth if m.queue_depth is not None else 0
                     for m in all_metrics
                 ]
-                checks_executed_sparkline: list[int | None] = [
-                    m.checks_executed or 0 for m in all_metrics
-                ]
+                checks_executed_sparkline = checks_run
                 fd_sparkline = [
                     m.open_file_descriptors
                     if m.open_file_descriptors is not None
@@ -217,12 +234,12 @@ class AgentsViewService:
                 ]
             else:
                 # Too many points - bucket with appropriate aggregation
+                # Rounded up, so the buckets fit max_samples and the newest is kept.
                 # post-db-filter: every sample in the window is drawn or bucketed into the sparkline
-                bucket_size = len(all_metrics) // max_samples
+                bucket_size = -(-len(all_metrics) // max_samples)
                 cpu_sparkline = []
                 memory_sparkline = []
                 queue_sparkline = []
-                checks_executed_sparkline = []
                 fd_sparkline = []
                 subprocess_sparkline = []
 
@@ -251,9 +268,8 @@ class AgentsViewService:
                     queue_sparkline.append(max(queue_vals) if queue_vals else 0)
 
                     # Checks Executed: SUM (total in bucket)
-                    checks_executed_sparkline.append(
-                        sum(m.checks_executed or 0 for m in bucket)
-                    )
+                    ran = [n for n in checks_run[i : i + bucket_size] if n is not None]
+                    checks_executed_sparkline.append(sum(ran) if ran else None)
 
                     # File Descriptors: MAX (catch leaks - critical!)
                     fd_vals = [
@@ -270,14 +286,6 @@ class AgentsViewService:
                         if m.subprocess_count is not None
                     ]
                     subprocess_sparkline.append(max(sub_vals) if sub_vals else None)
-
-                # Trim to exact max_samples
-                cpu_sparkline = cpu_sparkline[:max_samples]
-                memory_sparkline = memory_sparkline[:max_samples]
-                queue_sparkline = queue_sparkline[:max_samples]
-                checks_executed_sparkline = checks_executed_sparkline[:max_samples]
-                fd_sparkline = fd_sparkline[:max_samples]
-                subprocess_sparkline = subprocess_sparkline[:max_samples]
 
             return AgentData(
                 agent=agent,
