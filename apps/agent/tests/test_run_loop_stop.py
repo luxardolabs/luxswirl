@@ -51,3 +51,24 @@ async def test_a_stop_is_not_held_up_by_the_run_loop(
     assert took < 3, (took, burnt)
     assert beats, "no shutdown heartbeat"
     assert burnt < 1, burnt
+
+
+@pytest.mark.parametrize("stop_after", [0, 0.3], ids=["at once", "in the checks fetch"])
+async def test_a_stop_asked_for_while_the_agent_starts_ends_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stop_after: float
+) -> None:
+    get = httpx.AsyncClient.get
+
+    async def slow(self: httpx.AsyncClient, *args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(1)
+        return await get(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", slow)
+    served = [loops._served("a", 1)]
+    async with loops._running(monkeypatch, tmp_path, served) as (agent, loop):
+        await asyncio.sleep(stop_after)
+        await agent.shutdown()
+        done, _ = await asyncio.wait({loop}, timeout=5)
+        assert done, "the agent runs on after its stop"
+        assert loop.result() is True
+    assert not loops.RUNS

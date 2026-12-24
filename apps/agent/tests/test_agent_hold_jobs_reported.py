@@ -19,6 +19,7 @@ import pytest
 from app.agent import http_client
 from app.agent.admission import Admission
 from app.agent.check_executor import CheckExecutor
+from app.agent.check_slots import CheckSlots
 from app.agent.job_processor import JobProcessor
 from app.shared.agent_protocol import REFUSAL_HEADER, REFUSED
 from app.shared.jobs.base import BaseJob
@@ -163,7 +164,7 @@ class _Slow:
 
 async def test_cancelled_check_reports_nothing_and_frees_its_slot() -> None:
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    semaphore = asyncio.Semaphore(1)
+    semaphore = CheckSlots(1)
     metrics = {
         "checks_executed": 0,
         "checks_succeeded": 0,

@@ -21,6 +21,7 @@ import httpcore
 import pytest
 from app.agent import http_client
 from app.agent.check_executor import CheckExecutor
+from app.agent.check_slots import CheckSlots
 from app.checks._ssrf_http import VettedTransport
 from app.checks.base import BaseCheck
 from app.checks.http import HTTPCheck
@@ -302,7 +303,7 @@ async def test_a_refused_check_logs_a_warning_without_a_traceback() -> None:
         config={"agent_id": "a1"},
         metrics=defaultdict(int),
         check_stats=defaultdict(dict),
-        semaphore=asyncio.Semaphore(1),
+        semaphore=CheckSlots(1),
         result_queue=queue,
         last_state={},
         run_id="r1",

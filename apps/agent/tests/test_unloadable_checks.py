@@ -17,6 +17,7 @@ from uuid import uuid4
 import pytest
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_manager import CheckManager
+from app.agent.check_slots import CheckSlots
 from app.checks.base import BaseCheck
 from app.checks.dns import DNSCheck
 from app.checks.http import HTTPCheck
@@ -85,7 +86,7 @@ async def _result(manager: CheckManager, check: BaseCheck) -> dict[str, Any]:
         config={"agent_id": "a1"},
         metrics=defaultdict(int),
         check_stats=manager.check_stats,
-        semaphore=asyncio.Semaphore(1),
+        semaphore=CheckSlots(1),
         result_queue=queue,
         last_state={},
         run_id="r1",

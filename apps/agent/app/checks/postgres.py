@@ -2,6 +2,7 @@
 PostgreSQL Check Module - Implements PostgreSQL database health checks.
 """
 
+import asyncio
 from typing import Any
 from urllib.parse import urlparse
 
@@ -25,6 +26,10 @@ except ImportError:
 
 
 logger = get_logger("luxswirl.agent.checks.postgres")
+
+# How long a connection may take to close. asyncpg's close waits for the server: to
+# take the cancel of a query cut off, and to end the session.
+_CLOSE_SECONDS = 1.0
 
 
 class PostgreSQLCheck(BaseCheck):
@@ -251,7 +256,14 @@ class PostgreSQLCheck(BaseCheck):
                 # Always close the connection
                 if conn:
                     try:
-                        await conn.close()
+                        # Cut off, asyncpg drops the connection where it stands.
+                        async with asyncio.timeout(_CLOSE_SECONDS):
+                            await conn.close()
+                    except TimeoutError:
+                        logger.debug(
+                            "PostgreSQL server did not end the session, dropped it",
+                            extra={"check_name": self.name},
+                        )
                     # swallowed-exceptions: best-effort close after the result is already decided
                     except Exception as close_error:
                         # Best-effort close: a failure here must not mask the

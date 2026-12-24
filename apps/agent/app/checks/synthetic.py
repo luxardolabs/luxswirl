@@ -100,45 +100,48 @@ class SyntheticCheck(BaseCheck):
                 )
 
                 try:
-                    # Start tracing with screenshots and snapshots
-                    await context.tracing.start(screenshots=True, snapshots=True)
+                    try:
+                        # Start tracing with screenshots and snapshots
+                        await context.tracing.start(screenshots=True, snapshots=True)
 
-                    # Execute the user's script with timeout (time only the script, not Playwright overhead)
-                    script_start = self.start_timer()
-                    check_result, failed_as = await asyncio.wait_for(
-                        self._execute_user_script(script_code, page), timeout=timeout
-                    )
-                    script_execution_time_ms = self.stop_timer(script_start)
+                        # Execute the user's script with timeout (time only the script, not Playwright overhead)
+                        script_start = self.start_timer()
+                        check_result, failed_as = await asyncio.wait_for(
+                            self._execute_user_script(script_code, page),
+                            timeout=timeout,
+                        )
+                        script_execution_time_ms = self.stop_timer(script_start)
 
-                    # Extract results from user script
-                    result_data["status"] = check_result.get("status", "success")
-                    result_data["steps"] = check_result.get("steps", [])
-                    result_data["errors"].extend(check_result.get("errors", []))
-                    result_data["script_execution_time_ms"] = script_execution_time_ms
+                        # Extract results from user script
+                        result_data["status"] = check_result.get("status", "success")
+                        result_data["steps"] = check_result.get("steps", [])
+                        result_data["errors"].extend(check_result.get("errors", []))
+                        result_data["script_execution_time_ms"] = (
+                            script_execution_time_ms
+                        )
 
-                    # Add any custom fields from user script
-                    for key, value in check_result.items():
-                        if key not in ["status", "steps", "errors"]:
-                            result_data[key] = value
-                    # Set after the script's own fields, so a script cannot name it.
-                    result_data["error_type"] = failed_as
+                        # Add any custom fields from user script
+                        for key, value in check_result.items():
+                            if key not in ["status", "steps", "errors"]:
+                                result_data[key] = value
+                        # Set after the script's own fields, so a script cannot name it.
+                        result_data["error_type"] = failed_as
 
-                except TimeoutError:
-                    result_data["status"] = "failure"
-                    result_data["errors"].append(
-                        f"Script execution timed out after {timeout}s"
-                    )
-                    result_data["error_type"] = TimeoutError.__name__
-                # swallowed-exceptions: a failing script is the check's result; its error and traceback are returned in result_data["errors"]
-                except Exception as e:
-                    result_data["status"] = "failure"
-                    result_data["errors"].append(
-                        f"Script execution failed: {_described(e)}"
-                    )
-                    result_data["errors"].append(traceback.format_exc())
-                    result_data["error_type"] = type(e).__name__
+                    except TimeoutError:
+                        result_data["status"] = "failure"
+                        result_data["errors"].append(
+                            f"Script execution timed out after {timeout}s"
+                        )
+                        result_data["error_type"] = TimeoutError.__name__
+                    # swallowed-exceptions: a failing script is the check's result; its error and traceback are returned in result_data["errors"]
+                    except Exception as e:
+                        result_data["status"] = "failure"
+                        result_data["errors"].append(
+                            f"Script execution failed: {_described(e)}"
+                        )
+                        result_data["errors"].append(traceback.format_exc())
+                        result_data["error_type"] = type(e).__name__
 
-                finally:
                     # Capture browser timing metrics
                     try:
                         result_data["browser_timing"] = await page.evaluate(
@@ -179,21 +182,24 @@ class SyntheticCheck(BaseCheck):
                         )
 
                     # Capture trace
+                    trace_path = Path(
+                        f"/tmp/trace_{self.check_id}_{int(time.time())}.zip"
+                    )
                     try:
-                        # Stop tracing and get bytes
-                        trace_path = (
-                            f"/tmp/trace_{self.check_id}_{int(time.time())}.zip"
-                        )
-                        await context.tracing.stop(path=trace_path)
+                        try:
+                            # Stop tracing and get bytes
+                            await context.tracing.stop(path=trace_path)
 
-                        # to_thread, not a bare read: a Playwright trace zip is
-                        # routinely several MB, and this agent runs up to
-                        # max_concurrent_checks checks on one event loop — a
-                        # synchronous read here stalls every other check for the
-                        # length of the read.
-                        trace_bytes = await asyncio.to_thread(
-                            Path(trace_path).read_bytes
-                        )
+                            # to_thread, not a bare read: a Playwright trace zip is
+                            # routinely several MB, and this agent runs up to
+                            # max_concurrent_checks checks on one event loop — a
+                            # synchronous read here stalls every other check for the
+                            # length of the read.
+                            trace_bytes = await asyncio.to_thread(trace_path.read_bytes)
+                        finally:
+                            # Off-thread like the read above. Whatever ended the
+                            # capture: a run cut off here would leave its file.
+                            await asyncio.to_thread(trace_path.unlink, missing_ok=True)
 
                         result_data["artifacts"].append(
                             {
@@ -204,10 +210,6 @@ class SyntheticCheck(BaseCheck):
                                 "size_bytes": len(trace_bytes),
                             }
                         )
-
-                        # Off-thread like the read above: same event loop, same
-                        # reason.
-                        await asyncio.to_thread(Path(trace_path).unlink)
                     # swallowed-exceptions: the capture failure is recorded in the
                     # check result's errors, sent to the server.
                     except Exception as e:
@@ -219,7 +221,9 @@ class SyntheticCheck(BaseCheck):
                             f"Failed to capture trace: {str(e)}"
                         )
 
-                    # Close browser
+                finally:
+                    # Alone here: a run cut off (its timeout, a held agent) has
+                    # nobody to read a screenshot or a trace, and ends at once.
                     await browser.close()
 
         # swallowed-exceptions: the failure is the check's result, sent to the

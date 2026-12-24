@@ -19,6 +19,7 @@ from uuid import uuid4
 
 import pytest
 from app.agent.check_executor import CheckExecutor
+from app.agent.check_slots import CheckSlots
 from app.checks import postgres as postgres_mod
 from app.checks.base import BaseCheck, CheckConfigError
 from app.checks.mysql import MySQLCheck
@@ -51,7 +52,7 @@ def _executor() -> tuple[CheckExecutor, asyncio.Queue[dict[str, Any]]]:
         config={"agent_id": "a1"},
         metrics=defaultdict(int),
         check_stats=stats,
-        semaphore=asyncio.Semaphore(5),
+        semaphore=CheckSlots(5),
         result_queue=queue,
         last_state={},
         run_id="r1",

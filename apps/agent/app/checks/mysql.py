@@ -74,7 +74,12 @@ async def connect_mysql(*, tls: ssl.SSLContext | None, **params: Any) -> Any:
         await authenticate()
 
     conn._request_authentication = tls_first
-    await conn._connect()
+    try:
+        await conn._connect()
+    except asyncio.CancelledError:
+        # aiomysql closes it after any other failure.
+        conn.close()
+        raise
     return conn
 
 
@@ -236,17 +241,21 @@ class MySQLCheck(BaseCheck):
 
                 # Execute query. The rows are counted as they come, never held.
                 with limited_answer(conn._writer.transport) as limited:
-                    async with conn.cursor(aiomysql.SSCursor) as cursor:
-                        await cursor.execute(query)
-                        columns = [desc[0] for desc in cursor.description or ()]
-                        row_count = 0
-                        while await cursor.fetchone() is not None:
-                            row_count += 1
-                            limited.count_rows(1)
-                            if row_count % _ROWS_A_TURN == 0:
-                                # Rows already received are read with no wait, so
-                                # the agent's other tasks get their turn here.
-                                await asyncio.sleep(0)
+                    # Never closed: its close reads the rest of the answer, however
+                    # long that takes, and fails where a cancel already dropped the
+                    # connection, which would hide the cancel. The connection is
+                    # dropped below instead.
+                    cursor = await conn.cursor(aiomysql.SSCursor)
+                    await cursor.execute(query)
+                    columns = [desc[0] for desc in cursor.description or ()]
+                    row_count = 0
+                    while await cursor.fetchone() is not None:
+                        row_count += 1
+                        limited.count_rows(1)
+                        if row_count % _ROWS_A_TURN == 0:
+                            # Rows already received are read with no wait, so
+                            # the agent's other tasks get their turn here.
+                            await asyncio.sleep(0)
 
                 query_latency_ms = self.stop_timer(query_start_time)
                 additional_data["query_latency_ms"] = query_latency_ms

@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 from app.agent.check_executor import CheckExecutor
+from app.agent.check_slots import CheckSlots
 from app.checks.base import BaseCheck
 
 pytestmark = pytest.mark.unit
@@ -83,7 +84,7 @@ def _executor(slots: int = 5) -> tuple[CheckExecutor, asyncio.Queue]:
         config={"agent_id": "a1"},
         metrics=metrics,
         check_stats=stats,
-        semaphore=asyncio.Semaphore(slots),
+        semaphore=CheckSlots(slots),
         result_queue=queue,
         last_state={},
         run_id="r1",

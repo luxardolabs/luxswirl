@@ -19,6 +19,7 @@ from uuid import uuid4
 
 import pytest
 from app.agent.check_executor import CheckExecutor
+from app.agent.check_slots import CheckSlots
 from app.checks import _lookups
 from app.checks.base import BaseCheck
 from app.checks.dns import DNSCheck
@@ -158,7 +159,7 @@ async def test_a_timed_out_lookup_is_the_checks_failed_result(
         config={"agent_id": "a1"},
         metrics=defaultdict(int),
         check_stats=defaultdict(dict),
-        semaphore=asyncio.Semaphore(1),
+        semaphore=CheckSlots(1),
         result_queue=asyncio.Queue(),
         last_state={},
         run_id="r1",

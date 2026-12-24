@@ -18,6 +18,9 @@ from app.shared.ssrf import SsrfBlockedError
 
 logger = get_logger("luxswirl.agent.checks.tcp")
 
+# How long a connection may take to close.
+_CLOSE_SECONDS = 1.0
+
 
 type AddressInfo = tuple[Any, ...]
 
@@ -137,9 +140,17 @@ class TCPCheck(BaseCheck):
                             additional_data["response"] = response
                 finally:
                     # Closed however the exchange went, a failed echo included.
+                    # A target that reads nothing never takes what is still to be
+                    # sent, and the close would wait on it: it is dropped then.
                     writer.close()
-                    with contextlib.suppress(OSError):
-                        await writer.wait_closed()
+                    try:
+                        # swallowed-exceptions: the result is already decided, and
+                        # the connection is dropped whatever its close said.
+                        with contextlib.suppress(OSError):
+                            async with asyncio.timeout(_CLOSE_SECONDS):
+                                await writer.wait_closed()
+                    finally:
+                        writer.transport.abort()
 
                 # If we get here, the check succeeded
                 success = True

@@ -131,7 +131,13 @@ async def test_tcp_retry_success_carries_no_error_without_kind(monkeypatch) -> N
     async def address_info(self, host, port):
         return info, None
 
+    class _Transport:
+        def abort(self):
+            return None
+
     class _Writer:
+        transport = _Transport()
+
         def get_extra_info(self, name):
             return None
 

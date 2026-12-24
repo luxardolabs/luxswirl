@@ -26,9 +26,11 @@ import psutil
 from app.agent.admission import Admission
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_manager import CheckManager
+from app.agent.check_slots import CheckSlots
 from app.agent.credentials import AgentCredentials
 from app.agent.health import HealthMonitor
 from app.agent.heartbeat import HeartbeatSender
+from app.agent.http_client import aclose_all
 from app.agent.job_processor import JobProcessor
 from app.agent.lifecycle import LifecycleManager
 from app.agent.registration import AgentRegistration
@@ -83,7 +85,9 @@ class LuxSwirlAgent:
 
         # Concurrency control
         self.max_concurrent_checks = config.get("max_concurrent_checks", 200)
-        self.semaphore = asyncio.Semaphore(self.max_concurrent_checks)
+        self.semaphore = CheckSlots(self.max_concurrent_checks)
+        # The limit the agent last said its checks do not fit in.
+        self._too_low: int | None = None
 
         # Queue for collecting results
         self.result_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -106,7 +110,16 @@ class LuxSwirlAgent:
 
         # Cache file for offline capability
         storage_path = Path(config.get("report_storage_path", "reports"))
-        storage_path.mkdir(parents=True, exist_ok=True)
+        # swallowed-exceptions: the agent runs without a cache, as it does where one
+        # cannot be written.
+        try:
+            storage_path.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            self.logger.exception(
+                "Cannot make the reports directory: no check cache and no local "
+                "store of unsent results",
+                extra={"storage_path": str(storage_path)},
+            )
         cache_file = storage_path / "checks_cache.json"
 
         # Internal metrics
@@ -383,7 +396,19 @@ class LuxSwirlAgent:
     def _start_check(self, check: BaseCheck) -> None:
         """Run `check` in a task of its own. A check that cannot be started, or
         whose run fails outside its own result, is logged and leaves every other
-        check and the run loop as they were."""
+        check and the run loop as they were. One whose last run has not started yet
+        is not started again: with a limit too low for the checks, runs would pile
+        up without end."""
+        if self.check_executor.unstarted(check):
+            limit = self.check_executor.max_concurrent_checks
+            if self._too_low != limit:
+                self._too_low = limit
+                self.logger.warning(
+                    "Checks wait longer than their interval for a slot: runs are "
+                    "skipped. Raise max_concurrent_checks",
+                    extra={"check_name": check.name, "max_concurrent_checks": limit},
+                )
+            return
 
         def finished(task: asyncio.Task[None]) -> None:
             self._check_tasks.discard(task)
@@ -484,7 +509,14 @@ class LuxSwirlAgent:
         # forever, and the container was SIGKILLed at the stop timeout.
 
         # Load checks
-        await self.load_checks()
+        if not self._stop_requested.is_set():
+            await self.load_checks()
+
+        if self._stop_requested.is_set():
+            # `shutdown` found nothing running to stop, so nothing starts.
+            self.logger.info("Stopped while starting")
+            await aclose_all()
+            return True
 
         if not self.checks:
             self.logger.warning("No checks loaded - agent will run in job-only mode")

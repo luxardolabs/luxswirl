@@ -21,6 +21,7 @@ import httpcore
 import pytest
 from app.agent import http_client
 from app.agent.check_executor import CheckExecutor
+from app.agent.check_slots import CheckSlots
 from app.checks import _lookups, _ssrf_policy, postgres
 from app.checks.dns import DNSCheck
 from app.checks.http import HTTPCheck
@@ -39,7 +40,7 @@ def _executor() -> CheckExecutor:
         config={"agent_id": "a1"},
         metrics=defaultdict(int),
         check_stats=defaultdict(dict),
-        semaphore=asyncio.Semaphore(500),
+        semaphore=CheckSlots(500),
         result_queue=asyncio.Queue(),
         last_state={},
         run_id="r1",
