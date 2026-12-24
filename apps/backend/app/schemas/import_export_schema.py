@@ -172,7 +172,8 @@ class CheckExport(BaseModel):
         as null, so replacing from it restores the check. A check that uses its
         agent's interval has none of its own. A placement is whole, a mode with
         its selector: an entry with no mode, or a null one, names none, and the
-        check stays where it is.
+        check stays where it is. One with the mode manual leaves the selector the
+        replaced check keeps for when its mode is changed back.
 
         Raises:
             ValueError: With `named_only`, a null for a setting every check has.
@@ -192,7 +193,8 @@ class CheckExport(BaseModel):
                 settings[name] = getattr(self, field)
         if self.assignment_mode is not None:
             settings["assignment_mode"] = self.assignment_mode
-            settings["agent_selector"] = self.agent_selector
+            if not named_only or self.assignment_mode != AssignmentMode.MANUAL:
+                settings["agent_selector"] = self.agent_selector
         for name in OPTIONAL_SETTINGS:
             value = getattr(self, name)
             if value is None and named_only and name in named:

@@ -78,6 +78,18 @@ async def test_a_replace_from_an_export_restores_the_check(
     assert await _export(db, check.agent_id) == [backup]
 
 
+async def test_a_manual_check_keeps_the_selector_its_mode_had(db: AsyncSession) -> None:
+    """Its export names none, as a manual check's places it nowhere."""
+    selector = {"tags": ["eu"], "match_mode": "any"}
+    check = await _stored(db, "ping", assignment_mode="manual", agent_selector=selector)
+    (backup,) = await _export(db, check.agent_id)
+    assert backup["agent_selector"] is None
+    outcome = await _replace(db, check.agent_id, backup)
+    assert (outcome["updated"], outcome["errors"]) == (1, [])
+    await db.refresh(check)
+    assert (check.assignment_mode, check.agent_selector) == ("manual", selector)
+
+
 @pytest.mark.parametrize(
     "field",
     ["check_type", "target", "interval", "timeout", "retry_attempts", "enabled"]
