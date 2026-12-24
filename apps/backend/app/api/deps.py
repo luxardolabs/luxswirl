@@ -37,7 +37,7 @@ from app.core.rate_limit import (
     registration_rate_limit,
     reserve_key_recovery_attempt,
 )
-from app.core.request_helpers import client_ip_from_request
+from app.core.request_helpers import client_address, client_ip_from_request
 from app.core.security import (
     authenticate_heartbeat,
     verify_agent_token,
@@ -73,9 +73,12 @@ async def require_registration_key(
     """The registration, once the caller has presented a valid registration key.
 
     The body is declared here, as for heartbeats and reports: a malformed one
-    is refused before the limit counts it or the key is checked.
+    is refused before the limit counts it or the key is checked. An agent that
+    names no address of its own is given the one its request came from.
     """
     await verify_registration_token(authorization, db)
+    if registration.ip_address is None:
+        registration.ip_address = client_address(request)
     return registration
 
 
@@ -243,7 +246,8 @@ async def require_heartbeat_sender(
 
     The body is declared here only: a second declaration on the route would be
     validated again, and each error reported twice. Yields the parsed heartbeat,
-    the id and which key was used; core loads the agent itself.
+    the id and which key was used; core loads the agent itself. An agent that
+    names no address of its own is given the one its heartbeat came from.
     """
     agent = await AgentCoreService.get_agent_by_id(db, heartbeat.agent_id)
     verified_key_hash = agent.api_key_hash
@@ -252,6 +256,8 @@ async def require_heartbeat_sender(
         agent, authorization, recovery_secret, client_ip_from_request(request)
     )
     used_secret = not using_agent_key and recovery_secret is not None
+    if heartbeat.ip_address is None:
+        heartbeat.ip_address = client_address(request)
     return HeartbeatSender(
         heartbeat=heartbeat,
         agent_id=agent.id,

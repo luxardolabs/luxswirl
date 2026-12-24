@@ -148,6 +148,12 @@ def _hop_address(hop: str) -> str | None:
         return None
 
 
+def client_address(request: Request) -> str | None:
+    """The client's IP address in canonical form, or None when it has none (a
+    unix socket, a test client)."""
+    return _hop_address(client_ip_from_request(request))
+
+
 def client_ip_from_request(request: Request) -> str:
     """Return the real client IP, honoring X-Forwarded-For only from trusted proxies.
 

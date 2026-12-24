@@ -161,7 +161,8 @@ class LuxSwirlAgent:
 
         # Collect system info once
         self.hostname: str = platform.node()
-        self.ip_address: str | None = None  # Will be populated if available
+        # Only when configured: the server records the address it sees otherwise.
+        self.ip_address: str | None = config.get("ip_address")
 
         # Get process handle for metrics
         self.process = psutil.Process()

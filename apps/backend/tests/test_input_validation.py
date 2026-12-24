@@ -533,7 +533,7 @@ async def test_a_pending_agents_tags_within_the_limits_are_stored(
 
 
 @pytest.mark.integration
-async def test_registration_with_an_empty_ip_address_stores_it_unset(
+async def test_registration_with_an_empty_ip_address_stores_where_it_came_from(
     agent_client: AsyncClient, reg_key: str, db: AsyncSession
 ) -> None:
     resp = await agent_client.post(
@@ -544,7 +544,7 @@ async def test_registration_with_an_empty_ip_address_stores_it_unset(
 
     assert resp.status_code == 201, resp.text
     stored = await db.get(Agent, UUID(api_body(resp)["agent_id"]))
-    assert stored is not None and stored.ip_address is None
+    assert stored is not None and stored.ip_address == "127.0.0.1"
 
 
 @pytest.mark.integration
