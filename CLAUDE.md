@@ -261,16 +261,19 @@ The agent uses a sophisticated batching reporter (`apps/agent/app/agent/reporter
   - Replay never stops at a refused batch: a combined POST refused permanently is retried batch by batch; each one the server takes is deleted, each one it refuses moves to `dead_letters`, and a transient failure ends the pass
   - Cap: `report_max_dead_letters` (default 1,000) prunes the oldest
   - The count rides each heartbeat as `dead_letter_count`, is stored on the agent row, and shows as a yellow "N dead-lettered" badge on the agent's card when above zero
+- **A damaged store stops nothing** (`apps/agent/app/agent/report_storage.py`): the file is moved aside as `pending_reports.db.damaged-<time>` (never deleted, at most three a run) and a new one started, with an ERROR; a store that cannot be opened is said once at ERROR and tried again at each use, the agent reporting without it meanwhile
 - Backpressure handling: drops oldest results when queue exceeds `report_max_queue_size`
 
 ### Agent Performance Features
 
 The agent includes several reliability features in `agent/core.py`:
 
-- **Concurrency control**: Semaphore limits concurrent checks (`max_concurrent_checks`, default 200)
+- **Concurrency control**: `CheckSlots` (`app/agent/check_slots.py`) limits concurrent checks (`max_concurrent_checks`, default 200); one limiter whose size changes, so runs already waiting follow a new limit. A check whose last run still waits for its first slot is not started again (`CheckExecutor.unstarted`), said once per limit in the log
+- **A check ends at its timeout**: the executor runs each attempt in a task of its own, cancels it at its timeout or at a hold, and gives its cleanup `CLEANUP_SECONDS` (2 s); past it the run is left behind and its slot freed. A check's own closes are bounded too (`_CLOSE_SECONDS`, 1 s), a MySQL connection is dropped and never closed through its cursor, and a browser run cut off captures nothing
 - **Self-monitoring**: Agent reports its own health metrics periodically
 - **Watchdog**: Monitors result processing and forces flush if stalled
-- **Graceful shutdown**: Handles SIGTERM/SIGINT, processes remaining results before exit
+- **Graceful shutdown**: Handles SIGTERM/SIGINT, sends the results it still holds (at most 2 s) and stores those not taken before exit; a stop asked for while the agent starts ends it before its loops start
+- **Liveness stamp**: `/app/data/agent_health` is touched at each heartbeat the server accepts and every minute until the next is due, so a long heartbeat interval (up to 600 s) stays within the healthcheck's 180 s
 - **Per-check intervals**: Each check can have its own interval, independent of global setting
 - **Settings from the server**: every heartbeat's answer carries the agent's reporter, concurrency, watchdog and log-level settings, applied at once where they are used (`HeartbeatSender._apply_settings`); a null (cleared by an operator) goes back to the value the agent started with, and a key left out changes nothing
 - **Jobs start on the server's word** (`apps/agent/app/agent/job_processor.py`): a job runs only when its start notice is answered `running`, so one cancelled or deleted (the server's own JSON 404) since its dispatch never runs; an answer that is not the server's (network error, 5xx, 408, 429, an unmarked 401/403, a proxy's page) is asked again over `RETRY_DELAYS` (about 4 minutes), as a job's result is sent again, and a stop or a hold cancels the waiting. A cancel does not stop a job already running

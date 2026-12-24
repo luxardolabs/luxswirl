@@ -9,12 +9,14 @@ storage on first startup.
 """
 
 import asyncio
+import contextlib
 import gzip
 import json
 import logging
 import sqlite3
 import time
 from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -31,6 +33,7 @@ from app.agent.dead_letter import (
     insert_dead_letter,
     prune_dead_letters,
 )
+from app.agent.report_storage import ReportStorage, StorageUnavailableError
 from app.agent.result_limits import fit_result, json_body
 from app.shared.logger import get_logger
 
@@ -47,6 +50,9 @@ CREATE TABLE IF NOT EXISTS pending_batches (
 _CREATE_INDEX = (
     "CREATE INDEX IF NOT EXISTS idx_created_at ON pending_batches(created_at)"
 )
+
+# How long a stop tries to send the results it still holds before it stores them.
+FINAL_SEND_SECONDS = 2.0
 
 
 class StoredBatch(NamedTuple):
@@ -90,10 +96,6 @@ class Reporter:
         self.max_stored_batches = config.get("report_max_stored_batches", 10000)
         self.max_dead_letters = config.get("report_max_dead_letters", 1000)
 
-        # Create storage directory if needed
-        if self.enable_local_storage:
-            self.storage_path.mkdir(parents=True, exist_ok=True)
-
         # Batching configuration
         self.batch_size = config.get("report_batch_size", 500)
         self.report_interval = config.get("report_interval", 10)
@@ -124,7 +126,12 @@ class Reporter:
 
         # SQLite connection (used from background thread via to_thread)
         self._db_path = self.storage_path / "pending_reports.db"
+        self._storage = ReportStorage(self._db_path)
         self._db_initialized = False
+
+        # When a stop has no time left to send in (monotonic), set by the
+        # agent's shutdown; None for no such limit.
+        self.stop_by: float | None = None
 
         # Metrics
         self.metrics = {
@@ -144,30 +151,47 @@ class Reporter:
         """Get a SQLite connection for the current thread.
 
         Returns:
-            A sqlite3.Connection with WAL mode enabled.
+            A sqlite3.Connection with WAL mode enabled, on a database with its
+            tables: one that was moved aside or removed is made anew.
         """
+        self.storage_path.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self._db_path), timeout=10)
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
-
-    def _init_storage_sync(self) -> None:
-        """Create the SQLite database and schema (runs in thread)."""
-        conn = self._get_db()
         try:
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(_CREATE_TABLE)
             conn.execute(_CREATE_INDEX)
             conn.execute(CREATE_DEAD_LETTERS)
             conn.commit()
-        finally:
+        except BaseException:
             conn.close()
-        self._db_initialized = True
+            raise
+        return conn
+
+    async def _in_storage[**P, T](
+        self, use: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        """`use(*args)` on the local store, in a thread (`ReportStorage.run`).
+
+        Raises:
+            StorageUnavailableError: The store cannot be used; already logged.
+        """
+        return await asyncio.to_thread(lambda: self._storage.run(use, *args, **kwargs))
+
+    def _init_storage_sync(self) -> None:
+        """Create the SQLite database and schema (runs in thread)."""
+        self._get_db().close()
 
     async def _init_storage(self) -> None:
-        """Initialize SQLite storage and migrate any legacy JSON files."""
+        """Initialize SQLite storage and migrate any legacy JSON files. A store
+        that cannot be used now is tried again at each later use."""
         if self._db_initialized:
             return
-        await asyncio.to_thread(self._init_storage_sync)
-        await self._migrate_json_files()
+        self._db_initialized = True
+        # swallowed-exceptions: logged where it is raised; the agent reports without
+        # its local store.
+        with contextlib.suppress(StorageUnavailableError):
+            await self._in_storage(self._init_storage_sync)
+            await self._migrate_json_files()
 
     def _migrate_json_files_sync(self) -> None:
         """Migrate existing report_*.json files into SQLite (runs in thread)."""
@@ -242,7 +266,7 @@ class Reporter:
 
     async def _migrate_json_files(self) -> None:
         """Migrate legacy JSON files into SQLite (async wrapper)."""
-        await asyncio.to_thread(self._migrate_json_files_sync)
+        await self._in_storage(self._migrate_json_files_sync)
 
     async def connect(self) -> None:
         """Open the long-lived HTTP client (one per process, reused for its lifetime).
@@ -299,6 +323,7 @@ class Reporter:
             return
 
         self.logger.info("Stopping reporter")
+        await self._send_the_last()
         self.running = False
 
         # Signal any waiting tasks
@@ -334,6 +359,32 @@ class Reporter:
             self.logger.exception("Error stopping reporter")
 
         self.logger.info("Reporter stopped")
+
+    async def _send_the_last(self) -> None:
+        """Send the results still held, within `FINAL_SEND_SECONDS` and what the
+        stop has left. Those the server did not take stay held, for `stop` to
+        store: a refusal or a size limit is dealt with when they are replayed."""
+        seconds = FINAL_SEND_SECONDS
+        if self.stop_by is not None:
+            seconds = min(seconds, self.stop_by - time.monotonic())
+        async with self.batch_lock:
+            batch = self.current_batch
+            self.current_batch = []
+        if not batch:
+            return
+        outcome = Delivery.TRANSIENT
+        # swallowed-exceptions: the results are stored below, and by `stop`.
+        try:
+            async with asyncio.timeout(max(0.0, seconds)):
+                outcome, _, _ = await self._post_batch(batch)
+        except TimeoutError:
+            self.logger.warning(
+                "No time to send the last results: storing them",
+                extra={"result_count": len(batch)},
+            )
+        finally:
+            if outcome is not Delivery.SENT:
+                self.current_batch = batch + self.current_batch
 
     def _stopped(self) -> bool:
         """True once stop() has run.
@@ -749,8 +800,13 @@ class Reporter:
             return
         # swallowed-exceptions: the batch was already refused; raising here would take down the reporter loop and every batch after it
         try:
-            await asyncio.to_thread(
+            await self._in_storage(
                 self._dead_letter_batch_sync, batch, status_code, detail, created_at
+            )
+        except StorageUnavailableError:
+            self.logger.exception(
+                "Dead-lettered batch not kept: there is no local store",
+                extra={"result_count": len(batch)},
             )
         except Exception:
             self.logger.exception("Failed to store dead-lettered batch")
@@ -818,7 +874,12 @@ class Reporter:
         # would take down the reporter loop and lose every subsequent batch too,
         # so the results are dropped, loudly, and the agent keeps reporting.
         try:
-            await asyncio.to_thread(self._store_batch_to_db_sync, batch)
+            await self._in_storage(self._store_batch_to_db_sync, batch)
+        except StorageUnavailableError:
+            self.logger.exception(
+                "Results lost: the server did not take them and there is no local store",
+                extra={"result_count": len(batch)},
+            )
         except Exception:
             self.logger.exception("Failed to store results to SQLite")
 
@@ -945,7 +1006,7 @@ class Reporter:
 
         if outcome is Delivery.SENT:
             for stored in group:
-                await asyncio.to_thread(self._delete_stored_batch_sync, stored.row_id)
+                await self._in_storage(self._delete_stored_batch_sync, stored.row_id)
             self.logger.info(
                 "Drained stored batches in one POST",
                 extra={"batch_count": len(group), "result_count": len(combined)},
@@ -958,10 +1019,10 @@ class Reporter:
                 stored.checks, created_at=stored.created_at
             )
             if not unsent:
-                await asyncio.to_thread(self._delete_stored_batch_sync, stored.row_id)
+                await self._in_storage(self._delete_stored_batch_sync, stored.row_id)
             elif unsent != stored.checks:
                 # Fewer results, or the refused ones moved behind the untried.
-                await asyncio.to_thread(
+                await self._in_storage(
                     self._rewrite_stored_batch_sync, stored.row_id, unsent
                 )
             if got is Delivery.TOO_LARGE:
@@ -998,7 +1059,7 @@ class Reporter:
                 "error_detail": detail,
             },
         )
-        await asyncio.to_thread(
+        await self._in_storage(
             self._move_to_dead_letters_sync, stored.row_id, status_code, detail
         )
         return True
@@ -1030,7 +1091,7 @@ class Reporter:
 
         while self.running:
             try:
-                pending = await asyncio.to_thread(self._process_stored_reports_sync)
+                pending = await self._in_storage(self._process_stored_reports_sync)
 
                 if pending and self.running:
                     self.logger.info(
@@ -1049,6 +1110,9 @@ class Reporter:
                         break
                     await asyncio.sleep(1)
 
+            # swallowed-exceptions: logged where it is raised; the next pass tries again
+            except StorageUnavailableError:
+                await asyncio.sleep(5)
             # swallowed-exceptions: the replay loop must outlive one bad pass, or stored batches never drain
             except Exception:
                 self.logger.exception("Error in stored reports processor")
@@ -1093,10 +1157,15 @@ class Reporter:
         if self.enable_local_storage and self._db_initialized:
             try:
                 # Synchronous call — fast single-row query, safe from main thread
-                count, oldest, dead = self._get_metrics_sync()
+                count, oldest, dead = self._storage.run(self._get_metrics_sync)
                 metrics["stored_reports_count"] = count
                 metrics["stored_reports_oldest_timestamp"] = oldest or 0.0
                 metrics["dead_letter_count"] = dead
+            # swallowed-exceptions: logged where it is raised; there are none to count
+            except StorageUnavailableError:
+                metrics["stored_reports_count"] = 0
+                metrics["stored_reports_oldest_timestamp"] = 0.0
+                metrics["dead_letter_count"] = 0
             # swallowed-exceptions: metrics are best-effort; a locked database must not break the heartbeat
             except Exception:
                 self.logger.warning(

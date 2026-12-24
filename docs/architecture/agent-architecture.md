@@ -246,6 +246,10 @@ Both tables live in one SQLite file, `reports/pending_reports.db` (WAL, gzip-com
 - **`pending_batches`** — capped by `report_max_stored_batches` (default 10,000). A background task replays the oldest batches, combined up to `report_batch_size` results per POST. If a combined POST is refused permanently or is too large, each batch in it is retried alone: one the server takes is deleted, one it refuses moves to `dead_letters`, and one still too large is sent in halves, with what was not sent written back into the same row (same row, same age, so the cap never prunes another row for it). A row the size limit still holds is passed over by later reads until nothing else is left, then retried, so it never fills the read window. A transient failure ends the pass and leaves the rest pending. Replay never stops at a refused or oversized batch.
 - **`dead_letters`** — the original `created_at`, `failed_at`, `status_code`, the server's error detail (scrubbed by `shared/log_redaction.py`, at most 2 KB) and the gzip payload. Capped by `report_max_dead_letters` (default 1,000), oldest pruned first.
 
+The store never stops the agent's reports (`report_storage.py`). A file SQLite finds damaged, at start or later, is moved aside as `pending_reports.db.damaged-<time>` with an ERROR log line, never deleted, and a new one is started; the results in it were not sent. At most three are moved aside in one run of the agent. A store that cannot be opened at all is said once, at ERROR, and tried again at each later use; meanwhile a batch the server does not take is lost, each with an ERROR line.
+
+A graceful stop sends the results the agent still holds (at most 2 s, and only in the first 8 s of the stop), and stores those the server did not take.
+
 Each heartbeat carries `dead_letter_count`. The server stores it on `Agent.dead_letter_count`, and the agents page shows a yellow "N dead-lettered" badge on the agent's card when it is above zero.
 
 ## Data Model

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import signal as signals
+import time
 from typing import TYPE_CHECKING, Any
 
 from app.agent.http_client import aclose_all
@@ -26,6 +27,10 @@ if TYPE_CHECKING:
     from app.agent.result_processor import ResultProcessor
 
 logger = get_logger("luxswirl.agent.lifecycle")
+
+# How far into a stop results may still be sent: past it they are only stored, so
+# they are on disk before Docker ends the process (10 s).
+SEND_WITHIN_SECONDS = 8.0
 
 
 class LifecycleManager:
@@ -103,6 +108,7 @@ class LifecycleManager:
 
         self.logger.info("Shutting down...")
         self.running = False
+        self.reporter.stop_by = time.monotonic() + SEND_WITHIN_SECONDS
 
         # Stop every loop first. Otherwise none of them ever exits: the wait
         # below runs out its whole timeout, and the regular heartbeat can still
