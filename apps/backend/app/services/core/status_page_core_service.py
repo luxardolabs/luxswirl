@@ -2,6 +2,7 @@
 StatusPage service - business logic for status page operations.
 """
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -13,6 +14,7 @@ from sqlalchemy.orm import attributes
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
+    AgentNotFoundException,
     DuplicateResourceException,
     StalePageException,
     StatusPageNotFoundException,
@@ -36,6 +38,7 @@ from app.schemas.status_page_schema import (
     StatusPageInDB,
     StatusPageUpdate,
 )
+from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.shared.logger import get_logger
 
@@ -89,10 +92,21 @@ def _room_for_one_more(items: list[dict[str, Any]], *, filter_group: bool) -> No
         )
 
 
+def _repeated_checks(items: list[dict[str, Any]]) -> int:
+    """How many of a page's check items show a check another one shows already."""
+    shown = [i.get("check_id") for i in items if i.get("type") == "check"]
+    return len(shown) - len(set(shown))
+
+
 def _stored_filter(filter: dict[str, Any]) -> dict[str, Any]:
     """A group filter in the form the admin API stores it, or ValueError when it
     is not one."""
     return GroupFilter.model_validate(filter).model_dump(mode="json", exclude_none=True)
+
+
+def _filter_agents(filter: dict[str, Any]) -> list[UUID]:
+    """The agent a stored filter names, if any."""
+    return [UUID(filter["agent_id"])] if filter.get("agent_id") else []
 
 
 logger = get_logger("luxswirl.services.status_page")
@@ -435,11 +449,13 @@ class StatusPageCoreService:
             StatusPageNotFoundException: If status page not found
             ValueError: If the name or filter is not one a group takes
             ValidationException: If the page holds no more items, or no more
-                filter groups for a filter group
+                filter groups for a filter group, or the filter's agent does
+                not exist
         """
         name = _GROUP_NAME.validate_python(name)
         if filter is not None:
             filter = _stored_filter(filter)
+            await StatusPageCoreService.require_agents(db, _filter_agents(filter))
         status_page = await StatusPageCoreService.get_status_page_for_update(
             db, status_page_id
         )
@@ -581,6 +597,32 @@ class StatusPageCoreService:
             )
 
     @staticmethod
+    def require_checks_once(
+        items: list[dict[str, Any]], stored: list[dict[str, Any]]
+    ) -> None:
+        """Refuse items that show a check on its own more than once; a page
+        stored with repeats keeps them, never more.
+
+        Raises:
+            ValidationException: If the items repeat more checks than the page does
+        """
+        if _repeated_checks(items) > _repeated_checks(stored):
+            raise ValidationException("A check is on the page more than once")
+
+    @staticmethod
+    async def require_agents(db: AsyncSession, agent_ids: Iterable[UUID]) -> None:
+        """Refuse a filter group whose agent does not exist.
+
+        Raises:
+            ValidationException: If no agent has one of the ids
+        """
+        for agent_id in dict.fromkeys(agent_ids):
+            try:
+                await AgentCoreService.get_agent_by_id(db, agent_id)
+            except AgentNotFoundException:
+                raise ValidationException(f"No agent has the id {agent_id}") from None
+
+    @staticmethod
     async def reorder_all_items(
         db: AsyncSession, status_page_id: UUID, client_items: list[dict[str, Any]]
     ) -> StatusPageInDB:
@@ -656,6 +698,7 @@ class StatusPageCoreService:
             extra={"new_items": new_items},
         )
 
+        StatusPageCoreService.require_checks_once(new_items, status_page.items)
         named = _named_check_ids(new_items)
         if len(named) > _check_cap(status_page.items):
             raise ValidationException(
@@ -765,6 +808,8 @@ class StatusPageCoreService:
         Raises:
             StatusPageNotFoundException: If status page not found
             ValueError: If the filter is not one a group takes
+            ValidationException: If the filter newly names an agent that does
+                not exist
         """
         filter = _stored_filter(filter)
 
@@ -775,6 +820,11 @@ class StatusPageCoreService:
         if 0 <= item_index < len(status_page.items):
             item = status_page.items[item_index]
             if item.get("type") == "group" and "filter" in item:
+                # A filter stored naming an agent deleted since may keep it.
+                if filter.get("agent_id") != (item["filter"] or {}).get("agent_id"):
+                    await StatusPageCoreService.require_agents(
+                        db, _filter_agents(filter)
+                    )
                 item["filter"] = filter
                 status_page.updated_at = utc_now()
                 attributes.flag_modified(status_page, "items")

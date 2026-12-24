@@ -7,6 +7,7 @@ page renders, never both. A field the API does not take is refused (422),
 never silently dropped.
 """
 
+from collections import Counter
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
@@ -58,13 +59,20 @@ _REQUIRED = ("name", "slug", "is_public", "status_bar_minutes")
 
 
 class GroupFilter(BaseModel):
-    """The checks a filter group shows: those matching every field set."""
+    """The checks a filter group shows: those matching every field set. A check
+    matches `tags` when it, or its agent, has any of them."""
 
     model_config = ConfigDict(extra="forbid")
 
     agent_id: UUID | None = None
     check_type: CheckType | None = None
-    tags: list[Tag] = Field(default_factory=list, max_length=50)
+    tags: list[Tag] = Field(
+        default_factory=list,
+        max_length=50,
+        description=(
+            "Any of these: a check matches when it, or its agent, has at least one"
+        ),
+    )
     search: PlainText | None = Field(None, max_length=255)
 
 
@@ -84,7 +92,7 @@ class GroupItem(BaseModel):
 
     type: Literal["group"]
     name: GroupName
-    collapsed: bool = False
+    collapsed: bool = Field(False, description="Drawn closed until a visitor opens it")
     sort_by: SortBy = "manual"
     sort_direction: SortDirection = "asc"
     checks: list[UUID] | None = Field(None, max_length=MAX_GROUP_CHECKS)
@@ -111,6 +119,12 @@ def named_check_ids(items: list[StatusPageItem]) -> list[UUID]:
     return list(dict.fromkeys(ids))
 
 
+def repeated_check_items(items: list[StatusPageItem]) -> list[UUID]:
+    """The checks more than one check item shows on its own, once each."""
+    shown = Counter(item.check_id for item in items if isinstance(item, CheckItem))
+    return [check_id for check_id, times in shown.items() if times > 1]
+
+
 def _within_page_cap(items: list[StatusPageItem]) -> list[StatusPageItem]:
     if len(named_check_ids(items)) > MAX_PAGE_CHECKS:
         raise ValueError(f"A page names at most {MAX_PAGE_CHECKS} checks")
@@ -119,6 +133,8 @@ def _within_page_cap(items: list[StatusPageItem]) -> list[StatusPageItem]:
     )
     if filter_groups > MAX_FILTER_GROUPS:
         raise ValueError(f"A page holds at most {MAX_FILTER_GROUPS} filter groups")
+    if repeated := repeated_check_items(items):
+        raise ValueError(f"The check {repeated[0]} is on the page more than once")
     return items
 
 

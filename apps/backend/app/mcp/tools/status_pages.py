@@ -46,12 +46,15 @@ _ITEMS = (
     '["net"]}, "sort_by": "status", "sort_direction": "desc"}: it shows the checks '
     "that match when the page is opened, so a check tagged later appears by itself. "
     "`filter` takes tags, check_type, agent_id and search, and a check must match "
-    "all of them (every tag listed, too). `name` is the title people read; it need "
+    "each one given; for tags it (or its agent) needs any one of those listed, not "
+    "all, so more tags show more checks. `name` is the title people read; it need "
     "not be the tag.\n"
     '- a listed group, {"type": "group", "name": "Core", "checks": ["<check id>", '
     "...]}: exactly those checks.\n"
-    '- one check on its own, {"type": "check", "check_id": "<check id>"}.\n'
-    "A group takes `filter` or `checks`, never both, and optionally `collapsed`, "
+    '- one check on its own, {"type": "check", "check_id": "<check id>"}, each check '
+    "at most once this way.\n"
+    "A group takes `filter` or `checks`, never both, and optionally `collapsed` "
+    "(drawn closed until a visitor opens it), "
     "`sort_by` (manual, name, status, latency, uptime) and `sort_direction` (asc, "
     "desc): status desc puts the failing checks first. There is no text or heading "
     "item: a group's name is its heading, and the page's `description` is its text. "
@@ -61,8 +64,9 @@ _ITEMS = (
 _URL = "The answer's `url` is the address a person opens."
 _PRIVATE = (
     "A page is private (a person must sign in to see it) unless is_public is true: a "
-    "public page shows its checks' names, targets and health to anyone who has the "
-    "address, so set it only when that was asked for."
+    "public page shows its checks' names, types, health, latency and uptime, never "
+    "their targets, to anyone who has the address, so set it only when that was "
+    "asked for."
 )
 
 

@@ -27,16 +27,16 @@
             <p class="text-xs text-dark-text-muted mt-1">Display name for the status page</p>
         </div>
 
-        <!-- Slug -->
+        <!-- Slug: one stored before it had to be ASCII is saved back as it is, so its form states no pattern -->
         <div>
             <label for="slug" class="label">Slug</label>
             <div class="flex items-center gap-2">
                 <span class="text-sm text-dark-text-muted">/status/</span>
                 {{ input(name='slug', class='input flex-1', placeholder='production',
                          value=(status_page.slug if status_page else ''), required=true,
-                         extra_attrs='pattern="[_\\-]*[\\p{L}\\p{N}][\\p{L}\\p{N}_\\-]*"') }}
+                         extra_attrs=('pattern="[_\\-]*[A-Za-z0-9][A-Za-z0-9_\\-]*"' if not status_page or status_page.slug.isascii() else '')) }}
             </div>
-            <p class="text-xs text-dark-text-muted mt-1">Letters, digits, hyphens and underscores; saved in lower case</p>
+            <p class="text-xs text-dark-text-muted mt-1">Letters a-z, digits, hyphens and underscores; saved in lower case</p>
         </div>
 
         <!-- Description -->

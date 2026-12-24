@@ -2,14 +2,17 @@
 Pydantic schemas for StatusPage domain.
 """
 
+import re
 from dataclasses import dataclass, field
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import AfterValidator, Field, field_validator
 
 from app.schemas.base_schema import (
     BaseSchema,
+    NoteText,
+    PlainText,
     StorableJson,
     StorableText,
     TimestampSchema,
@@ -19,6 +22,22 @@ from app.schemas.check_schema import DashboardCheck
 # The status-bar windows a page may show, in minutes.
 StatusBarMinutes = Literal[30, 60, 120, 240, 480, 1440]
 ALLOWED_TIME_RANGES: list[int] = list(get_args(StatusBarMinutes))
+
+
+def _url_slug(value: str) -> str:
+    """Refuse a slug that is no plain URL path segment: ASCII letters, digits,
+    hyphens and underscores, as the admin API takes it."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", value) or not value.strip("-_"):
+        raise ValueError(
+            "Slug must contain only the letters a-z, digits, hyphens, and underscores"
+        )
+    return value.lower()
+
+
+PageSlug = Annotated[
+    StorableText, Field(min_length=1, max_length=255), AfterValidator(_url_slug)
+]
+"""A slug as a write sets it, stored in lower case. A stored page is read as it is."""
 
 
 class StatusPageBase(BaseSchema):
@@ -54,6 +73,9 @@ class StatusPageBase(BaseSchema):
 class StatusPageCreate(StatusPageBase):
     """Schema for creating a new status page."""
 
+    name: PlainText = Field(..., min_length=1, max_length=255)
+    slug: PageSlug
+    description: NoteText | None = Field(None, max_length=1000)
     config: StorableJson | None = Field(
         None, description="Display configuration (theme, show_uptime, etc.)"
     )
@@ -96,24 +118,12 @@ class StatusPageCreate(StatusPageBase):
 class StatusPageUpdate(BaseSchema):
     """Schema for updating a status page."""
 
-    name: StorableText | None = Field(None, min_length=1, max_length=255)
-    slug: StorableText | None = Field(None, min_length=1, max_length=255)
-    description: StorableText | None = Field(None, max_length=1000)
+    name: PlainText | None = Field(None, min_length=1, max_length=255)
+    slug: PageSlug | None = None
+    description: NoteText | None = Field(None, max_length=1000)
     is_public: bool | None = None
     config: StorableJson | None = None
     items: list[StorableJson] | None = None
-
-    @field_validator("slug")
-    @classmethod
-    def validate_slug(cls, v: str | None) -> str | None:
-        """Validate slug is URL-safe if provided."""
-        if v is None:
-            return v
-        if not v.replace("-", "").replace("_", "").isalnum():
-            raise ValueError(
-                "Slug must contain only alphanumeric characters, hyphens, and underscores"
-            )
-        return v.lower()
 
     model_config = {
         "json_schema_extra": {

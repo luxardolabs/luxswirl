@@ -11,7 +11,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AgentNotFoundException, ValidationException
+from app.core.exceptions import ValidationException
 from app.models.enum_model import MaintenanceJobKind
 from app.schemas.admin_status_page_schema import (
     AdminStatusPage,
@@ -31,7 +31,6 @@ from app.schemas.status_page_schema import (
     StatusPageInDB,
     StatusPageUpdate,
 )
-from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.status_page_core_service import StatusPageCoreService
@@ -102,11 +101,7 @@ class AdminStatusPageCoreService:
         missing = [c for c in check_ids if c not in found]
         if missing:
             raise ValidationException(f"No check has the id {missing[0]}")
-        for agent_id in dict.fromkeys(agent_ids):
-            try:
-                await AgentCoreService.get_agent_by_id(db, agent_id)
-            except AgentNotFoundException:
-                raise ValidationException(f"No agent has the id {agent_id}") from None
+        await StatusPageCoreService.require_agents(db, agent_ids)
 
     @staticmethod
     async def get_page(db: AsyncSession, status_page_id: UUID) -> AdminStatusPage:
@@ -166,7 +161,8 @@ class AdminStatusPageCoreService:
         db: AsyncSession, status_page_id: UUID, data: AdminStatusPageItems
     ) -> AdminStatusPage:
         """The page's items become exactly these, in this order, within the
-        caps or, for a page stored past them, what it already holds."""
+        caps and with no check twice on its own or, for a page stored past
+        either, as far past as it already is."""
         # 404 first; the page stays locked until the write, so the caps are
         # judged against what is written over.
         stored = await StatusPageCoreService.get_status_page_for_update(
@@ -174,6 +170,7 @@ class AdminStatusPageCoreService:
         )
         items = _stored_items(data.items)
         StatusPageCoreService.require_within_caps(items, stored.items)
+        StatusPageCoreService.require_checks_once(items, stored.items)
         await AdminStatusPageCoreService._require_references(db, data.items)
         updated = await StatusPageCoreService.update_status_page(
             db, status_page_id, StatusPageUpdate(items=items)

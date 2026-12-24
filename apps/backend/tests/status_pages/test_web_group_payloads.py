@@ -84,7 +84,10 @@ async def test_a_group_filter_of_the_wrong_shape_is_refused(
 async def test_the_editors_group_filter_is_stored_as_the_admin_api_stores_it(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    agent_id = str(uuid4())
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    agent_id = str(agent.id)
     page = await _page(db, {})
 
     await StatusPageCoreService.update_group_filters(

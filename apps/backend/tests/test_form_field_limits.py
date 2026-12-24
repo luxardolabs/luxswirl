@@ -176,13 +176,20 @@ def test_a_scans_limits_are_its_jobs() -> None:
 SLUGS = [
     "plain",
     "My-Page",
-    "caf\u00e9-\u00e9tat",
-    "\u5317\u4eac_1",
     "-a-",
     "7",
-    "\u0663",
 ]
-NO_SLUGS = ["a b", "a.b", "a/b", "--", "_", "caf\u0065\u0301"]
+NO_SLUGS = [
+    "caf\u00e9-\u00e9tat",
+    "\u5317\u4eac_1",
+    "\u0663",
+    "a b",
+    "a.b",
+    "a/b",
+    "--",
+    "_",
+    "caf\u0065\u0301",
+]
 
 
 @pytest.mark.parametrize("slug", [*SLUGS, *NO_SLUGS])
