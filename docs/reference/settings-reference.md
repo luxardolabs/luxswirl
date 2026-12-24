@@ -43,24 +43,12 @@ Default notification and alerting behavior for new alert rules.
 | `alert.ssl_cert_warning_days`        | 30      | int  | 1–365                | Trigger warning when SSL certificate expires within this many days        |
 | `alert.ssl_cert_critical_days`       | 14      | int  | 1–365                | Trigger critical alert when SSL certificate expires within this many days |
 
-### system
-
-Core system behavior for metrics caching, history, and agent liveness.
-
-| Key                                  | Default | Type | Allowed / Validation | Description                                                             |
-| ------------------------------------ | ------- | ---- | -------------------- | ----------------------------------------------------------------------- |
-| `system.metrics_ttl_seconds`         | 300     | int  | 60–3600              | How long to keep check results in metrics before considering them stale |
-| `system.max_history_points`          | 1000    | int  | 100–10000            | Maximum number of historical data points to return per check            |
-| `system.agent_active_window_minutes` | 10      | int  | 1–60                 | Consider agent active if heartbeat seen within this many minutes        |
-
 ### job
 
-Defaults for background jobs and network discovery scans.
+Defaults for network discovery scans.
 
 | Key                               | Default | Type | Allowed / Validation | Description                                                    |
 | --------------------------------- | ------- | ---- | -------------------- | -------------------------------------------------------------- |
-| `job.default_timeout_seconds`     | 300     | int  | 10–3600              | Default timeout for job execution (5 minutes)                  |
-| `job.synthetic_timeout_seconds`   | 600     | int  | 60–1800              | Timeout for synthetic monitoring jobs (10 minutes)             |
 | `job.network_scan_timeout`        | 10      | int  | 1–30                 | Timeout per host in network discovery scans                    |
 | `job.network_scan_max_concurrent` | 100     | int  | 10–500               | Maximum number of parallel host scans during network discovery |
 
@@ -74,7 +62,7 @@ Data retention and compression policies for check results and aggregates.
 | `database.compress_after_days`              | 7       | int  | 1–365                | Compress check results older than this many days. Compression saves 80-90% space.                                                                                                                                                                              |
 | `database.artifacts_retention_days`         | 30      | int  | 1–365                | Keep check artifacts (screenshots, logs) for this many days before deletion.                                                                                                                                                                                   |
 | `database.notification_logs_retention_days` | 90      | int  | 0–3650               | Keep notification log records for this many days before deletion; the newest record of a live outage, threshold or silence alert for a check or agent that still exists is kept whatever its age, since it decides the alert's next notification. 0 keeps all. |
-| `database.hourly_aggregate_retention_days`  | 365     | int  | 30–1825              | Keep hourly aggregated metrics for this many days (1 year default).                                                                                                                                                                                            |
+| `database.hourly_aggregate_retention_days`  | 365     | int  | 90–1825              | Keep hourly aggregated metrics for this many days (1 year default). 90-day uptime is counted from them.                                                                                                                                                        |
 | `database.daily_aggregate_retention_days`   | 1825    | int  | 90–3650              | Keep daily aggregated metrics for this many days (5 years default).                                                                                                                                                                                            |
 
 ### security

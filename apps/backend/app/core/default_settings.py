@@ -24,6 +24,9 @@ from typing import Any
 # The days check results may be kept (`database.retention_days`).
 MIN_RETENTION_DAYS = 7
 MAX_RETENTION_DAYS = 3650
+# The longest uptime window a status page shows, counted from the hourly
+# aggregates: they are kept at least this long.
+UPTIME_DAYS = 90
 
 DEFAULT_SETTINGS: list[dict[str, Any]] = [
     # ------------------------------------------------------------------
@@ -153,61 +156,8 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "validation": {"min": 1, "max": 365},
     },
     # ------------------------------------------------------------------
-    # system  (source: app/db/database.py)
-    # ------------------------------------------------------------------
-    {
-        "key": "system.metrics_ttl_seconds",
-        "category": "system",
-        "subcategory": None,
-        "value": 300,
-        "type": "int",
-        "display_name": "Metrics TTL (seconds)",
-        "description": "How long to keep check results in metrics before considering them stale",
-        "validation": {"min": 60, "max": 3600},
-    },
-    {
-        "key": "system.max_history_points",
-        "category": "system",
-        "subcategory": None,
-        "value": 1000,
-        "type": "int",
-        "display_name": "Max History Points",
-        "description": "Maximum number of historical data points to return per check",
-        "validation": {"min": 100, "max": 10000},
-    },
-    {
-        "key": "system.agent_active_window_minutes",
-        "category": "system",
-        "subcategory": None,
-        "value": 10,
-        "type": "int",
-        "display_name": "Agent Active Window (minutes)",
-        "description": "Consider agent active if heartbeat seen within this many minutes",
-        "validation": {"min": 1, "max": 60},
-    },
-    # ------------------------------------------------------------------
     # job  (source: app/db/database.py)
     # ------------------------------------------------------------------
-    {
-        "key": "job.default_timeout_seconds",
-        "category": "job",
-        "subcategory": None,
-        "value": 300,
-        "type": "int",
-        "display_name": "Default Job Timeout (seconds)",
-        "description": "Default timeout for job execution (5 minutes)",
-        "validation": {"min": 10, "max": 3600},
-    },
-    {
-        "key": "job.synthetic_timeout_seconds",
-        "category": "job",
-        "subcategory": None,
-        "value": 600,
-        "type": "int",
-        "display_name": "Synthetic Job Timeout (seconds)",
-        "description": "Timeout for synthetic monitoring jobs (10 minutes)",
-        "validation": {"min": 60, "max": 1800},
-    },
     {
         "key": "job.network_scan_timeout",
         "category": "job",
@@ -278,8 +228,8 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "value": 365,
         "type": "int",
         "display_name": "Hourly Aggregates Retention (days)",
-        "description": "Keep hourly aggregated metrics for this many days (1 year default).",
-        "validation": {"min": 30, "max": 1825},
+        "description": "Keep hourly aggregated metrics for this many days (1 year default). 90-day uptime is counted from them.",
+        "validation": {"min": UPTIME_DAYS, "max": 1825},
     },
     {
         "key": "database.daily_aggregate_retention_days",
@@ -560,11 +510,23 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
 # Keys that were settings once and are no longer read. An install that stored
 # one keeps its row; no reader uses it, and it is neither listed, served nor
 # set (`SettingsCoreService`), so it cannot pass for a setting that governs
-# anything. Both read an agent's being online apart from the one liveness rule
-# (`app.core.liveness`), which every reader now uses.
+# anything. The two liveness keys read an agent's being online apart from the one
+# liveness rule (`app.core.liveness`), which every reader now uses; the others
+# governed nothing.
 RETIRED_SETTING_KEYS = frozenset(
     {
         "general.agent_stale_threshold_seconds",
+        "job.default_timeout_seconds",
+        "job.synthetic_timeout_seconds",
         "metrics.agent_timeout_seconds",
+        "system.agent_active_window_minutes",
+        "system.max_history_points",
+        "system.metrics_ttl_seconds",
     }
 )
+
+# The moment before which check results may be gone, which the server records for
+# itself (`AggregateRefreshCoreService`): a row beside the settings, never one of
+# them, so it is neither listed, served nor set.
+RESULTS_DROPPED_BEFORE = "database.results_dropped_before"
+UNLISTED_SETTING_KEYS = RETIRED_SETTING_KEYS | {RESULTS_DROPPED_BEFORE}

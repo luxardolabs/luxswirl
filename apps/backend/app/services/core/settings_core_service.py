@@ -5,6 +5,7 @@ Settings service - business logic for configurable system defaults.
 import math
 import secrets
 from collections.abc import Callable
+from datetime import timedelta
 from functools import partial
 from typing import Any, TypeVar, cast, overload
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -14,12 +15,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.config import settings
-from app.core.default_settings import DEFAULT_SETTINGS, RETIRED_SETTING_KEYS
+from app.core.default_settings import (
+    DEFAULT_SETTINGS,
+    UNLISTED_SETTING_KEYS,
+    UPTIME_DAYS,
+)
 from app.core.display_settings import update_display_settings
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.rate_limit import current_rate_limits, update_rate_limits
 from app.core.rate_limit_format import check_rate_limit
 from app.crud.setting_crud import SettingCRUD
+from app.crud.timescale_crud import TimescaleCRUD
 from app.models.enum_model import SettingValueType
 from app.models.setting_model import Setting, value_type_of
 from app.schemas.setting_schema import (
@@ -29,6 +35,9 @@ from app.schemas.setting_schema import (
     PasswordPolicy,
     SettingResponse,
     SettingScalar,
+)
+from app.services.core.aggregate_refresh_core_service import (
+    AggregateRefreshCoreService,
 )
 from app.services.core.timescale_core_service import TimescaleCoreService
 from app.shared.logger import get_logger
@@ -59,12 +68,16 @@ _RATE_LIMIT_KEYS = {
     "security.registration_rate_limit": "registration",
 }
 
+HOURLY_DAYS = "database.hourly_aggregate_retention_days"
+ARTIFACT_DAYS = "database.artifacts_retention_days"
+
 # The TimescaleDB policy each database setting sets: (relation, policy).
 _POLICIES = {
     "database.retention_days": ("check_results", "retention"),
     "database.compress_after_days": ("check_results", "compression"),
-    "database.hourly_aggregate_retention_days": ("check_results_hourly", "retention"),
+    HOURLY_DAYS: ("check_results_hourly", "retention"),
     "database.daily_aggregate_retention_days": ("check_results_daily", "retention"),
+    ARTIFACT_DAYS: ("check_artifacts", "retention"),
 }
 
 
@@ -180,14 +193,15 @@ def _fits_type(value: SettingScalar, value_type: SettingValueType) -> bool:
 
 
 def _in_force(setting: Setting) -> bool:
-    """Whether `setting` is one the server still reads (not retired)."""
-    return setting.key not in RETIRED_SETTING_KEYS
+    """Whether `setting` is a setting the server reads: not retired, nor a row it
+    keeps for itself."""
+    return setting.key not in UNLISTED_SETTING_KEYS
 
 
 async def _current(db: AsyncSession, key: str) -> Setting | None:
-    """The stored setting `key`, or None when there is none or it is retired:
-    a retired key's row stays in the table, read by nothing."""
-    if key in RETIRED_SETTING_KEYS:
+    """The stored setting `key`, or None when there is none or it is retired (its
+    row stays in the table, read by nothing) or the server's own."""
+    if key in UNLISTED_SETTING_KEYS:
         return None
     return await SettingCRUD.get_by_key(db, key)
 
@@ -695,6 +709,42 @@ class SettingsCoreService:
                 }
                 await SettingCRUD.save_setting(db, setting)
         logger.info("Default settings ensured", extra={"count": len(DEFAULT_SETTINGS)})
+
+    @staticmethod
+    async def apply_retention_settings(db: AsyncSession) -> None:
+        """Bring an existing database's retention to its settings, at startup.
+
+        The artifacts' policy was once a fixed 30 days whatever the setting said:
+        it is made the setting's. An hourly retention stored below the uptime
+        window is raised to it, with its policy and its rule. The aggregates'
+        refresh policies are fitted to the results' retention. Idempotent, and
+        safe from several server processes at once.
+        """
+        if not await TimescaleCRUD.has_timescaledb(db):
+            return
+        await AggregateRefreshCoreService.fit(db)
+        hourly = await _current(db, HOURLY_DAYS)
+        if hourly is not None:
+            rule = {**(hourly.validation or {}), "min": UPTIME_DAYS}
+            if hourly.validation != rule:
+                hourly.validation = rule
+                hourly = await SettingCRUD.save_setting(db, hourly)
+            days = _stored_scalar(hourly.value)
+            if isinstance(days, int) and days < UPTIME_DAYS:
+                await SettingsCoreService.set_setting(db, HOURLY_DAYS, UPTIME_DAYS)
+                logger.warning(
+                    "Raised the hourly aggregates' retention to the uptime window",
+                    extra={"was_days": days, "days": UPTIME_DAYS},
+                )
+        artifact_days = await SettingsCoreService.get_setting(db, ARTIFACT_DAYS, 30)
+        relation, _ = _POLICIES[ARTIFACT_DAYS]
+        in_force = await TimescaleCRUD.get_retention_in_force(db, relation)
+        if in_force is None or in_force.now - in_force.cutoff != timedelta(
+            days=artifact_days
+        ):
+            await TimescaleCoreService.update_retention_policy(
+                db, relation, artifact_days
+            )
 
     @staticmethod
     async def load_rate_limits(db: AsyncSession) -> None:

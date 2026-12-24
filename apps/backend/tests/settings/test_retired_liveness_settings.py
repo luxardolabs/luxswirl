@@ -1,8 +1,9 @@
-"""The two retired liveness settings stay stored, unused and unshown.
+"""The retired settings stay stored, unused and unshown.
 
 `metrics.agent_timeout_seconds` and `general.agent_stale_threshold_seconds`
 set the `luxswirl_agent_up` metric and the agents page's stale highlight apart
-from the one liveness rule. They are gone from the defaults; a row an existing
+from the one liveness rule; the `system.*` and `job.*` ones governed nothing.
+They are gone from the defaults; a row an existing
 install stored stays in the table, and no reader uses it, lists it, serves it
 or lets anyone set it, and nothing errors on it.
 """
@@ -38,6 +39,14 @@ RETIRED = {
         "general",
         "Agent Stale Threshold (seconds)",
     ),
+    "system.metrics_ttl_seconds": ("system", "Metrics TTL (seconds)"),
+    "system.max_history_points": ("system", "Max History Points"),
+    "system.agent_active_window_minutes": (
+        "system",
+        "Agent Active Window (minutes)",
+    ),
+    "job.default_timeout_seconds": ("job", "Default Job Timeout (seconds)"),
+    "job.synthetic_timeout_seconds": ("job", "Synthetic Job Timeout (seconds)"),
 }
 SETTINGS = "/api/v1/admin/settings"
 

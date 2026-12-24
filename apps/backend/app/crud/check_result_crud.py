@@ -1053,8 +1053,10 @@ class CheckResultCRUD:
         back from now, in two queries whatever the number of checks and windows.
 
         Whole hours are read from `check_results_hourly`, and only the edges from
-        raw results: the part-hour at a window's start, and everything after the
-        aggregate's last settled hour (two to three hours). Counting a
+        raw results: the part-hour at a window's start, everything before the
+        aggregate's first hour (none, unless its retention was once shorter than
+        the window), and everything after its last settled hour (two to three
+        hours). Counting a
         90-day window of raw results passed the statement timeout; the counts are
         the same. A result written into an hour after it was materialized is
         counted at the aggregate's next refresh. With no aggregate rows yet (a new
@@ -1069,13 +1071,13 @@ class CheckResultCRUD:
         now = utc_now()
         earliest_start = now - timedelta(hours=max(windows_hours))
         # An aggregate older than every window holds nothing they read.
-        watermark = (
+        rolled_from, watermark = (
             await db.execute(
-                select(func.max(_HOURLY.c.bucket)).where(
+                select(func.min(_HOURLY.c.bucket), func.max(_HOURLY.c.bucket)).where(
                     _HOURLY.c.bucket >= earliest_start
                 )
             )
-        ).scalar_one_or_none()
+        ).one()
         # Trust only hours the hourly policy (end_offset 1 hour, run every hour)
         # has refreshed after they ended: a refresh by hand can materialize an
         # hour still in progress, which the policy refreshes again only once it is
@@ -1095,6 +1097,8 @@ class CheckResultCRUD:
         for hours in windows_hours:
             start = now - timedelta(hours=hours)
             whole_from = _next_hour(start)
+            if rolled_from is not None:
+                whole_from = max(whole_from, rolled_from)
             if rolled_to is not None and rolled_to > whole_from:
                 hour_ranges[hours] = (whole_from, rolled_to)
                 raw_ranges[hours] = or_(

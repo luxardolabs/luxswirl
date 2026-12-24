@@ -177,7 +177,7 @@ Retention: 90 days   Today: 2025-11-11
 
 Notification logs and artifacts are deleted by the scheduler jobs **Cleanup Old Notification Logs** (daily, 2:30) and **Cleanup Old Check Artifacts** (daily, 3:30), which read these settings.
 
-A change takes effect on the next scheduled run, which drops anything older than the new duration. (Reducing 90 → 30 means the next run drops all data older than 30 days.)
+A change of Check Results Retention first runs about six hours later and then daily, and drops anything older than the new duration. (Reducing 90 → 30 means that run drops all results older than 30 days; the hourly and daily aggregates keep their history for their own retention.)
 
 > ⚠️ Data deleted by retention cannot be recovered — ensure backups if you need the history.
 

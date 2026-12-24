@@ -2,8 +2,8 @@
 Database maintenance background task.
 
 Runs `DatabaseMaintenanceCoreService.run_cycle()` every
-`server.database_maintenance_interval_hours`: bloat-driven VACUUM, retention for
-artifacts and notification logs, and the continuous-aggregate refresh. This
+`server.database_maintenance_interval_hours`: bloat-driven VACUUM and the
+continuous-aggregate refresh. This
 module only schedules it; the cycle and its SQL live in the core service and
 `DatabaseMaintenanceCRUD`.
 """
@@ -30,6 +30,14 @@ async def _database_maintenance_loop() -> None:
         "Database maintenance task started",
         extra={"interval_hours": interval_hours},
     )
+
+    # At once, not a whole interval from now: hours an hourly retention once under
+    # 90 days dropped are read from raw results until they are rebuilt.
+    try:
+        await DatabaseMaintenanceCoreService.rebuild_hourly_gaps()
+    # swallowed-exceptions: the next cycle tries again.
+    except Exception:
+        logger.exception("Error rebuilding hours of the hourly aggregate")
 
     while True:
         try:

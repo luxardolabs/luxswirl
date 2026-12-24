@@ -6,7 +6,10 @@ One cycle:
 1. measure bloat on the large tables;
 2. VACUUM FULL a table over 50% bloat or 10,000 dead tuples, plain VACUUM over
    10% or 1,000;
-3. refresh the TimescaleDB continuous aggregates.
+3. refresh the TimescaleDB continuous aggregates: the hourly and daily ones, kept
+   longer than the results, only from where the results are whole
+   (`AggregateRefreshCoreService`), and rebuild hours the hourly one lacks while
+   their results are there.
 
 Artifact and notification-log retention are the scheduler's cleanup jobs
 (`cleanup_core_service`), which read the retention settings.
@@ -29,6 +32,11 @@ from app.schemas.database_maintenance_schema import (
     MaintenanceReport,
     TableBloat,
     VacuumResult,
+)
+from app.services.core.aggregate_refresh_core_service import (
+    DAILY,
+    HOURLY,
+    AggregateRefreshCoreService,
 )
 from app.shared.logger import get_logger
 
@@ -108,6 +116,30 @@ class DatabaseMaintenanceCoreService:
         )
 
     @staticmethod
+    async def refresh_aggregate(name: str) -> None:
+        """Refresh one continuous aggregate as far back as it may be: the 5-minute
+        one whole, since it is kept only as long as the results."""
+        since = None
+        if name in (HOURLY, DAILY):
+            async with worker_session() as db:
+                since = await AggregateRefreshCoreService.refresh_from(db, name)
+        await DatabaseMaintenanceCRUD.refresh_continuous_aggregate(name, since)
+
+    @staticmethod
+    async def rebuild_hourly_gaps() -> int:
+        """Rebuild the hours `check_results_hourly` lacks while their results are
+        there; how many spans of them."""
+        async with worker_session() as db:
+            gaps = await AggregateRefreshCoreService.hourly_gaps(db)
+        for start, end in gaps:
+            await DatabaseMaintenanceCRUD.rebuild_hourly_aggregate(start, end)
+            logger.info(
+                "Rebuilt hours of the hourly aggregate",
+                extra={"since": start.isoformat(), "until": end.isoformat()},
+            )
+        return len(gaps)
+
+    @staticmethod
     async def run_cycle() -> MaintenanceReport:
         """One full maintenance cycle (see the module docstring)."""
         report = MaintenanceReport(started_at=datetime.now(UTC))
@@ -154,9 +186,18 @@ class DatabaseMaintenanceCoreService:
                 },
             )
 
+        try:
+            async with worker_session() as db:
+                await AggregateRefreshCoreService.fit(db)
+        # swallowed-exceptions: one step; reported, and each refresh below still
+        # finds its own start.
+        except Exception as exc:
+            logger.exception("Error fitting the aggregates' refresh policies")
+            report.failures.append(f"refresh_policies:{type(exc).__name__}")
+
         for name in CONTINUOUS_AGGREGATES:
             try:
-                await DatabaseMaintenanceCRUD.refresh_continuous_aggregate(name)
+                await DatabaseMaintenanceCoreService.refresh_aggregate(name)
             # swallowed-exceptions: one aggregate; reported, the others still refresh.
             except Exception as exc:
                 logger.warning(
@@ -167,6 +208,13 @@ class DatabaseMaintenanceCoreService:
                 report.failures.append(f"refresh:{name}:{type(exc).__name__}")
             else:
                 report.aggregates_refreshed.append(name)
+
+        try:
+            await DatabaseMaintenanceCoreService.rebuild_hourly_gaps()
+        # swallowed-exceptions: one step; reported, the next cycle tries again.
+        except Exception as exc:
+            logger.exception("Error rebuilding hours of the hourly aggregate")
+            report.failures.append(f"rebuild:{HOURLY}:{type(exc).__name__}")
 
         report.duration_seconds = round(
             (datetime.now(UTC) - report.started_at).total_seconds(), 2

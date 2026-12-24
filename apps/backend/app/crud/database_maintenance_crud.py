@@ -15,6 +15,7 @@ full-range refresh legitimately runs for minutes.
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from sqlalchemy import TextClause, func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
@@ -87,15 +88,25 @@ _TABLE_SQL: dict[str, dict[str, TextClause]] = {
 # The continuous aggregates init_db() creates, refreshed by name (a literal each).
 _REFRESH_SQL: dict[str, TextClause] = {
     "check_results_5min": text(
-        "CALL refresh_continuous_aggregate('check_results_5min', NULL, NULL)"
+        "CALL refresh_continuous_aggregate('check_results_5min', "
+        "CAST(:since AS timestamptz), NULL)"
     ),
     "check_results_hourly": text(
-        "CALL refresh_continuous_aggregate('check_results_hourly', NULL, NULL)"
+        "CALL refresh_continuous_aggregate('check_results_hourly', "
+        "CAST(:since AS timestamptz), NULL)"
     ),
     "check_results_daily": text(
-        "CALL refresh_continuous_aggregate('check_results_daily', NULL, NULL)"
+        "CALL refresh_continuous_aggregate('check_results_daily', "
+        "CAST(:since AS timestamptz), NULL)"
     ),
 }
+# Computes every bucket of the span again, whether or not its results changed
+# since the last refresh: what the aggregate's own retention dropped is not a
+# change of its results, so a plain refresh never brings it back.
+_REBUILD_HOURLY = text(
+    "CALL refresh_continuous_aggregate('check_results_hourly', "
+    "CAST(:since AS timestamptz), CAST(:until AS timestamptz), force => TRUE)"
+)
 CONTINUOUS_AGGREGATES = tuple(_REFRESH_SQL)
 
 if set(_TABLE_SQL) != MAINTAINED_TABLES:
@@ -188,9 +199,23 @@ class DatabaseMaintenanceCRUD:
         return before, after
 
     @staticmethod
-    async def refresh_continuous_aggregate(name: str) -> None:
-        """Refresh one continuous aggregate over its whole range (AUTOCOMMIT)."""
+    async def refresh_continuous_aggregate(
+        name: str, since: datetime | None = None
+    ) -> None:
+        """Refresh one continuous aggregate from `since` (AUTOCOMMIT), or whole.
+
+        A refresh deletes every bucket whose results are gone, so for an
+        aggregate kept longer than the results, `since` is where they are whole
+        from (`AggregateRefreshCoreService.results_whole_from`).
+        """
         if name not in _REFRESH_SQL:
             raise ValueError(f"Unknown continuous aggregate: {name}")
         async with _maintenance_connection() as conn:
-            await conn.execute(_REFRESH_SQL[name])
+            await conn.execute(_REFRESH_SQL[name], {"since": since})
+
+    @staticmethod
+    async def rebuild_hourly_aggregate(since: datetime, until: datetime) -> None:
+        """Compute `check_results_hourly` again from `since` to `until` (AUTOCOMMIT);
+        the results of the whole span must be there."""
+        async with _maintenance_connection() as conn:
+            await conn.execute(_REBUILD_HOURLY, {"since": since, "until": until})

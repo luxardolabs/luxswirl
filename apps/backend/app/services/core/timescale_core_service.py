@@ -11,6 +11,11 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.timescale_crud import TimescaleCRUD
+from app.services.core.aggregate_refresh_core_service import (
+    REFRESH_MARGIN,
+    RESULTS,
+    AggregateRefreshCoreService,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.timescale")
@@ -23,6 +28,7 @@ ALLOWED_HYPERTABLES = frozenset(
         "check_results_hourly",
         "check_results_daily",
         "agent_metrics",
+        "check_artifacts",
     ]
 )
 
@@ -72,15 +78,29 @@ class TimescaleCoreService:
         hypertable_name: str,
         retention_days: int,
     ) -> None:
-        """Update retention policy for a hypertable."""
+        """Update retention policy for a hypertable.
+
+        The results' own retention also decides what a refresh of the aggregates
+        may cover, so the refresh policies change with it, in this transaction,
+        and it first runs once every refresh already running has ended.
+        """
         _validate_hypertable_name(hypertable_name)
         _validate_interval_days(retention_days, "retention_days")
 
         try:
+            await TimescaleCRUD.hold_policies(db)
+            if hypertable_name == RESULTS:
+                await AggregateRefreshCoreService.record_results_kept(db)
             await TimescaleCRUD.remove_retention_policy(db, hypertable_name)
-            await TimescaleCRUD.add_retention_policy(
-                db, hypertable_name, retention_days
-            )
+            if hypertable_name == RESULTS:
+                await TimescaleCRUD.add_retention_policy_from(
+                    db, hypertable_name, retention_days, REFRESH_MARGIN
+                )
+                await AggregateRefreshCoreService.fit_refresh_policies(db)
+            else:
+                await TimescaleCRUD.add_retention_policy(
+                    db, hypertable_name, retention_days
+                )
             logger.info(
                 "Updated retention policy",
                 extra={

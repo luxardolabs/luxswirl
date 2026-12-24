@@ -245,7 +245,6 @@ Settings are grouped by category:
 
 - **Check** defaults
 - **Alert** defaults
-- **System** behavior
 - **Job** defaults
 - **Database** retention
 - **Security** (grouped by subcategory: Session & Authentication, Rate Limiting, Password Complexity, Network Protection)
@@ -300,20 +299,10 @@ New checks inherit these; existing checks are unchanged and users can override p
 - **SSL Certificate Warning Days** (`alert.ssl_cert_warning_days`, int) — Default **30**, range 1–365.
 - **SSL Certificate Critical Days** (`alert.ssl_cert_critical_days`, int) — Default **14**, range 1–365.
 
-### System Defaults
-
-**Category:** `system` — core metrics/history/agent-liveness behavior.
-
-- **Metrics TTL (seconds)** (`system.metrics_ttl_seconds`, int) — Default **300**, range 60–3600.
-- **Max History Points** (`system.max_history_points`, int) — Default **1000**, range 100–10000.
-- **Agent Active Window (minutes)** (`system.agent_active_window_minutes`, int) — Default **10**, range 1–60.
-
 ### Job Defaults
 
-**Category:** `job` — defaults for background jobs and network scans.
+**Category:** `job` — defaults for network scans.
 
-- **Default Job Timeout (seconds)** (`job.default_timeout_seconds`, int) — Default **300**, range 10–3600.
-- **Synthetic Job Timeout (seconds)** (`job.synthetic_timeout_seconds`, int) — Default **600**, range 60–1800.
 - **Network Scan Timeout (seconds)** (`job.network_scan_timeout`, int) — per-host timeout. Default **10**, range 1–30.
 - **Network Scan Max Concurrent** (`job.network_scan_max_concurrent`, int) — Default **100**, range 10–500.
 
@@ -323,10 +312,12 @@ New checks inherit these; existing checks are unchanged and users can override p
 
 - **Check Results Retention (days)** (`database.retention_days`, int) — Default **90**, or `SERVER__DEFAULT_RETENTION_DAYS` where it is set; range 7–3650.
 - **Compress After (days)** (`database.compress_after_days`, int) — Default **7**, range 1–365.
-- **Artifacts Retention (days)** (`database.artifacts_retention_days`, int) — Default **30**, range 1–365. Applied by the daily **Cleanup Old Check Artifacts** job.
+- **Artifacts Retention (days)** (`database.artifacts_retention_days`, int) — Default **30**, range 1–365. Applied by the daily **Cleanup Old Check Artifacts** job and by a TimescaleDB retention policy that follows the setting.
 - **Notification Logs Retention (days)** (`database.notification_logs_retention_days`, int) — Default **90**, range 0–3650; 0 keeps all. Applied by the daily **Cleanup Old Notification Logs** job.
-- **Hourly Aggregates Retention (days)** (`database.hourly_aggregate_retention_days`, int) — Default **365**, range 30–1825.
+- **Hourly Aggregates Retention (days)** (`database.hourly_aggregate_retention_days`, int) — Default **365**, range 90–1825: a status page's 90-day uptime is counted from them.
 - **Daily Aggregates Retention (days)** (`database.daily_aggregate_retention_days`, int) — Default **1825**, range 90–3650.
+
+The hourly and daily aggregates outlive the check results they are made from: lowering Check Results Retention removes no hour or day already aggregated. A changed Check Results Retention first deletes results about six hours later.
 
 ### Security Settings
 

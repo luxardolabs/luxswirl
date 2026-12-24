@@ -8,7 +8,7 @@ the statement text.
 """
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import cast, func, literal, select, text
 from sqlalchemy.dialects.postgresql import REGCLASS
@@ -16,6 +16,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import Cast
 
 from app.models.check_result_model import CheckResult
+
+# The first key of the two-key advisory lock that keeps writers of the TimescaleDB
+# policies one at a time, across server processes. Any fixed number no other
+# advisory lock uses.
+_POLICIES_LOCK_CLASS = 1_826_301_570
+
+
+class RetentionInForce(NamedTuple):
+    """A relation's retention policy, by the database's clock."""
+
+    now: datetime
+    # Every chunk that ended by here may be dropped.
+    cutoff: datetime
+
+
+class RefreshPolicy(NamedTuple):
+    """A continuous aggregate's refresh policy: it covers `start_offset` ago to
+    `end_offset` ago at each run."""
+
+    job_id: int
+    start_offset: timedelta | None
+    end_offset: timedelta | None
 
 
 def _relation(name: str) -> Cast[Any]:
@@ -43,6 +65,181 @@ class TimescaleCRUD:
                 )
             )
         )
+
+    @staticmethod
+    async def add_retention_policy_from(
+        db: AsyncSession, hypertable_name: str, retention_days: int, wait: timedelta
+    ) -> None:
+        """`add_retention_policy`, with the policy's first run `wait` from now."""
+        await db.execute(
+            text(
+                "SELECT add_retention_policy(CAST(:relation AS regclass), "
+                "CAST(:keep AS interval), if_not_exists => TRUE, "
+                "initial_start => now() + CAST(:wait AS interval))"
+            ),
+            {
+                "relation": hypertable_name,
+                "keep": timedelta(days=retention_days),
+                "wait": wait,
+            },
+        )
+
+    @staticmethod
+    async def has_timescaledb(db: AsyncSession) -> bool:
+        """Whether the database runs the TimescaleDB extension."""
+        result = await db.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM pg_extension "
+                "WHERE extname = 'timescaledb')"
+            )
+        )
+        return bool(result.scalar_one())
+
+    @staticmethod
+    async def hold_policies(db: AsyncSession) -> None:
+        """Hold the policies to the end of the transaction, so two changes of them
+        never judge each other's half-made state."""
+        await db.execute(select(func.pg_advisory_xact_lock(_POLICIES_LOCK_CLASS, 0)))
+
+    @staticmethod
+    async def get_retention_in_force(
+        db: AsyncSession, relation: str
+    ) -> RetentionInForce | None:
+        """`relation`'s retention policy (a hypertable or a continuous aggregate),
+        None when it has none."""
+        row = (
+            await db.execute(
+                text(
+                    """
+                    SELECT now(), now() - CAST(j.config->>'drop_after' AS interval)
+                    FROM timescaledb_information.jobs j
+                    LEFT JOIN timescaledb_information.continuous_aggregates a
+                      ON j.hypertable_name = a.materialization_hypertable_name
+                    WHERE j.proc_name = 'policy_retention'
+                      AND coalesce(a.view_name, j.hypertable_name) = :relation
+                      AND j.config->>'drop_after' IS NOT NULL
+                    """
+                ),
+                {"relation": relation},
+            )
+        ).one_or_none()
+        return None if row is None else RetentionInForce(row[0], row[1])
+
+    @staticmethod
+    async def get_refresh_policy(
+        db: AsyncSession, aggregate: str
+    ) -> RefreshPolicy | None:
+        """The aggregate's refresh policy, None when it has none."""
+        row = (
+            await db.execute(
+                text(
+                    """
+                    SELECT j.job_id,
+                           CAST(j.config->>'start_offset' AS interval),
+                           CAST(j.config->>'end_offset' AS interval)
+                    FROM timescaledb_information.jobs j
+                    LEFT JOIN timescaledb_information.continuous_aggregates a
+                      ON j.hypertable_name = a.materialization_hypertable_name
+                    WHERE j.proc_name = 'policy_refresh_continuous_aggregate'
+                      AND coalesce(a.view_name, j.hypertable_name) = :aggregate
+                    """
+                ),
+                {"aggregate": aggregate},
+            )
+        ).one_or_none()
+        return None if row is None else RefreshPolicy(row[0], row[1], row[2])
+
+    @staticmethod
+    async def set_refresh_window(
+        db: AsyncSession, job_id: int, start_offset: timedelta, end_offset: timedelta
+    ) -> None:
+        """Change what a refresh policy covers; its schedule stays."""
+        await db.execute(
+            text(
+                """
+                SELECT alter_job(
+                    job_id,
+                    config => config || jsonb_build_object(
+                        'start_offset', CAST(CAST(:start_offset AS interval) AS text),
+                        'end_offset', CAST(CAST(:end_offset AS interval) AS text)
+                    )
+                )
+                FROM timescaledb_information.jobs
+                WHERE job_id = :job_id
+                """
+            ),
+            {"job_id": job_id, "start_offset": start_offset, "end_offset": end_offset},
+        )
+
+    @staticmethod
+    async def get_results_chunk_start(
+        db: AsyncSession, moment: datetime
+    ) -> datetime | None:
+        """The start of the `check_results` chunk that holds `moment`, if there is
+        one: a chunk is dropped whole, so it is there from its start."""
+        result = await db.execute(
+            text(
+                """
+                SELECT max(range_start) FROM timescaledb_information.chunks
+                WHERE hypertable_name = 'check_results'
+                  AND range_start <= :moment AND range_end > :moment
+                """
+            ),
+            {"moment": moment},
+        )
+        start: datetime | None = result.scalar_one()
+        return start
+
+    @staticmethod
+    async def get_oldest_results_chunk_start(db: AsyncSession) -> datetime | None:
+        """The start of the oldest `check_results` chunk, None when it has none."""
+        result = await db.execute(
+            text(
+                "SELECT min(range_start) FROM timescaledb_information.chunks "
+                "WHERE hypertable_name = 'check_results'"
+            )
+        )
+        start: datetime | None = result.scalar_one()
+        return start
+
+    @staticmethod
+    async def get_hours_without_bucket(
+        db: AsyncSession, since: datetime, until: datetime
+    ) -> list[datetime]:
+        """The whole hours from `since` to before `until` that
+        `check_results_hourly` holds no row for, in order."""
+        result = await db.execute(
+            text(
+                """
+                SELECT h FROM generate_series(
+                    CAST(:since AS timestamptz),
+                    CAST(:until AS timestamptz) - INTERVAL '1 hour',
+                    INTERVAL '1 hour'
+                ) AS h
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM check_results_hourly a WHERE a.bucket = h
+                )
+                ORDER BY h
+                """
+            ),
+            {"since": since, "until": until},
+        )
+        return list(result.scalars())
+
+    @staticmethod
+    async def get_results_span(
+        db: AsyncSession, since: datetime, until: datetime
+    ) -> tuple[datetime, datetime] | None:
+        """The oldest and newest result from `since` to before `until`, or None."""
+        stamp = CheckResult.timestamp
+        row = (
+            await db.execute(
+                select(func.min(stamp), func.max(stamp)).where(
+                    stamp >= since, stamp < until
+                )
+            )
+        ).one()
+        return None if row[0] is None else (row[0], row[1])
 
     @staticmethod
     async def remove_compression_policy(db: AsyncSession, hypertable_name: str) -> None:

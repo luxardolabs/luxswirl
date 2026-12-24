@@ -208,6 +208,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await MetricsCollectorCoreService.rebuild_from_database(db, lookback_minutes=10)
         logger.info("Prometheus metrics rebuilt from database")
 
+    # In a transaction of its own: a database that refuses a policy still serves.
+    try:
+        async with worker_session() as db:
+            await SettingsCoreService.apply_retention_settings(db)
+    # swallowed-exceptions: the policies stay as they were; the maintenance cycle
+    # fits the refresh policies again, and the next start tries the rest.
+    except Exception:
+        logger.exception("Could not apply the retention settings")
+
     # Register notification providers
     NotificationRegistry.register("email", EmailNotificationProvider)
     NotificationRegistry.register("webhook", WebhookNotificationProvider)
