@@ -1,0 +1,64 @@
+"""The app's scripts name the page's own elements.
+
+Every slide-over form is swapped into the panel container, and `onPanelForm`
+sets it up there. A script that waits for a swap into an id no template has does
+nothing: its form opens with its tags missing, its boxes unwired.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from _paths import BACKEND_ROOT
+
+pytestmark = pytest.mark.unit
+
+_JS = BACKEND_ROOT / "static/js"
+_TEMPLATES = BACKEND_ROOT / "templates"
+_SWAP_TARGET = re.compile(r"(?:detail\.target|panel)\.id\s*[!=]==\s*'([\w-]+)'")
+_PANEL_FORM = re.compile(r"onPanelForm\(\s*'([^']+)'")
+
+
+def _scripts() -> dict[str, str]:
+    return {path.name: path.read_text() for path in sorted(_JS.glob("*.js"))}
+
+
+def _markup() -> str:
+    return "\n".join(p.read_text() for p in sorted(_TEMPLATES.rglob("*.html")))
+
+
+def test_every_swap_target_a_script_waits_for_is_in_a_template() -> None:
+    markup = _markup()
+    waited = {
+        (name, target)
+        for name, script in _scripts().items()
+        for target in _SWAP_TARGET.findall(script)
+    }
+
+    assert waited, "no swap target found: the scan reads nothing"
+    missing = {(n, t) for n, t in waited if f'id="{t}"' not in markup}
+    assert missing == set()
+
+
+def test_every_panel_form_a_script_sets_up_is_in_a_template() -> None:
+    markup = _markup()
+    selectors = {
+        (name, selector)
+        for name, script in _scripts().items()
+        for selector in _PANEL_FORM.findall(script)
+    }
+
+    assert {name for name, _ in selectors} == {
+        "agents.js",
+        "alerts-form.js",
+        "check-form.js",
+        "import-export.js",
+        "jobs.js",
+        "status-pages.js",
+    }
+    for name, selector in selectors:
+        found = re.fullmatch(r"#([\w-]+)|form\[([\w-]+)\]", selector)
+        assert found, f"{name}: {selector}"
+        wanted = f'id="{found[1]}"' if found[1] else f"{found[2]}="
+        assert wanted in markup, f"{name} sets up {selector}, which no template has"

@@ -164,6 +164,8 @@ apps/backend/app/
 
 Routers stay tiny: parse query params, call `await SomeViewService.build_*_context(...)`, hand the dict to `templates.TemplateResponse`. Pagination math, multi-service aggregation, default-from-settings fallback all live in the view service.
 
+Panels are swapped into `#panel-container` (`base.html`); what a panel's form needs set up when it arrives (its stored tags drawn, its fields wired) goes through `onPanelForm` (`static/js/panel-form.js`).
+
 **Features:** real-time updates (HTMX 10s polling), side-panel check details, 4h/8h/24h/3d/7d range selector, 30-minute status bars, Chart.js latency charts, URL-state filtering, configurable pagination (10–200), dark mode, responsive.
 
 ### Check System

@@ -2,6 +2,8 @@
  * Import/Export Module (ES6 Module)
  */
 
+import { onPanelForm } from './panel-form.js';
+
 function displayFileName(name) {
     const fileNameEl = document.getElementById('file-name');
     if (fileNameEl) {
@@ -71,36 +73,8 @@ function setupFileInput(fileInput) {
  * Initialize import/export module
  */
 export function init() {
-    // Listen for HTMX afterSwap to initialize when import/export panel loads
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        if (event.detail.target.id === 'side-panel') {
-            const importForm = event.detail.target.querySelector('#import-form');
-            if (importForm) {
-                const dropZone = document.getElementById('drop-zone');
-                const fileInput = document.getElementById('file-input');
-
-                setupDropZone(dropZone);
-                setupFileInput(fileInput);
-            }
-        }
-
-        // Listen for successful import to refresh checks table
-        if (event.detail.target.id === 'import-result') {
-            const resultEl = event.detail.target;
-            if (resultEl.querySelector('.bg-green-500\\/10')) {
-                // Refresh the checks list after 2 seconds
-                setTimeout(() => {
-                    htmx.trigger('#checks-table', 'refresh');
-                }, 2000);
-            }
-        }
+    onPanelForm('#import-form', () => {
+        setupDropZone(document.getElementById('drop-zone'));
+        setupFileInput(document.getElementById('file-input'));
     });
-
-    // Initialize if panel already exists on page load
-    const existingDropZone = document.getElementById('drop-zone');
-    const existingFileInput = document.getElementById('file-input');
-    if (existingDropZone && existingFileInput) {
-        setupDropZone(existingDropZone);
-        setupFileInput(existingFileInput);
-    }
 }

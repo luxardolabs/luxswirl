@@ -9,6 +9,7 @@
     {{ panel_header(h_title, subtitle=h_subtitle) }}
     {% call panel_content() %}
     <form
+        id="status-page-form"
         {% if status_page %}
         hx-post="{{ sp_urls.update }}"
         {% else %}

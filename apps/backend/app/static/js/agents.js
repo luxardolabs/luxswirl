@@ -6,6 +6,7 @@
  */
 
 import { showToast } from './app.js';
+import { onPanelForm } from './panel-form.js';
 import { tagPill } from './tag-pill.js';
 
 /**
@@ -94,52 +95,33 @@ function toggleAgentTagBrowser() {
 }
 
 function initializeAgentTags() {
-    // Listen for HTMX afterSwap to initialize tags when agent edit panel loads
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        if (event.detail.target.id === 'side-panel') {
-            const form = event.detail.target.querySelector('#agent-edit-form');
-            if (form) {
-                // Initialize tag management elements
-                tagsContainer = document.getElementById('agent-tags-container');
-                tagInput = document.getElementById('agent-tag-input');
-                hiddenInput = document.getElementById('agent-tags-hidden');
+    onPanelForm('#agent-edit-form', () => {
+        tagsContainer = document.getElementById('agent-tags-container');
+        tagInput = document.getElementById('agent-tag-input');
+        hiddenInput = document.getElementById('agent-tags-hidden');
 
-                // Initialize tags from hidden input
-                if (hiddenInput && hiddenInput.value) {
-                    agentTags = hiddenInput.value.split(',').map(t => t.trim()).filter(t => t);
-                } else {
-                    agentTags = [];
-                }
+        // The stored tags, drawn as pills that can be removed
+        agentTags = hiddenInput.value.split(',').map(t => t.trim()).filter(t => t);
+        renderAgentTags();
 
-                // Render initial tags
-                renderAgentTags();
-
-                // Add Enter key handler to tag input
-                if (tagInput) {
-                    tagInput.addEventListener('keydown', (e) => {
-                        if (e.key === 'Enter') {
-                            e.preventDefault();
-                            addAgentTag();
-                        }
-                    });
-                }
+        // Enter adds the tag typed, and does not submit the form
+        tagInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addAgentTag();
             }
+        });
 
-            // Handle successful form submission
-            const resultEl = document.getElementById('agent-edit-result');
-            if (resultEl) {
-                // Set up observer to watch for success messages
-                const observer = new MutationObserver(() => {
-                    if (resultEl.querySelector('.bg-green-500\\/10')) {
-                        // Refresh the agents list after 1 second
-                        setTimeout(() => {
-                            htmx.trigger('#main-content', 'refresh');
-                        }, 1000);
-                    }
-                });
-                observer.observe(resultEl, { childList: true, subtree: true });
+        // Saved: the page behind the panel lists the agent, so it is loaded again
+        // once the message has been seen
+        const resultEl = document.getElementById('agent-edit-result');
+        new MutationObserver(() => {
+            if (resultEl.querySelector('.bg-green-500\\/10')) {
+                setTimeout(() => {
+                    document.body.dispatchEvent(new CustomEvent('refreshPage'));
+                }, 1000);
             }
-        }
+        }).observe(resultEl, { childList: true });
     });
 
     // Event delegation for tag actions

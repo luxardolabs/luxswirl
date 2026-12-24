@@ -6,6 +6,8 @@
  * swaps load new content.
  */
 
+import { onPanelForm } from './panel-form.js';
+
 /**
  * Format timestamps as relative time (e.g., "5m ago"). Pure client-side —
  * runs on page load and after every HTMX swap so freshly-injected rows pick
@@ -57,18 +59,12 @@ export function init() {
         }
     });
 
-    // After every HTMX swap: re-format timestamps for freshly-injected rows
-    // and rewire the priority slider / bulk tag picker if the swapped content
-    // includes them.
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        updateTimeAgo();
+    onPanelForm('#job-create-form', setupPrioritySlider);
 
-        if (event.detail.target.id === 'side-panel') {
-            const jobForm = event.detail.target.querySelector('#job-create-form');
-            if (jobForm) {
-                setupPrioritySlider();
-            }
-        }
+    // After every HTMX swap: re-format timestamps for freshly-injected rows
+    // and rewire the bulk tag picker if the swapped content includes it.
+    document.body.addEventListener('htmx:afterSwap', () => {
+        updateTimeAgo();
 
         if (document.getElementById('bulk-tags-container')) {
             if (typeof window.initBulkTagPicker === 'function') {
@@ -78,5 +74,4 @@ export function init() {
     });
 
     updateTimeAgo();
-    setupPrioritySlider();
 }

@@ -2,6 +2,8 @@
  * Alerts Form - Dynamic form handling for alert creation/editing (ES6 Module)
  */
 
+import { onPanelForm } from './panel-form.js';
+
 // Get alert defaults from global config (if available)
 const getAlertDefaults = () => {
     return {
@@ -167,18 +169,11 @@ export function init() {
         }
     });
 
-    // Listen for HTMX afterSwap to initialize forms when loaded into side panel
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        if (event.detail.target.id === 'side-panel') {
-            // Check if alert form was loaded
-            const alertForm = document.getElementById('alert-form');
-            if (alertForm) {
-                // Initialize check selector state based on current is_global selection
-                const specificRadio = document.querySelector('input[name="is_global"][value="false"]');
-                if (specificRadio && specificRadio.checked) {
-                    toggleCheckSelection(true);
-                }
-            }
+    // The check list follows the scope the form arrives with
+    onPanelForm('#alert-form', (form) => {
+        const specific = form.querySelector('input[name="is_global"][value="false"]');
+        if (specific) {
+            toggleCheckSelection(specific.checked);
         }
     });
 }

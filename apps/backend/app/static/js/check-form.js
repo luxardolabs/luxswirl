@@ -2,6 +2,8 @@
  * Check Form - Dynamic form handling for check creation/editing (ES6 Module)
  */
 
+import { onPanelForm } from './panel-form.js';
+
 // Store tags in module scope
 let checkFormTags = [];
 
@@ -355,19 +357,10 @@ export function init() {
         }
     });
 
-    // Listen for HTMX afterSwap to initialize form when loaded into side panel
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        if (event.detail.target.id === 'side-panel') {
-            const checkForm = event.detail.target.querySelector('form');
-            if (checkForm) {
-                // Initialize form fields based on check type
-                updateFormFields();
-
-                // Initialize tags from data attribute or empty
-                const tagsData = checkForm.dataset.existingTags;
-                const existingTags = tagsData ? JSON.parse(tagsData) : [];
-                initTags(existingTags);
-            }
-        }
+    // The type's fields and the stored tags, as the form arrives: its tags field is
+    // posted from what is drawn, so an edit without them would clear them
+    onPanelForm('form[data-existing-tags]', (form) => {
+        updateFormFields();
+        initTags(JSON.parse(form.dataset.existingTags));
     });
 }

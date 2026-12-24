@@ -2,48 +2,35 @@
  * Status Pages Module (ES6 Module)
  */
 
+import { onPanelForm } from './panel-form.js';
+
+/** A status page's slug made from its name. */
+function slugFrom(name) {
+    return name
+        .toLowerCase()
+        .replace(/[^a-z0-9\s\-_]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-')
+        .substring(0, 50);
+}
+
 /**
- * Auto-generate slug from name when creating new status page
+ * Fill a new page's slug from its name as it is typed, until the slug is
+ * written by hand. A page being edited has one, which is left alone.
  */
 function setupSlugAutoGeneration() {
     const nameInput = document.getElementById('name');
     const slugInput = document.getElementById('slug');
+    let filled = '';
 
-    if (!nameInput || !slugInput) return;
-
-    // Check if this is a new page (slug should be empty initially)
-    const isNewPage = !slugInput.value;
-
-    if (isNewPage) {
-        nameInput.addEventListener('input', function(e) {
-            // Only auto-fill if slug is empty
-            if (!slugInput.value) {
-                const slug = e.target.value
-                    .toLowerCase()
-                    .replace(/[^a-z0-9\s\-_]/g, '')
-                    .replace(/\s+/g, '-')
-                    .replace(/-+/g, '-')
-                    .substring(0, 50);
-                slugInput.value = slug;
-            }
-        });
-    }
-}
-
-/**
- * Initialize status pages module
- */
-export function init() {
-    // Listen for HTMX afterSwap to initialize when status page form loads
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        if (event.detail.target.id === 'side-panel') {
-            const form = event.detail.target.querySelector('form[action*="status-pages"]');
-            if (form) {
-                setupSlugAutoGeneration();
-            }
+    nameInput.addEventListener('input', () => {
+        if (slugInput.value === filled) {
+            filled = slugFrom(nameInput.value);
+            slugInput.value = filled;
         }
     });
+}
 
-    // Initialize if form already exists on page load
-    setupSlugAutoGeneration();
+export function init() {
+    onPanelForm('#status-page-form', setupSlugAutoGeneration);
 }
