@@ -315,6 +315,22 @@ class JobCoreService:
         return jobs
 
     @staticmethod
+    async def no_longer_wanted(
+        db: AsyncSession, agent_id: UUID, running: Sequence[UUID]
+    ) -> list[UUID]:
+        """Which of the jobs `agent_id` says it is `running` were cancelled, or
+        deleted, since it was handed them. One that ended otherwise is not named
+        (its agent may be sending the result again), nor one that is another
+        runner's. No statement when it runs none."""
+        if not running:
+            return []
+        stored = await JobCRUD.runner_and_status(db, running)
+        cancelled = (agent_id, JobStatus.CANCELLED)
+        return [
+            job_id for job_id in running if stored.get(job_id, cancelled) == cancelled
+        ]
+
+    @staticmethod
     async def update_job_status(
         db: AsyncSession,
         job_id: UUID,

@@ -83,6 +83,16 @@ class JobCRUD:
         return result.scalar_one_or_none()
 
     @staticmethod
+    async def runner_and_status(
+        db: AsyncSession, job_ids: Collection[UUID]
+    ) -> dict[UUID, tuple[UUID | None, JobStatus]]:
+        """The agent (None: the server) and status of each of `job_ids` that exists."""
+        rows = await db.execute(
+            select(Job.id, Job.agent_id, Job.status).where(Job.id.in_(job_ids))
+        )
+        return {job_id: (agent_id, status) for job_id, agent_id, status in rows}
+
+    @staticmethod
     async def move_open_job(
         db: AsyncSession,
         job_id: UUID,

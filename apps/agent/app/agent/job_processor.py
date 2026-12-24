@@ -215,6 +215,20 @@ class JobProcessor:
                 )
                 task.cancel()
 
+    def cancel_jobs(self, job_ids: object) -> None:
+        """Cancel the running jobs a heartbeat's answer names, cancelled or
+        deleted on the server: each ends with its subprocesses and sends no
+        result. An id of no job running here, or an answer that is no list of
+        ids, changes nothing."""
+        for job_id in job_ids if isinstance(job_ids, list) else ():
+            task = self.active_jobs.get(job_id) if isinstance(job_id, str) else None
+            if task is not None and not task.done():
+                self.logger.info(
+                    "Cancelling a running job: it was cancelled on the server",
+                    extra={"job_id": job_id},
+                )
+                task.cancel()
+
     async def enqueue_jobs(self, jobs: list[dict[str, Any]]) -> None:
         """
         Enqueue jobs from heartbeat response.
@@ -559,6 +573,7 @@ class JobProcessor:
         stats = {
             "jobs_pending": self.job_queue.qsize(),
             "jobs_running": len(self.active_jobs),
+            "running_job_ids": list(self.active_jobs),
             "jobs_completed_since_last": self.stats["jobs_completed_since_last"],
             "jobs_failed_since_last": self.stats["jobs_failed_since_last"],
         }

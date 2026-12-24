@@ -404,6 +404,12 @@ class AgentHeartbeat(BaseSchema):
     jobs_failed_since_last: ReportedCount = Field(
         0, description="Jobs failed since last heartbeat"
     )
+    running_job_ids: list[UUID] = Field(
+        default_factory=list,
+        max_length=1000,
+        description="The jobs the agent has in hand: the answer names those of "
+        "them no longer wanted (`cancelled_job_ids`)",
+    )
 
     # Error tracking
     errors_since_last_heartbeat: ReportedCount = Field(
@@ -475,6 +481,13 @@ class AgentHeartbeatResponse(BaseSchema):
     )
     jobs: list[dict[str, Any]] = Field(
         default_factory=list, description="Pending jobs to execute"
+    )
+    cancelled_job_ids: list[UUID] = Field(
+        default_factory=list,
+        description=(
+            "Those of the heartbeat's `running_job_ids` that were cancelled or "
+            "deleted: the agent stops each and sends no result for it"
+        ),
     )
     approval_status: AgentApprovalStatus | None = Field(
         None,

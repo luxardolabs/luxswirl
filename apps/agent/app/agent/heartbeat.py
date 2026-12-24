@@ -283,6 +283,7 @@ class HeartbeatSender:
                         "jobs_failed_since_last": job_stats.get(
                             "jobs_failed_since_last", 0
                         ),
+                        "running_job_ids": job_stats.get("running_job_ids", []),
                         # Error tracking
                         "errors_since_last_heartbeat": 0,
                         "warnings_since_last_heartbeat": 0,
@@ -369,6 +370,11 @@ class HeartbeatSender:
                                 # Re-fetch the checks if their version changed
                                 # or a sync is due
                                 await self._sync_checks(response_data)
+
+                            # Jobs it runs that were cancelled or deleted
+                            # (left out by an older server).
+                            if cancelled := response_data.get("cancelled_job_ids"):
+                                self.job_processor.cancel_jobs(cancelled)
 
                             # Process incoming jobs: none runs while the
                             # server holds the agent out (a refusal while

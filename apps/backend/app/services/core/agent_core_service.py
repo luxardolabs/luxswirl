@@ -783,8 +783,12 @@ class AgentCoreService:
         )
 
         jobs_list: list[dict[str, Any]] = []
+        cancelled_job_ids: list[UUID] = []
         message: str | None = None
         if using_agent_key:
+            cancelled_job_ids = await JobCoreService.no_longer_wanted(
+                db, agent.id, heartbeat.running_job_ids
+            )
             jobs_list = await JobCoreService.get_jobs_for_dispatch(db, agent.id)
         elif agent.approval_status == "active" and agent.api_key_hash:
             message = (
@@ -800,6 +804,7 @@ class AgentCoreService:
             message=message,
             agent_key_accepted=using_agent_key,
             jobs=jobs_list,
+            cancelled_job_ids=cancelled_job_ids,
             approval_status=agent.approval_status,
             report_interval=agent.report_interval,
             report_batch_size=agent.report_batch_size,

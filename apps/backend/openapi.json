@@ -4061,6 +4061,16 @@
             "description": "Number of remote checks from the server",
             "title": "Remote Checks Count"
           },
+          "running_job_ids": {
+            "description": "The jobs the agent has in hand: the answer names those of them no longer wanted (`cancelled_job_ids`)",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Running Job Ids",
+            "type": "array"
+          },
           "server_unreachable_count": {
             "default": 0,
             "description": "Failed server connections",
@@ -4188,6 +4198,15 @@
             "description": "Whether the agent refuses private-network addresses when it connects (Settings > Security). It always refuses cloud-metadata addresses",
             "title": "Block Private Networks",
             "type": "boolean"
+          },
+          "cancelled_job_ids": {
+            "description": "Those of the heartbeat's `running_job_ids` that were cancelled or deleted: the agent stops each and sends no result for it",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Cancelled Job Ids",
+            "type": "array"
           },
           "check_sync_interval": {
             "default": 60,
