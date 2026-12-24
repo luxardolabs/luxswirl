@@ -199,18 +199,25 @@ async def test_login_form_posts_to_the_sign_in_route(
 
 
 @pytest.mark.integration
-async def test_a_failed_password_reset_returns_to_the_users_page(
+async def test_the_password_reset_form_posts_to_its_route(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     await _sign_in(client, db)
+    user = make_user()
+    db.add(user)
+    await db.flush()
 
-    r = await client.post(
+    panel = await client.get(path_for("users.edit", user_id=user.id))
+    refused = await client.post(
         path_for("users.reset_password", user_id=uuid4()),
         data={"new_password": "AnotherPass123!"},
     )
 
-    assert r.status_code == 302
-    assert r.headers["location"].startswith(f"{path_for('users.index')}?error=")
+    assert (
+        f'hx-post="{path_for("users.reset_password", user_id=user.id)}"' in panel.text
+    )
+    assert refused.status_code == 400
+    assert "User not found" in refused.text
 
 
 @pytest.mark.integration

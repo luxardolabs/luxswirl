@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, Query, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -134,11 +134,14 @@ async def create_user_submit(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     role: Annotated[str, Form()] = "viewer",
     full_name: Annotated[str | None, Form()] = None,
-    is_active: Annotated[bool, Form()] = True,
+    is_active: Annotated[bool, Form()] = False,
     must_change_password: Annotated[bool, Form()] = True,
 ) -> Response:
     """
     Handle create user form submission via HTMX.
+
+    The form says each box's state, ticked or not. A request that leaves one out
+    gets the safe reading: an inactive account, whose password must be changed.
     """
     web_users = WebUsersViewService()
 
@@ -150,6 +153,7 @@ async def create_user_submit(
         full_name=full_name,
         is_active=is_active,
         must_change_password=must_change_password,
+        actor_id=admin.id,
         created_by=admin.username,
     )
 
@@ -233,10 +237,13 @@ async def update_user_submit(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     full_name: Annotated[str | None, Form()] = None,
     is_active: Annotated[bool, Form()] = False,
-    must_change_password: Annotated[bool, Form()] = False,
+    must_change_password: Annotated[bool | None, Form()] = None,
 ) -> Response:
     """
     Handle edit user form submission via HTMX.
+
+    A request that does not say whether the password must be changed leaves that
+    as it is: only the form's unticked box lifts it.
     """
 
     web_users = WebUsersViewService()
@@ -248,6 +255,7 @@ async def update_user_submit(
         full_name=full_name,
         is_active=is_active,
         must_change_password=must_change_password,
+        actor_id=admin.id,
     )
 
     if error:
@@ -319,22 +327,21 @@ async def reset_user_password(
     admin: AdminUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     must_change: Annotated[bool, Form()] = True,
-) -> RedirectResponse:
+) -> Response:
     """
-    Reset user password (admin only).
+    Reset user password (admin only): the edit panel's form, answered with a toast
+    or, in the panel, with why the password was refused. A request that does not
+    say whether it must be changed at the next sign-in makes it so.
     """
 
     web_users = WebUsersViewService()
 
     target_user, error = await web_users.reset_password(
-        db, user_id, new_password, must_change
+        db, user_id, new_password, must_change, actor_id=admin.id
     )
 
     if error or target_user is None:
-        return RedirectResponse(
-            url=web_users.users_page_url(request, error=error or "User not found"),
-            status_code=302,
-        )
+        return settings_error_partial(request, admin, error or "User not found")
 
     logger.warning(
         "Admin reset password for user via web UI",
@@ -345,11 +352,9 @@ async def reset_user_password(
         },
     )
 
-    return RedirectResponse(
-        url=web_users.users_page_url(
-            request, success=f"Password reset for {target_user.username}"
-        ),
-        status_code=302,
+    return hx_empty_with_toast(
+        f"Password reset for {target_user.username}",
+        extra_events={"closeSidePanel": None, "refreshPage": None},
     )
 
 
@@ -365,7 +370,7 @@ async def unlock_user(
 
     web_users = WebUsersViewService()
 
-    unlocked_user, error = await web_users.unlock_user(db, user_id)
+    unlocked_user, error = await web_users.unlock_user(db, user_id, actor_id=admin.id)
 
     if error or unlocked_user is None:
         return hx_toast_without_swap(error or "User not found")

@@ -417,7 +417,7 @@ ______________________________________________________________________
 
 ### Users List
 
-The table supports filtering by **role** and **active status**, a **search** box, and pagination. Each row shows the user and actions: edit, reset password, unlock (if locked), and delete.
+The table supports filtering by **role** and **active status**, a **search** box, and pagination. Each row shows the user and actions: edit, unlock (while a lock runs), and delete; the edit panel resets a password. **Locked** shows only while the lock runs, and a deactivated account always shows **Inactive**, beside **Locked** when both hold.
 
 ### Creating a User
 
@@ -433,7 +433,7 @@ Use the edit (pencil) action to change role, full name, active status, and the m
 
 ### Resetting a Password
 
-Use the reset-password action to set a new password; **Must Change** defaults to on so the user is prompted to change it at next login. A reset signs the user out everywhere: their sessions end, and their API tokens are revoked.
+Open the user with the edit (pencil) action and use **Reset Password** in the panel's Danger Zone; **Require password change on next login** starts ticked. The password policy applies, and a refused password says why in the panel. A reset signs the user out everywhere: their sessions end, and their API tokens are revoked.
 
 ### Unlocking an Account
 

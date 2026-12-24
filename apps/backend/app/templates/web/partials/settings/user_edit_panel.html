@@ -1,4 +1,4 @@
-{% from 'macros/buttons.html' import btn_save, btn_enable, btn_delete_text, btn_cancel_text, confirm_action_btn %}
+{% from 'macros/buttons.html' import btn_save, btn_enable, btn_delete_text, btn_cancel_text, btn_password, confirm_action_btn %}
 {% from 'macros/form_fields.html' import checkbox, input, select %}
 {%- set ICO_TRASH %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
@@ -54,11 +54,15 @@
             <!-- Checkboxes -->
             <div class="space-y-2">
                 <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
+                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                    <input type="hidden" name="is_active" value="false">
                     {{ checkbox(name="is_active", value="true", checked=(user.is_active)) }}
                     Account is active
                 </label>
 
                 <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
+                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                    <input type="hidden" name="must_change_password" value="false">
                     {{ checkbox(name="must_change_password", value="true", checked=(user.must_change_password)) }}
                     Require password change on next login
                 </label>
@@ -77,7 +81,7 @@
             <h3 class="text-sm font-medium text-dark-text-secondary mb-2">Danger Zone</h3>
 
             <!-- Unlock Account -->
-            {% if user.locked_until %}
+            {% if user.is_locked %}
             <div class="p-3 bg-yellow-500/5 border border-yellow-500/30 rounded-lg">
                 <div class="flex items-center justify-between">
                     <div>
@@ -90,6 +94,31 @@
                 </div>
             </div>
             {% endif %}
+
+            <!-- Reset Password -->
+            <form
+                hx-post="{{ user_urls.reset_password }}"
+                hx-target="#user-reset-result"
+                hx-swap="innerHTML"
+                class="p-3 bg-yellow-500/5 border border-yellow-500/30 rounded-lg space-y-3">
+                <div>
+                    <p class="text-sm font-medium text-yellow-300">Reset Password</p>
+                    <p class="text-xs text-dark-text-muted">Ends the user's sessions and API tokens: they sign in again with the new password.</p>
+                </div>
+                <div id="user-reset-result"></div>
+                <div>
+                    <label class="label text-sm" for="new_password">New Password <span class="text-red-400">*</span></label>
+                    {{ input(name="new_password", type="password", id="new_password", required=true, autocomplete="new-password", class="input font-mono w-full") }}
+                    <p class="text-xs text-dark-text-muted mt-1">{{ password_requirements | join("; ") }}</p>
+                </div>
+                <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
+                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                    <input type="hidden" name="must_change" value="false">
+                    {{ checkbox(name="must_change", value="true", checked=true) }}
+                    Require password change on next login
+                </label>
+                {{ btn_password(label='Reset Password', size='sm') }}
+            </form>
 
             <!-- Delete User -->
             {% if user.id != current_user.id %}

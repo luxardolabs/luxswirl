@@ -19,6 +19,7 @@ import types
 import typing
 from collections.abc import AsyncIterator
 from typing import Any, Union, get_args, get_origin
+from uuid import uuid4
 
 import app.services.core as app_services_core
 import pytest
@@ -512,6 +513,7 @@ async def test_the_user_form_refuses_unstorable_text(
         full_name=bad,
         is_active=True,
         must_change_password=False,
+        actor_id=uuid4(),
         created_by="admin",
     )
 
@@ -528,6 +530,7 @@ async def test_the_user_form_refuses_unstorable_text(
             full_name=bad,
             is_active=True,
             must_change_password=False,
+            actor_id=uuid4(),
         )
 
 

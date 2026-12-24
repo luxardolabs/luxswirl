@@ -29,6 +29,7 @@ async def test_creating_a_user_with_an_unknown_role_names_the_field(
         full_name=None,
         is_active=True,
         must_change_password=False,
+        actor_id=uuid4(),
         created_by="admin",
     )
 
@@ -47,6 +48,7 @@ async def test_creating_a_user_reports_every_refused_field(db: AsyncSession) -> 
         full_name=None,
         is_active=True,
         must_change_password=False,
+        actor_id=uuid4(),
         created_by="admin",
     )
 
@@ -67,6 +69,7 @@ async def test_updating_a_user_with_an_unknown_role_is_a_schema_refusal(
             full_name=None,
             is_active=True,
             must_change_password=False,
+            actor_id=uuid4(),
         )
 
     assert [e["loc"] for e in refused.value.errors()] == [("role",)]

@@ -46,11 +46,15 @@
             <!-- Checkboxes -->
             <div class="space-y-2">
                 <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
+                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                    <input type="hidden" name="is_active" value="false">
                     {{ checkbox(name="is_active", value="true", checked=true) }}
                     Account is active
                 </label>
 
                 <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
+                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                    <input type="hidden" name="must_change_password" value="false">
                     {{ checkbox(name="must_change_password", value="true", checked=true) }}
                     Require password change on first login
                 </label>

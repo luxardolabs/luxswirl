@@ -6,7 +6,6 @@ calling core user service and formatting responses for templates.
 """
 
 from typing import Any
-from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import Request
@@ -20,6 +19,7 @@ from app.core.exceptions import (
     value_error_message,
 )
 from app.models.enum_model import UserRole, options_for
+from app.schemas.admin_user_schema import AdminPasswordReset
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.pagination_schema import build_pagination
 from app.schemas.user_schema import (
@@ -83,7 +83,12 @@ class UserRow:
 
 
 class WebUsersViewService:
-    """Service for web UI user management."""
+    """Service for web UI user management.
+
+    Every change re-reads that the acting user is an active admin, as the admin
+    API's does (`UserCoreService.require_active_admin`): the route's own check ran
+    before the request's work.
+    """
 
     def __init__(self) -> None:
         self.user_service = UserCoreService()
@@ -136,6 +141,7 @@ class WebUsersViewService:
         full_name: str | None,
         is_active: bool,
         must_change_password: bool,
+        actor_id: UUID,
         created_by: str,
     ) -> tuple[UserResponse | None, str | None]:
         """Build the UserCreate DTO from raw form inputs and create the user.
@@ -158,6 +164,7 @@ class WebUsersViewService:
         except ValidationError as exc:
             return None, validation_message(exc)
         try:
+            await self.user_service.require_active_admin(db, actor_id)
             user = await self.user_service.create_user(db, user_data, created_by)
             return user, None
         except ValueError as e:
@@ -173,22 +180,25 @@ class WebUsersViewService:
         role: str,
         full_name: str | None,
         is_active: bool,
-        must_change_password: bool,
+        must_change_password: bool | None,
+        actor_id: UUID,
     ) -> tuple[UserResponse | None, str | None]:
-        """Build the UserUpdate DTO from raw form inputs and update the user.
+        """Build the UserUpdate DTO from raw form inputs and update the user. A
+        `must_change_password` of None (the request did not say) is left as it is.
 
         A refused input raises the schema's ValidationError, which the app's 400
         handler renders as field and reason.
         """
-        update_data = UserUpdate.model_validate(
-            {
-                "role": role,
-                "full_name": full_name or None,
-                "is_active": is_active,
-                "must_change_password": must_change_password,
-            }
-        )
+        fields: dict[str, Any] = {
+            "role": role,
+            "full_name": full_name or None,
+            "is_active": is_active,
+        }
+        if must_change_password is not None:
+            fields["must_change_password"] = must_change_password
+        update_data = UserUpdate.model_validate(fields)
         try:
+            await self.user_service.require_active_admin(db, actor_id)
             user = await self.user_service.update_user(db, user_id, update_data)
             if not user:
                 return None, "User not found"
@@ -213,6 +223,7 @@ class WebUsersViewService:
             Tuple of (success, error message if failed)
         """
         try:
+            await self.user_service.require_active_admin(db, actor_id)
             await self.user_service.delete_user(db, user_id, actor_id=actor_id)
         except LuxSwirlException as e:
             return False, e.message
@@ -224,6 +235,8 @@ class WebUsersViewService:
         user_id: UUID,
         new_password: str,
         must_change: bool = True,
+        *,
+        actor_id: UUID,
     ) -> tuple[UserResponse | None, str | None]:
         """
         Reset user password (admin action).
@@ -233,6 +246,7 @@ class WebUsersViewService:
             user_id: User ID
             new_password: New password
             must_change: Whether user must change password on next login
+            actor_id: The admin asking
 
         Returns:
             Tuple of (the user whose password was reset, error message if
@@ -240,12 +254,19 @@ class WebUsersViewService:
             confirmation, so hand it back rather than making it re-read.
         """
         try:
+            data = AdminPasswordReset(
+                new_password=new_password, must_change=must_change
+            )
+        except ValidationError as exc:
+            return None, validation_message(exc)
+        try:
+            await self.user_service.require_active_admin(db, actor_id)
             user = await self.user_service.get_user(db, user_id)
             if not user:
                 return None, "User not found"
 
             await self.auth_service.reset_password(
-                db, user.id, new_password, must_change
+                db, user.id, data.new_password, data.must_change
             )
             return user, None
         except ValueError as e:
@@ -254,7 +275,7 @@ class WebUsersViewService:
             return None, e.message
 
     async def unlock_user(
-        self, db: AsyncSession, user_id: UUID
+        self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
     ) -> tuple[UserResponse | None, str | None]:
         """
         Unlock user account.
@@ -262,6 +283,7 @@ class WebUsersViewService:
         Args:
             db: Database session
             user_id: User ID
+            actor_id: The admin asking
 
         Returns:
             Tuple of (the unlocked user, error message if failed). The caller
@@ -269,6 +291,7 @@ class WebUsersViewService:
             making it re-read the row that was just written.
         """
         try:
+            await self.user_service.require_active_admin(db, actor_id)
             return await self.user_service.unlock_user(db, user_id), None
         except ValueError as e:
             return None, value_error_message(e)
@@ -340,15 +363,12 @@ class WebUsersViewService:
         }
 
     @staticmethod
-    def users_page_url(request: Request, **params: str) -> str:
-        """The users page, resolved by route name, with `params` as its query
-        (the page shows `error` / `success` as a banner)."""
-        path = str(request.app.url_path_for("users.index"))
-        return f"{path}?{urlencode(params)}" if params else path
-
-    @staticmethod
     def build_user_edit_form_context(
-        *, request: Request, current_user: AuthedUser, edit_user: UserResponse
+        *,
+        request: Request,
+        current_user: AuthedUser,
+        edit_user: UserRow,
+        password_requirements: list[str],
     ) -> dict[str, Any]:
         """Build context for the user edit form panel."""
         return {
@@ -356,6 +376,7 @@ class WebUsersViewService:
             "current_user": current_user,
             "user": edit_user,
             "role_options": options_for(UserRole),
+            "password_requirements": password_requirements,
         }
 
     async def build_user_edit_panel_context(
@@ -374,8 +395,12 @@ class WebUsersViewService:
         edit_user = await self.user_service.get_user(db, user_id)
         if not edit_user:
             return None
+        policy = await SettingsCoreService.get_password_policy(db)
         return WebUsersViewService.build_user_edit_form_context(
-            request=request, current_user=current_user, edit_user=edit_user
+            request=request,
+            current_user=current_user,
+            edit_user=UserRow(edit_user),
+            password_requirements=policy.requirements,
         )
 
     async def build_users_table_partial_context(

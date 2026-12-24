@@ -125,11 +125,12 @@
                 </td>
                 <td>
                     <div class="flex flex-col gap-1">
-                        {% if user.locked_until %}
+                        {% if user.is_locked %}
                         {{ badge('Locked', 'danger') }}
-                        {% elif not user.is_active %}
+                        {% endif %}
+                        {% if not user.is_active %}
                         {{ badge('Inactive', 'neutral') }}
-                        {% else %}
+                        {% elif not user.is_locked %}
                         {{ badge('Active', 'success') }}
                         {% endif %}
                         {% if user.must_change_password %}
@@ -149,7 +150,7 @@
                         {{ icon_edit(hx_get=user.urls.edit_form, hx_target='#panel-container') }}
 
                         <!-- Unlock (if locked) — Approve/Enable = green per /settings/components -->
-                        {% if user.locked_until %}
+                        {% if user.is_locked %}
                         {% set unlock_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/lock-closed.svg" %}</span>{% endset %}
                         {{ icon_btn(unlock_svg, color='green', title='Unlock Account', hx_post=user.urls.unlock, hx_swap='none') }}
                         {% endif %}
