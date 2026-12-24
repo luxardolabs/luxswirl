@@ -7,8 +7,10 @@ These run real short-lived processes (sh, sleep) from the image.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
+from pathlib import Path
 
 import pytest
 from app.shared.subprocess_safe import (
@@ -88,3 +90,22 @@ async def test_no_process_outlives_a_timeout(tmp_path) -> None:
 async def test_a_command_that_cannot_start_raises() -> None:
     with pytest.raises(OSError):
         await run_subprocess_safely("/nonexistent/luxswirl-binary", timeout=1)
+
+
+async def test_no_process_outlives_a_cancelled_run(tmp_path: Path) -> None:
+    pidfile = tmp_path / "pid"
+    run = asyncio.create_task(
+        run_subprocess_safely(
+            "sh", "-c", f"echo $$ > {pidfile}; exec sleep 30", timeout=30
+        )
+    )
+    async with asyncio.timeout(10):
+        while not (pidfile.exists() and pidfile.read_text().endswith("\n")):
+            await asyncio.sleep(0.02)
+    # Cancelled as it waits for the process, not as asyncio still starts it.
+    await asyncio.sleep(0.5)
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+    assert not _alive(int(pidfile.read_text()))

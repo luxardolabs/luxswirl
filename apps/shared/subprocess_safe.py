@@ -138,23 +138,22 @@ async def run_subprocess_safely(
                 f"Subprocess exceeded timeout of {timeout}s (grace: {grace_seconds}s)"
             ) from None
 
-    except Exception:
-        # Ensure cleanup on any error
+    finally:
+        # Whatever ended the wait: an error, or a cancel, which is no Exception.
         if proc and proc.returncode is None:
             logger.warning(
-                "Exception during subprocess execution, cleaning up",
+                "Subprocess still running as its run ended, killing it",
                 extra={"pid": proc.pid},
-                exc_info=True,
             )
             try:
                 proc.kill()
                 await asyncio.wait_for(proc.wait(), timeout=kill_timeout)
+            # swallowed-exceptions: what ended the run is raised on; this is its cleanup.
             except Exception:
                 logger.exception(
                     "Failed to cleanup subprocess",
                     extra={"pid": proc.pid},
                 )
-        raise
 
 
 async def run_subprocess_no_output(
