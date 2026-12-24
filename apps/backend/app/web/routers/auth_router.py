@@ -5,6 +5,7 @@ Renders HTML pages and handles form submissions.
 """
 
 from typing import Annotated
+from urllib.parse import unquote, urlsplit
 
 from fastapi import APIRouter, Depends, Form, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -25,6 +26,17 @@ from app.web.templates import templates
 logger = get_logger("luxswirl.web.routers.auth")
 
 router = APIRouter(tags=["Web UI - Auth"])
+
+
+def _landing(request: Request, redirect: str | None) -> str:
+    """Where a sign-in lands: the requested page when it is on this site, else
+    home (resolved by name). Never the sign-out, which a link to the login page
+    could otherwise name to end every session it starts."""
+    home: str = request.app.url_path_for("home.redirect")
+    target = safe_redirect_target(redirect, default=home)
+    # As the router reads it: decoded once, a trailing slash redirected away.
+    path = unquote(urlsplit(target).path).rstrip("/")
+    return home if path == request.app.url_path_for("auth.logout") else target
 
 
 @router.get(
@@ -50,11 +62,7 @@ async def login_page(
     if setup_path:
         return RedirectResponse(url=setup_path, status_code=status.HTTP_302_FOUND)
 
-    # Where to land after sign-in: the requested page when it is on this site,
-    # else home (resolved by name).
-    target = safe_redirect_target(
-        redirect, default=request.app.url_path_for("home.redirect")
-    )
+    target = _landing(request, redirect)
 
     # Already signed in: go there now.
     if user:
@@ -94,11 +102,7 @@ async def login_submit(
     Rate limited to prevent brute-force attacks.
     """
     web_auth = WebAuthViewService()
-    # Where to land after sign-in: the requested page when it is on this site,
-    # else home (resolved by name).
-    target = safe_redirect_target(
-        redirect, default=request.app.url_path_for("home.redirect")
-    )
+    target = _landing(request, redirect)
 
     # Capture request context up-front for both success and failure paths.
     client_ip = client_ip_from_request(request)

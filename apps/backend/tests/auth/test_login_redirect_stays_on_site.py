@@ -100,3 +100,28 @@ async def test_an_on_site_redirect_is_kept(
 
     assert r.status_code == 302
     assert r.headers["location"] == "/checks?page=2"
+
+
+@pytest.mark.parametrize(
+    "target", ["/logout", "/logout/", "/logout?x=1", "/logout#x", "/%6cogout"]
+)
+async def test_signing_in_never_lands_on_the_sign_out(
+    client: AsyncClient, db: AsyncSession, target: str
+) -> None:
+    """A link to `/login?redirect=/logout` would end every session it starts."""
+    user = make_user()
+    db.add(user)
+    await db.flush()
+
+    signed_in = await client.post(
+        "/login",
+        data={
+            "username": user.username,
+            "password": "TestPass123!",
+            "redirect": target,
+        },
+    )
+    again = await client.get("/login", params={"redirect": target})
+
+    assert (signed_in.status_code, signed_in.headers["location"]) == (302, "/")
+    assert (again.status_code, again.headers["location"]) == (302, "/")
