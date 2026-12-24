@@ -88,15 +88,17 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
             "job_id": str(job.id),
         },
     )
-    progress = _outcome(result)
+    progress = _outcome(result, len(checks))
     # An import that changed no check and failed some fails, its outcome kept.
     if result["created"] + result["updated"] == 0 and result["errors"]:
         raise JobFailed("; ".join(progress["errors"]), progress)
     await MaintenanceJobCoreService.update_progress(db, job.id, progress)
 
 
-def _outcome(result: dict[str, Any]) -> dict[str, Any]:
-    """The import's counts and first errors, as anyone who polls the job may read them."""
+def _outcome(result: dict[str, Any], entries: int) -> dict[str, Any]:
+    """The import's counts and first errors, as anyone who polls the job may read them.
+    `total` is its entries: one whose check was made and its parent refused is both
+    created and failed."""
     errors = result["errors"]
     created, updated, skipped = result["created"], result["updated"], result["skipped"]
     message = (
@@ -108,7 +110,7 @@ def _outcome(result: dict[str, Any]) -> dict[str, Any]:
         message += f"; {len(errors)} failed"
     return {
         "message": message,
-        "total": created + updated + skipped + len(errors),
+        "total": entries,
         "created": created,
         "updated": updated,
         "skipped": skipped,

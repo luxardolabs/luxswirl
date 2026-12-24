@@ -62,7 +62,7 @@ from app.schemas.check_schema import (
 from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
 from app.services.core._agent_features import judging, require_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
-from app.services.core._check_bulk_request import bulk_check_create
+from app.services.core._check_bulk_request import bulk_check_create, names_host_and_port
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
 from app.services.core._check_endpoints import (
     clone_endpoint,
@@ -1426,7 +1426,7 @@ class CheckCoreService:
         """A bulk-import URL's check type, the URL to monitor, and its parts.
 
         The check type comes from the scheme ("http" for both http:// and
-        https://); a URL with no scheme is taken as https.
+        https://); a URL with no scheme, a port or not, is taken as https.
         """
         try:
             parsed = urlparse(url)
@@ -1450,6 +1450,8 @@ class CheckCoreService:
         """The name a bulk-imported check gets when none is given."""
         return bulk_display_name(parsed)
 
+            if names_host_and_port(url):
+                return "http", f"https://{url}", urlparse(f"https://{url}")
     @staticmethod
     async def create_check_with_alerts(
         db: AsyncSession,

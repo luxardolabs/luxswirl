@@ -49,4 +49,4 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
     # savepoint keeps the session usable), so a job that changed nothing fails
     # itself, or the worker would finalise it as done. A partial result (some
     # checks already gone) completes; either way its counts are kept.
-    await finish(db, job, "Deleted", result, fail_when_nothing_done=True)
+    await finish(db, job, "Deleted", result)

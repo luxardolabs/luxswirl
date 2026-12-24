@@ -76,4 +76,4 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
             "job_id": str(job.id),
         },
     )
-    await finish(db, job, "Modified", result, fail_when_nothing_done=False)
+    await finish(db, job, "Modified", result)

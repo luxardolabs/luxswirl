@@ -1,5 +1,6 @@
 """The check a bulk-create request asks for, once its URL is classified and named."""
 
+import re
 from urllib.parse import urlsplit
 
 from app.core.check_port import tcp_target
@@ -9,6 +10,16 @@ from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckCreate,
 )
+
+_HOST_AND_PORT = re.compile(r"[A-Za-z0-9.-]+:([0-9]{1,5})(?:[/?#][^@]*)?")
+
+
+def names_host_and_port(url: str) -> bool:
+    """Whether `url`, which has no scheme, is a `host:port` with or without a path, whose
+    host a parser reads as a scheme. Never with an `@` in it: `user:8080@host` and
+    `user:80/pw@host` are a user and a password."""
+    found = _HOST_AND_PORT.fullmatch(url)
+    return found is not None and 0 < int(found[1]) < 65536
 
 
 def bulk_target(check_type: str, url: str) -> str:

@@ -21,14 +21,12 @@ async def finish(
     job: MaintenanceJob,
     verb: str,
     result: dict[str, Any],
-    *,
-    fail_when_nothing_done: bool,
 ) -> None:
     """Keep `result`'s counts and first errors as the job's progress.
 
-    `verb` names what was done to a check ("Deleted", "Enabled", ...). With
-    `fail_when_nothing_done`, a job that changed no check and failed some
-    fails, its progress kept beside the failure.
+    `verb` names what was done to a check ("Deleted", "Enabled", ...). A job
+    that changed no check and failed some fails, its progress kept beside the
+    failure.
     """
     done = result["success_count"]
     failed = result["failure_count"]
@@ -47,6 +45,6 @@ async def finish(
             for e in result["errors"][:_ERRORS_KEPT]
         ],
     }
-    if fail_when_nothing_done and done == 0 and failed:
+    if done == 0 and failed:
         raise JobFailed("; ".join(progress["errors"]), progress)
     await MaintenanceJobCoreService.update_progress(db, job.id, progress)

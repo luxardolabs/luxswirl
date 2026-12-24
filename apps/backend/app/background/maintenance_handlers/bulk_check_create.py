@@ -81,7 +81,6 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
                 "failure_count": len(requests) + len(refused),
                 "errors": [f"{reason}; nothing was created", *refused],
             },
-            fail_when_nothing_done=True,
         )
         return
 
@@ -131,7 +130,6 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
             ]
             + alert_errors,
         },
-        fail_when_nothing_done=True,
     )
 
 

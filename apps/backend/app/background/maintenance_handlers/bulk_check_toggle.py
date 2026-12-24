@@ -60,5 +60,4 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
         job,
         "Enabled" if action == "enable" else "Disabled",
         result,
-        fail_when_nothing_done=True,
     )
