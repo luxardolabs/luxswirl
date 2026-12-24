@@ -12,6 +12,7 @@ import re
 
 import pytest
 from _paths import BACKEND_ROOT
+from app.web.templates import templates
 
 pytestmark = pytest.mark.unit
 
@@ -53,3 +54,18 @@ def test_a_rendered_toggle_hook_has_a_handler(hook: str) -> None:
     assert (
         f"data-toggle-{hook}" in scripts or f"dataset.{_dataset_name(hook)}" in scripts
     ), f"templates render data-toggle-{hook}, and no app script handles it"
+
+
+@pytest.mark.parametrize(
+    "chevron",
+    ["advanced-settings-toggle-icon", "recent-results-icon", "artifacts-toggle-icon"],
+)
+def test_a_section_toggle_renders_the_chevron_its_script_turns(chevron: str) -> None:
+    """Each script opens its section only when it finds the chevron too."""
+    assert f"getElementById('{chevron}')" in _app_scripts()
+    page = templates.env.from_string(
+        '{% from "macros/buttons.html" import collapse_toggle %}'
+        '{{ collapse_toggle("Show", chevron_id=chevron) }}'
+    ).render(chevron=chevron)
+
+    assert re.search(rf'<span id="{chevron}" class="[^"]*"><svg', page), page

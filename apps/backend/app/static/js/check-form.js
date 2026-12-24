@@ -350,6 +350,13 @@ export function init() {
         }
     });
 
+    // A value the browser refuses in the closed settings (one stored past a limit) is
+    // shown with the reason, or the save would do nothing and say nothing
+    document.addEventListener('invalid', (e) => {
+        const content = e.target.closest('#advanced-settings-content');
+        if (content?.classList.contains('hidden')) toggleAdvancedSettings();
+    }, true);
+
     // Event delegation for tag input keydown
     document.addEventListener('keydown', (e) => {
         if (e.target.matches('#tag-input')) {

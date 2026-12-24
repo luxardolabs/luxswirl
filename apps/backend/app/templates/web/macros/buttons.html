@@ -504,7 +504,7 @@
                          extra_attrs='', attrs={}) %}
 <button type="button" {{ toggle_attr | safe }} class="{{ extra_classes }}" {{ attrs | xmlattr }} {{ extra_attrs | safe }}>
     <span {% if label_id %}id="{{ label_id }}"{% endif %} class="{{ label_classes }}">{{ label }}</span>
-    <span class="w-4 h-4 text-dark-text-muted transition-transform inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-down.svg" %}</span>
+    <span{% if chevron_id %} id="{{ chevron_id }}"{% endif %} class="w-4 h-4 text-dark-text-muted transition-transform inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-down.svg" %}</span>
 </button>
 {% endmacro %}
 
