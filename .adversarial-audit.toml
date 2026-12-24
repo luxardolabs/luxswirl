@@ -2,8 +2,8 @@
 # [profile] is the owner's statement of what an attacker wants here; [slices.*] records what was attacked.
 
 [profile]
-written = "2026-11-14"
-commit = "154f58e3"
+written = "2026-12-23"
+commit = "ea23c2ae"
 crown_jewels = [
   "code execution on an agent host: authoring, changing, moving or enabling a synthetic check (Python run by exec()) without being an admin, or getting past the script's AST validation",
   "credentials held at rest: check targets and configs (database connection strings, HTTP auth headers, DNS and API secrets), notification provider configs (webhook URLs, SMTP and Home Assistant secrets), and the field-encryption key that protects them",
@@ -33,6 +33,12 @@ boundaries = [
 ]
 hot_spots = [
   { path = "apps/backend/app/mcp/server.py", why = "the sweep cannot read MCPAuthMiddleware, so every MCP tool's auth is unknown; four MCP breaks are already open (LUXSWIRL-544..547)" },
+  { path = "apps/backend/app/mcp/authorization/registry.py", why = "the scope and role of every MCP tool, most of them never attacked: a wrong row opens an admin operation" },
+  { path = "apps/backend/app/mcp/tools/users.py", why = "creates users, changes roles and resets passwords over MCP" },
+  { path = "apps/backend/app/mcp/tools/registration_keys.py", why = "issues the key that lets an agent register, over MCP" },
+  { path = "apps/backend/app/services/core/check_transfer_core_service.py", why = "an export hands out every secret a check holds, and an import can write synthetic checks" },
+  { path = "apps/backend/app/services/core/alert_evaluation_core_service.py", why = "decides whether an outage is announced" },
+  { path = "apps/backend/app/services/core/_agent_heartbeat.py", why = "an agent's word on what it can do now decides which checks it is sent" },
   { path = "apps/backend/app/core/synthetic_security.py", why = "the only control between a synthetic script and code execution on the agent host" },
   { path = "apps/backend/app/api/v1/routers/agent_router.py", why = "registration, key recovery and heartbeat: every agent credential is issued or proved here, and pending agents reach it with a recovery secret" },
   { path = "apps/backend/app/services/core/agent_core_service.py", why = "agent approval, revoke, regenerate and synthetic placement rules (who may move a synthetic check onto an agent)" },
@@ -61,19 +67,22 @@ history = [
   "sign-in and password change racing a reset or unlock (LUXSWIRL-446, LUXSWIRL-541)",
   "MCP: unbounded queued calls and lost audit rows (LUXSWIRL-502); open: wrong-token burst past the limit, body read before the in-flight check, IPv6 not folded to /64, unbounded audit row (LUXSWIRL-544..547)",
   "agent-protocol adversarial pass, 8 breaks fixed (LUXSWIRL-294)",
+  "whole-platform audits of 2026-11-14 and 2026-12-09, 42 issues (LUXSWIRL-566), among them an admin's read-and-write token rewriting synthetic checks (LUXSWIRL-567) and future-dated results hiding an outage (LUXSWIRL-568)",
 ]
 scale = { users = 10, concurrent_writers = 2 }  # self-hosted, one organisation (SECURITY.md): a handful of operators, rarely two editing the same records at once
 
 [profile.surface]   # copied verbatim from the sweep's `surface:` line (backend target; the agent target is all zero)
-routes = 248
+routes = 252
 anon = 1
 money = 0
-credential = 25
+credential = 33
 upload = 11
-webhook = 0
+webhook = 1
 mounts = 1
-jobs = 37
-tools = 23
+jobs = 40
+tools = 95
+server_config = 0
+client_input = 0
 
 [slices."apps/backend/app:api/v1/routers/agent_router"]
 fingerprint = "9af5bba9daefaf411f815125fb23e3ef791747fd2ba067b6921a9868892a0ca6"
