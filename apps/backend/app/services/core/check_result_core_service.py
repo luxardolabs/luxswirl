@@ -343,17 +343,19 @@ class CheckResultCoreService:
                     )
                     continue
 
-                # Process SSL cert info if present in metrics
+                # Process SSL cert info if present in metrics. One of another
+                # shape is stored as sent: it costs no result.
                 metrics_dict = check_data.metrics or {}
-                if (
-                    "response" in metrics_dict
-                    and "ssl_certificate" in metrics_dict["response"]
-                ):
-                    raw_cert = metrics_dict["response"]["ssl_certificate"]
-                    computed_cert = await CheckResultCoreService.compute_ssl_cert_info(
-                        db, raw_cert
-                    )
-                    metrics_dict["response"]["ssl_certificate"] = computed_cert
+                response = metrics_dict.get("response")
+                raw_cert = (
+                    response.get("ssl_certificate")
+                    if isinstance(response, dict)
+                    else None
+                )
+                if isinstance(response, dict) and isinstance(raw_cert, dict):
+                    response[
+                        "ssl_certificate"
+                    ] = await CheckResultCoreService.compute_ssl_cert_info(db, raw_cert)
 
                 # Convert metrics to JSON if present: the form the schema's
                 # metrics limit measured.

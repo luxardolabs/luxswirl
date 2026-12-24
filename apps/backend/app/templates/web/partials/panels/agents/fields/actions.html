@@ -15,7 +15,7 @@
             <!-- Status Actions -->
             {% if agent.approval_status == 'pending' %}
             <div class="flex items-center gap-2">
-                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Approve', color='green', hx_post=agent_urls.approve, after='reload', title='Approve agent') }}
+                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Approve', color='green', hx_post=agent_urls.approve ~ '?tags_shown=' ~ (agent.tags | tags_digest), after='reload', title='Approve agent') }}
                 {{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red', hx_post=agent_urls.reject, after='reload', title='Reject agent') }}
             </div>
             {% elif agent.approval_status == 'active' %}
@@ -42,7 +42,7 @@
             </div>
             {% elif agent.approval_status == 'rejected' %}
             <div>
-                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Approve', color='green', hx_post=agent_urls.approve, after='reload', title='Approve agent') }}
+                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Approve', color='green', hx_post=agent_urls.approve ~ '?tags_shown=' ~ (agent.tags | tags_digest), after='reload', title='Approve agent') }}
                 {% if agent.status_reason %}
                 <p class="text-xs text-dark-text-muted mt-2">Reason: {{ agent.status_reason }}</p>
                 {% endif %}

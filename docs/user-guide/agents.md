@@ -64,7 +64,7 @@ This section appears at the top of the Agents page whenever one or more agents a
 
 **Approval actions:**
 
-- **Approve** (green, one-click, no confirmation) — moves the agent to the active list, generates and sends its unique API key, and the agent begins executing assigned checks.
+- **Approve** (green, one-click, no confirmation) — moves the agent to the active list, generates and sends its unique API key, and the agent begins executing assigned checks. An agent whose tags changed after the page was loaded is not approved: the page says so, and you reload it to read them.
 - **Reject** (red, two-click confirmation) — marks the agent `rejected`; it cannot re-register without a server restart. It leaves this section; tick **Rejected** above the agent list to find it, and approve or delete it from its **Edit** panel. The two-click requirement prevents accidental rejection.
 
 **Why manual approval?** It prevents unauthorized agents from joining your monitoring infrastructure, lets you review the agent's source (hostname, IP) before trusting it, and protects against rogue agents flooding the server with fake data.

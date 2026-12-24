@@ -280,9 +280,13 @@ async def approve_agent_web(
     agent_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
+    tags_shown: Annotated[
+        str | None,
+        Query(max_length=64, description="Digest of the tags the page showed"),
+    ] = None,
 ) -> Response:
     """Approve agent via web UI (auto-generates API key)."""
-    return await AgentsViewService.approve_agent(db, agent_id, current_user)
+    return await AgentsViewService.approve_agent(db, agent_id, current_user, tags_shown)
 
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)

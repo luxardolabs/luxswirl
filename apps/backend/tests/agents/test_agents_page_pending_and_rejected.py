@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
+from html import unescape
 
 import pytest
 import pytest_asyncio
@@ -205,3 +206,41 @@ async def test_the_key_panel_says_whether_there_is_a_key(
     shown = resp.text.split("Agent-Specific Key Status", 1)[1].split("Last Used", 1)[0]
     assert re.findall(r">(Active|None)<", shown) == [status]
     assert ">edge-7</h3>" in resp.text
+
+
+def _approve_url(html: str, agent: Agent) -> str:
+    """The address the page's own Approve button posts to."""
+    found = re.search(rf'"([^"]*/agents/{agent.id}/approve-web[^"]*)"', html)
+    assert found is not None
+    return unescape(found[1])
+
+
+@pytest.mark.parametrize("where", ["card", "panel"])
+async def test_an_approval_holds_for_the_tags_the_page_showed(
+    db: AsyncSession, admin: AsyncClient, where: str
+) -> None:
+    """A pending agent's heartbeat may change its tags after the page was drawn:
+    the approver did not see those, so the approval is refused until they have."""
+    pending = await _agent(db, approval_status="pending", tags=["eu", "lab"])
+
+    async def shown() -> str:
+        if where == "card":
+            return _approve_url(_card(await _page(admin), pending), pending)
+        panel = await admin.get(f"/agents/{pending.id}/edit-form", headers=HX)
+        assert panel.status_code == 200, panel.text[:300]
+        return _approve_url(panel.text, pending)
+
+    stale = await shown()
+    pending.tags = ["eu", "prod-db"]
+    await db.flush()
+
+    refused = await admin.post(stale, headers=HX)
+    await db.refresh(pending)
+    assert (refused.status_code, pending.approval_status) == (422, "pending")
+    assert "tags changed" in refused.text + str(refused.headers)
+
+    pending.tags = ["prod-db", "eu"]
+    await db.flush()
+    approved = await admin.post(await shown(), headers=HX)
+    await db.refresh(pending)
+    assert (approved.status_code, pending.approval_status) == (200, "active")

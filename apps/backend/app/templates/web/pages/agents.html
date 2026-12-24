@@ -103,7 +103,7 @@
                 <div class="flex items-center gap-2 ml-4">
                     <!-- Approve -->
                     <form
-                        hx-post="{{ agent.urls.approve }}"
+                        hx-post="{{ agent.urls.approve }}?tags_shown={{ agent.tags | tags_digest }}"
                         hx-target="#pending-agent-{{ agent.id }}"
                         hx-swap="outerHTML swap:0.5s"
                         class="inline"

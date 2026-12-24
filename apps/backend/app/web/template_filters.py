@@ -13,6 +13,7 @@ from jinja2 import Environment, Undefined, pass_eval_context
 from jinja2.filters import do_xmlattr
 from jinja2.nodes import EvalContext
 
+from app.core.agent_tags import tags_digest
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
 from app.core.display_settings import current_display_settings
@@ -351,6 +352,7 @@ def register_filters(jinja_env: Environment) -> None:
     # An agent's stored clock lead as the badge's minutes, and whether it is
     # REFUSING (`app/core/clock_lead.py`): `{{ seconds|clock_minutes }}`.
     jinja_env.filters["clock_minutes"] = shown_minutes
+    jinja_env.filters["tags_digest"] = tags_digest
     jinja_env.filters["clock_refusing"] = clock_refusing
     # Whether an agent's results lost to a fast stamp are still shown.
     jinja_env.filters["future_refusal_recent"] = future_refusal_recent

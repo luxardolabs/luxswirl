@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_key import new_agent_key
+from app.core.agent_tags import tags_digest
 from app.core.bcrypt_secret import bcrypt_hash_threaded
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
@@ -1043,7 +1044,11 @@ class AgentCoreService:
 
     @staticmethod
     async def approve_agent(
-        db: AsyncSession, agent_id: UUID, *, actor_is_admin: bool
+        db: AsyncSession,
+        agent_id: UUID,
+        *,
+        actor_is_admin: bool,
+        tags_shown: str | None = None,
     ) -> tuple[AgentOption, str]:
         """
         Approve a pending agent and generate its API key.
@@ -1051,6 +1056,8 @@ class AgentCoreService:
         Args:
             db: Database session
             agent_id: Agent UUID
+            tags_shown: `tags_digest` of the tags the approver was shown; an agent
+                that has others now is not approved. None when none were shown.
 
         Returns:
             Tuple of (agent, plaintext_api_key)
@@ -1093,6 +1100,12 @@ class AgentCoreService:
                 "This agent's recovery secret was voided by a revoke, so its "
                 "install can never connect as this agent. It registers again as "
                 "a new pending agent: approve that one, and delete this one"
+            )
+        if tags_shown is not None and tags_shown != tags_digest(agent.tags):
+            raise ValidationException(
+                "This agent's tags changed since the page was loaded, and they "
+                "decide which checks it runs. Reload the page, read them, and "
+                "approve it again"
             )
         # Approval starts every synthetic check the agent's name or tags already
         # match: putting that code on a new host is an admin's.

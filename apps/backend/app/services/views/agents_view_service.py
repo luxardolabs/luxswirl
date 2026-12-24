@@ -427,11 +427,17 @@ class AgentsViewService:
 
     @staticmethod
     async def approve_agent(
-        db: AsyncSession, agent_id: UUID, current_user: AuthedUser
+        db: AsyncSession,
+        agent_id: UUID,
+        current_user: AuthedUser,
+        tags_shown: str | None,
     ) -> HTMLResponse:
         """Approve an agent (auto-generating its API key) and report it."""
         agent, _api_key = await AgentCoreService.approve_agent(
-            db, agent_id, actor_is_admin=current_user.role == UserRole.ADMIN
+            db,
+            agent_id,
+            actor_is_admin=current_user.role == UserRole.ADMIN,
+            tags_shown=tags_shown,
         )
         logger.info("Agent approved via web", extra={"agent_id": str(agent_id)})
         return hx_empty_with_toast(
