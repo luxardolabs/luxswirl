@@ -15,7 +15,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_features import can_judge
-from app.core.check_placement import selects, unreadable
+from app.core.check_placement import Placement, selects, unreadable
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException, CheckBusyException
 from app.core.liveness import handed_off, handed_off_at
@@ -482,14 +482,15 @@ class AgentAssignmentCoreService:
     @staticmethod
     async def placement(
         db: AsyncSession, check_ids: Collection[UUID] | None = None
-    ) -> dict[UUID, list[UUID]]:
+    ) -> Placement:
         """The agents that currently run each check placed by a selector (each
-        of `check_ids`, when given), as `agents_running` tells of one: what a
-        check's health is read by. Three statements at most, however many
+        of `check_ids`, when given), as `agents_running` tells of one, and the
+        others of a distribute check's pool: what a check's health is read by. Three statements at most, however many
         checks; a selector many checks share is matched once."""
         placed = await CheckCRUD.list_placed(db, check_ids)
+        running = Placement()
         if not placed:
-            return {}
+            return running
         active_agents = await AgentCRUD.list_active_unloaded(db)
         if not all(can_judge(agent.features, _ANY_STATUS) for agent in active_agents):
             statuses = await CheckCRUD.accepted_statuses_of(
@@ -502,7 +503,6 @@ class AgentAssignmentCoreService:
         now = utc_now()
         online = {agent.id for agent in active_agents if not handed_off(agent, now)}
         pools: dict[str, tuple[list[Agent], list[Agent]]] = {}
-        running: dict[UUID, list[UUID]] = {}
         for check in placed:
             key = json.dumps([check.agent_selector, check.accepted_statuses])
             if key not in pools:
@@ -516,6 +516,7 @@ class AgentAssignmentCoreService:
                 check, candidates
             )
             running[check.id] = [owner.id] if owner else []
+            running.stand_ins[check.id] = [a.id for a in pool if a is not owner]
         return running
 
     @staticmethod

@@ -22,6 +22,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.check_placement import Placement
 from app.core.credential_mask import mask_credentials
 from app.core.exceptions import ValidationException
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
@@ -208,7 +209,9 @@ class AdminCheckCoreService:
         total, tags = await CheckCRUD.count_with_tags(
             db,
             placement=(
-                await AgentAssignmentCoreService.placement(db) if status else {}
+                await AgentAssignmentCoreService.placement(db)
+                if status
+                else Placement()
             ),
             agent_id=agent_id,
             check_type=check_type,

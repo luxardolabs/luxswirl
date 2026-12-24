@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from uuid import UUID
 
 from app.core.exceptions import ValidationException
 from app.models.enum_model import AssignmentMode
@@ -10,6 +11,21 @@ from app.models.enum_model import AssignmentMode
 _NAMES = "agent_ids"
 _TAGS = "tags"
 _MATCH_MODES = ("all", "any")
+
+
+class Placement(dict[UUID, list[UUID]]):
+    """The agents that run each check placed by a selector, by the check's id
+    (`AgentAssignmentCoreService.placement`); a manual check, run by its own
+    agent, is not in it.
+
+    `stand_ins` holds the rest of a distribute check's pool. Its results say how
+    the check is while the agent that runs it has none recent, as after a move
+    from one agent of the pool to another, and never otherwise.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stand_ins: dict[UUID, list[UUID]] = {}
 
 
 def _texts(value: object) -> list[str] | None:

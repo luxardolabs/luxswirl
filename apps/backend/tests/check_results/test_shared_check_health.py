@@ -158,6 +158,51 @@ async def test_a_distribute_check_follows_its_stand_in(db: AsyncSession) -> None
     assert await _everywhere(db, check.id) == {UP}
 
 
+@pytest.mark.parametrize("last", [UP, DOWN])
+@pytest.mark.parametrize("moved", ["away", "back"])
+async def test_a_distribute_check_keeps_its_health_through_a_move(
+    db: AsyncSession, last: CheckHealthStatus, moved: str
+) -> None:
+    """Its new agent has reported nothing recent yet: the last one's newest
+    result stands, and a result of the new agent's ends that."""
+    check, (owner, other) = await _shared(db, "distribute")
+    former, runs = (owner, other) if moved == "away" else (other, owner)
+    if moved == "away":
+        owner.status = "offline"
+    await _ran(db, check, former, last is DOWN, 80)
+    await _ran(db, check, former, last is UP, 20)
+    await _ran(db, check, runs, last is DOWN, 600)
+    assert await _everywhere(db, check.id) == {last}
+
+    await _ran(db, check, runs, last is DOWN, 30)
+    assert await _everywhere(db, check.id) == {UP if last is DOWN else DOWN}
+
+
+async def test_a_moved_check_is_as_the_newest_of_its_pool_says(
+    db: AsyncSession,
+) -> None:
+    """By the server's clock: a slow agent's stamps are read forward."""
+    check, (owner, second, third) = await _shared(db, "distribute", agents=3)
+    owner.status = "offline"
+    second.last_seen = utc_now() - timedelta(hours=2)
+    second.clock_behind_seconds = 300
+    await _ran(db, check, owner, False, 60)
+    await _ran(db, check, second, True, 310)
+    assert await _everywhere(db, check.id) == {UP}
+
+    await _ran(db, check, owner, False, 5)
+    assert await _everywhere(db, check.id) == {DOWN}
+
+
+async def test_a_moved_check_nobody_reports_any_more_reads_unknown(
+    db: AsyncSession,
+) -> None:
+    check, (owner, other) = await _shared(db, "distribute")
+    await _ran(db, check, owner, True, 600)
+    await _ran(db, check, other, True, 500)
+    assert await _everywhere(db, check.id) == {UNKNOWN}
+
+
 @pytest.mark.parametrize("gone", ["paused", "archived", "unselected"])
 async def test_an_agent_that_left_a_check_does_not_hold_it_down(
     db: AsyncSession, gone: str

@@ -32,10 +32,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload
 from sqlalchemy.sql import ColumnElement
 
+from app.core.check_placement import Placement
 from app.core.clock_lead import CLOCK_LAG_MARGIN
 from app.core.datetime_utils import utc_now
 from app.crud._check_health import (
-    Placement,
     current_result,
     health_condition,
     silent_after_seconds,
@@ -316,7 +316,7 @@ class CheckResultCRUD:
             conditions.append(Check.id.in_(matching))
 
         if status in set(CheckHealthStatus):
-            current = current_result(placement or {})
+            current = current_result(placement or Placement())
             query = query.outerjoin(current, true())
             conditions.append(health_condition(current, CheckHealthStatus(status)))
 
@@ -540,13 +540,18 @@ class CheckResultCRUD:
 
     @staticmethod
     async def get_current_results_batch(
-        db: AsyncSession, check_ids: Sequence[UUID], *, placement: Placement
+        db: AsyncSession,
+        check_ids: Sequence[UUID],
+        *,
+        placement: Placement,
+        at: datetime | None = None,
     ) -> dict[UUID, AggregateRow]:
-        """Each check's current result (`current_result()`): success, latency_ms,
-        timestamp. A check with none is left out: it is silent."""
+        """Each check's current result (`current_result()`), as of `at` (now by
+        default): success, latency_ms, timestamp. A check with none is left out:
+        it is silent."""
         if not check_ids:
             return {}
-        current = current_result(placement)
+        current = current_result(placement, at)
         query = (
             select(
                 Check.id.label("check_id"),

@@ -28,9 +28,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 from sqlalchemy.orm import selectinload, undefer
 from sqlalchemy.sql import ColumnElement
 
+from app.core.check_placement import Placement
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNameTakenException
-from app.crud._check_health import Placement, current_result, health_condition
+from app.crud._check_health import current_result, health_condition
 from app.crud._check_search import ids_matching_search
 from app.models.agent_model import Agent
 from app.models.check_model import Check

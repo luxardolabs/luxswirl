@@ -11,6 +11,7 @@ import pytest
 from app.core.datetime_utils import utc_now
 from app.models.agent_model import Agent
 from app.models.check_model import Check
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from fixtures.alert_scene import Scene, Wire, make_scene, open_wire
 from fixtures.factories import make_check, make_check_result
@@ -131,3 +132,47 @@ async def test_an_agent_that_no_longer_runs_the_parent_does_not_decide_it(
 
     assert wire.told() == ["down"]
     assert await _dot(scene) is True
+
+
+@pytest.mark.parametrize("moved", [False, True], ids=["control", "moved"])
+async def test_a_down_parent_mutes_through_its_move_to_another_agent(
+    db: AsyncSession, wire: Wire, moved: bool
+) -> None:
+    scene = await make_scene(db, agents=3)
+    child, *pool = scene.agents
+    parent = await _parent(
+        scene,
+        agent_id=pool[0].id,
+        assignment_mode="distribute",
+        agent_selector={"agent_ids": [agent.agent_name for agent in pool]},
+    )
+    [owner_id] = await AgentAssignmentCoreService.agents_running(db, parent)
+    (owner,) = (agent for agent in pool if agent.id == owner_id)
+    await _ran(scene, parent, owner, False, 20)
+    if moved:
+        owner.status = "offline"
+        await db.flush()
+    await scene.report(child, utc_now(), False)
+    assert (wire.told(), await _dot(scene)) == ([], False)
+
+    # The agent it moved to finds it up.
+    (other,) = (agent for agent in pool if agent is not owner)
+    await _ran(scene, parent, other, True, 1)
+    await scene.report(child, utc_now(), False)
+    assert (wire.told(), await _dot(scene)) == (
+        (["down"], True) if moved else ([], False)
+    )
+
+
+@pytest.mark.parametrize("fast_by", [0, 120, 200, 290])
+async def test_a_parent_mutes_the_child_of_a_fast_clocked_agent(
+    db: AsyncSession, wire: Wire, fast_by: int
+) -> None:
+    scene = await make_scene(db, agents=2)
+    child, other = scene.agents
+    parent = await _parent(scene, agent_id=other.id)
+    await _ran(scene, parent, other, False, 45)
+    clock = utc_now() + timedelta(seconds=fast_by)
+    await scene.report(child, clock, False, sent_at=clock)
+
+    assert wire.told() == []

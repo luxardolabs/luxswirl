@@ -17,10 +17,9 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
-from app.core.liveness import silent_after
 from app.crud.alert_crud import AlertCRUD
+from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.schemas.check_outage_schema import CheckView
@@ -84,23 +83,22 @@ class CheckOutageCoreService:
         db: AsyncSession, parent: Check, child_result: CheckResult
     ) -> bool:
         """Whether `parent` is down as a dependent's result was measured: it is
-        enabled, and an agent that runs it now has a failing latest result.
+        enabled, and its health, read as it is shown (`current_result()`), is
+        down.
 
         A result older than the parent's silence threshold before the child's
         says nothing of now: a parent that stopped being run (or has not run
-        since) mutes nobody.
+        since) mutes nobody. A child stamped ahead by a fast clock was measured
+        now at the latest.
         """
         if not parent.enabled:
             return False
         behind = timedelta(seconds=child_result.agent.clock_behind_seconds or 0)
-        latest = await AlertCRUD.latest_results_by_agent(
+        current = await CheckResultCRUD.get_current_results_batch(
             db,
-            parent.id,
-            await AgentAssignmentCoreService.agents_running(db, parent),
-            # A fast clock's newest result is stamped a little ahead.
-            at_or_before=utc_now() + RESULT_CLOCK_TOLERANCE,
-            since=child_result.timestamp
-            + behind
-            - silent_after(parent.interval_seconds),
+            [parent.id],
+            placement=await AgentAssignmentCoreService.placement(db, [parent.id]),
+            at=min(child_result.timestamp + behind, utc_now()),
         )
-        return any(not result.success for result in latest)
+        latest = current.get(parent.id)
+        return latest is not None and not latest.success

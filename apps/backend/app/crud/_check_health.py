@@ -4,17 +4,18 @@ Statement builders shared by the check and check-result queries. Health follows
 the rule its alerts are judged by (`CheckOutageCoreService`) within the silence
 threshold (app.core.liveness): a check is down while any agent that runs it now
 has a failing latest result, up when every one succeeds, and unknown when none
-has a result within the threshold (it never reported, or has gone silent).
+has a result within the threshold (it never reported, or has gone silent). A
+distribute check whose agent has none is as its pool's newest result says.
 """
 
-from collections.abc import Mapping, Sequence
-from uuid import UUID
+from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
     DateTime,
     Text,
     Uuid,
+    and_,
     case,
     cast,
     column,
@@ -28,6 +29,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.selectable import LateralFromClause
 
+from app.core.check_placement import Placement
 from app.core.datetime_utils import utc_now
 from app.core.liveness import (
     DEFAULT_CHECK_INTERVAL_SECONDS,
@@ -38,10 +40,6 @@ from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode, CheckHealthStatus
-
-# The agents that run each check placed by a selector, by the check's id
-# (`AgentAssignmentCoreService.placement`). A manual check is run by its own.
-type Placement = Mapping[UUID, Sequence[UUID]]
 
 
 def silent_after_seconds() -> ColumnElement[int]:
@@ -60,19 +58,28 @@ def silent_after_seconds() -> ColumnElement[int]:
     )
 
 
-def current_result(placement: Placement) -> LateralFromClause:
+def current_result(
+    placement: Placement, at: datetime | None = None
+) -> LateralFromClause:
     """Each check's current result, joined on `true()`: of the latest results,
     within its silence threshold, of the agents that run it now, a failing one
-    if there is any, else the newest. One index probe per check and agent. A
-    check with none is silent, and its health unknown.
+    if there is any, else the newest; and where a distribute check's agent has
+    none (the check has just moved to it), the newest of the rest of its pool.
+    One index probe per check and agent. A check with none is silent, and its
+    health unknown. The threshold runs back from `at`, now by default.
 
     A slow clock stamps its results old: its lag (`clock_behind_seconds`) widens
-    the threshold for its own.
+    the threshold for its own, and dates them among the others'.
     """
+    # The agents that run the check first, a distribute check's one, then its
+    # stand-ins.
     placed = literal(
         {
-            str(check_id): [str(agent_id) for agent_id in agent_ids]
-            for check_id, agent_ids in placement.items()
+            str(check_id): [
+                str(agent_id)
+                for agent_id in [*running, *placement.stand_ins.get(check_id, ())]
+            ]
+            for check_id, running in placement.items()
         },
         JSONB,
     )
@@ -88,16 +95,18 @@ def current_result(placement: Placement) -> LateralFromClause:
                 ),
             )
         )
-        .table_valued(column("agent_id", Text))
+        .table_valued(column("agent_id", Text), with_ordinality="place")
         .render_derived(name="run")
     )
+    stand_in = and_(Check.assignment_mode == AssignmentMode.DISTRIBUTE, run.c.place > 1)
+    behind = func.coalesce(Agent.clock_behind_seconds, 0)
     latest = (
         select(CheckResult.success, CheckResult.latency_ms, CheckResult.timestamp)
         .where(
             CheckResult.check_id == Check.id,
             CheckResult.agent_id == Agent.id,
             CheckResult.timestamp
-            >= literal(utc_now(), DateTime(timezone=True))
+            >= literal(at or utc_now(), DateTime(timezone=True))
             - func.make_interval(
                 0,
                 0,
@@ -105,7 +114,7 @@ def current_result(placement: Placement) -> LateralFromClause:
                 0,
                 0,
                 0,
-                silent_after_seconds() + func.coalesce(Agent.clock_behind_seconds, 0),
+                silent_after_seconds() + behind,
             ),
         )
         .order_by(desc(CheckResult.timestamp))
@@ -118,7 +127,15 @@ def current_result(placement: Placement) -> LateralFromClause:
         .select_from(run)
         .join(Agent, Agent.id == cast(run.c.agent_id, Uuid))
         .join(latest, true())
-        .order_by(latest.c.success, desc(latest.c.timestamp))
+        .order_by(
+            stand_in,
+            # A failing result decides among the agents that run the check; of the
+            # stand-ins only the newest speaks.
+            case((~stand_in, latest.c.success)),
+            desc(
+                latest.c.timestamp + func.make_interval(0, 0, 0, 0, 0, 0, behind),
+            ),
+        )
         .limit(1)
         .correlate(Check)
         .lateral("current_result")
