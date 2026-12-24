@@ -599,7 +599,7 @@ async def test_a_bad_entry_is_named_and_queues_nothing(db: AsyncSession) -> None
 
 
 async def test_the_sizes_the_descriptions_give_are_true(db: AsyncSession) -> None:
-    """2,500 checks as exported, and 10,000 URLs or ids, fit in one body."""
+    """2,000 checks as exported, and 10,000 URLs or ids, fit in one body."""
     token = await _token(db, "admin", ["*"])
     agent_id = (await _agent(db)).id
     await _checks(
@@ -621,7 +621,7 @@ async def test_the_sizes_the_descriptions_give_are_true(db: AsyncSession) -> Non
         "display_name": "web-server-01 api",
     }
     for tool, arguments in (
-        ("import_checks", {"agent_id": str(agent_id), "checks": [entry] * 2500}),
+        ("import_checks", {"agent_id": str(agent_id), "checks": [entry] * 2000}),
         ("bulk_create_checks", {"agent_id": str(agent_id), "items": [item] * 10_000}),
         ("bulk_delete_checks", {"check_ids": [str(uuid4())] * 10_000}),
     ):
@@ -783,11 +783,13 @@ async def test_a_check_is_whole_unless_fields_are_named(db: AsyncSession) -> Non
 async def test_an_export_without_nulls_imports_as_the_whole_one(
     db: AsyncSession,
 ) -> None:
-    """Over a check that has a parent, tags and a description: a null clears each, so
-    those nulls stay."""
+    """Over a check that has settings of its own: a null clears each, so the nulls of
+    what the check could have stay."""
     token = await _token(db, "admin", ["*"])
     source = (await _agent(db)).id
-    await _checks(db, source, 1, display_name="web", target="new.test")
+    await _checks(
+        db, source, 1, display_name="web", target="new.test", check_type="http"
+    )
     exports = {
         nulls: _payload(
             await _post(
@@ -800,15 +802,32 @@ async def test_an_export_without_nulls_imports_as_the_whole_one(
     }
     assert set(exports[True][0]) == set(CheckExport.model_fields)
     nulls_kept = {k for k, v in exports[False][0].items() if v is None}
-    assert nulls_kept == {"depends_on", "tags", "description"}
-    assert len(json.dumps(exports[False])) < len(json.dumps(exports[True])) * 0.6
+    assert nulls_kept == {
+        "depends_on",
+        "tags",
+        "description",
+        "resend_notification_after",
+        "expected_status",
+        "accepted_statuses",
+        "http_method",
+        "verify_ssl",
+    }
+    assert len(json.dumps(exports[False])) < len(json.dumps(exports[True])) * 0.75
 
     results = []
     for checks in exports.values():
         target = (await _agent(db)).id
         (parent,) = await _checks(db, target, 1, display_name="parent")
         await _checks(
-            db, target, 1, display_name="web", depends_on_check_id=parent, tags=["x"]
+            db,
+            target,
+            1,
+            display_name="web",
+            check_type="http",
+            depends_on_check_id=parent,
+            tags=["x"],
+            resend_notification_after=3,
+            check_config={"expected_status": 500, "verify_ssl": False},
         )
         job = _payload(
             await _post(
@@ -819,8 +838,16 @@ async def test_an_export_without_nulls_imports_as_the_whole_one(
         )
         await _run(db, bulk_check_import, job)
         (web,) = [c for c in await _on(db, target) if c.display_name == "web"]
-        results.append((web.target, web.depends_on_check_id, web.tags))
-    assert results[0] == results[1] == ("new.test", None, None)
+        results.append(
+            (
+                web.target,
+                web.depends_on_check_id,
+                web.tags,
+                web.resend_notification_after,
+                web.check_config,
+            )
+        )
+    assert results[0] == results[1] == ("new.test", None, None, None, {})
 
 
 # ── Tags and counts ─────────────────────────────────────────────────────────

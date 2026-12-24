@@ -9,6 +9,8 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from app.core.check_config import TYPE_FIELDS
+from app.core.synthetic_guard import SYNTHETIC
 from app.mcp.authorization import require_tool_scope
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response, selected_response, text_response
@@ -149,10 +151,11 @@ TOOLS: list[Tool] = [
             "takes: pass its `checks` list on, to copy an agent's checks to another "
             "agent or another LuxSwirl server. It carries the checks' credentials "
             "(connection strings, URLs with passwords), so it is an admin's. The "
-            "result is whole, not paged, and about 400 bytes a check: about 40 KB for "
-            "110 checks. A setting a check does not have is left out where it imports as "
-            "null does (all but depends_on, tags and description); include_nulls "
-            "returns every one, as the admin API does."
+            "result is whole, not paged, and about 450 bytes a check: about 50 KB for "
+            "110 checks. A setting the check does not have is null where the "
+            "check could have it, so that replacing from the export clears it, and "
+            "left out where its type has none; include_nulls returns every one, as "
+            "the admin API does."
         ),
         inputSchema={
             "type": "object",
@@ -172,9 +175,10 @@ TOOLS: list[Tool] = [
             "Create many checks of any type on an agent with one call, from "
             "export_checks' `checks` or a list you write (only name, check_type and "
             "target are required). mode `merge` skips a check whose name the agent "
-            "has; `replace` overwrites it. depends_on names another check of the same "
+            "has; `replace` changes what the entry names and clears what it names as "
+            "null. depends_on names another check of the same "
             "agent or list. One bad entry refuses the call and names it. Takes up to "
-            "10,000 checks in at most 1 MiB: about 2,500 as exported. "
+            "10,000 checks in at most 1 MiB: about 2,000 as exported. "
             f"{_BODY_LIMIT} {_READ_THE_JOB}"
         ),
         inputSchema=_with_id(_AGENT_ID, body_schema(AdminCheckImport)),
@@ -278,18 +282,27 @@ async def handle_bulk_delete_checks(arguments: dict[str, Any]) -> list[TextConte
 
 
 def _without_nulls(document: CheckExportDocument) -> dict[str, Any]:
-    """`document` without its checks' null settings, which an import reads as it reads
-    their absence. `depends_on`, `tags` and `description` stay: an import that replaces
-    a check leaves each alone when the entry says nothing, and clears it on a null."""
+    """`document` without the nulls an import reads as it reads their absence: the
+    settings a check's type does not have, and half of a pair (its parent, its
+    placement). Any other null stays: an import that replaces a check leaves a setting
+    alone when the entry says nothing, and clears it on a null."""
     whole = document.model_dump(mode="json", exclude={"checks"})
     checks = []
     for check in document.checks:
-        entry = check.model_dump(mode="json", exclude_none=True)
-        if "depends_on_check_id" not in entry:
-            entry["depends_on"] = check.depends_on
-        entry["tags"] = check.tags
-        entry["description"] = check.description
-        checks.append(entry)
+        clearable = {
+            "tags",
+            "description",
+            "resend_notification_after",
+            *TYPE_FIELDS.get(check.check_type, ()),
+        }
+        if check.depends_on_check_id is None:
+            clearable.add("depends_on")
+        if check.check_type == SYNTHETIC:
+            clearable.add("script_code")
+        entry = check.model_dump(mode="json")
+        checks.append(
+            {k: v for k, v in entry.items() if v is not None or k in clearable}
+        )
     return {**whole, "checks": checks}
 
 

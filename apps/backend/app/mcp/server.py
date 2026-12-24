@@ -104,7 +104,7 @@ logging.getLogger().addFilter(_NoRequestText())
 _INTERNAL_ERROR = "Error: the tool failed; the server log has the details"
 
 # The largest request body read. One check's settings never come near it, and an import
-# holds about 2,500 checks as exported; a larger one is sent in several calls.
+# holds about 2,000 checks as exported; a larger one is sent in several calls.
 MCP_MAX_BODY = 1024 * 1024
 # The most requests one token may have in flight at once; a request over it is 429.
 MCP_TOKEN_IN_FLIGHT = 4

@@ -25,7 +25,8 @@ from app.schemas.check_schema import (
 )
 
 # The settings an entry may leave out, kept as they are when it does: an export
-# made before they were in it still imports, and changes only what it names.
+# made before they were in it still imports, and changes only what it names. One it
+# names as null is cleared.
 OPTIONAL_SETTINGS = (
     "http_method",
     "expected_status",
@@ -44,6 +45,8 @@ OPTIONAL_SETTINGS = (
     "script_code",
 )
 
+# Of those, the ones every check holds: replacing a check never clears one.
+_NEVER_CLEARED = frozenset({"retry_interval_seconds"})
 
 # The other settings, by the name an entry gives each and the check's own name for it.
 _NAMED_SETTINGS = {
@@ -162,11 +165,17 @@ class CheckExport(BaseModel):
     def settings(self, *, named_only: bool = False) -> dict[str, Any]:
         """The check's settings, by their create and update names.
 
-        An optional setting the entry leaves out or sends as null is not in it.
-        A check that uses its agent's interval has none of its own. A placement
-        is whole: a mode with its selector. With `named_only` (an update), any
-        other setting the entry leaves out is not in it either, so the check
-        keeps its own; without, it is there with its default.
+        Without `named_only` (a new check) a null is the setting left out, and
+        one left out has its default. With it (a check replaced) only what the
+        entry names is in it, so the check keeps the rest, and a null it names
+        clears the setting: an export writes a setting the check does not have
+        as null, so replacing from it restores the check. A check that uses its
+        agent's interval has none of its own. A placement is whole, a mode with
+        its selector: an entry with no mode, or a null one, names none, and the
+        check stays where it is.
+
+        Raises:
+            ValueError: With `named_only`, a null for a setting every check has.
         """
         named = self.model_fields_set if named_only else type(self).model_fields.keys()
         settings: dict[str, Any] = {
@@ -186,7 +195,11 @@ class CheckExport(BaseModel):
             settings["agent_selector"] = self.agent_selector
         for name in OPTIONAL_SETTINGS:
             value = getattr(self, name)
-            if value is not None:
+            if value is None and named_only and name in named:
+                if name in _NEVER_CLEARED:
+                    raise ValueError(f"{name}: every check has one, so it is not null")
+                settings[name] = None
+            elif value is not None:
                 settings[name] = value
         return settings
 

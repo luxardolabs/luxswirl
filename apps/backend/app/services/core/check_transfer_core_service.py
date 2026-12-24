@@ -335,8 +335,9 @@ class CheckTransferCoreService:
         Each entry is validated on its own: one that is not a valid check (an
         unknown type or method from an older export) is an error for that check,
         never a refusal of the whole import. `overwrite` replaces an existing
-        check of the same name, changing only the settings the entry names;
-        otherwise it is skipped. `actor_is_admin` is the caller's
+        check of the same name, changing only the settings the entry names (one
+        named as null is cleared, so an export restores the check it was made
+        from); otherwise it is skipped. `actor_is_admin` is the caller's
         authority, as for a single create: a synthetic check is refused unless
         it is True.
 

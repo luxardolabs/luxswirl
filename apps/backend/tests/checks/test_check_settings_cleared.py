@@ -2,8 +2,8 @@
 
 A change that leaves a setting out keeps it. Sent as null, the check no longer
 holds it: a dns check goes back to its nameserver's default port, a database
-check stops overriding its target. An import's entry is a file, where null reads
-as left out.
+check stops overriding its target. An import that replaces a check reads its entry
+the same way.
 """
 
 from __future__ import annotations
@@ -158,9 +158,16 @@ async def test_a_patch_that_leaves_settings_out_keeps_them(
         assert check.check_config == stored
 
 
-@pytest.mark.parametrize("entry", [{}, {"http_method": None, "expected_status": None}])
-async def test_an_import_keeps_a_setting_its_entry_does_not_give(
-    db: AsyncSession, agent_id: UUID, entry: dict[str, Any]
+@pytest.mark.parametrize(
+    ("entry", "left"),
+    [
+        ({}, TYPES["http"]),
+        ({"http_method": None, "expected_status": None}, {"verify_ssl": False}),
+    ],
+    ids=["left out", "null"],
+)
+async def test_an_import_keeps_a_setting_left_out_and_clears_a_null_one(
+    db: AsyncSession, agent_id: UUID, entry: dict[str, Any], left: dict[str, Any]
 ) -> None:
     check = await _check(db, agent_id, "http")
     outcome = await CheckTransferCoreService.bulk_import_checks(
@@ -172,4 +179,4 @@ async def test_an_import_keeps_a_setting_its_entry_does_not_give(
     )
     assert outcome["updated"] == 1, outcome
     await db.refresh(check)
-    assert check.check_config == TYPES["http"]
+    assert check.check_config == left
