@@ -4,7 +4,7 @@ NotificationLog CRUD - database queries for notification log operations.
 
 from collections.abc import Collection
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import (
@@ -18,6 +18,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -51,6 +52,24 @@ EPISODE_TRIGGERS = (
     AlertTriggerType.NO_DATA,
     AlertTriggerType.AGENT_OFFLINE,
 )
+
+# A notification the delivery worker has still to end.
+_AWAITING = (
+    NotificationStatus.PENDING,
+    NotificationStatus.SENDING,
+    NotificationStatus.RETRYING,
+)
+
+
+class OutageDelivery(NamedTuple):
+    """What became of one outage's notifications."""
+
+    # Whether any provider was sent one.
+    sent: bool
+    # Whether any still awaits its delivery.
+    awaiting: bool
+    # How each provider's newest ended, and when.
+    ended: dict[UUID, tuple[NotificationStatus, datetime]]
 
 
 class NotificationLogCRUD:
@@ -104,18 +123,13 @@ class NotificationLogCRUD:
         never claimed, whatever its lease says.
         """
         earlier = aliased(NotificationLog)
-        awaiting = [
-            NotificationStatus.PENDING,
-            NotificationStatus.SENDING,
-            NotificationStatus.RETRYING,
-        ]
         held_back = exists().where(
             earlier.alert_id == NotificationLog.alert_id,
             earlier.notification_provider_id
             == NotificationLog.notification_provider_id,
             earlier.check_id.is_not_distinct_from(NotificationLog.check_id),
             earlier.agent_id.is_not_distinct_from(NotificationLog.agent_id),
-            earlier.status.in_(awaiting),
+            earlier.status.in_(_AWAITING),
             earlier.decision_seq < NotificationLog.decision_seq,
         )
         due = or_(
@@ -309,6 +323,91 @@ class NotificationLogCRUD:
             )
         )
         return result.scalar() or 0
+
+    @staticmethod
+    async def outage_delivery(
+        db: AsyncSession, row: NotificationLog, state: str, *, before: int | None = None
+    ) -> OutageDelivery:
+        """What became of the newest outage recorded for `row`'s alert and
+        subject (check or agent): its notifications are the rows in `state`
+        since the alert was last in another, a parent's outage over the subject
+        aside, for every provider. With `before`, the newest outage decided
+        before that `decision_seq`."""
+        seq = NotificationLog.decision_seq
+        own = and_(
+            NotificationLog.alert_id == row.alert_id,
+            (
+                NotificationLog.check_id == row.check_id
+                if row.check_id is not None
+                else NotificationLog.agent_id == row.agent_id
+            ),
+            or_(
+                NotificationLog.notification_hash.is_(None),
+                NotificationLog.notification_hash != PARENT_DOWN,
+            ),
+        )
+        in_state = and_(own, NotificationLog.notification_hash == state)
+        last = (
+            select(func.max(seq))
+            .where(in_state, *([seq < before] if before is not None else []))
+            .scalar_subquery()
+        )
+        before_it = (
+            select(func.coalesce(func.max(seq), 0))
+            .where(
+                own,
+                NotificationLog.notification_hash.is_distinct_from(state),
+                seq < last,
+            )
+            .scalar_subquery()
+        )
+        result = await db.execute(
+            select(
+                NotificationLog.notification_provider_id,
+                NotificationLog.status,
+                func.coalesce(NotificationLog.delivered_at, NotificationLog.sent_at),
+                func.bool_or(NotificationLog.status == NotificationStatus.SENT).over(),
+                func.bool_or(NotificationLog.status.in_(_AWAITING)).over(),
+            )
+            .where(in_state, seq <= last, seq > before_it)
+            .ext(distinct_on(NotificationLog.notification_provider_id))
+            .order_by(NotificationLog.notification_provider_id, seq.desc())
+        )
+        rows = result.all()
+        return OutageDelivery(
+            sent=any(sent for *_, sent, _ in rows),
+            awaiting=any(awaiting for *_, awaiting in rows),
+            ended={
+                provider_id: (NotificationStatus(status), ended_at)
+                for provider_id, status, ended_at, _, _ in rows
+                if status not in _AWAITING
+            },
+        )
+
+    @staticmethod
+    async def count_sent_or_awaiting(
+        db: AsyncSession, provider_id: UUID, since: datetime
+    ) -> int:
+        """How many notifications a provider was sent at `since` or later, and
+        all that await their delivery to it."""
+        count = await db.scalar(
+            select(func.count())
+            .select_from(NotificationLog)
+            .where(
+                NotificationLog.notification_provider_id == provider_id,
+                or_(
+                    NotificationLog.status.in_(_AWAITING),
+                    and_(
+                        NotificationLog.status == NotificationStatus.SENT,
+                        func.coalesce(
+                            NotificationLog.delivered_at, NotificationLog.sent_at
+                        )
+                        >= since,
+                    ),
+                ),
+            )
+        )
+        return count or 0
 
     @staticmethod
     async def delete_older_than(db: AsyncSession, cutoff: datetime) -> int:

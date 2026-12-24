@@ -573,7 +573,8 @@ async def test_a_failed_delivery_is_retried_with_backoff_then_given_up(
 ) -> None:
     """A provider that keeps failing: each attempt leaves the row retrying,
     due again only after its delay, until the last attempt fails it; the
-    alert's next notification for the check waits for it in turn."""
+    alert's next notification for the check waits for it in turn. That one is
+    the recovery of an outage nobody was told of, so it is not sent."""
     ids = await _seed(worker_db)
     attempts: list[str] = []
 
@@ -597,8 +598,8 @@ async def test_a_failed_delivery_is_retried_with_backoff_then_given_up(
         now += delay
         await deliver_committed(now=now)
 
-    assert attempts == ["error"] * MAX_ATTEMPTS + ["success"]
-    assert await _statuses(worker_db, ids["alert"]) == ["failed", "retrying"]
+    assert attempts == ["error"] * MAX_ATTEMPTS
+    assert await _statuses(worker_db, ids["alert"]) == ["failed", "suppressed"]
 
 
 async def _seed_many(

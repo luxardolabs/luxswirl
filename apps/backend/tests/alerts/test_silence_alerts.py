@@ -16,6 +16,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from app.core.alert_state import AGENT_OFFLINE, CHECK_REPORTING, CHECK_SILENT
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -29,9 +30,6 @@ from app.schemas.alert_schema import AlertCreate, AlertUpdate, SilencePassCounts
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.core.scheduler_core_service import SchedulerCoreService
 from app.services.core.silence_alert_core_service import (
-    AGENT_OFFLINE,
-    CHECK_REPORTING,
-    CHECK_SILENT,
     SilenceAlertCoreService,
     evaluate_silence_alerts,
 )

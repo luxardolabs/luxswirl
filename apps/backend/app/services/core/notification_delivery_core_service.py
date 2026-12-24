@@ -18,6 +18,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.alert_state import RECOVERY_NOT_ANNOUNCED
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
@@ -32,6 +33,7 @@ from app.schemas.notification_delivery_schema import (
 )
 from app.schemas.setting_schema import NetworkProtection
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
+from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.notification_core_service import (
     NotificationCoreService,
     notification_from_payload,
@@ -178,7 +180,8 @@ class NotificationDeliveryCoreService:
 
         Read as the alert stands at delivery: a notification whose alert,
         provider or check was disabled, deleted, taken off the alert or
-        snoozed since it was decided is suppressed.
+        snoozed since it was decided is suppressed, and so is the recovery of
+        an outage no provider was sent.
         """
         alert = row.alert
         if alert.is_deleted or not alert.is_enabled:
@@ -200,6 +203,10 @@ class NotificationDeliveryCoreService:
             )
             if check_refusal is not None:
                 return NotificationStatus.SUPPRESSED, check_refusal
+        if (row.payload or {}).get("is_recovery") and (
+            await AlertTellingCoreService.ends_untold_outage(db, row)
+        ):
+            return NotificationStatus.SUPPRESSED, RECOVERY_NOT_ANNOUNCED
         limited, reason = await NotificationCoreService.check_rate_limit(
             db, provider, now=now, log_id=row.id
         )

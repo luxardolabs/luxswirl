@@ -10,8 +10,10 @@ the scheduler runs `evaluate_silence_alerts` every minute.
 Each silence is an episode, recorded by the newest notification row for the
 alert and its subject (check or agent): it notifies once, then follows the
 alert's resend settings, and ends when data arrives after that row. A recovery
-notification goes out then if the alert asks for one and the silence was
-notified. The next silence is a new episode.
+notification goes out then if the alert asks for one and some provider was sent
+the silence; otherwise its end is recorded as a suppressed row. The next silence
+is a new episode. A silence no provider was sent is notified again while it
+lasts (`AlertTellingCoreService`).
 
 A silent check whose agents are all offline is the agent's silence, not the
 check's: its episode is recorded under its own state key, SUPPRESSED, so a
@@ -33,6 +35,14 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.alert_state import (
+    AGENT_OFFLINE,
+    AGENT_ONLINE,
+    CHECK_REPORTING,
+    CHECK_SILENT,
+    CHECK_SUPPRESSED,
+    RECOVERY_NOT_ANNOUNCED,
+)
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.core.liveness import (
@@ -61,16 +71,10 @@ from app.services.core.agent_assignment_core_service import (
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
+from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.silence_alert")
-
-# The state keys stored in notification_logs.notification_hash.
-CHECK_SILENT = "no_data:silent"
-CHECK_SUPPRESSED = "no_data:agent_offline"
-CHECK_REPORTING = "no_data:reporting"
-AGENT_OFFLINE = "agent_offline:offline"
-AGENT_ONLINE = "agent_offline:online"
 
 _FRESH = SendDecision(send=True, is_resend=False, resend_count=0)
 
@@ -78,7 +82,7 @@ _FRESH = SendDecision(send=True, is_resend=False, resend_count=0)
 @dataclass(frozen=True, slots=True)
 class _Notice:
     """One thing a pass decided to record: a notification to send (`context`
-    set) or a suppressed silence (`suppressed` set)."""
+    set), or a row not to be sent (`suppressed`, why)."""
 
     alert_id: UUID
     state_key: str
@@ -185,7 +189,9 @@ class SilenceAlertCoreService:
                         alert_id=notice.alert_id,
                         notification_provider_id=mapping.notification_provider.id,
                         check_id=notice.check_id,
-                        check_success=False,
+                        agent_id=notice.agent_id,
+                        check_success=notice.state_key
+                        in (CHECK_REPORTING, AGENT_ONLINE),
                         status=NotificationStatus.SUPPRESSED,
                         error_message=notice.suppressed,
                         notification_hash=notice.state_key,
@@ -299,12 +305,14 @@ class SilenceAlertCoreService:
                 expected_from = max(expected_from, learned_by)
             if expected_from >= now - threshold:
                 if (
-                    alert.notify_on_recovery
-                    and last_row is not None
+                    last_row is not None
                     and last_row.notification_hash == CHECK_SILENT
                     and last_result is not None
                     and last_result > last_row.sent_at
                 ):
+                    told = await SilenceAlertCoreService._tells_recovery(
+                        db, alert, last_row
+                    )
                     notices.append(
                         _Notice(
                             alert_id=alert.id,
@@ -314,6 +322,7 @@ class SilenceAlertCoreService:
                             context=SilenceAlertCoreService._check_context(
                                 alert, check, agents, message=None, recovered=True
                             ),
+                            suppressed=None if told else RECOVERY_NOT_ANNOUNCED,
                         )
                     )
                 continue
@@ -353,7 +362,9 @@ class SilenceAlertCoreService:
                 continue
 
             if in_episode and last_row and last_row.notification_hash == CHECK_SILENT:
-                decision = AlertEvaluationCoreService.resend_decision(alert, last_row)
+                decision = await AlertEvaluationCoreService.same_state_decision(
+                    db, alert, last_row
+                )
             else:
                 # First contact, or a suppressed silence that outlived its
                 # agent's outage: now the check's own.
@@ -394,6 +405,16 @@ class SilenceAlertCoreService:
                 )
             )
         return notices
+
+    @staticmethod
+    async def _tells_recovery(
+        db: AsyncSession, alert: Alert, last_row: NotificationLog
+    ) -> bool:
+        """Whether the end of the silence `last_row` records is notified: the
+        alert asks for it, and some provider was sent the silence or may be."""
+        return alert.notify_on_recovery and await AlertTellingCoreService.was_told(
+            db, alert, last_row
+        )
 
     @staticmethod
     async def _episode_open(
@@ -487,12 +508,14 @@ class SilenceAlertCoreService:
             last = agent.last_seen
             if not agent_offline(agent, now, missed):
                 if (
-                    alert.notify_on_recovery
-                    and last_row is not None
+                    last_row is not None
                     and last_row.notification_hash == AGENT_OFFLINE
                     and last is not None
                     and last > last_row.sent_at
                 ):
+                    told = await SilenceAlertCoreService._tells_recovery(
+                        db, alert, last_row
+                    )
                     notices.append(
                         _Notice(
                             alert_id=alert.id,
@@ -502,6 +525,7 @@ class SilenceAlertCoreService:
                             context=SilenceAlertCoreService._agent_context(
                                 alert, agent, message=None, recovered=True
                             ),
+                            suppressed=None if told else RECOVERY_NOT_ANNOUNCED,
                         )
                     )
                 continue
@@ -517,7 +541,9 @@ class SilenceAlertCoreService:
                 and (last is None or last <= last_row.sent_at)
             )
             decision = (
-                AlertEvaluationCoreService.resend_decision(alert, last_row)
+                await AlertEvaluationCoreService.same_state_decision(
+                    db, alert, last_row
+                )
                 if in_episode and last_row
                 else _FRESH
             )

@@ -19,6 +19,12 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.alert_state import (
+    OUTAGE_STATES,
+    RECOVERY_NOT_ANNOUNCED,
+    THRESHOLD_BREACHED,
+    THRESHOLD_CLEAR,
+)
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
@@ -35,18 +41,13 @@ from app.schemas.alert_schema import SendDecision
 from app.schemas.check_outage_schema import CheckView
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
+from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.check_outage_core_service import CheckOutageCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.shared.logger import get_logger
 
 # notification_logs.notification_hash is String(64).
 STATE_KEY_LENGTH = 64
-# The state key of a leaf suppressed while its parent is down.
-# A threshold alert's two states.
-THRESHOLD_BREACHED = "threshold:breached"
-THRESHOLD_CLEAR = "threshold:ok"
-# Why the row recording an outage's unannounced end was not sent.
-RECOVERY_NOT_ANNOUNCED = "Recovered; recovery not announced"
 # Why the row recording an alert switched on again was not sent.
 SWITCHED_ON_AGAIN = "Alert switched on again; an outage from here on is announced"
 
@@ -240,13 +241,9 @@ class AlertEvaluationCoreService:
     def _breach_key(alert: Alert) -> str | None:
         """The state key of the alert's outage or breach, as the log column
         holds it; None for an alert with no such state."""
-        if alert.trigger_type == AlertTriggerType.STATUS_CHANGE:
-            return "status:down"
-        if alert.trigger_type == AlertTriggerType.REPEATED_FAILURE:
-            return "repeated_failure:down"
-        if alert.trigger_type == AlertTriggerType.THRESHOLD:
-            return AlertEvaluationCoreService._threshold_key(breached=True)
-        return None
+        if alert.trigger_type not in VIEW_TRIGGER_TYPES:
+            return None
+        return OUTAGE_STATES[alert.trigger_type]
 
     @staticmethod
     def _state_key(
@@ -423,11 +420,13 @@ class AlertEvaluationCoreService:
     @staticmethod
     async def _ends_breach(db: AsyncSession, alert: Alert, check: Check) -> bool:
         """Whether the alert's last word on the check, a parent's outage over it
-        aside, was its outage or breach: a recovery tells of the end of an
-        outage the alert announced, never of one nobody was told of."""
-        return (
-            await AlertEvaluationCoreService._breach_row(db, alert, check)
-        ) is not None
+        aside, was its outage or breach, and some provider was sent it or still
+        may be: a recovery tells of the end of an outage the alert announced,
+        never of one nobody was told of."""
+        breach = await AlertEvaluationCoreService._breach_row(db, alert, check)
+        return breach is not None and await AlertTellingCoreService.was_told(
+            db, alert, breach
+        )
 
     @staticmethod
     # dropped-input: one of the _evaluate_* family, dispatched by trigger type on a
@@ -969,6 +968,7 @@ class AlertEvaluationCoreService:
         De-duplication strategy:
         - Snoozed alert-check pair → skip
         - Hash key changed (or legacy `check_result.success` changed) → fresh send
+        - Same state, an outage no provider was sent, and one now can be → fresh send
         - Same state, no resend interval configured → skip
         - Same state, resend interval elapsed, under max_resends → resend
         """
@@ -995,6 +995,18 @@ class AlertEvaluationCoreService:
             # State changed — not a resend, restart the resend counter
             return SendDecision(send=True, is_resend=False, resend_count=0)
 
+        return await AlertEvaluationCoreService.same_state_decision(
+            db, alert, last_notification
+        )
+
+    @staticmethod
+    async def same_state_decision(
+        db: AsyncSession, alert: Alert, last_notification: NotificationLog
+    ) -> SendDecision:
+        """Same state as last time: announced as new when it is an outage nobody
+        was told of and someone now can be, else resent as the alert asks."""
+        if await AlertTellingCoreService.due_again(db, alert, last_notification):
+            return SendDecision(send=True, is_resend=False, resend_count=0)
         return AlertEvaluationCoreService.resend_decision(alert, last_notification)
 
     @staticmethod

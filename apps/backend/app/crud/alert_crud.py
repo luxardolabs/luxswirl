@@ -429,7 +429,13 @@ class AlertCRUD:
             select(
                 NotificationLog.id,
                 func.row_number()
-                .over(partition_by=subject, order_by=NotificationLog.sent_at.desc())
+                .over(
+                    partition_by=subject,
+                    order_by=(
+                        NotificationLog.sent_at.desc(),
+                        NotificationLog.decision_seq.desc(),
+                    ),
+                )
                 .label("rn"),
             )
             .where(

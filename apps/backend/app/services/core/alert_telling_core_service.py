@@ -1,0 +1,129 @@
+"""
+Alert telling - whether anyone was told of an outage, and telling it late.
+
+An outage's notification can end unsent at every provider: the provider was
+disabled, the pair snoozed between the decision and the delivery, the delivery
+failed for good, or a rate limit dropped it. Nobody knows of that outage, so it
+is not one the alert announced: while it goes on it is announced again, once a
+provider can be sent it (`due_again`), and its end is not told.
+
+The outage's own results (or the silence pass) ask, so an outage that ended is
+never announced late, and nothing has to notice that a provider works again: the
+announcement is tried, at a pace that never floods a provider.
+"""
+
+from datetime import datetime, timedelta
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.alert_state import OUTAGE_STATES
+from app.core.datetime_utils import utc_now
+from app.crud.alert_crud import AlertCRUD
+from app.crud.notification_log_crud import NotificationLogCRUD, OutageDelivery
+from app.models.alert_model import Alert
+from app.models.enum_model import NotificationStatus
+from app.models.notification_log_model import NotificationLog
+from app.models.notification_provider_model import NotificationProvider
+
+# How long after an outage's delivery failed for good it is announced again: a
+# provider that refuses is tried a few times an hour, not at every result.
+FAILED_AGAIN_AFTER = timedelta(hours=1)
+# The longest rate-limit window read, a year: a longer one stored could overflow.
+_LONGEST_WINDOW_MINUTES = 525_600
+
+
+class AlertTellingCoreService:
+    """Decides whether an outage was told, and when an untold one is."""
+
+    @staticmethod
+    async def was_told(db: AsyncSession, alert: Alert, outage: NotificationLog) -> bool:
+        """Whether some provider was sent the outage `outage` is the newest row
+        of, or still may be."""
+        if outage.status == NotificationStatus.SENT:
+            return True
+        delivery = await AlertTellingCoreService._delivery(db, alert, outage)
+        return delivery is None or delivery.sent or delivery.awaiting
+
+    @staticmethod
+    async def due_again(
+        db: AsyncSession, alert: Alert, outage: NotificationLog
+    ) -> bool:
+        """Whether an outage that goes on, `outage` its newest row, is to be
+        announced now although it was decided before: no provider was sent it
+        nor awaits it, and one can be tried.
+
+        A provider that was not tried (disabled then, or the pair snoozed) can
+        be once it is enabled. One whose delivery failed for good can be after
+        `FAILED_AGAIN_AFTER`. One whose rate limit dropped it can be once its
+        window has room for what already awaits it and this.
+        """
+        if outage.status not in (
+            NotificationStatus.SUPPRESSED,
+            NotificationStatus.FAILED,
+            NotificationStatus.RATE_LIMITED,
+        ):
+            return False
+        delivery = await AlertTellingCoreService._delivery(db, alert, outage)
+        if delivery is None or delivery.sent or delivery.awaiting:
+            return False
+        now = utc_now()
+        for mapping in await AlertCRUD.list_active_notif_mappings_for_alert(
+            db, alert.id
+        ):
+            provider = mapping.notification_provider
+            ended = delivery.ended.get(provider.id)
+            if ended is None or not provider.is_enabled:
+                continue
+            status, ended_at = ended
+            if status == NotificationStatus.FAILED:
+                can_be_tried = now >= ended_at + FAILED_AGAIN_AFTER
+            elif status == NotificationStatus.RATE_LIMITED:
+                can_be_tried = await AlertTellingCoreService._has_room(
+                    db, provider, now
+                )
+            else:
+                can_be_tried = True
+            if can_be_tried:
+                return True
+        return False
+
+    @staticmethod
+    async def ends_untold_outage(db: AsyncSession, recovery: NotificationLog) -> bool:
+        """Whether the recovery row `recovery`, about to be delivered, tells of
+        the end of an outage no provider was sent. One with no outage recorded
+        before it (its rows purged) is delivered."""
+        state = OUTAGE_STATES.get(recovery.alert.trigger_type)
+        if state is None:
+            return False
+        delivery = await NotificationLogCRUD.outage_delivery(
+            db, recovery, state, before=recovery.decision_seq
+        )
+        return bool(delivery.ended or delivery.awaiting) and not delivery.sent
+
+    @staticmethod
+    async def _delivery(
+        db: AsyncSession, alert: Alert, outage: NotificationLog
+    ) -> OutageDelivery | None:
+        """What became of the outage's notifications, or None when `outage` is
+        not in the state its alert's outages are recorded in (an SSL alert's
+        row, or one an older release wrote its own way)."""
+        state = OUTAGE_STATES.get(alert.trigger_type)
+        if state is None or outage.notification_hash != state:
+            return None
+        return await NotificationLogCRUD.outage_delivery(db, outage, state)
+
+    @staticmethod
+    async def _has_room(
+        db: AsyncSession, provider: NotificationProvider, now: datetime
+    ) -> bool:
+        """Whether the provider's rate limit leaves room for one more, what it
+        was sent within the window and all that awaits it counted, so that no
+        more is queued than the window takes."""
+        limit, minutes = provider.rate_limit_count, provider.rate_limit_window_minutes
+        if not limit or not minutes:
+            return True
+        window = timedelta(minutes=min(minutes, _LONGEST_WINDOW_MINUTES))
+        taken = await NotificationLogCRUD.count_sent_or_awaiting(
+            db, provider.id, now - window
+        )
+        return taken < limit

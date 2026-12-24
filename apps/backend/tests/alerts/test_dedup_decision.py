@@ -61,6 +61,8 @@ def _prior(
         sent_at=sent_at or datetime.now(UTC),
         resend_count=resend_count,
         check_result_id=check_result_id or uuid4(),
+        # Delivered: one that was not is tests/alerts/test_untold_outages.py's.
+        status="sent",
     )
 
 
