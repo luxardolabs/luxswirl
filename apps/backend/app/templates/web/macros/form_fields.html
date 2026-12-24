@@ -132,7 +132,7 @@
 <input type="{{ type }}"
        {%- if field_id %} id="{{ field_id }}"{% endif %}
        {%- if name %} name="{{ name }}"{% endif %}
-       {%- if value != '' %} value="{{ value }}"{% endif %}
+       {%- if value is not none and value != '' %} value="{{ value }}"{% endif %}
        {%- if placeholder %} placeholder="{{ placeholder }}"{% endif %}
        {%- if required %} required{% endif %}
        {%- if autofocus %} autofocus{% endif %}
@@ -159,7 +159,7 @@
 <input type="{{ type }}"
        {%- if name %} name="{{ name }}"{% endif %}
        {%- if id %} id="{{ id }}"{% endif %}
-       {%- if value != '' %} value="{{ value }}"{% endif %}
+       {%- if value is not none and value != '' %} value="{{ value }}"{% endif %}
        {%- if checked %} checked{% endif %}
        {%- if hx_get %} hx-get="{{ hx_get }}"{% endif %}
        {%- if hx_post %} hx-post="{{ hx_post }}"{% endif %}
@@ -172,7 +172,8 @@
 {% endmacro %}
 
 {# Multi-line text field. `value` is the content; pass the body via value= rather than
-   a call-block so a caller can't accidentally inject unescaped markup. #}
+   a call-block so a caller can't accidentally inject unescaped markup. None is empty,
+   as for input() and checkbox(): the text "None" would be saved back as the value. #}
 {% macro textarea(name='', value='', rows=3, placeholder='', required=false, id=none,
                   class='input w-full', hx_get='', hx_post='', hx_target='', hx_trigger='',
                   hx_select='', hx_include='', hx_swap='', extra_attrs='', attrs={}) %}
@@ -191,7 +192,7 @@
         {%- if hx_include %} hx-include="{{ hx_include }}"{% endif %}
         {%- if hx_swap %} hx-swap="{{ hx_swap }}"{% endif %}
         class="{{ class }}"
-        {{ attrs | xmlattr }} {{ extra_attrs | safe }}>{{ value }}</textarea>
+        {{ attrs | xmlattr }} {{ extra_attrs | safe }}>{{ value if value is not none else '' }}</textarea>
 {% endmacro %}
 
 {# Select wrapper — the page supplies the <option> loop as the macro body:

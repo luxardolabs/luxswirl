@@ -180,3 +180,18 @@ async def test_the_form_draws_a_stored_text_false_as_unticked(
     drawn = await web.get(f"/notification-providers/{provider.id}/edit-form")
 
     assert "config_verify_ssl" not in _posted(drawn.text)
+
+
+async def test_a_json_setting_stored_as_none_is_drawn_empty(
+    db: AsyncSession, web: AsyncClient
+) -> None:
+    config = {"url": HOOK, "additional_headers": None}
+    provider = make_notification_provider(provider_type="webhook", config=config)
+    db.add(provider)
+    await db.flush()
+    form = await web.get(f"/notification-providers/{provider.id}/edit-form")
+    assert form.status_code == 200
+    drawn = re.search(
+        r'<textarea[^>]*name="config_additional_headers"[^>]*>(.*?)</', form.text, re.S
+    )
+    assert drawn is not None and drawn[1] == ""

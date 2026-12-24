@@ -39,6 +39,7 @@ CASES: dict[str, tuple[str, str, dict[str, Any], str]] = {
         "http_method",
     ),
     "description": ("ping", IP, {"description": "a\n<b>&amp;"}, "description"),
+    "no description": ("ping", IP, {"description": None}, "description"),
     "disabled": ("ping", IP, {"enabled": False}, "enabled"),
     "query": (
         "postgres",
@@ -102,6 +103,20 @@ async def test_saving_a_form_untouched_keeps_the_setting(
     async with await forms._signed_in(db, "admin") as web:
         saved = await forms._saved(db, web, check, action)
     assert getattr(saved, name) == before
+
+
+async def test_an_emptied_description_is_cleared(db: AsyncSession) -> None:
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id, check_type="ping", target=IP, description="None"
+    )
+    db.add(check)
+    await db.flush()
+    async with await forms._signed_in(db, "admin") as web:
+        saved = await forms._saved(db, web, check, "update", None, description="")
+    assert not saved.description
 
 
 # What a check with none of a setting runs as, and that setting's column or field.

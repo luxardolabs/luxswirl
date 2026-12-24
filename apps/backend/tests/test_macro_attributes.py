@@ -58,7 +58,7 @@ def _macros(call: str, **context: Any) -> str:
         '{% from "macros/buttons.html" import icon_btn, text_btn, tag_pill_button, '
         "toggle_switch, btn_save, segmented_option, confirm_action_btn, "
         "delete_icon_button %}"
-        '{% from "macros/form_fields.html" import input, select %}'
+        '{% from "macros/form_fields.html" import input, select, checkbox, textarea %}'
         '{% from "macros/panels.html" import panel_wrapper, panel_header %}' + call
     )
     return templates.env.from_string(source).render(**context)
@@ -134,6 +134,14 @@ def test_a_hostile_value_stays_inside_its_attribute(
 
     assert set(element) == expected
     assert element["data-tag"] == value
+
+
+@pytest.mark.parametrize("call", ["input", "checkbox", "textarea"])
+def test_a_field_with_no_value_never_reads_none(call: str) -> None:
+    """An untouched save would store the word."""
+    html = _macros("{{ " + call + "(name='f', value=value) }}", value=None)
+    assert "None" not in html
+    assert "0" in _macros("{{ " + call + "(name='f', value=value) }}", value=0)
 
 
 def test_attrs_refuses_a_key_that_could_end_the_attribute() -> None:

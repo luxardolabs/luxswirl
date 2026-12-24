@@ -4,6 +4,7 @@ MCP, and a page stored before a rule existed still loads and saves."""
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
@@ -131,6 +132,16 @@ async def test_a_page_stored_before_the_rule_still_loads_and_saves(
     assert page.is_public
     assert page.config == {"status_bar_minutes": 60}
     assert (await editor.get(f"/status/{slug}")).status_code == 200
+
+
+async def test_the_form_of_a_page_with_no_description_shows_none(
+    db: AsyncSession, editor: AsyncClient
+) -> None:
+    """The word would be saved back, and the public page prints it."""
+    page = await _page(db, description=None)
+    form = await editor.get(f"/status-pages/{page.id}/edit-form")
+    drawn = re.search(r'<textarea[^>]*name="description"[^>]*>(.*?)</', form.text, re.S)
+    assert drawn is not None and drawn[1] == ""
 
 
 async def test_an_edit_clears_a_description(
