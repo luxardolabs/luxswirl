@@ -228,3 +228,46 @@ async def test_a_credential_in_an_address_is_hidden(
     _, _, shown = await _made(db, client, kind, config)
 
     assert MARK not in str(shown)
+
+
+@pytest.mark.parametrize(
+    ("sent", "status"),
+    [
+        ({"Host": "attacker.test"}, 422),
+        ({"hOST ": "attacker.test"}, 422),
+        ('{"Host": "attacker.test"}', 422),
+        ({"X-Other": "1"}, 200),  # control
+    ],
+)
+async def test_a_kept_url_is_not_sent_to_another_virtual_host(
+    db: AsyncSession, client: AsyncClient, sent: object, status: int
+) -> None:
+    headers, pid, shown = await _made(
+        db, client, "webhook", {"post_url": HOOK["post_url"]}
+    )
+
+    changed = await _patch(client, headers, pid, {**shown, "additional_headers": sent})
+
+    assert changed.status_code == status, changed.text
+    assert ("additional_headers" in await _stored(db, pid)) is (status == 200)
+
+
+@pytest.mark.parametrize(
+    ("url", "status"),
+    [
+        ("https://hooks.example.test/***?a=1", 422),
+        ("https://hooks.example.test/***/", 422),
+        ("http://hooks.example.test/***", 422),
+        ("https://hooks.example.test/***", 200),  # control
+    ],
+)
+async def test_the_mask_is_never_stored_in_a_url(
+    db: AsyncSession, client: AsyncClient, url: str, status: int
+) -> None:
+    headers, pid, _ = await _made(db, client, "webhook", {"post_url": HOOK["post_url"]})
+    before = await _stored(db, pid)
+
+    resp = await _patch(client, headers, pid, {"post_url": url})
+
+    assert resp.status_code == status, resp.text
+    assert await _stored(db, pid) == before

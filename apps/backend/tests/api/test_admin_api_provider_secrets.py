@@ -160,3 +160,10 @@ def test_a_secret_left_out_is_dropped_and_a_new_one_taken() -> None:
     whole = {**EMAIL, "password": "another"}
     del whole["username"]
     assert with_stored_secrets(sent, EMAIL) == (whole, [])
+
+
+def test_a_blank_value_is_shown_blank() -> None:
+    config = {**EMAIL, "username": "", "password": ""}
+
+    assert shown_provider_config(config)["password"] == ""
+    assert with_stored_secrets(shown_provider_config(config), config) == (config, [])

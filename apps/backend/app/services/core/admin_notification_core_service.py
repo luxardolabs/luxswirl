@@ -43,6 +43,15 @@ from app.services.core.notification_log_core_service import NotificationLogCoreS
 _DESTINATION = ("post_url", "hostname", "port", "security")
 
 
+def _host_header(settings: dict[str, Any]) -> list[str]:
+    """What a webhook's own headers name as its host: a shared front sends the
+    request where it says."""
+    headers = settings.get("additional_headers")
+    if not isinstance(headers, dict):
+        return []
+    return [str(v) for k, v in headers.items() if str(k).strip().lower() == "host"]
+
+
 def _checks_certificate(settings: dict[str, Any]) -> bool:
     return bool(settings.get("verify_ssl", True)) and not settings.get(
         "ignore_tls_error", False
@@ -131,13 +140,15 @@ class AdminNotificationCoreService:
         if kept:
             before = AdminNotificationCoreService._settings(provider_type, stored)
             after = AdminNotificationCoreService._settings(provider_type, whole)
-            if any(before.get(f) != after.get(f) for f in _DESTINATION) or (
-                _checks_certificate(before) and not _checks_certificate(after)
+            if (
+                any(before.get(f) != after.get(f) for f in _DESTINATION)
+                or _host_header(before) != _host_header(after)
+                or (_checks_certificate(before) and not _checks_certificate(after))
             ):
                 raise ValidationException(
                     f"{', '.join(kept)} must be sent in full when "
-                    f"{', '.join(_DESTINATION)} change or certificate checks are "
-                    "turned off"
+                    f"{', '.join(_DESTINATION)} or a Host header change, or "
+                    "certificate checks are turned off"
                 )
         data.config = whole
 

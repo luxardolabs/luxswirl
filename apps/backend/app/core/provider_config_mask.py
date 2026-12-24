@@ -80,6 +80,8 @@ def shown_provider_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _shown_field(key: str, value: object) -> object:
+    if value == "":
+        return value
     if key in URL_FIELDS and value is not None:
         origin = endpoint_origin(value)
         if origin == HIDDEN or value in (origin, f"{origin}/"):
@@ -116,6 +118,6 @@ def _is_hidden(key: str, value: object) -> bool:
         if isinstance(value, dict):
             return HIDDEN in value.values()
         return isinstance(value, str) and (value == HIDDEN or f'"{HIDDEN}"' in value)
-    return isinstance(value, str) and (
-        value == HIDDEN or ("://" in value and value.endswith(f"/{HIDDEN}"))
-    )
+    if not isinstance(value, str):
+        return False
+    return value == HIDDEN or (key in URL_FIELDS and HIDDEN in value)
