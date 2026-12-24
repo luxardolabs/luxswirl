@@ -83,12 +83,10 @@ def selects(selector: object, name: str | None, tags: Sequence[str] | None) -> b
     return held.issuperset(wanted)
 
 
-def names_agents_by(
-    selector: Mapping[str, Any] | None,
-) -> Literal["names", "tags"] | None:
+def names_agents_by(selector: object) -> Literal["names", "tags"] | None:
     """What a stored selector names agents by, or None when no rule reads it, so
     that it matches no agent."""
-    named = _read(selector) if selector else None
+    named = _read(selector) if isinstance(selector, Mapping) else None
     if named is None or named[1] is None:
         return None
     return "names" if named[0] == _NAMES else "tags"
