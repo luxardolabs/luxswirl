@@ -334,7 +334,7 @@ New checks inherit these; existing checks are unchanged and users can override p
 
 #### Session & Authentication
 
-- **Session Lifetime (days)** (`security.session_lifetime_days`, int) — Default **7**, range 1–90.
+- **Session Lifetime (days)** (`security.session_lifetime_days`, int) — Default **7**, range 1–90. Counted from sign-in, and fixed then: a change governs the sessions started after it, while a password change or reset ends the ones already running.
 - **Maximum Failed Login Attempts** (`security.max_failed_attempts`, int) — Default **5**, range 3–10. A wrong current password on a password change counts as a failed login.
 - **Account Lock Duration (minutes)** (`security.account_lock_duration_minutes`, int) — Default **30**, range 5–1440.
 

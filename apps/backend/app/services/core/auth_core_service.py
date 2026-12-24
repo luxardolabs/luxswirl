@@ -26,6 +26,10 @@ from app.models.user_model import User
 from app.schemas.auth_schema import CurrentUserResponse, SessionResponse
 from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from app.services.core.mcp_audit_core_service import (
+    storable_address,
+    storable_user_agent,
+)
 from app.services.core.password_core_service import (
     PasswordCoreService,
     normalized_password,
@@ -348,8 +352,8 @@ class AuthCoreService:
             user_id: The authenticated user's id. Taking the id rather than the
                 ORM row is what lets the web seam hold a DTO — see
                 `luxarch --playbook view-seam`.
-            ip_address: IP address of client
-            user_agent: User agent string
+            ip_address: IP address of client; kept when it is one
+            user_agent: User agent string, cut as an audit row keeps it
 
         Returns:
             Tuple of (Session object, plain session token)
@@ -372,8 +376,8 @@ class AuthCoreService:
             user_id=user_id,
             token_hash=token_hash,
             expires_at=utc_now() + timedelta(days=session_lifetime_days),
-            ip_address=ip_address,
-            user_agent=user_agent,
+            ip_address=storable_address(ip_address),
+            user_agent=storable_user_agent(user_agent),
             last_activity_at=utc_now(),
         )
 
