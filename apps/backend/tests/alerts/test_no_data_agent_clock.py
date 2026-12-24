@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
+from app.core.clock_lead import next_clock_lag
 from app.core.datetime_utils import utc_now
 from app.models.agent_model import Agent
 from app.services.core.silence_alert_core_service import SilenceAlertCoreService
@@ -103,6 +104,29 @@ async def test_a_clock_set_back_two_hours_raises_no_false_silence(
     await _pass(scene)
 
     assert wire.told() == []
+
+
+@pytest.mark.parametrize(
+    "line", [0, 15, 30, 45, 60, 90], ids=lambda seconds: f"{seconds}s"
+)
+def test_a_clock_steady_to_a_few_seconds_is_written_once_at_most(line: int) -> None:
+    """Wherever it sits, on a line of the lag's included."""
+    kept: int | None = None
+    writes = 0
+    for n in range(40):
+        lag = next_clock_lag(kept, line + (n % 2) * 5)
+        writes += lag != kept
+        kept = lag
+    assert writes <= 1
+
+
+def test_a_lag_goes_once_the_clock_is_well_inside_the_margin() -> None:
+    assert next_clock_lag(None, 30) is None
+    assert next_clock_lag(None, 31) == 31
+    assert next_clock_lag(31, 16) == 31
+    assert next_clock_lag(31, 15) is None
+    # Far from the lag kept: read anew, and 20 s behind is a right clock.
+    assert next_clock_lag(300, 20) is None
 
 
 async def _lag(db: AsyncSession, agent: Agent) -> int | None:

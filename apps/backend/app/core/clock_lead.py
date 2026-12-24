@@ -47,6 +47,11 @@ CLOCK_REFUSING_CLEAR_MARGIN = timedelta(seconds=270)
 # leaves (`liveness.GRACE_SECONDS`), wider than a report spends in flight.
 CLOCK_LAG_MARGIN = timedelta(seconds=30)
 
+# How little behind a clock with a lag recorded must come to count as right
+# again: one jittering around the margin keeps its lag rather than have the
+# agent's row written at every report.
+CLOCK_LAG_CLEAR_MARGIN = timedelta(seconds=15)
+
 # How long after the last result refused as stamped ahead the agents page shows
 # the agent's lost results ("N results lost (stamped ahead)").
 FUTURE_REFUSAL_SHOWN_FOR = timedelta(hours=24)
@@ -91,16 +96,17 @@ def next_clock_state(current: ClockState, lead_seconds: int) -> ClockState:
 def next_clock_lag(stored_seconds: int | None, lag_seconds: int) -> int | None:
     """The lag to keep for a clock found `lag_seconds` behind the server's,
     `stored_seconds` kept so far: none for a clock right to within the time a
-    report spends in flight, and the one kept while the clock stays near it, so
-    a steady clock, right or slow, changes nothing."""
-    if lag_seconds <= CLOCK_LAG_MARGIN.total_seconds():
-        return None
+    report spends in flight, and the one kept while the clock stays near it and
+    past `CLOCK_LAG_CLEAR_MARGIN`, so a clock steady to a few seconds, right,
+    slow or on a line, changes nothing."""
+    margin = CLOCK_LAG_MARGIN.total_seconds()
     if (
         stored_seconds is not None
-        and abs(lag_seconds - stored_seconds) <= CLOCK_LAG_MARGIN.total_seconds()
+        and lag_seconds > CLOCK_LAG_CLEAR_MARGIN.total_seconds()
+        and abs(lag_seconds - stored_seconds) <= margin
     ):
         return stored_seconds
-    return lag_seconds
+    return lag_seconds if lag_seconds > margin else None
 
 
 def shown_minutes(seconds: int) -> int:
