@@ -199,10 +199,8 @@ class MaintenanceJobCRUD:
     async def mark_interrupted_on_restart(db: AsyncSession) -> int:
         """Mark any rows left in 'running' state as failed.
 
-        Called while no job runs: at worker startup (the previous process was
-        killed mid-cascade), and once the database answers again after a job's
-        outcome could not be written. What it did is unknown, so it is not run
-        again.
+        Called at worker startup: the previous process was killed mid-cascade.
+        What it did is unknown, so it is not run again.
         """
         result = await db.execute(
             update(MaintenanceJob)
@@ -214,6 +212,28 @@ class MaintenanceJobCRUD:
             )
         )
         return result.rowcount or 0  # type: ignore[attr-defined]
+
+    @staticmethod
+    async def mark_claim_interrupted(
+        db: AsyncSession, job_id: UUID, started_at: datetime
+    ) -> bool:
+        """Fail the job if it still reads as running since `started_at`; whether it
+        did. One claimed again since, by whichever process, is left alone."""
+        interrupted = await db.scalar(
+            update(MaintenanceJob)
+            .where(
+                MaintenanceJob.id == job_id,
+                MaintenanceJob.status == MaintenanceJobStatus.RUNNING.value,
+                MaintenanceJob.started_at == started_at,
+            )
+            .values(
+                status=MaintenanceJobStatus.FAILED.value,
+                error=INTERRUPTED_ERROR,
+                completed_at=utc_now(),
+            )
+            .returning(MaintenanceJob.id)
+        )
+        return interrupted is not None
 
     @staticmethod
     async def delete_old_terminal(db: AsyncSession, cutoff: datetime) -> int:

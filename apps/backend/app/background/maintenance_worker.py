@@ -40,14 +40,21 @@ def register_handler(kind: str, handler: MaintenanceJobHandler) -> None:
     HANDLERS[kind] = handler
 
 
+# A claim of one job by this process: its id, and when the claim marked it running,
+# which tells it from a later claim of the same job by another process.
+type _Claim = tuple[UUID, datetime]
+
 _worker_task: asyncio.Task[None] | None = None
 _POLL_IDLE_SECONDS = 2.0
 _POLL_ERROR_BACKOFF_SECONDS = 5.0
 _TERMINAL_RETENTION = timedelta(hours=6)
 
 
-async def _claim_one() -> MaintenanceJob | None:
+async def _claim_one(claims: list[_Claim]) -> MaintenanceJob | None:
     """Claim the next queued row + mark running. Returns None when queue empty.
+
+    The claim is added to `claims` before it is committed, so one whose commit the
+    database took but never answered is known too.
 
     The FOR UPDATE SKIP LOCKED + mark_running happens in a single transaction
     (committed by worker_session on exit) so the row is irrevocably ours by the
@@ -64,7 +71,7 @@ async def _claim_one() -> MaintenanceJob | None:
         if job_id is None:
             return None
         try:
-            return await MaintenanceJobCoreService.mark_running(db, job_id)
+            job = await MaintenanceJobCoreService.mark_running(db, job_id)
         except DatabaseException:
             logger.exception(
                 "Maintenance queue stopped: this job's parameters do not decrypt "
@@ -72,6 +79,9 @@ async def _claim_one() -> MaintenanceJob | None:
                 extra={"job_id": str(job_id)},
             )
             raise
+        if job is not None and job.started_at is not None:
+            claims.append((job.id, job.started_at))
+        return job
 
 
 class JobFailed(RuntimeError):
@@ -121,13 +131,17 @@ async def _finalize(
             )
 
 
-async def process_next_job() -> bool:
+async def process_next_job(claims: list[_Claim] | None = None) -> bool:
     """Claim the next queued job, run its handler and record the outcome.
 
     A handler that raises leaves the job FAILED with its error; one that
-    returns leaves it DONE. Returns False when the queue was empty.
+    returns leaves it DONE. Returns False when the queue was empty. `claims`
+    holds the job's claim from before it is committed until its outcome is
+    recorded, so whatever is left there after an error is still to settle.
     """
-    job = await _claim_one()
+    if claims is None:
+        claims = []
+    job = await _claim_one(claims)
     if job is None:
         return False
 
@@ -158,6 +172,7 @@ async def process_next_job() -> bool:
             "Maintenance job completed",
             extra={"job_id": str(job.id), "kind": job.kind},
         )
+    claims.clear()
     return True
 
 
@@ -182,21 +197,21 @@ async def _maintenance_worker_loop() -> None:
     """Main worker loop. Runs until cancelled."""
     logger.info("Maintenance worker started")
     last_cleanup_at: list[datetime] = []
-    unsettled = False
+    claims: list[_Claim] = []
 
     while True:
         try:
-            if unsettled:
+            for job_id, started_at in claims:
                 # The last pass broke off (the database gone as it wrote a job's
-                # outcome), so a job may still read as running, and nothing runs
-                # it. Before the next claim, while this process runs none.
+                # outcome), so the job it claimed may still read as running, and
+                # nothing runs it. That job alone: another server process on the
+                # same database runs its own.
                 async with worker_session() as db:
-                    await MaintenanceJobCoreService.mark_interrupted_on_restart(db)
-                unsettled = False
-            unsettled = True
-            claimed = await process_next_job()
-            unsettled = False
-            if not claimed:
+                    await MaintenanceJobCoreService.mark_claim_interrupted(
+                        db, job_id, started_at
+                    )
+            claims.clear()
+            if not await process_next_job(claims):
                 await _periodic_cleanup_if_due(last_cleanup_at)
                 await asyncio.sleep(_POLL_IDLE_SECONDS)
 

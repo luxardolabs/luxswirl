@@ -280,5 +280,17 @@ class MaintenanceJobCoreService:
         return count
 
     @staticmethod
+    async def mark_claim_interrupted(
+        db: AsyncSession, job_id: UUID, started_at: datetime
+    ) -> None:
+        """Fail the job a worker claimed at `started_at` and whose outcome it could
+        not record, if it still reads as running under that claim."""
+        if await MaintenanceJobCRUD.mark_claim_interrupted(db, job_id, started_at):
+            logger.warning(
+                "Marked a maintenance job as interrupted",
+                extra={"job_id": str(job_id)},
+            )
+
+    @staticmethod
     async def delete_old_terminal(db: AsyncSession, cutoff: datetime) -> int:
         return await MaintenanceJobCRUD.delete_old_terminal(db, cutoff)
