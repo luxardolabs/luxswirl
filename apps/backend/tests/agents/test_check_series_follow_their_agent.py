@@ -6,6 +6,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from app.crud.agent_crud import AgentCRUD
+from app.crud.check_crud import CheckCRUD
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -100,6 +102,30 @@ async def test_a_renamed_agents_series_are_not_its_successors(
 
     assert _samples(check=check.display_name) == {}
     assert set(_samples(agent=name)) == ({"luxswirl_agent_up"} if taken else set())
+
+
+@pytest.mark.parametrize("read", ["get_liveness_rows", "list_series_names"])
+async def test_a_first_report_during_a_scrape_keeps_its_series(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """The scrape's reads do not know the check, nor its agent, made after them."""
+    await _reported(db, await _agent(db))
+    crud = AgentCRUD if read == "get_liveness_rows" else CheckCRUD
+    real, made = getattr(crud, read), []
+
+    async def then_a_report(session: AsyncSession) -> Any:
+        rows = await real(session)
+        agent = await _agent(db, agent_name="late-agent")
+        _reads(agent)
+        made.append(await _reported(db, agent, display_name="late-check"))
+        return rows
+
+    monkeypatch.setattr(crud, read, then_a_report)
+    await collector.refresh_agent_status(db)
+
+    assert made
+    assert _samples(agent="late-agent", check="late-check")
+    assert _samples(agent="late-agent")["luxswirl_agent_cpu_percent"] == 71.0
 
 
 async def test_a_successors_own_figures_stay(db: AsyncSession) -> None:

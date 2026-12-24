@@ -600,6 +600,9 @@ class MetricsCollectorCoreService:
         Args:
             db: Database session
         """
+        # Judged below by what the database holds: only the series written before it
+        # is read, since a report may write one meanwhile that the reads miss.
+        labelled, written = dict(_label_agents), dict(_check_series)
         # Quick query - only get what we need
         agents = await AgentCRUD.get_liveness_rows(db)
 
@@ -610,8 +613,8 @@ class MetricsCollectorCoreService:
         # An agent archived, deleted or renamed since the last scrape is no
         # longer exported, so nothing reads it as down, nor its last figures as
         # today's, or as those of the agent that has its name now.
-        for label, agent_id in list(_label_agents.items()):
-            if labels.get(agent_id) != label:
+        for label, agent_id in labelled.items():
+            if labels.get(agent_id) != label and _label_agents.get(label) == agent_id:
                 _drop_agent_series(label)
         for agent_id, _name, last_seen, interval in agents:
             label = labels[agent_id]
@@ -620,22 +623,24 @@ class MetricsCollectorCoreService:
                 1 if seen_live(last_seen, interval, now) else 0
             )
 
-        await MetricsCollectorCoreService._drop_gone_checks(db, labels)
+        await MetricsCollectorCoreService._drop_gone_checks(db, labels, written)
 
     @staticmethod
     async def _drop_gone_checks(
-        db: AsyncSession, agent_labels: Mapping[UUID, str]
+        db: AsyncSession,
+        agent_labels: Mapping[UUID, str],
+        written: Mapping[tuple[UUID, UUID], _CheckSeries],
     ) -> None:
-        """Drop the series of each check deleted, renamed, retyped or no longer run
+        """Drop from `written` the series of each check deleted, renamed, retyped or no longer run
         by the agent that wrote them, and those written under a name that is no
         longer that agent's (`agent_labels`, by id). A check given another target
         drops its old one's at its next result."""
-        if not _check_series:
+        if not written:
             return
         stored = {row.check_id: row for row in await CheckCRUD.list_series_names(db)}
         shared = any(
             check_id in stored and stored[check_id].only_agent_id is None
-            for _agent_id, check_id in _check_series
+            for _agent_id, check_id in written
         )
         placement = await AgentAssignmentCoreService.placement(db) if shared else {}
         running = {
@@ -658,9 +663,9 @@ class MetricsCollectorCoreService:
                 )
             )
 
-        gone = [key for key, series in _check_series.items() if is_gone(key, series)]
-        for key in gone:
-            _drop_check_series(key)
+        for key, series in written.items():
+            if _check_series.get(key) is series and is_gone(key, series):
+                _drop_check_series(key)
 
     @staticmethod
     def update_system_metrics(metrics: dict[str, Any]) -> None:

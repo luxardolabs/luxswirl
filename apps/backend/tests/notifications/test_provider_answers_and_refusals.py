@@ -132,7 +132,8 @@ async def test_a_refused_recipient_is_a_failure_told_by_count_and_code() -> None
     ("answer", "error", "reached"),
     [
         ("late", "ReadTimeout", True),
-        ("none", "RemoteProtocolError", True),
+        ("none", "RemoteProtocolError", False),
+        ("unread", "", False),
         ("503 Busy", "HTTP 503", False),
         ("404 Gone", "HTTP 404", False),
         ("refused", "ConnectError", False),
@@ -143,7 +144,7 @@ async def test_a_post_whose_answer_never_came_may_have_arrived(
     kind: str, answer: str, error: str, reached: bool
 ) -> None:
     async def handle(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
-        if answer != "no-tls":
+        if answer not in ("no-tls", "unread"):
             await r.readuntil(b"\r\n\r\n")
         if answer == "late":
             await r.read()
@@ -166,7 +167,13 @@ async def test_a_post_whose_answer_never_came_may_have_arrived(
 
 @pytest.mark.parametrize(
     ("drops_at", "reached"),
-    [("EHLO", False), ("MAIL", False), ("RCPT", False), ("message", True)],
+    [
+        ("EHLO", False),
+        ("MAIL", False),
+        ("RCPT", False),
+        ("DATA", False),
+        ("message", True),
+    ],
 )
 async def test_an_email_may_have_arrived_once_its_message_was_handed_over(
     drops_at: str, reached: bool
@@ -178,7 +185,9 @@ async def test_an_email_may_have_arrived_once_its_message_was_handed_over(
     assert outcome.reached is reached
 
 
-@pytest.mark.parametrize(("holds_at", "reached"), [("RCPT", False), ("message", True)])
+@pytest.mark.parametrize(
+    ("holds_at", "reached"), [("RCPT", False), ("DATA", False), ("message", True)]
+)
 @pytest.mark.parametrize(
     ("timeout", "error"), [(1, "SMTPReadTimeoutError"), (30, "TimeoutError")]
 )
@@ -201,3 +210,32 @@ async def test_an_email_every_recipient_of_which_was_refused_reached_nobody() ->
         outcome = await _deliver("email", {**EMAIL, "port": port})
 
     assert (outcome.status, outcome.reached) == ("failed", False)
+
+
+@pytest.mark.parametrize("holds", [True, False], ids=["silent", "hangs-up"])
+async def test_a_message_the_server_took_is_sent_whatever_its_goodbye(
+    holds: bool,
+) -> None:
+    """The attempt ends at 3 s, the provider's own timeout long after it."""
+    mail = MailServer(drops_at="QUIT", holds=holds)
+    async with listening(mail) as port:
+        config = {**EMAIL, "port": port, "timeout_seconds": 60}
+        outcome = await _deliver("email", config, timeout_seconds=3)
+
+    assert (outcome.status, len(mail.messages)) == ("sent", 1), outcome
+
+
+async def test_a_line_that_is_a_period_does_not_end_the_message() -> None:
+    mail = MailServer()
+    async with listening(mail) as port:
+        provider = NotificationRegistry.create_provider(
+            "email", {**EMAIL, "port": port}, DEFAULT_NETWORK
+        )
+        context = notification_context("shop")
+        context.error_message = "one\n.\n..two\nend"
+        await provider.send(context)
+
+    # As the server reads it: a line's first period, doubled on the way, taken off.
+    (message,) = mail.messages
+    lines = [line.removeprefix(".") for line in message.split("\r\n")[:-2]]
+    assert "one\n.\n..two\nend" in "\n".join(lines)

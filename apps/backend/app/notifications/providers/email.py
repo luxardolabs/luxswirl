@@ -4,6 +4,7 @@ Email (SMTP) Notification Provider.
 
 import asyncio
 import logging
+import re
 import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -12,7 +13,8 @@ from types import TracebackType
 from typing import Any, Literal
 
 import aiosmtplib
-from aiosmtplib.typing import Default
+from aiosmtplib.protocol import normalize_message_line_endings
+from aiosmtplib.typing import Default, SMTPStatus
 
 from app.notifications.config_fields import ConfigFieldError, require_fields
 from app.notifications.email_templates import render_email
@@ -27,6 +29,9 @@ DEFAULT_SECURITY = "starttls"
 
 _RECIPIENT_HEADERS = ("To", "Cc", "Bcc")
 
+# How long the goodbye after a message the server took may hold its attempt.
+_QUIT_SECONDS = 1.0
+
 
 class RecipientsRefusedError(Exception):
     """The mail server refused some of a message's recipients and took it for the
@@ -38,11 +43,12 @@ class RecipientsRefusedError(Exception):
 
 
 class _MailClient(aiosmtplib.SMTP):
-    """The SMTP client, noting when it gets as far as handing the message over
-    (its errors are the same types at every step of the conversation), and
+    """The SMTP client, noting when it hands the message over (its errors are the
+    same types at every step of the conversation) and when the server took it, and
     hanging up at once when its attempt is cut off."""
 
-    handing_over = False
+    handed_over = False
+    taken = False
 
     async def data(
         self,
@@ -51,8 +57,32 @@ class _MailClient(aiosmtplib.SMTP):
         *,
         timeout: float | Literal[Default.token] | None = Default.token,
     ) -> aiosmtplib.SMTPResponse:
-        self.handing_over = True
-        return await super().data(message, timeout=timeout)
+        """The library's own, in its two steps: the server is asked for leave to
+        send, and only what follows that is the message.
+
+        Raises:
+            SMTPDataError: The server refused, before the message or after it.
+        """
+        wait = self.timeout if isinstance(timeout, Default) else timeout
+        leave = await self.execute_command(b"DATA", timeout=wait)
+        if leave.code != SMTPStatus.start_input:
+            raise aiosmtplib.SMTPDataError(leave.code, leave.message)
+        if self.protocol is None:
+            raise aiosmtplib.SMTPServerDisconnected("Connection lost")
+        raw = message.encode("ascii") if isinstance(message, str) else message
+        # A line that starts with a period has it doubled (RFC 5321, 4.5.2).
+        body = re.sub(rb"(?m)^\.", b"..", normalize_message_line_endings(raw))
+        self.handed_over = True
+        try:
+            self.protocol.write(body + b".\r\n")
+            answer = await self.protocol.read_response(timeout=wait)
+        except aiosmtplib.SMTPServerDisconnected, aiosmtplib.SMTPTimeoutError:
+            self.close()
+            raise
+        if answer.code != SMTPStatus.completed:
+            raise aiosmtplib.SMTPDataError(answer.code, answer.message)
+        self.taken = True
+        return answer
 
     async def __aexit__(
         self,
@@ -65,6 +95,10 @@ class _MailClient(aiosmtplib.SMTP):
             # waiting for it would outlast the attempt's lease.
             self.close()
             return
+        if self.taken:
+            # The message is delivered: a server that never answers the goodbye
+            # must not end the attempt as failed, which would send it again.
+            self.timeout = _QUIT_SECONDS
         await super().__aexit__(exc_type, exc, traceback)
 
 
@@ -85,12 +119,13 @@ class EmailNotificationProvider(BaseNotificationProvider):
 
     def may_have_arrived(self, error: Exception) -> bool:
         """The message reached the recipients the server took it for; and it may
-        have reached them all when it was handed over and no answer came."""
+        have reached them all when it was handed over and no answer came. A
+        server that never gave leave to send it has none of it."""
         if isinstance(error, RecipientsRefusedError):
             return True
         if isinstance(error, aiosmtplib.SMTPResponseException):
             return False
-        return self._client is not None and self._client.handing_over
+        return self._client is not None and self._client.handed_over
 
     def validate_config(self, config: dict[str, Any]) -> None:
         """
