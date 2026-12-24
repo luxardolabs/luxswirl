@@ -123,6 +123,17 @@ async def test_create_refuses_a_bad_name(
     assert ("header name" in resp.text) != ("\x00" in name), resp.text
 
 
+@pytest.mark.parametrize("name", ["Content-Length", "transfer-encoding"])
+async def test_create_refuses_a_header_the_request_sets_itself(
+    db: AsyncSession, client: AsyncClient, name: str
+) -> None:
+    resp = await client.post(
+        PROVIDERS, json=_create({name: "2"}), headers=await _editor(db)
+    )
+    assert resp.status_code == 422, resp.text
+    assert name in resp.text
+
+
 async def test_patch_refuses_a_bad_value(db: AsyncSession, client: AsyncClient) -> None:
     provider = make_notification_provider(
         provider_type="webhook", config={"post_url": URL}

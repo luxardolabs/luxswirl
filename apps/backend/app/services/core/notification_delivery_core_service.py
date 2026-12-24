@@ -11,6 +11,7 @@ waited on.
 """
 
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -287,7 +288,7 @@ class NotificationDeliveryCoreService:
             claimed.provider_type,
             claimed.provider_id,
             claimed.provider_config,
-            claimed.context,
+            replace(claimed.context, notification_id=claimed.log_id),
             network,
             timeout_seconds=ATTEMPT_TIMEOUT_SECONDS,
         )

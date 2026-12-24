@@ -6,20 +6,23 @@ import asyncio
 import logging
 import re
 import ssl
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-from email.utils import getaddresses
+from email.headerregistry import Address
+from email.message import EmailMessage
+from email.utils import localtime
 from types import TracebackType
 from typing import Any, Literal
+from uuid import uuid4
 
 import aiosmtplib
 from aiosmtplib.protocol import normalize_message_line_endings
 from aiosmtplib.typing import Default, SMTPStatus
 
-from app.notifications.config_fields import ConfigFieldError, require_fields
+from app.core.mail_address import read_addresses
+from app.notifications.config_fields import require_fields
 from app.notifications.email_templates import render_email
 from app.notifications.providers.base import (
     BaseNotificationProvider,
+    Handover,
     NotificationContext,
 )
 
@@ -27,10 +30,11 @@ from app.notifications.providers.base import (
 # unencrypted unless `none` is said.
 DEFAULT_SECURITY = "starttls"
 
-_RECIPIENT_HEADERS = ("To", "Cc", "Bcc")
+_RECIPIENT_FIELDS = ("to_email", "cc", "bcc")
 
-# How long the goodbye after a message the server took may hold its attempt.
-_QUIT_SECONDS = 1.0
+# How a body's lines are written: none longer than a mail server takes (RFC 5321,
+# 4.5.3.1.6), whatever the text put in it.
+_BODY_ENCODING = "quoted-printable"
 
 
 class RecipientsRefusedError(Exception):
@@ -43,12 +47,12 @@ class RecipientsRefusedError(Exception):
 
 
 class _MailClient(aiosmtplib.SMTP):
-    """The SMTP client, noting when it hands the message over (its errors are the
-    same types at every step of the conversation) and when the server took it, and
-    hanging up at once when its attempt is cut off."""
+    """The SMTP client for one message, noting in `handover` when the message is
+    handed over and what the server says of it. Nothing follows that answer: the
+    goodbye is said and not waited for, so a server that falls silent then
+    neither hides what it said nor holds the attempt."""
 
-    handed_over = False
-    taken = False
+    handover: Handover
 
     async def data(
         self,
@@ -72,17 +76,24 @@ class _MailClient(aiosmtplib.SMTP):
         raw = message.encode("ascii") if isinstance(message, str) else message
         # A line that starts with a period has it doubled (RFC 5321, 4.5.2).
         body = re.sub(rb"(?m)^\.", b"..", normalize_message_line_endings(raw))
-        self.handed_over = True
-        try:
-            self.protocol.write(body + b".\r\n")
-            answer = await self.protocol.read_response(timeout=wait)
-        except aiosmtplib.SMTPServerDisconnected, aiosmtplib.SMTPTimeoutError:
-            self.close()
-            raise
-        if answer.code != SMTPStatus.completed:
-            raise aiosmtplib.SMTPDataError(answer.code, answer.message)
-        self.taken = True
-        return answer
+        self.protocol.write(body + b".\r\n")
+        self.handover.given = True
+        answer = await self.protocol.read_response(timeout=wait)
+        # The first digit is the answer (RFC 5321, 4.2.1): 2 took it, 4 and 5
+        # refused it, and anything else says neither.
+        if 200 <= answer.code < 300:
+            self.handover.taken = True
+            return answer
+        if 400 <= answer.code < 600:
+            self.handover.taken = False
+        raise aiosmtplib.SMTPDataError(answer.code, answer.message)
+
+    async def rset(
+        self, *, timeout: float | Literal[Default.token] | None = Default.token
+    ) -> aiosmtplib.SMTPResponse:
+        """Nothing: the library clears the envelope for the next message after a
+        refusal, and there is none."""
+        return aiosmtplib.SMTPResponse(SMTPStatus.completed, "")
 
     async def __aexit__(
         self,
@@ -90,16 +101,10 @@ class _MailClient(aiosmtplib.SMTP):
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        if isinstance(exc, asyncio.CancelledError):
-            # A server that does not answer would not answer a QUIT either, and
-            # waiting for it would outlast the attempt's lease.
-            self.close()
-            return
-        if self.taken:
-            # The message is delivered: a server that never answers the goodbye
-            # must not end the attempt as failed, which would send it again.
-            self.timeout = _QUIT_SECONDS
-        await super().__aexit__(exc_type, exc, traceback)
+        lost = isinstance(exc, asyncio.CancelledError | ConnectionError | TimeoutError)
+        if not lost and self.protocol is not None and self.protocol.is_connected:
+            self.protocol.write(b"QUIT\r\n")
+        self.close()
 
 
 class EmailNotificationProvider(BaseNotificationProvider):
@@ -110,22 +115,11 @@ class EmailNotificationProvider(BaseNotificationProvider):
     """
 
     provider_type = "email"
-    _client: _MailClient | None = None
 
     @property
     def logger(self) -> logging.Logger:
         """Get logger instance (lazy initialization to ensure proper configuration)."""
         return logging.getLogger("luxswirl.notifications.email")
-
-    def may_have_arrived(self, error: Exception) -> bool:
-        """The message reached the recipients the server took it for; and it may
-        have reached them all when it was handed over and no answer came. A
-        server that never gave leave to send it has none of it."""
-        if isinstance(error, RecipientsRefusedError):
-            return True
-        if isinstance(error, aiosmtplib.SMTPResponseException):
-            return False
-        return self._client is not None and self._client.handed_over
 
     def validate_config(self, config: dict[str, Any]) -> None:
         """
@@ -135,7 +129,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
         - hostname: SMTP server hostname
         - port: SMTP server port
         - from_email: Sender email address
-        - to_email: Recipient email address(es)
+        - to_email: Recipient email address(es), separated by commas
 
         Optional fields:
         - username: SMTP authentication username
@@ -145,13 +139,9 @@ class EmailNotificationProvider(BaseNotificationProvider):
         - bcc: BCC recipients
         - ignore_tls_error: Ignore TLS certificate errors
         - custom_subject: Custom subject template
+        - custom_message: Custom plain-text body template (no form shows it)
         """
         require_fields(config, "hostname", "port", "from_email", "to_email")
-
-        # Validate email addresses (basic validation)
-        for email_field in ["from_email", "to_email"]:
-            if "@" not in config[email_field]:
-                raise ConfigFieldError(f"{email_field} must be an email address")
 
     async def send(self, context: NotificationContext) -> bool:
         """
@@ -196,28 +186,31 @@ class EmailNotificationProvider(BaseNotificationProvider):
         )
         return True
 
-    def _build_message(self, context: NotificationContext) -> MIMEMultipart:
+    def _build_message(self, context: NotificationContext) -> EmailMessage:
         """
-        Build MIME email message.
+        Build the email message: names and subject encoded where they need it,
+        addresses never, and no line longer than a mail server takes.
 
         Args:
             context: Notification context
 
         Returns:
-            MIME multipart message
+            The message, its text and its HTML as alternatives
         """
-        # Create message
-        msg = MIMEMultipart("alternative")
-
-        # Set headers
-        msg["From"] = self.config["from_email"]
-        msg["To"] = self.config["to_email"]
-
-        # Optional CC/BCC
-        if self.config.get("cc"):
-            msg["Cc"] = self.config["cc"]
-        if self.config.get("bcc"):
-            msg["Bcc"] = self.config["bcc"]
+        msg = EmailMessage()
+        sender = read_addresses(self.config["from_email"])[0][0]
+        msg["From"] = sender
+        msg["To"] = self._addresses("to_email")
+        if cc := self._addresses("cc"):
+            msg["Cc"] = cc
+        # Read for the envelope, and taken off before the message is sent.
+        if bcc := self._addresses("bcc"):
+            msg["Bcc"] = bcc
+        msg["Date"] = localtime()
+        # The same at every attempt at a notification, so that a mail server or
+        # reader can drop the second of one that arrived twice.
+        domain = sender.domain if sender.domain.isascii() else "luxswirl"
+        msg["Message-ID"] = f"<{context.notification_id or uuid4()}@{domain}>"
 
         # Subject
         subject_template = (
@@ -243,13 +236,14 @@ class EmailNotificationProvider(BaseNotificationProvider):
         html_body = self._build_html_body(context)
 
         # Attach both plain text and HTML
-        part_text = MIMEText(text_body, "plain")
-        part_html = MIMEText(html_body, "html")
-
-        msg.attach(part_text)
-        msg.attach(part_html)
+        msg.set_content(text_body, cte=_BODY_ENCODING)
+        msg.add_alternative(html_body, subtype="html", cte=_BODY_ENCODING)
 
         return msg
+
+    def _addresses(self, name: str) -> list[Address]:
+        """The addresses the field `name` holds; none when it is left out."""
+        return read_addresses(self.config.get(name, ""))[0]
 
     def _build_html_body(self, context: NotificationContext) -> str:
         """
@@ -288,12 +282,12 @@ class EmailNotificationProvider(BaseNotificationProvider):
             http_status_code=context.http_status_code,
         )
 
-    async def _send_smtp(self, msg: MIMEMultipart) -> None:
+    async def _send_smtp(self, msg: EmailMessage) -> None:
         """
         Send email via async SMTP.
 
         Args:
-            msg: MIME message to send
+            msg: The message to send
 
         Raises:
             RecipientsRefusedError: The server took the message for some of its
@@ -345,7 +339,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             extra={"use_tls": use_tls, "start_tls": start_tls},
         )
 
-        self._client = _MailClient(
+        client = _MailClient(
             hostname=hostname,
             port=port,
             username=username,
@@ -355,17 +349,18 @@ class EmailNotificationProvider(BaseNotificationProvider):
             tls_context=tls_context,
             timeout=timeout,
         )
+        client.handover = self.handover
         self.logger.debug(
             "Attempting SMTP connection",
             extra={"smtp_hostname": hostname, "smtp_port": port},
         )
-        async with self._client as client:
+        async with client:
             refused, _ = await client.send_message(msg)
         if refused:
-            named = getaddresses([str(msg[h]) for h in _RECIPIENT_HEADERS if msg[h]])
+            named = [a for name in _RECIPIENT_FIELDS for a in self._addresses(name)]
             raise RecipientsRefusedError(
                 refused=len(refused),
-                recipients=len({address for _, address in named if address}),
+                recipients=len({address.addr_spec for address in named}),
                 code=next(iter(refused.values()))[0],
             )
         self.logger.debug("SMTP send completed successfully")
@@ -421,6 +416,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             "from_email": {
                 "type": "email",
                 "label": "From Email",
+                "single_address": True,
                 "required": True,
                 "placeholder": "notifications@example.com",
             },

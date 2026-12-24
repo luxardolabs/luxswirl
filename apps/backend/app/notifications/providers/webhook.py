@@ -11,9 +11,9 @@ from fastapi.encoders import jsonable_encoder
 
 from app.core.check_target_validator import blocked_target_error
 from app.core.credential_mask import mask_url_paths
-from app.core.http_header import sendable_headers
+from app.core.http_header import sendable_headers, without_framing
 from app.notifications.config_fields import require_fields
-from app.notifications.providers._vetted_http import vetted_transport
+from app.notifications.providers._vetted_http import noting_steps, vetted_transport
 from app.notifications.providers.base import (
     BaseNotificationProvider,
     NotificationContext,
@@ -45,7 +45,8 @@ class WebhookNotificationProvider(BaseNotificationProvider):
         Optional fields:
         - request_body_preset: "json" or "form" (default: "json")
         - additional_headers: Dict of extra headers to send, each name an
-          HTTP token and each value printable ASCII (`sendable_headers`)
+          HTTP token and each value printable ASCII, none of them one the
+          request sets itself (`sendable_headers`)
         - timeout: Request timeout in seconds, 1 to 60 (default: 10)
         - verify_ssl: Whether to verify SSL certificates (default: True)
         """
@@ -57,6 +58,10 @@ class WebhookNotificationProvider(BaseNotificationProvider):
         # (`vetted_transport`). Nothing here resolves the name.
 
         if "additional_headers" in config:
+            if self.stored and isinstance(config["additional_headers"], dict):
+                config["additional_headers"] = without_framing(
+                    config["additional_headers"]
+                )
             sendable_headers("additional_headers", config["additional_headers"])
 
     def network_targets(self) -> list[str]:
@@ -91,12 +96,17 @@ class WebhookNotificationProvider(BaseNotificationProvider):
 
         # Judged again before the client opens: a header h11 refuses is
         # refused on an open connection, which it leaves unclosed.
+        # One set in any case stands in for the app's own of that name.
         if "additional_headers" in self.config:
-            headers.update(
-                sendable_headers(
-                    "additional_headers", self.config["additional_headers"]
-                )
+            additional = sendable_headers(
+                "additional_headers", self.config["additional_headers"]
             )
+            replaced = {name.lower() for name in additional}
+            headers = {
+                name: value
+                for name, value in headers.items()
+                if name.lower() not in replaced
+            } | additional
 
         # Send request, on an address the SSRF settings allow (DNS rebinding included)
         transport = vetted_transport(verify=verify_ssl, network=self.network)
@@ -110,6 +120,7 @@ class WebhookNotificationProvider(BaseNotificationProvider):
                     headers=headers,
                     json=payload if preset == "json" else None,
                     data=payload if preset == "form" else None,
+                    extensions=noting_steps(self.handover),
                 ) as response,
             ):
                 response.raise_for_status()

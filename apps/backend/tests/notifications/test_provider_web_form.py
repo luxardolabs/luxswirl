@@ -131,6 +131,25 @@ async def test_an_edit_unticks_a_box_and_keeps_what_the_form_does_not_show(
     }
 
 
+async def test_a_stored_setting_no_send_can_use_never_stops_an_edit(
+    db: AsyncSession, web: AsyncClient
+) -> None:
+    """The form does not show it, so nobody could correct it there."""
+    provider = make_notification_provider(
+        config={"post_url": HOOK, "custom_message": 5}
+    )
+    db.add(provider)
+    await db.flush()
+    form = _posted(
+        (await web.get(f"/notification-providers/{provider.id}/edit-form")).text
+    )
+
+    saved = await web.post(f"/notification-providers/{provider.id}/update", data=form)
+
+    assert saved.status_code == 200, saved.text
+    assert "custom_message" not in (await _stored(db)).config
+
+
 @pytest.mark.parametrize("headers", ["{not json", "[1]"])
 async def test_headers_that_are_no_json_object_are_refused(
     db: AsyncSession, web: AsyncClient, headers: str

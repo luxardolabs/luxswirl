@@ -173,6 +173,27 @@ async def test_a_url_no_client_can_read_is_refused_without_it(
     assert MARKED not in answer
 
 
+@pytest.mark.parametrize("kind", ["webhook", "homeassistant"])
+@pytest.mark.parametrize("url", ["https://", "http:///path", "http://:80/x"])
+async def test_a_url_with_no_host_is_refused_by_name(
+    db: AsyncSession, client: AsyncClient, kind: str, url: str
+) -> None:
+    status, answer = await _save(db, client, kind, {"post_url": url})
+
+    assert status == 422, answer
+    assert "post_url must name a host" in answer
+    stored = await NotificationCoreService.deliver(
+        kind,
+        make_notification_provider().id,
+        {"post_url": url},
+        notification_context("n"),
+        DEFAULT_NETWORK,
+        timeout_seconds=2,
+    )
+    assert stored.retryable is False
+    assert "post_url must name a host" in (stored.error or "")
+
+
 # ── A stored row ────────────────────────────────────────────────────────────
 
 

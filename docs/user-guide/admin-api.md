@@ -314,7 +314,7 @@ Where alerts send their notifications. Reads take any token; every change takes 
 | `POST`   | `/api/v1/admin/notification-providers/{id}/enable`, `/disable` | editor | Turn it on or off                                                     |
 | `POST`   | `/api/v1/admin/notification-providers/{id}/test`               | editor | Send it a test notification now; returns `{"success", "error"}`       |
 
-A provider's `config` holds its credentials: an SMTP password, a webhook URL whose path can itself be the credential, request headers. A viewer's token reads every provider with `config` set to `null`; an editor's reads it as stored. A `config` that does not fit its type is refused, and a field cannot be set to `null`. A failed test's `error` names the HTTP status, never the endpoint's URL.
+A provider's `config` holds its credentials: an SMTP password, a webhook URL whose path can itself be the credential, request headers. A viewer's token reads every provider with `config` set to `null`; an editor's reads it as stored. A `config` that does not fit its type is refused, and a field cannot be set to `null`. A `rate_limit_count` needs a `rate_limit_window_minutes`: an update that would leave a count with a null window is a `422`. A failed test's `error` names the HTTP status, never the endpoint's URL.
 
 ## Notification logs
 

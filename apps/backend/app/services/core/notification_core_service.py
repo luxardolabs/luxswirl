@@ -306,9 +306,24 @@ class NotificationCoreService:
 
         Raises:
             NotFoundException: If provider not found
-            ValidationException: If config is invalid
+            ValidationException: If config is invalid, or a rate limit it sets
+                would have no window
         """
         provider = await NotificationCoreService.get_provider_by_id(db, provider_id)
+
+        # Judged on the row as it will be, and only when this update sets either.
+        sent = data.model_fields_set
+        count = data if "rate_limit_count" in sent else provider
+        window = data if "rate_limit_window_minutes" in sent else provider
+        if (
+            (count is data or window is data)
+            and count.rate_limit_count is not None
+            and window.rate_limit_window_minutes is None
+        ):
+            raise ValidationException(
+                "rate_limit_window_minutes is required with rate_limit_count: a "
+                "limit with no window limits nothing"
+            )
 
         # Update fields
         if data.friendly_name is not None:
@@ -599,7 +614,7 @@ class NotificationCoreService:
                 error=error_msg,
                 retryable=NotificationCoreService._worth_retrying(e),
                 reached=provider_instance is not None
-                and provider_instance.may_have_arrived(e),
+                and provider_instance.may_have_arrived(),
             )
 
     @staticmethod

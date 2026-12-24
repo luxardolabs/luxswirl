@@ -17,10 +17,23 @@ _TOKEN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 _VALUE = re.compile(r"([\x21-\x7e]([\x20-\x7e\t]*[\x21-\x7e])?)?")
 
 
+# What the client writes itself, from the body it sends: one of these beside its
+# own contradicts it, and h11 refuses the request.
+_FRAMING = frozenset({"content-length", "transfer-encoding"})
+
+
 class HeaderRefusedError(ValueError):
     """A header HTTP cannot send. Its message is the app's own: it names a
     valid header name, never a value or a refused name, which can be a
     credential or hold a line break."""
+
+
+def without_framing(headers: dict[str, object]) -> dict[str, object]:
+    """`headers` but those that say how long the body is, which the client
+    writes itself: what is left of a set saved before they were refused."""
+    return {
+        name: value for name, value in headers.items() if name.lower() not in _FRAMING
+    }
 
 
 def sendable_headers(field: str, headers: object) -> dict[str, str]:
@@ -46,6 +59,10 @@ def sendable_headers(field: str, headers: object) -> dict[str, str]:
             raise HeaderRefusedError(
                 f"{field}: a header name must be letters, digits and "
                 "!#$%&'*+-.^_`|~ only, with no space or control character"
+            )
+        if name.lower() in _FRAMING:
+            raise HeaderRefusedError(
+                f"{field}: header {name} is set by the request itself"
             )
         if not isinstance(value, str):
             raise HeaderRefusedError(f"{field}: header {name} must be text")

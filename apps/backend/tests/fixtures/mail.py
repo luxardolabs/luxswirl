@@ -15,7 +15,8 @@ import pytest
 @asynccontextmanager
 async def listening(handle: Any) -> AsyncIterator[int]:
     """A TCP server on a free local port, each connection given to `handle`."""
-    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    # The limit holds the longest message a test sends.
+    server = await asyncio.start_server(handle, "127.0.0.1", 0, limit=1 << 20)
     async with server:
         yield server.sockets[0].getsockname()[1]
 
@@ -23,12 +24,17 @@ async def listening(handle: Any) -> AsyncIterator[int]:
 class MailServer:
     """A plain SMTP server that refuses the recipients naming `refused`, and
     drops the connection (or, with `holds`, never answers) at the step
-    `drops_at`: a command (`EHLO`, `RCPT`, ...), or `message` once it holds the
-    whole message."""
+    `drops_at`: a command (`EHLO`, `RCPT`, ...), `message` once it holds the
+    whole message, or `answered` once it has said `answer` to it."""
 
     def __init__(
-        self, refused: str = "", drops_at: str | None = None, holds: bool = False
+        self,
+        refused: str = "",
+        drops_at: str | None = None,
+        holds: bool = False,
+        answer: bytes = b"250 ok\r\n",
     ) -> None:
+        self.answer = answer
         self.holds = holds
         self.refused = refused
         self.drops_at = drops_at
@@ -52,9 +58,10 @@ class MailServer:
                 self.messages.append((await r.readuntil(b"\r\n.\r\n")).decode())
                 if self.drops_at == "message":
                     break
+                answer = self.answer
             w.write(answer)
             await w.drain()
-            if verb == "QUIT":
+            if verb == "QUIT" or (verb == "DATA" and self.drops_at == "answered"):
                 break
         if self.holds:
             await r.read()
@@ -69,6 +76,7 @@ def replace_mail_client(
 
     def init(self: Any, **settings: Any) -> None:
         self.settings = settings
+        self.protocol = None
 
     async def enter(self: Any) -> Any:
         return self

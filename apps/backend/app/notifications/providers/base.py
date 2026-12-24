@@ -26,7 +26,7 @@ MAX_PROVIDER_URL_LENGTH = 2048
 
 def provider_url(config: dict[str, Any], field: str) -> str:
     """`config[field]` as a URL a provider can send to: http or https, at most
-    MAX_PROVIDER_URL_LENGTH characters, and one the client can read. The error
+    MAX_PROVIDER_URL_LENGTH characters, with a host the client can read. The error
     never quotes the value: its path can be the endpoint's credential.
 
     Raises:
@@ -41,9 +41,11 @@ def provider_url(config: dict[str, Any], field: str) -> str:
         raise ConfigFieldError(f"{field} must start with http:// or https://")
     try:
         _ = urlsplit(url).port
-        httpx.URL(url)
+        host = httpx.URL(url).host
     except ValueError, httpx.InvalidURL:
         raise ConfigFieldError(f"{field} is not a valid URL") from None
+    if not host:
+        raise ConfigFieldError(f"{field} must name a host")
     return url
 
 
@@ -81,6 +83,9 @@ class NotificationContext:
     # check's status (an SSL certificate's expiry): shown even on a success.
     detail: str | None = None
     metadata: dict[str, Any] | None = None
+    # The notification's own id, the same at every attempt to deliver it; none on
+    # a test send.
+    notification_id: UUID | None = None
 
     @property
     def status_label(self) -> str:
@@ -90,12 +95,27 @@ class NotificationContext:
         return {"no_data": "NO DATA", "offline": "OFFLINE"}.get(self.status, "DOWN")
 
 
+@dataclass
+class Handover:
+    """What became of the one message an attempt sends, noted at each step as it
+    happens. What the attempt then ends in (an error at a later step, the cut-off,
+    a goodbye never answered) changes none of it."""
+
+    # The endpoint was sent the whole message.
+    given: bool = False
+    # What it said of it: True that it took it, False that it did not, None that
+    # it has said nothing that can be read.
+    taken: bool | None = None
+
+
 class BaseNotificationProvider(ABC):
     """
     Abstract base class for all notification providers.
 
     All notification providers (Email, Webhook, HomeAssistant, etc.)
-    must inherit from this class and implement the required methods.
+    must inherit from this class and implement the required methods. An
+    instance makes one attempt at one notification, and notes its steps in
+    `handover`.
     """
 
     # Provider type identifier (must be unique)
@@ -120,17 +140,17 @@ class BaseNotificationProvider(ABC):
         Raises:
             ValueError: If configuration is invalid
         """
+        self.handover = Handover()
+        self.stored = stored
         self.config = read_config(self.get_config_schema(), config, stored=stored)
         self.validate_config(self.config)
         self.network = network or DEFAULT_NETWORK
 
-    def may_have_arrived(self, error: Exception) -> bool:
-        """Whether the send that ended in `error` was received all the same, or
-        may have been: its request was sent, and the endpoint held the connection
-        and gave no answer in time. Any other end is a no: an answer, a refused
-        or a dropped connection (what a port in front of a stopped app does), a
-        failed lookup or TLS handshake."""
-        return isinstance(error, httpx.ReadTimeout)
+    def may_have_arrived(self) -> bool:
+        """Whether a send that failed was received all the same, by somebody, or
+        may have been: the endpoint took the message, or was sent the whole of
+        it and never said that it refused it."""
+        return self.handover.given and self.handover.taken is not False
 
     def network_targets(self) -> list[str]:
         """The operator-given URLs this provider connects to, which the SSRF settings
@@ -174,7 +194,8 @@ class BaseNotificationProvider(ABC):
         provider. Used for dynamic form generation in the UI, and to read
         each field as its type (`app.notifications.config_fields`). An
         `integer` has a `min` and a `max`; a text field marked `single_line`
-        takes no line break, nor does an `email` one.
+        takes no line break, and an `email` one holds addresses separated by
+        commas, or one alone when marked `single_address`.
 
         Returns:
             Dictionary describing configuration fields

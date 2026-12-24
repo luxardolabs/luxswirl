@@ -13,6 +13,7 @@ import math
 import re
 from typing import Any
 
+from app.core.mail_address import read_addresses
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.notifications.config")
@@ -84,12 +85,33 @@ def _text(name: str, value: object, field: dict[str, Any], stored: bool) -> str:
             raise ConfigFieldError(f"{name} is too long") from None
     if not isinstance(value, str):
         raise ConfigFieldError(f"{name} must be text")
-    one_line = field.get("single_line") or field["type"] == "email"
-    if one_line and value.splitlines() != [value]:
+    if field.get("single_line") and value.splitlines() != [value]:
         if not stored:
             raise ConfigFieldError(f"{name} must be one line")
         value = " ".join(value.split())
     return value
+
+
+def _addresses(name: str, value: object, field: dict[str, Any], stored: bool) -> str:
+    """Mail addresses separated by commas; one alone for a `single_address`
+    field. A stored value keeps those mail can be sent to."""
+    text = _text(name, value, {**field, "single_line": True}, stored)
+    addresses, every_one = read_addresses(text)
+    single = bool(field.get("single_address"))
+    if every_one and not (single and len(addresses) > 1):
+        return text
+    if stored and addresses:
+        logger.warning(
+            "Stored provider setting partly usable, what is no address left out",
+            extra={"field": name},
+        )
+        return ", ".join(str(a) for a in (addresses[:1] if single else addresses))
+    raise ConfigFieldError(
+        f"{name} must be one email address"
+        if single
+        else f"{name} must be email addresses separated by commas, a name with a "
+        "comma in it quoted"
+    )
 
 
 def _choice(name: str, value: object, field: dict[str, Any], stored: bool) -> object:
@@ -115,7 +137,7 @@ _READERS = {
     "integer": _whole,
     "string": _text,
     "password": _text,
-    "email": _text,
+    "email": _addresses,
     "select": _choice,
     "json": _object,
 }
@@ -128,7 +150,8 @@ def read_config(
     `config` with each field the schema declares read as its type.
 
     A blank field (null, or text that is all spaces) is absent, so its default
-    applies. A field the schema does not declare is kept as it is.
+    applies. A field the schema does not declare is kept as it is, but for
+    `custom_message`, which no form shows and must be text.
 
     Args:
         schema: The provider type's config schema
@@ -150,7 +173,15 @@ def read_config(
     for name, value in config.items():
         field = schema.get(name)
         if field is None:
-            read[name] = value
+            if name != "custom_message" or value is None or isinstance(value, str):
+                read[name] = value
+            elif stored:
+                logger.warning(
+                    "Stored provider setting not usable, left out",
+                    extra={"field": name},
+                )
+            else:
+                raise ConfigFieldError(f"{name} must be text")
             continue
         if value is None or (isinstance(value, str) and not value.strip()):
             continue

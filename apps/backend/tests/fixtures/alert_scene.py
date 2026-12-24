@@ -67,6 +67,7 @@ def open_wire() -> Iterator[Wire]:
             raise httpx.ConnectError("refused")
         wire.got.append((host, context))
         if host in wire.late:
+            self.handover.given = True
             raise httpx.ReadTimeout("no answer")
         return True
 

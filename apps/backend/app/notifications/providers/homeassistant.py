@@ -12,7 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from app.core.check_target_validator import blocked_target_error
 from app.core.credential_mask import mask_url_paths
 from app.notifications.config_fields import require_fields
-from app.notifications.providers._vetted_http import vetted_transport
+from app.notifications.providers._vetted_http import noting_steps, vetted_transport
 from app.notifications.providers.base import (
     BaseNotificationProvider,
     NotificationContext,
@@ -98,6 +98,7 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
                         "Content-Type": "application/json",
                         "User-Agent": "LuxSwirl-Monitor/1.0",
                     },
+                    extensions=noting_steps(self.handover),
                 ) as response,
             ):
                 response.raise_for_status()

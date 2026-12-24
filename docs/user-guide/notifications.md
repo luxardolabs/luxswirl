@@ -5,17 +5,17 @@ The notification system has two parts:
 - **Notification providers** — the destinations notifications are sent to (Email, Webhook, Home Assistant). Configured once and attached to alerts.
 - **Notification logs** — a complete audit trail of every notification an alert decided, and how its delivery went.
 
-Decision and delivery are asynchronous. An agent's report only stores its results; an alert decision worker in the server then decides each check's new results, oldest first, and records one notification per attached provider as **Pending**. A delivery worker sends each one, separately from the agent's report and from every other provider, and records the outcome on the same log row. An agent's report is never held up by an alert decision or a slow provider, and if one provider fails, the others still receive theirs. Each server process's delivery worker has 20 delivery slots, handed out in turn across providers, the provider with the fewest deliveries in flight first; no provider has more than 10 deliveries in flight, counted across every server process; and a provider with nothing in flight starts its first delivery at once, even when every slot is held, so providers that never answer, however many, never hold up one that does. A server that stops hands back the deliveries it cut off, to be sent again at once. So providers that never answer, however many, delay nobody else's notifications. Notifications about one check (or agent) from one alert reach each provider in the order they were decided: a recovery is never delivered before its outage. A delivery that fails in a way that may pass (a timeout, a connection error, an HTTP 5xx, 408 or 429) is tried again, up to 5 attempts, after 30 seconds, 2, 10 and 30 minutes; one that would fail the same way again (an HTTP 4xx, a blocked address, a header HTTP cannot send, a setting that cannot be read) fails at once, and so does an email whose server refused some of its recipients, since the others already have it. An attempt is cut off after 120 seconds. A server that stops mid-delivery leaves the notification **Sending**; it is delivered again once its 3-minute claim lapses, so a notification can, rarely, arrive twice.
+Decision and delivery are asynchronous. An agent's report only stores its results; an alert decision worker in the server then decides each check's new results, oldest first, and records one notification per attached provider as **Pending**. A delivery worker sends each one, separately from the agent's report and from every other provider, and records the outcome on the same log row. An agent's report is never held up by an alert decision or a slow provider, and if one provider fails, the others still receive theirs. Each server process's delivery worker has 20 delivery slots, handed out in turn across providers, the provider with the fewest deliveries in flight first; no provider has more than 10 deliveries in flight, counted across every server process; and a provider with nothing in flight starts its first delivery at once, even when every slot is held, so providers that never answer, however many, never hold up one that does. A server that stops hands back the deliveries it cut off, to be sent again at once. So providers that never answer, however many, delay nobody else's notifications. Notifications about one check (or agent) from one alert reach each provider in the order they were decided: a recovery is never delivered before its outage. A delivery that fails in a way that may pass (a timeout, a connection error, an HTTP 5xx, 408 or 429) is tried again, up to 5 attempts, after 30 seconds, 2, 10 and 30 minutes; one that would fail the same way again (an HTTP 4xx, a blocked address, a header HTTP cannot send, a setting that cannot be read or holds no address) fails at once, and so does an email whose server refused some of its recipients, since the others already have it. An attempt is cut off after 120 seconds. A server that stops mid-delivery leaves the notification **Sending**; it is delivered again once its 3-minute claim lapses, so a notification can, rarely, arrive twice.
 
 **Access:** providers under **Settings → Notifications**; logs via **Notifications** in the sidebar (`/notification-logs`).
 
 | Provider                | Sends                                   | Typical use                                    |
 | ----------------------- | --------------------------------------- | ---------------------------------------------- |
 | **Email (SMTP)**        | Email (HTML with a plain-text fallback) | Engineering teams, on-call, stakeholders       |
-| **Webhook (HTTP POST)** | JSON or form POST to any URL            | Slack, Discord, PagerDuty, custom systems      |
+| **Webhook (HTTP POST)** | JSON or form POST to any URL            | Custom systems, automation tools, a relay      |
 | **Home Assistant**      | Webhook shaped for HA automations       | HA dashboards, mobile push, smart-home actions |
 
-**How settings are read.** Each field is held to its type when a provider is saved, over the web, the API or MCP: a yes/no field takes `true`, `on`, `yes`, `1`, `false`, `off`, `no` or `0`, a number stays in its field's range, a number sent for a text field (a password of digits) is kept as text, and an address or a subject is one line. A field left blank takes its default. A value that does not fit is refused with the field's name, never the value. A provider saved before these rules still sends: a number out of range is brought into it, and an optional field that cannot be read takes its default (**Verify SSL** on, **Ignore TLS Error** off), with a warning in the server's log.
+**How settings are read.** Each field is held to its type when a provider is saved, over the web, the API or MCP: a yes/no field takes `true`, `on`, `yes`, `1`, `false`, `off`, `no` or `0`, a number stays in its field's range, a number sent for a text field (a password of digits) is kept as text, a subject is one line, and an address field holds email addresses separated by commas. A field left blank takes its default. A value that does not fit is refused with the field's name, never the value. A provider saved before these rules still sends: a number out of range is brought into it, and an optional field that cannot be read takes its default (**Verify SSL** on, **Ignore TLS Error** off), with a warning in the server's log; an address list keeps the addresses in it, and one that holds none fails each delivery with the field's name.
 
 ______________________________________________________________________
 
@@ -28,16 +28,18 @@ Sends notifications via an SMTP server.
 | **Hostname**          | Yes      | —        | SMTP server, e.g. `smtp.gmail.com`, `smtp.office365.com`, or `localhost`                                    |
 | **Port**              | Yes      | 587      | 25 (none), 587 (STARTTLS), 465 (SSL/TLS)                                                                    |
 | **Security**          | Yes      | STARTTLS | `None` (no encryption — not for external SMTP), `STARTTLS` (upgrade to TLS), `SSL/TLS` (TLS from the start) |
-| **From Email**        | Yes      | —        | Sender address                                                                                              |
-| **To Email**          | Yes      | —        | Recipient address                                                                                           |
+| **From Email**        | Yes      | —        | Sender address, one: `alerts@example.com` or `Alerts <alerts@example.com>`                                  |
+| **To Email**          | Yes      | —        | Recipient addresses, separated by commas; a name with a comma in it is quoted: `"Smith, John" <j@x.com>`    |
 | **Username**          | No       | —        | SMTP auth user (usually the email). Leave blank if the server needs no auth                                 |
 | **Password**          | No       | —        | SMTP auth password. For Gmail use an **app password**, not your account password                            |
-| **CC** / **BCC**      | No       | —        | Additional / hidden recipients                                                                              |
+| **CC** / **BCC**      | No       | —        | Additional / hidden recipients, written as **To Email** is                                                  |
 | **Ignore TLS Error**  | No       | false    | Skips TLS cert validation — testing with self-signed certs only                                             |
 | **Custom Subject**    | No       | —        | Overrides the default subject template                                                                      |
 | **Timeout (seconds)** | No       | 30       | Range 1–300                                                                                                 |
 
 A mail server that refuses some of the recipients and takes the message for the others makes the notification **Failed**, with how many were refused and the server's code (`1 of 2 recipients refused (SMTP 550)`). It is not sent again: the others have it, so its alert counts as told, and it counts towards the rate limit. A line break in the text put into a subject, an error's say, becomes a space.
+
+Whether an email counts as received is what the server said of the message: one it refused (a 4xx or 5xx answer) reached nobody, whatever the server does afterwards, and one it was sent whole and never answered, or answered with something that is no SMTP reply, may have been. Every attempt at one notification carries the same `Message-ID`, so a mail server or reader that drops duplicates shows a repeated one once.
 
 Emails are sent as **HTML with a plain-text fallback**. The HTML version has a status-colored header (green for UP, red for DOWN), an organized field layout, monospace technical details, and a mobile-responsive design.
 
@@ -83,11 +85,11 @@ ______________________________________________________________________
 
 ## Webhook (HTTP POST)
 
-Sends an HTTP POST with the full check/alert context — the bridge to Slack, Discord, PagerDuty, or any custom endpoint.
+Sends an HTTP POST with the full check/alert context — for a custom endpoint, an automation tool, or a relay to a chat or paging service.
 
 | Field                   | Required | Default | Notes                                                                         |
 | ----------------------- | -------- | ------- | ----------------------------------------------------------------------------- |
-| **Post URL**            | Yes      | —       | Must start with `http://` or `https://`; held to Network Protection (below)   |
+| **Post URL**            | Yes      | —       | `http://` or `https://` and a host; held to Network Protection (below)        |
 | **Request Body Preset** | No       | `json`  | `json` (`application/json`) or `form` (`application/x-www-form-urlencoded`)   |
 | **Additional Headers**  | No       | —       | JSON object of header key/values, e.g. `{"Authorization": "Bearer token123"}` |
 | **Timeout (seconds)**   | No       | 10      | Range 1–60                                                                    |
@@ -95,9 +97,9 @@ Sends an HTTP POST with the full check/alert context — the bridge to Slack, Di
 
 The Post URL is held to Settings > Security > Network Protection when the provider is saved and on every send: a cloud-metadata address is always refused, and a private one (a LAN host, `localhost`) is refused when **Block Private Network Targets** is on. Each send connects to the address its own lookup allowed, never one a later lookup returns, and never through a proxy set in the server's environment. A refused send is logged and stored as `CheckTargetBlockedError` with the address and range.
 
-The endpoint's answer is its HTTP status alone: a 2xx is a delivery, and the body is not read.
+The endpoint's answer is its HTTP status alone: a 2xx is a delivery, and the body is not read. A request sent whole that gets no status in time may have been received, and counts as such; any other status, a dropped connection or an answer that is not HTTP does not. The same holds for Home Assistant.
 
-Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ ``), and each value text of printable ASCII, spaces and tabs, with no space at either end. A value holding a line break (CR or LF), another control character or a non-ASCII character is refused when the provider is saved, as a 422 naming the header, never its value (a NUL is refused anywhere in a config); a token pasted with a trailing newline is the usual cause. A stored provider whose header cannot be sent fails each delivery and test before any connection is made, its logged error naming the header.
+Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ ``), and each value text of printable ASCII, spaces and tabs, with no space at either end. A value holding a line break (CR or LF), another control character or a non-ASCII character is refused when the provider is saved, as a 422 naming the header, never its value (a NUL is refused anywhere in a config); a token pasted with a trailing newline is the usual cause. `Content-Length` and `Transfer-Encoding` are refused, since the request sets them itself (in a provider saved before that, they are left out). A header set in any letter case replaces LuxSwirl's own of that name (`Content-Type`, `User-Agent`). A stored provider whose header cannot be sent fails each delivery and test before any connection is made, its logged error naming the header.
 
 **Payload (JSON preset):**
 
@@ -126,16 +128,17 @@ Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ `
 
 `detail` is what the alert found when its news is not the check's status (an SSL Certificate Expiry alert: "SSL certificate expires in 5 days"), else null. `status` is `success`, `error`, `no_data` (a No Data alert: the check stopped reporting) or `offline` (an Agent Offline alert, whose `check_name` is `Agent <name>` and `check_type` is `agent`).
 
-**Examples:**
+**Slack, Discord and PagerDuty do not take this payload.** Each accepts only its own message shape, so a webhook pointed straight at one fails on every send, usually with an HTTP 400. Two ways that work:
 
-```
-Slack:     Post URL: https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXX
-           Request Body Preset: json
-PagerDuty: Post URL: https://events.pagerduty.com/v2/enqueue
-           Additional Headers: {"Content-Type": "application/json"}
-Discord:   Post URL: https://discord.com/api/webhooks/123456789/abcdefg
-           Request Body Preset: json
-```
+- **A relay.** Point the Post URL at something that takes any JSON and posts it on in the service's shape: an automation tool (n8n, Zapier, Make, Node-RED) or a small service of your own. For example, from the payload above:
+
+| Service             | What the relay posts                                                                                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Slack webhook       | `{"text": "Production API is error: Connection timeout after 30 seconds"}`                                                                                                                 |
+| Discord webhook     | `{"content": "Production API is error: Connection timeout after 30 seconds"}`                                                                                                              |
+| PagerDuty Events v2 | `{"routing_key": "<key>", "event_action": "trigger", "dedup_key": "Production API", "payload": {"summary": "Production API is error", "source": "prod-agent-01", "severity": "critical"}}` |
+
+- **Email.** Use an **Email** provider with the address the service gives you: a Slack channel's email address, or a PagerDuty service's email integration.
 
 ______________________________________________________________________
 
@@ -153,12 +156,14 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
     "agent":   { "id": "abc-123-def", "name": "prod-agent-01" },
     "status":  { "current": "error", "previous": "success", "success": false, "is_recovery": false },
     "performance": { "latency_ms": 2345.67, "http_status_code": null },
-    "error":   { "message": "Connection timeout after 30 seconds", "type": "timeout" },
-    "alert":   { "name": "API Down", "description": "Alerts when production API fails" },
-    "metadata": { "timestamp": "2024-01-15T14:32:01Z", "consecutive_failures": 3 }
+    "error":   { "message": "Connection timeout after 30 seconds", "type": "timeout_error" },
+    "alert":   { "name": "API Down", "description": "Alerts when production API fails", "detail": null, "consecutive_failures": 3 },
+    "timestamp": "2024-01-15T14:32:01Z"
   }
 }
 ```
+
+`error` is null when there is no error message (a recovery), and `alert.detail` is the webhook payload's `detail`.
 
 **Automation example:**
 
@@ -190,7 +195,7 @@ ______________________________________________________________________
 
 **Create:** Settings → Notifications → **Add Notification Provider** → pick a type → fill in the fields, plus:
 
-- **Friendly Name** — display name used throughout the UI (e.g. "On-Call Email", "Slack #alerts").
+- **Friendly Name** — display name used throughout the UI (e.g. "On-Call Email", "Chat relay").
 - **Is Default Enabled** (default false) — when true, this provider is pre-checked on new alerts.
 - **Is Enabled** (default true) — a disabled provider sends nothing.
 
@@ -297,10 +302,10 @@ ______________________________________________________________________
 
 Each provider can cap its own volume to prevent spam:
 
-| Field                           | Default | Notes                                            |
-| ------------------------------- | ------- | ------------------------------------------------ |
-| **Rate Limit Count**            | null    | Max notifications per window. `null` = unlimited |
-| **Rate Limit Window (minutes)** | 60      | The counting window, up to 525600 (a year)       |
+| Field                           | Default | Notes                                                             |
+| ------------------------------- | ------- | ----------------------------------------------------------------- |
+| **Rate Limit Count**            | null    | Max notifications per window. `null` = unlimited                  |
+| **Rate Limit Window (minutes)** | 60      | The counting window, up to 525600 (a year); required with a count |
 
 When the delivery worker is about to send a notification, it counts how many were sent via that provider within the window, by when they were delivered (a failed one that somebody received, or may have, included), plus every other one being sent now (a notification left **Sending** by a server that stopped, whose claim has lapsed, is not counted, and a notification never counts against itself). One the limit held back was not sent and does not count, so a provider asked for more than its limit keeps sending up to it. If the count has reached the limit, it does not send and logs it as `rate_limited` until the window rolls forward:
 
@@ -314,7 +319,7 @@ if sent_in_window >= rate_limit_count:  suppress (log "rate_limited")
 else:                                   send
 ```
 
-Rate limiting is **per provider**, so different destinations can have different limits. Rough starting points: email 10–20/hour (respect Gmail/Office 365 limits); Slack ~1/second; Home Assistant usually needs none. An outage the limit dropped is not lost while it goes on: if it reached nobody, it is announced once the window has room, counting what the provider was sent within the window and what still awaits it, so a full window never fills with repeats. If important notifications get suppressed, raise the count or window, or split critical alerts onto a separate higher-limit provider.
+Rate limiting is **per provider**, so different destinations can have different limits. Rough starting points: email 10–20/hour (respect Gmail/Office 365 limits); a relay to Slack ~1/second; Home Assistant usually needs none. An outage the limit dropped is not lost while it goes on: if it reached nobody, it is announced once the window has room, counting what the provider was sent within the window and what still awaits it, so a full window never fills with repeats. If important notifications get suppressed, raise the count or window, or split critical alerts onto a separate higher-limit provider.
 
 ______________________________________________________________________
 
@@ -322,11 +327,11 @@ ______________________________________________________________________
 
 **Email for all alerts.** Settings → Notifications → Add Provider → **Email**. Configure SMTP (see the Gmail example above), set a Friendly Name, toggle **Is Default Enabled**, **Create**, then **Test**. New alerts now pre-select it.
 
-**Send to Slack.** Create an [incoming webhook](https://api.slack.com/messaging/webhooks) in Slack and copy its URL. Add a **Webhook** provider with that Post URL and `json` preset. Attach it to the alerts you want in Slack. (For custom formatting, shape the message in Slack's Block Kit on their side.)
+**Send to Slack.** Slack takes only its own message shape, so put a relay between: in an automation tool, make a flow that starts from a webhook and posts `{"text": …}` to a Slack [incoming webhook](https://api.slack.com/messaging/webhooks) (see [Webhook](#webhook-http-post)). Add a **Webhook** provider whose Post URL is the flow's, **Test** it, and attach it to the alerts you want in Slack.
 
 **Integrate Home Assistant.** In HA, create an automation with a **Webhook** trigger and note its `webhook_id`. In LuxSwirl, add a **Home Assistant** provider with Post URL `https://your-ha.com/api/webhook/<webhook_id>`. Attach it to alerts. Read the nested `data` payload in the automation (see the example above).
 
-**Tiered alerting.** Create providers per channel (e.g. Email = team list, Slack = #alerts, PagerDuty = webhook), then attach different combinations per alert:
+**Tiered alerting.** Create providers per channel (e.g. Email = team list, Slack = webhook to a relay, PagerDuty = email to its integration address), then attach different combinations per alert:
 
 ```
 Staging API Down     → Email only,                 5 failures,  resend 120m

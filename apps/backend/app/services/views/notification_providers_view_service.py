@@ -210,7 +210,8 @@ class NotificationProvidersViewService:
 
         The form posts the name back as it is: one left unchanged is not sent,
         so a provider stored with a name the input now refuses is still edited.
-        A setting the form does not show (one set over the API) is kept.
+        A setting the form does not show (one set over the API) is kept, unless
+        no send can use it.
         """
         stored = await NotificationCoreService.get_provider(db, provider_id)
         name = str(form.get("friendly_name", ""))
@@ -219,7 +220,8 @@ class NotificationProvidersViewService:
             NotificationCoreService.get_available_provider_types(),
             stored.provider_type,
         )
-        not_shown = {k: v for k, v in stored.config.items() if k not in declared}
+        usable = NotificationCoreService.readable_config(declared, stored.config)
+        not_shown = {k: v for k, v in usable.items() if k not in declared}
         update_data = NotificationProviderUpdate(
             friendly_name=None if name.strip() == stored.friendly_name else name,
             config=not_shown | posted,
