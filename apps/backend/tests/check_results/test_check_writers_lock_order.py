@@ -1,9 +1,9 @@
 """Every writer of many checks locks them in id order, so none deadlocks another.
 
-1. The stale-agent cleanup (`cleanup_stale_agents`, a scheduled job) deletes
-   agents with one `DELETE FROM agents`; the database cascade removes their checks
-   agent by agent. It locks those checks in id order first, as a live agent's
-   report on replicate checks owned by two stale agents locks them.
+1. The stale-agent cleanup (`cleanup_stale_agents`, a scheduled job) locks the
+   checks of every stale agent in id order before it judges which agents it keeps,
+   as a live agent's report on replicate checks owned by two stale agents locks
+   them. It keeps both owners, since the live agent runs their checks.
 2. The bulk enable/disable updates in scan order; it locks the rows in id order
    first (FOR NO KEY UPDATE), as the bulk check delete locks them.
 """
@@ -24,7 +24,7 @@ from app.services.core import cleanup_core_service
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
-from fixtures.factories import make_agent, make_check, make_check_result
+from fixtures.factories import make_agent, make_check
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,7 +32,6 @@ pytestmark = pytest.mark.integration
 
 LOW = UUID("00000000-0000-4000-8000-000000000001")
 HIGH = UUID("ffffffff-ffff-4fff-bfff-ffffffffffff")
-RESULT_ID = UUID("11111111-1111-4111-8111-111111111111")
 
 
 def _result(check_id: UUID) -> CheckResultCreate:
@@ -54,10 +53,9 @@ def _deadlocked(x: Any) -> bool:
 # --- The stale-agent cleanup ----------------------------------------------------
 
 
-async def _seed_stale(s: AsyncSession) -> tuple[UUID, UUID]:
+async def _seed_stale(s: AsyncSession) -> UUID:
     """A live agent B, and two stale agents A1 then A2 (stored in that order),
-    A1 owning the HIGH replicate check and A2 the LOW one, both run by B. A
-    result of B's on HIGH, for the blocker to hold."""
+    A1 owning the HIGH replicate check and A2 the LOW one, both run by B; B."""
     live = make_agent()
     s.add(live)
     await s.flush()
@@ -84,21 +82,12 @@ async def _seed_stale(s: AsyncSession) -> tuple[UUID, UUID]:
         )
     )
     await s.flush()
-    s.add(
-        make_check_result(
-            id=RESULT_ID,
-            check_id=HIGH,
-            agent_id=a1.id,
-            timestamp=utc_now() - timedelta(minutes=5),
-        )
-    )
-    await s.flush()
-    return live.id, a1.id
+    return live.id
 
 
 async def _race_stale_cleanup(worker_db: Any) -> tuple[Any, Any]:
     async with worker_db() as s:
-        live_id, _ = await _seed_stale(s)
+        live_id = await _seed_stale(s)
         await s.commit()
 
     async def cleanup() -> Any:
@@ -116,17 +105,15 @@ async def _race_stale_cleanup(worker_db: Any) -> tuple[Any, Any]:
             await s.commit()
             return out
 
-    # The blocker holds a result of A1's (on HIGH), so the cleanup is held inside
-    # A1's cascade (per agent row: agent_metrics, checks, check_results; A1 then
-    # A2, so HIGH is removed before LOW) while the report starts.
+    # The blocker holds HIGH, so the cleanup is held with LOW locked and HIGH still
+    # to lock while the report starts.
     async with worker_db() as blocker:
         await blocker.execute(
-            text("SELECT id FROM check_results WHERE id = :id FOR UPDATE"),
-            {"id": RESULT_ID},
+            text("SELECT id FROM checks WHERE id = :id FOR UPDATE"), {"id": HIGH}
         )
         c = asyncio.create_task(cleanup())
         await asyncio.sleep(0.7)
-        r = asyncio.create_task(report())  # locks LOW, waits on HIGH
+        r = asyncio.create_task(report())  # waits on LOW
         await asyncio.sleep(0.7)
         await blocker.commit()
     rep, cln = await asyncio.wait_for(asyncio.gather(r, c, return_exceptions=True), 30)
@@ -138,9 +125,10 @@ async def test_stale_agent_cleanup_never_deadlocks_a_report(worker_db: Any) -> N
     assert not _deadlocked(rep) and not _deadlocked(cln), (
         f"report={rep!r:.400}\ncleanup={cln!r:.400}"
     )
-    assert isinstance(cln, dict) and cln["deleted"] >= 2, repr(cln)
-    # The report waited for the cleanup, then found both checks gone.
-    assert isinstance(rep, dict) and rep["results_processed"] == 0, repr(rep)
+    assert isinstance(cln, dict), repr(cln)
+    assert (cln["deleted"], len(cln["kept"])) == (0, 2), repr(cln)
+    # The report waited for the cleanup, then stored a result for each check.
+    assert isinstance(rep, dict) and rep["results_processed"] == 2, repr(rep)
 
 
 # --- Bulk enable vs bulk delete --------------------------------------------------

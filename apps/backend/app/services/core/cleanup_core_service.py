@@ -6,8 +6,10 @@ direct database access in this service. Artifacts and notification logs are
 kept for as long as their retention settings say; nothing else deletes them.
 """
 
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +22,7 @@ from app.crud.notification_log_crud import NotificationLogCRUD
 from app.crud.scheduler_crud import JobExecutionCRUD
 from app.crud.session_crud import SessionCRUD
 from app.db import worker_session
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
@@ -60,9 +63,32 @@ async def cleanup_notification_logs() -> dict[str, Any]:
         return {"deleted": deleted, "days_to_keep": days_to_keep}
 
 
+async def _owners_of_shared_checks(
+    db: AsyncSession, stale_ids: Collection[UUID]
+) -> set[UUID]:
+    """Which of the stale agents own a replicate or distribute check whose selector
+    reaches an active agent that is not stale: deleting its owner would delete the
+    check, and its results, from under the agents that run it. A disabled check
+    counts: enabled again, it would run there."""
+    placed = await CheckCRUD.list_placed_of_agents(db, stale_ids)
+    if not placed:
+        return set()
+    live = [
+        agent
+        for agent in await AgentCRUD.list_active_unloaded(db)
+        if agent.id not in set(stale_ids)
+    ]
+    return {
+        agent_id
+        for agent_id, selector in placed
+        if AgentAssignmentCoreService.filter_agents_by_selector(live, selector)
+    }
+
+
 async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int | None:
     """Delete the agents silent since `cutoff`, held ones kept
-    (`AgentCRUD.lock_stale_agents`); the number deleted. One agent delete at a
+    (`AgentCRUD.lock_stale_agents`), and those owning a check another agent still
+    runs (`_owners_of_shared_checks`); the number deleted. One agent delete at a
     time (`CheckCRUD.hold_bulk_check_writes`), as a delete by hand; the agents are
     locked before their jobs, which are failed, pending ones too, since nothing
     will run them. While another such write holds the lock past the wait a
@@ -71,12 +97,17 @@ async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int | None:
     if not await CheckCRUD.hold_bulk_check_writes(db):
         return None
     stale_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
+    kept = await _owners_of_shared_checks(db, stale_ids)
+    stale_ids = [agent_id for agent_id in stale_ids if agent_id not in kept]
     await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
     return await AgentCRUD.delete_by_ids(db, stale_ids)
 
 
 async def cleanup_stale_agents(inactive_days: int = 30) -> dict[str, Any]:
-    """Remove agents that haven't reported in N days (cascades to checks/results)."""
+    """Remove agents that haven't reported in N days (cascades to checks/results).
+
+    One that owns a check a live agent still runs is `kept`, and named, until the
+    check is moved to another agent or deleted."""
     async with worker_session() as db:
         cutoff = utc_now() - timedelta(days=inactive_days)
         stale_names = await AgentCRUD.get_stale_agent_names(db, cutoff)
@@ -91,23 +122,29 @@ async def cleanup_stale_agents(inactive_days: int = 30) -> dict[str, Any]:
                     "deleted": 0,
                     "inactive_days": inactive_days,
                     "agents": [],
+                    "kept": [],
                     "errors": ["skipped: a bulk check write is running"],
                 }
             deleted = outcome
+            kept = await AgentCRUD.get_stale_agent_names(db, cutoff)
+            stale_names = [name for name in stale_names if name not in kept]
             logger.info(
                 "Cleaned up stale agents",
                 extra={
                     "deleted": deleted,
                     "inactive_days": inactive_days,
                     "agents": stale_names,
+                    "kept": kept,
                 },
             )
         else:
             deleted = 0
+            kept = []
         return {
             "deleted": deleted,
             "inactive_days": inactive_days,
             "agents": stale_names,
+            "kept": kept,
         }
 
 

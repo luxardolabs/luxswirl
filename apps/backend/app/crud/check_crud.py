@@ -441,6 +441,21 @@ class CheckCRUD:
         return set(rows)
 
     @staticmethod
+    async def list_placed_of_agents(
+        db: AsyncSession, agent_ids: Collection[UUID]
+    ) -> list[tuple[UUID, dict[str, Any] | None]]:
+        """The owner and selector of each replicate or distribute check the agents
+        own."""
+        # unbounded-reads: whether deleting an agent takes a check from others is judged over all its placed checks
+        rows = await db.execute(
+            select(Check.agent_id, Check.agent_selector).where(
+                Check.agent_id.in_(set(agent_ids)),
+                Check.assignment_mode != AssignmentMode.MANUAL,
+            )
+        )
+        return [(agent_id, selector) for agent_id, selector in rows]
+
+    @staticmethod
     async def hold_dependency(db: AsyncSession, check_ids: Collection[UUID]) -> bool:
         """Take the transaction's dependency lock on each of `check_ids`, in id
         order: every write that makes a check depend on a parent holds it on
