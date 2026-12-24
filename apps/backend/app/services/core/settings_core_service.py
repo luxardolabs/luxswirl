@@ -68,12 +68,13 @@ _RATE_LIMIT_KEYS = {
     "security.registration_rate_limit": "registration",
 }
 
+RESULTS_DAYS = "database.retention_days"
 HOURLY_DAYS = "database.hourly_aggregate_retention_days"
 ARTIFACT_DAYS = "database.artifacts_retention_days"
 
 # The TimescaleDB policy each database setting sets: (relation, policy).
 _POLICIES = {
-    "database.retention_days": ("check_results", "retention"),
+    RESULTS_DAYS: ("check_results", "retention"),
     "database.compress_after_days": ("check_results", "compression"),
     HOURLY_DAYS: ("check_results_hourly", "retention"),
     "database.daily_aggregate_retention_days": ("check_results_daily", "retention"),
@@ -680,9 +681,7 @@ class SettingsCoreService:
         """
         # What a new install starts with where the environment decides it, and what
         # a reset returns to on any.
-        from_environment = {
-            "database.retention_days": settings.server.first_retention_days
-        }
+        from_environment = {RESULTS_DAYS: settings.server.first_retention_days}
         stored = {row.key: row for row in await SettingCRUD.list_all(db)}
         for entry in DEFAULT_SETTINGS:
             setting = stored.get(entry["key"])
@@ -731,23 +730,57 @@ class SettingsCoreService:
     async def apply_retention_settings(db: AsyncSession) -> None:
         """Bring an existing database's retention to its settings, at startup.
 
+        The results are the other way round: a setting an older release left at 90
+        beside another policy takes the policy's days, so a start deletes no result.
         The artifacts' policy was once a fixed 30 days whatever the setting said:
         it is made the setting's. The hourly aggregates are kept for the uptime
         window at least, whatever an install stored when less was allowed. The
         aggregates' refresh policies are fitted to the results' retention.
+        A setting that holds no number of days leaves its policy as it is.
         Idempotent, and safe from several server processes at once.
         """
         if not await TimescaleCRUD.has_timescaledb(db):
             return
+        # Holds the policies to the end of the transaction, as a saved setting does.
         await AggregateRefreshCoreService.fit(db)
-        await SettingsCoreService._hold_retention(
-            db,
-            ARTIFACT_DAYS,
-            await SettingsCoreService.get_setting(db, ARTIFACT_DAYS, 30),
-        )
+        await SettingsCoreService._show_results_kept(db)
+        artifact_days = await SettingsCoreService.get_setting(db, ARTIFACT_DAYS, 30)
+        if _fits_type(artifact_days, SettingValueType.INT):
+            await SettingsCoreService._hold_retention(db, ARTIFACT_DAYS, artifact_days)
         hourly_days = await SettingsCoreService.get_setting(db, HOURLY_DAYS, 365)
-        if hourly_days < UPTIME_DAYS:
+        if _fits_type(hourly_days, SettingValueType.INT) and hourly_days < UPTIME_DAYS:
             await SettingsCoreService._hold_retention(db, HOURLY_DAYS, UPTIME_DAYS)
+
+    @staticmethod
+    async def _show_results_kept(db: AsyncSession) -> None:
+        """Give a results' retention setting left at the old default the days the
+        policy keeps them.
+
+        Older releases took the policy from SERVER__DEFAULT_RETENTION_DAYS and
+        stored the setting as 90 whatever that said. A saved value moves the policy
+        with it, so 90 beside another policy is a number nobody's results follow.
+        The days are stored as they are, outside the setting's range too: moving
+        the policy instead could delete results.
+        """
+        setting = await _current(db, RESULTS_DAYS)
+        relation, _ = _POLICIES[RESULTS_DAYS]
+        in_force = await TimescaleCRUD.get_retention_in_force(db, relation)
+        if (
+            setting is None
+            or in_force is None
+            or setting.typed_value != _DEFAULT_VALUES[RESULTS_DAYS]
+        ):
+            return
+        # To the nearest day: a day a clock changes on is an hour longer or shorter.
+        days = max(round((in_force.now - in_force.cutoff) / timedelta(days=1)), 1)
+        if days == setting.typed_value:
+            return
+        setting.set_typed_value(days)
+        await SettingCRUD.save_setting(db, setting)
+        logger.info(
+            "Set the check results' retention setting to the days the database keeps them",
+            extra={"setting_key": RESULTS_DAYS, "days": days},
+        )
 
     @staticmethod
     async def _hold_retention(db: AsyncSession, key: str, days: int) -> None:

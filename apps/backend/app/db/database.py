@@ -143,6 +143,25 @@ async def init_db() -> None:
     await init_timescale(get_engine())
 
 
+# `if_not_exists` takes only a policy with the same window for the same one, and the
+# windows are fitted to the results' retention: a policy is added where none is.
+_WITHOUT_REFRESH_POLICY = """
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM timescaledb_information.jobs j
+                    JOIN timescaledb_information.continuous_aggregates a
+                      ON (j.hypertable_schema, j.hypertable_name) IN (
+                          (a.view_schema, a.view_name),
+                          (a.materialization_hypertable_schema,
+                           a.materialization_hypertable_name)
+                      )
+                    WHERE j.proc_name = 'policy_refresh_continuous_aggregate'
+                      AND to_regclass(format('%I.%I', a.view_schema, a.view_name))
+                          = CAST(CAST(:aggregate AS text) AS regclass)
+                )
+"""
+
+
 def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
     """The TimescaleDB setup, in order: what the log says of each step, and its
     statement. Each is safe to run again, as every start does.
@@ -282,7 +301,8 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
                     if_not_exists => TRUE
                 )
                 """
-            ),
+                + _WITHOUT_REFRESH_POLICY
+            ).bindparams(aggregate="check_results_5min"),
         ),
         # Create hourly continuous aggregate
         (
@@ -318,7 +338,8 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
                     if_not_exists => TRUE
                 )
                 """
-            ),
+                + _WITHOUT_REFRESH_POLICY
+            ).bindparams(aggregate="check_results_hourly"),
         ),
         # Create daily continuous aggregate
         (
@@ -355,7 +376,8 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
                     if_not_exists => TRUE
                 )
                 """
-            ),
+                + _WITHOUT_REFRESH_POLICY
+            ).bindparams(aggregate="check_results_daily"),
         ),
         # Enable compression on check_results hypertable
         # Compression provides 80-90% space savings using columnar storage

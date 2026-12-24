@@ -145,7 +145,7 @@ Two small tables hold the results awaiting their alert decisions (migration 022)
 
 ## TimescaleDB Features
 
-All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`). It is skipped gracefully if the `timescaledb` extension is absent (plain PostgreSQL still works). Each step runs in a savepoint of its own: one the database refuses (TimescaleDB's Apache edition has no compression, retention policies or continuous aggregates) is logged as `TimescaleDB setup step failed` and left out, and the others stay.
+All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`; an aggregate's refresh policy is added only where it has none). It is skipped gracefully if the `timescaledb` extension is absent (plain PostgreSQL still works). Each step runs in a savepoint of its own: one the database refuses (TimescaleDB's Apache edition has no compression, retention policies or continuous aggregates) is logged as `TimescaleDB setup step failed` and left out, and the others stay.
 
 ### Hypertables
 
@@ -194,6 +194,8 @@ An hour that has results and no hourly row (dropped by an hourly retention once 
 | check_artifacts      | **30 days** (`database.artifacts_retention_days`, which the policy follows)                                                                                                                                                                                                                                                                                                                                    |
 | check_results_hourly | 365 days (`database.hourly_aggregate_retention_days`, at least 90: the uptime window)                                                                                                                                                                                                                                                                                                                          |
 | check_results_daily  | 1825 days (5 years; `database.daily_aggregate_retention_days`)                                                                                                                                                                                                                                                                                                                                                 |
+
+A saved or reset `database.retention_days` moves the `check_results` policy with it. Where an earlier release left the two apart (it took the policy from `SERVER__DEFAULT_RETENTION_DAYS` and stored the setting as 90 whatever that said), a start that finds the setting still at 90 stores the policy's days in it, once, and logs it, outside the setting's range (7–3650) too, where only a value within it can be saved. A start never moves that policy, so it deletes no result. A setting that holds any other value stays.
 
 ```sql
 -- retention_days defaults to 90
