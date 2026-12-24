@@ -297,3 +297,23 @@ async def test_an_artifact_cannot_be_pinned_on_another_checks_result(
 
     assert resp.status_code == 201, resp.text
     assert listed == []
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00"],
+)
+async def test_a_result_time_no_column_holds_is_refused(
+    client: AsyncClient, db: AsyncSession, stamp: str
+) -> None:
+    agent, key = await _approved_agent(db)
+    check = await _check(db, agent.id)
+
+    resp = await client.post(
+        "/api/v1/agent/artifacts",
+        json=_payload(agent.id, check.id, check_result_timestamp=stamp),
+        headers=_bearer(key),
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert await _stored_for(db, check.id) == []

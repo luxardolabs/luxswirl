@@ -3,13 +3,23 @@ CheckArtifact Pydantic schemas for validation and serialization.
 """
 
 import base64
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from app.models.enum_model import ArtifactContentType, CheckArtifactType
 from app.schemas.base_schema import BaseSchema, StorableText
+
+
+def _utc_time(value: datetime) -> datetime:
+    """Refuse a time that is none in UTC (year 1 at +14:00): no column holds it."""
+    try:
+        value.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("is outside the range of times UTC can hold") from None
+    return value
 
 
 class CheckArtifactCreate(BaseSchema):
@@ -25,7 +35,7 @@ class CheckArtifactCreate(BaseSchema):
     )
     check_id: UUID = Field(..., description="Check UUID this artifact belongs to")
     check_result_id: UUID = Field(..., description="Check result UUID (from agent)")
-    check_result_timestamp: datetime = Field(
+    check_result_timestamp: Annotated[datetime, AfterValidator(_utc_time)] = Field(
         ..., description="Check result timestamp (from agent)"
     )
     artifact_type: CheckArtifactType = Field(..., description="Type of artifact")
