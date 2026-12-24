@@ -1915,7 +1915,6 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "nginx/proxy.conf.template:8",
             ".",
             "compose.yml",
             "compose.yml",
@@ -2536,8 +2535,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:331",
-            "apps/backend/app/main.py:365"
+            "apps/backend/app/main.py:357",
+            "apps/backend/app/main.py:391"
           ],
           "fix": "",
           "example": ""
@@ -2771,7 +2770,7 @@
         "XPASS": 0,
         "INERT": 26
       },
-      "unrendered_bodies": 276
+      "unrendered_bodies": 207
     },
     {
       "kind": "collector",
@@ -4172,6 +4171,6 @@
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "39927c87305ed3cdc4aee5616db44234f1427ae3",
-  "generated_at": "2026-12-23T22:34:46Z"
+  "commit": "30dbc24fae09e1f292f582b526c6eabeb5ba62e9",
+  "generated_at": "2026-12-24T20:02:24Z"
 }
