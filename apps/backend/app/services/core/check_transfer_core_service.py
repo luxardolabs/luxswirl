@@ -17,6 +17,7 @@ from uuid import UUID, uuid5
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.check_placement import copied_selector
 from app.core.error_summary import error_summary, validation_summary
 from app.core.exceptions import (
     AgentNotFoundException,
@@ -78,7 +79,7 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExportEntry:
     parent_name = names.get(parent) if parent is not None else None
     # A check made manual keeps the selector it had, which places it nowhere; one
     # stored to follow a selector it does not have names no placement at all.
-    selector = check.agent_selector
+    selector = copied_selector(check.agent_selector)
     manual = check.assignment_mode == AssignmentMode.MANUAL
     mode = check.assignment_mode if manual or selector else None
     return CheckExportEntry(

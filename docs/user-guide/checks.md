@@ -32,7 +32,7 @@ These apply to every check type:
 | **Replicate**        | Configure a tag selector; the check runs on **every** matching agent, independently — you get one result series per agent — and new matching agents pick it up automatically | Multi-region / multi-vantage monitoring — probe an external API from every region to compare latency and catch regional outages   |
 | **Distribute**       | Configure a tag selector; the check is assigned to exactly **one** agent from the matching pool, chosen deterministically by hash; if the pool changes, the hash re-maps it  | Sharing a large monitoring workload evenly across a fleet (load spread + basic HA) rather than running every check on every agent |
 
-Editing a check keeps its agent selector until the tags or the ALL/ANY switch are changed, and changing the mode keeps it too. A check whose agents were chosen by name (`agent_ids`, over the API or an import) shows those names; **Choose agents by tag instead** replaces them. With no tags chosen, ALL matches every agent that has a tag, and ANY matches none.
+Editing a check keeps its agent selector until the tags or the ALL/ANY switch are changed, and changing the mode keeps it too. A check whose agents were chosen by name (`agent_ids`, over the API or an import) shows those names; **Choose agents by tag instead** replaces them. A check stored with no selector says that nothing runs it, and stays so until **Choose agents by tag** is used; its clone is refused without one. With no tags chosen, ALL matches every agent that has a tag, and ANY matches none.
 
 A check's name is its own on each agent it runs on. Two checks one agent owns never share a name, and a replicate or distribute check is refused when an agent it would run on already runs a check of its name, type and target host, since the two would report as one metrics series. That is judged when the check is made, edited or moved; an agent that joins the pool later is not judged.
 
@@ -107,6 +107,8 @@ Monitor web endpoints, APIs, and HTTP services with advanced validation. **Use f
 - **Header Checks** (optional, JSON): validate response headers (e.g. `{"Content-Type": "application/json"}`).
 
 **Response size.** The agent reads at most **32 MiB** of an answer, counted as decompressed, for HTTP and JSON checks alike. A compressed answer is also refused when what any one of its layers unpacks to is larger. Past the limit the check fails with "The response is larger than 32 MiB": point it at a status endpoint rather than a download, or use the `HEAD` method.
+
+**Costly queries and patterns.** A JSON query or a regex that could run long, or one over a large answer, runs in a separate process on the agent, which is ended at the check's timeout, so it never holds up the agent's other checks. At most four run at once; a check waiting for its turn is still held to its own timeout. One that needs more than 1 GiB of memory fails the check with "The response takes over 1024 MiB of memory to read".
 
 **Succeeds** when the status matches, the response arrives within timeout, and (if set) the content regex, header checks, and max response time all pass. **Reports** latency, status code, response size, and — for HTTPS — SSL certificate info (subject, issuer, expiration date, days until expiry, expiring/expired warnings), which feed SSL-expiry alerts. **Common issues:** SSL errors (expired/mismatched/self-signed cert), timeout, wrong status code, content-validation failure.
 

@@ -82,7 +82,7 @@
                             </div>
                             <div>
                                 <label class="text-xs text-dark-text-muted block mb-1">Threshold (milliseconds)</label>
-                                {{ input(id=false, name="trigger_threshold_value", type="number", value=alert.trigger_config.value if alert.trigger_config.value else 1000, placeholder="e.g., 1000", min="1", required=true, class="input") }}
+                                {{ input(id=false, name="trigger_threshold_value", type="number", value=alert.trigger_config.value if alert.trigger_config.value is defined and alert.trigger_config.value is not none else 1000, placeholder="e.g., 1000", required=true, class="input", extra_attrs='step="any"') }}
                             </div>
                         </div>
                         <p class="text-xs text-dark-text-muted mt-2">Example: "&gt; 1000" alerts when response time exceeds 1 second</p>

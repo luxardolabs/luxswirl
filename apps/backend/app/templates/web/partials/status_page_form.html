@@ -34,9 +34,9 @@
                 <span class="text-sm text-dark-text-muted">/status/</span>
                 {{ input(name='slug', class='input flex-1', placeholder='production',
                          value=(status_page.slug if status_page else ''), required=true,
-                         extra_attrs='pattern="(?:[a-z0-9_]|-)+"') }}
+                         extra_attrs='pattern="[_\\-]*[\\p{L}\\p{N}][\\p{L}\\p{N}_\\-]*"') }}
             </div>
-            <p class="text-xs text-dark-text-muted mt-1">URL-friendly identifier (lowercase, alphanumeric, hyphens, underscores)</p>
+            <p class="text-xs text-dark-text-muted mt-1">Letters, digits, hyphens and underscores; saved in lower case</p>
         </div>
 
         <!-- Description -->

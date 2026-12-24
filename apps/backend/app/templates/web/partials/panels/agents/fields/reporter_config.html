@@ -49,7 +49,7 @@
                                 Backpressure (0.0-1.0)
                                 <span class="text-xs text-dark-text-muted font-normal">(default: 0.8)</span>
                             </label>
-                            {{ input(name="report_backpressure_threshold", type="number", value=agent.report_backpressure_threshold if agent.report_backpressure_threshold is not none else '', placeholder="0.8", id="report_backpressure_threshold", min="0.1", max="1.0", class="input input-sm font-mono text-sm", extra_attrs='step="0.1"') }}
+                            {{ input(name="report_backpressure_threshold", type="number", value=agent.report_backpressure_threshold if agent.report_backpressure_threshold is not none else '', placeholder="0.8", id="report_backpressure_threshold", min="0.1", max="1.0", class="input input-sm font-mono text-sm", extra_attrs='step="any"') }}
                         </div>
                     </div>
                 </div>

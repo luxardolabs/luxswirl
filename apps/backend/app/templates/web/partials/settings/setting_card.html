@@ -108,7 +108,7 @@
                                  min=min_value,
                                  max=max_value,
                                  class='px-3 py-1.5 pr-12 text-sm bg-dark-bg-tertiary border border-dark-border rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500',
-                                 attrs={'aria-label': setting.display_name ~ ' value', 'step': '0.01' if value_type == 'float' else '1'}) }}
+                                 attrs={'aria-label': setting.display_name ~ ' value', 'step': 'any' if value_type == 'float' else '1'}) }}
                         <!-- Unit Label -->
                         <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-dark-text-muted">
                             {% if 'seconds' in setting.key %}s{% elif 'minutes' in setting.key %}min{% elif 'days' in setting.key %}days{% elif 'milliseconds' in setting.key or '_ms' in setting.key %}ms{% endif %}

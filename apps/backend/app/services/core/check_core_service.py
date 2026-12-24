@@ -21,7 +21,7 @@ from app.core.check_config import (
     pack_config,
     take_config_updates,
 )
-from app.core.check_placement import require_selector
+from app.core.check_placement import copied_selector, require_selector
 from app.core.datetime_utils import utc_now
 from app.core.error_summary import error_summary
 from app.core.exceptions import (
@@ -591,7 +591,9 @@ class CheckCoreService:
             assignment_mode=override_fields.get(
                 "assignment_mode", source.assignment_mode
             ),
-            agent_selector=override_fields.get("agent_selector", source.agent_selector),
+            agent_selector=override_fields.get(
+                "agent_selector", copied_selector(source.agent_selector)
+            ),
             script_code=override_fields.get("script_code", source.script_code),
             depends_on_check_id=override_fields.get(
                 "depends_on_check_id", source.depends_on_check_id

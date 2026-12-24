@@ -78,7 +78,7 @@
         <div class="grid grid-cols-3 gap-3">
             <div>
                 <label class="text-xs text-green-300/70 block mb-1">Interval (s)</label>
-                {{ input(name="interval", type="number", value=check_defaults.interval_seconds, id="default_interval", min="10", max="86400", class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") }}
+                {{ input(name="interval", type="number", value=check_defaults.interval_seconds, id="default_interval", min="1", max="86400", class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") }}
             </div>
             <div>
                 <label class="text-xs text-green-300/70 block mb-1">Timeout (s)</label>

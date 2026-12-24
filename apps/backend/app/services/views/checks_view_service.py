@@ -366,6 +366,7 @@ class ChecksViewService:
             "mode_description": mode_description,
             # Standalone render: the form is switching modes, so the selector
             # starts empty rather than seeded from an existing check.
+            "is_new_selector": True,
             "stored_selector": None,
             "selector_names_by": None,
             "available_tags": available_tags,
@@ -428,6 +429,7 @@ class ChecksViewService:
             ),
             "mode_title": mode_title,
             "mode_description": mode_description,
+            "is_new_selector": False,
             "stored_selector": check.agent_selector,
             "selector_names_by": names_agents_by(check.agent_selector),
             "check_type_options": options_for(CheckType),
@@ -460,6 +462,7 @@ class ChecksViewService:
             "mode": "clone",
             "mode_title": "Clone Check",
             "mode_description": f"Cloning from: {check.display_name} — All fields editable",
+            "is_new_selector": False,
             "stored_selector": check.agent_selector,
             "selector_names_by": names_agents_by(check.agent_selector),
             # A name the agent has free, so the form as suggested is taken.

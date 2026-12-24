@@ -13,9 +13,10 @@
     </div>
 
     {# The agents this check names. check-assignment-selector.js draws the stored tags
-       here, and keeps this element when the mode changes. A stored selector the tags
-       cannot show is said to be there, and left as it is unless it is replaced. #}
-    {% set shows_tags = not stored_selector or selector_names_by == 'tags' %}
+       here, and keeps this element when the mode changes. A stored check whose
+       selector the tags cannot show, or that has none, is said to be so, and is left
+       as it is unless agents are chosen by tag instead. #}
+    {% set shows_tags = is_new_selector or selector_names_by == 'tags' %}
     <div data-selector-editor='{"stored": {{ stored_selector|tojson if selector_names_by == 'tags' else 'null' }}, "availableTags": {{ available_tags|tojson }}, "showsTags": {{ shows_tags|tojson }}}'>
     {% if not shows_tags %}
     <div id="selector-kept" class="card p-4 space-y-3">
@@ -28,10 +29,12 @@
             <span class="text-sm text-dark-text-muted">No agent is named: nothing runs this check.</span>
             {% endfor %}
         </div>
+        {% elif not stored_selector %}
+        <p class="text-sm text-yellow-400">This check names no agents, so nothing runs it. {% if mode == 'clone' %}A clone needs some.{% else %}Saving leaves it so.{% endif %}</p>
         {% else %}
         <p class="text-sm text-yellow-400">The stored agent selector cannot be read, so it matches no agent. {% if mode == 'clone' %}A clone needs another.{% else %}Saving keeps it as it is.{% endif %}</p>
         {% endif %}
-        {{ text_btn('', 'Choose agents by tag instead', style='secondary', type='button', extra_attrs='data-replace-selector') }}
+        {{ text_btn('', 'Choose agents by tag instead' if stored_selector else 'Choose agents by tag', style='secondary', type='button', extra_attrs='data-replace-selector') }}
     </div>
     {% endif %}
 

@@ -255,7 +255,8 @@ function toggleTagBrowser() {
 
 /**
  * Set up the editor a form or a change of mode brought: the stored tags drawn and
- * left unposted, or a new selector, which is posted as it stands
+ * left unposted, or a new selector, which is posted as it stands. A stored check that
+ * shows no tags, or has no selector, gets one only when it is asked for
  */
 function setUpEditor(element) {
     editor = element;
@@ -297,7 +298,7 @@ function startSelector() {
 }
 
 /**
- * Replace a stored selector the tags cannot show by one chosen by tag
+ * Give a check whose selector the tags cannot show, or that has none, one by tag
  */
 function replaceSelector() {
     document.getElementById('selector-kept').remove();
@@ -321,7 +322,7 @@ export function init() {
             postSelector({ match_mode: target.dataset.setMatchMode });
         }
 
-        // Replace a selector the tags cannot show
+        // Choose agents by tag where the form shows no tags
         if (target.hasAttribute('data-replace-selector')) {
             e.preventDefault();
             replaceSelector();

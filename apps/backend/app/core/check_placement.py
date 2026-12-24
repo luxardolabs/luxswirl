@@ -92,6 +92,18 @@ def names_agents_by(selector: object) -> Literal["names", "tags"] | None:
     return "names" if named[0] == _NAMES else "tags"
 
 
+def copied_selector(selector: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """A stored `selector` as a copy of its check takes it. A stored mode other than
+    exactly `any` asks for every tag, while a write takes `ANY` as `any`: the copy says
+    `all`, so it runs on the agents its source runs on."""
+    if selector is None:
+        return None
+    copied = dict(selector)
+    if copied.get("match_mode") not in (None, "any"):
+        copied["match_mode"] = "all"
+    return copied
+
+
 def writable_selector(selector: dict[str, Any]) -> dict[str, Any]:
     """`selector` as a write stores it: its null `agent_ids`, `tags` and `match_mode`
     left out, a `match_mode` of any case in lower case, any other key kept.

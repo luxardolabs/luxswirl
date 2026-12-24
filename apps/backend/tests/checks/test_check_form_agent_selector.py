@@ -34,6 +34,7 @@ NOT_BY_TAG = {
     "unreadable": {"tags": 5},
     "neither": {"match_mode": "any"},
 }
+NAMES_NONE = {"null": None, "an empty object": {}, "an empty list": []}
 FORMS = pytest.mark.parametrize("action", ["update", "clone"])
 
 
@@ -124,6 +125,69 @@ async def test_a_selector_tags_cannot_show_is_said_to_be_there(
     if name == "names":
         assert ">edge-1<" in page
         assert ">edge &lt;2&gt;<" in page
+
+
+@pytest.mark.parametrize("name", NAMES_NONE)
+async def test_a_check_stored_with_no_selector_is_given_none(
+    db: AsyncSession, name: str
+) -> None:
+    """Its form says so and posts nothing until the agents are chosen: an empty tag
+    selector under ALL would place it on every tagged agent."""
+    check = await _stored(db, NAMES_NONE[name])
+    page = await _page(db, check, "update")
+    async with await forms._signed_in(db, "admin") as web:
+        saved = await forms._saved(db, web, check, "update")
+
+    assert _given(page)["stored"] is None
+    assert _given(page)["showsTags"] is False
+    assert "names no agents, so nothing runs it" in page
+    assert "data-replace-selector" in page
+    assert re.search(r'id="selector-by-tag"\s+class="hidden"', page)
+    assert saved.agent_selector == NAMES_NONE[name]
+
+
+@pytest.mark.parametrize("name", NAMES_NONE)
+async def test_a_clone_of_a_check_with_no_selector_asks_for_one(
+    db: AsyncSession, name: str
+) -> None:
+    check = await _stored(db, NAMES_NONE[name])
+    page = await _page(db, check, "clone")
+    async with await forms._signed_in(db, "admin") as web:
+        refused = await web.post(
+            f"/checks/{check.id}/clone",
+            data=dict(forms._posted(page)),
+            headers={"HX-Request": "true"},
+        )
+
+    assert "A clone needs some" in page
+    assert _given(page)["showsTags"] is False
+    assert refused.status_code == 422
+    assert "check needs an agent_selector" in refused.headers["HX-Trigger"]
+
+
+@pytest.mark.parametrize("stored", ["ANY", "All", "some"])
+async def test_a_clone_reads_the_match_mode_as_the_matcher_does(
+    db: AsyncSession, stored: str
+) -> None:
+    """A stored mode other than exactly `any` asks for every tag."""
+    selector = {"tags": ["prod", "eu"], "match_mode": stored}
+    check = await _stored(db, selector)
+    async with await forms._signed_in(db, "admin") as web:
+        clone = await forms._saved(db, web, check, "clone")
+
+    assert clone.agent_selector == {**selector, "match_mode": "all"}
+
+
+async def test_an_export_reads_the_match_mode_as_the_matcher_does(
+    db: AsyncSession,
+) -> None:
+    check = await _stored(db, {"tags": ["prod"], "match_mode": "ANY"})
+    async with await forms._signed_in(db, "admin") as web:
+        exported = await web.get(f"/agents/{check.agent_id}/export")
+
+    assert exported.status_code == 200, exported.text[:300]
+    (entry,) = exported.json()["checks"]
+    assert entry["agent_selector"] == {"tags": ["prod"], "match_mode": "all"}
 
 
 async def test_a_clone_of_an_unreadable_selector_asks_for_another(

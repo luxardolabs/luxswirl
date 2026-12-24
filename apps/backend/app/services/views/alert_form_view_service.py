@@ -5,6 +5,7 @@ This service handles the parsing of web form data for alert creation/updates,
 including checkbox collection and threshold extraction.
 """
 
+import math
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +17,22 @@ logger = get_logger("luxswirl.web.services.alert_form")
 
 class AlertFormViewService:
     """Service for parsing alert form data."""
+
+    @staticmethod
+    def parse_threshold(typed: object) -> float:
+        """A typed threshold, in milliseconds: a whole one is stored as typed, with
+        no decimals.
+
+        Raises:
+            ValueError: It is no number.
+        """
+        try:
+            value = float(str(typed))
+        except ValueError:
+            value = math.nan
+        if not math.isfinite(value):
+            raise ValueError("The threshold must be a number of milliseconds")
+        return int(value) if value.is_integer() else value
 
     @staticmethod
     def parse_alert_form(form: dict[str, Any]) -> AlertFormData:
