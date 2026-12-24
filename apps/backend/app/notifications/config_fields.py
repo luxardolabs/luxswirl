@@ -13,7 +13,7 @@ import math
 import re
 from typing import Any
 
-from app.core.mail_address import read_addresses
+from app.core.mail_address import find_address, read_addresses
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.notifications.config")
@@ -94,12 +94,16 @@ def _text(name: str, value: object, field: dict[str, Any], stored: bool) -> str:
 
 def _addresses(name: str, value: object, field: dict[str, Any], stored: bool) -> str:
     """Mail addresses separated by commas; one alone for a `single_address`
-    field. A stored value keeps those mail can be sent to."""
+    field. A stored value keeps those mail can be sent to, and a stored
+    `single_address` the one found in it, however it was written: a release that
+    did not read it sent mail with it."""
     text = _text(name, value, {**field, "single_line": True}, stored)
     addresses, every_one = read_addresses(text)
     single = bool(field.get("single_address"))
     if every_one and not (single and len(addresses) > 1):
         return text
+    if stored and single and not addresses and (found := find_address(text)):
+        addresses = [found]
     if stored and addresses:
         logger.warning(
             "Stored provider setting partly usable, what is no address left out",

@@ -38,6 +38,7 @@ class MailServer:
         self.holds = holds
         self.refused = refused
         self.drops_at = drops_at
+        self.senders: list[str] = []
         self.accepted: list[str] = []
         self.messages: list[str] = []
 
@@ -48,6 +49,8 @@ class MailServer:
             if verb == self.drops_at:
                 break
             answer = b"250 ok\r\n"
+            if verb == "MAIL":
+                self.senders.append(line.split(">")[0] + ">")
             if verb == "RCPT":
                 if self.refused and self.refused in line:
                     answer = b"550 no such user\r\n"

@@ -108,6 +108,35 @@ async def test_a_named_address_is_still_an_address(
     assert "<ops@example.test>" in mail.messages[0]
 
 
+@pytest.mark.parametrize(
+    ("stored", "name", "address"),
+    [
+        ("LuxSwirl [prod] <a@example.test>", "LuxSwirl [prod]", "a@example.test"),
+        ('Lux "prod" [x] <a@example.test>', 'Lux "prod" [x]', "a@example.test"),
+        ("Ünï [é] <a@example.test>", "Ünï [é]", "a@example.test"),
+        ("ops@home <a@example.test>", "ops@home", "a@example.test"),
+        ("a@[192.0.2.1]", "", "a@[192.0.2.1]"),
+        ("Ops <a@[IPv6:2001:db8::1]>", "Ops", "a@[IPv6:2001:db8::1]"),
+        ("a@example.test,", "", "a@example.test"),
+        # Refused by a save, sent with by every release that stored it.
+        ("a@example.test; b@example.test", "", "a@example.test"),
+        ("a@example.test b@example.test", "", "a@example.test"),
+        ("Ops <a@example.test>; Night <b@example.test>", "Night", "b@example.test"),
+        ("[a@example.test]", "", "a@example.test"),
+        ("a@b@example.test", "", '"a@b"@example.test'),
+    ],
+)
+async def test_a_stored_from_address_is_sent_with_however_it_was_written(
+    stored: str, name: str, address: str
+) -> None:
+    outcome, mail = await _mailed(from_email=stored)
+
+    assert outcome.status == "sent", outcome
+    assert mail.senders == [f"MAIL FROM:<{address}>"]
+    (sender,) = _read(mail.messages[0])["From"].addresses
+    assert (sender.display_name, sender.addr_spec) == (name, address)
+
+
 async def test_a_hidden_recipient_is_sent_to_and_never_shown() -> None:
     outcome, mail = await _mailed(cc="c@example.test", bcc="H <hidden@example.test>")
 
@@ -165,7 +194,6 @@ UNUSABLE = [
     "a@example.test; b@example.test",
     "Smith, John <a@example.test>",
     "a@example.test b@example.test",
-    "a@example.test,",
     "a@",
     "a b@example.test",
 ]
@@ -184,6 +212,17 @@ UNUSABLE = [
         ("to_email", '"Smith, John" <a@example.test>', 201),
         ("to_email", "root@localhost", 201),
         ("from_email", "Überwachung <a@example.test>", 201),
+        *(
+            (f, v, 201)
+            for f in ("to_email", "from_email")
+            for v in (
+                "LuxSwirl [prod] <a@example.test>",
+                "ops@home <a@example.test>",
+                "a@[192.0.2.1]",
+                "a@example.test,",
+            )
+        ),
+        ("to_email", "Ops [a] <a@example.test>, Ops [b] <b@example.test>", 201),
     ],
 )
 async def test_only_addresses_mail_can_be_sent_to_are_saved(
