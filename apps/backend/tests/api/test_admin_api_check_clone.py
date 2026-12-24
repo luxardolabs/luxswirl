@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 import pytest_asyncio
+from app.core.check_config import UNSET_RUNS_AS
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.main import app
@@ -209,3 +210,21 @@ async def test_a_blocked_address_is_refused_as_any_invalid_value_is(
 
     assert answer.status_code == 422, answer.text
     assert "169.254.169.254" in api_body(answer)["message"]
+
+
+async def test_a_clone_of_a_check_with_no_timeout_runs_as_it_does(
+    http: AsyncClient, worker_db
+) -> None:
+    source = await _source(worker_db, timeout_seconds=None)
+    async with worker_db() as s:
+        _, token = await make_mcp_token(s, "editor", CHECKS_ONLY)
+        await s.commit()
+
+    made = await http.post(
+        f"{CHECKS}/{source}/clone",
+        json={"display_name": "copy"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert made.status_code == 201, made.text
+    assert api_body(made)["timeout_seconds"] == UNSET_RUNS_AS["timeout_seconds"]

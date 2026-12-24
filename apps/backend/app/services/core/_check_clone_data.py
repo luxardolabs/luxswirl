@@ -1,23 +1,20 @@
 """What a clone of a check is made with: its source's settings, with the changes asked."""
 
 from pydantic import ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.check_config import clone_overrides, cloned_statuses
+from app.core.check_config import UNSET_RUNS_AS, clone_overrides, cloned_statuses
 from app.core.check_placement import copied_selector
 from app.core.exceptions import ValidationException, validation_message
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode
 from app.schemas.check_schema import CheckCreate, CheckUpdate
 from app.services.core._check_endpoints import clone_endpoint
-from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.check")
 
 
-async def clone_data(
-    db: AsyncSession,
+def clone_data(
     source: Check,
     overrides: CheckCreate | CheckUpdate | None,
 ) -> CheckCreate:
@@ -45,14 +42,11 @@ async def clone_data(
         },
     )
 
-    # The column is nullable, CheckCreate's field is not: a check stored without
-    # a timeout clones with the configured default rather than failing validation.
-    timeout_seconds: int | None = override_fields.get(
-        "timeout_seconds", source.timeout_seconds
-    )
+    # A clone is made with a timeout: for a source with none, or one cleared, what an
+    # agent runs such a check at, so the copy runs as the original does.
+    timeout_seconds = override_fields.get("timeout_seconds", source.timeout_seconds)
     if timeout_seconds is None:
-        defaults = await SettingsCoreService.get_check_defaults(db)
-        timeout_seconds = defaults.timeout_seconds
+        timeout_seconds = int(UNSET_RUNS_AS["timeout_seconds"])
 
     target, port = clone_endpoint(source, override_fields)
     mode = override_fields.get("assignment_mode", source.assignment_mode)

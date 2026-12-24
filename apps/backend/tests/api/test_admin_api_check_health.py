@@ -336,14 +336,17 @@ async def test_a_write_returns_the_check_with_its_health(
         db, editor.id, ApiTokenCreate(name="editor", scopes=["*"])
     )
 
-    response = await client.post(
-        f"{CHECKS}/{world['checks']['down'].id}/disable",
-        headers={"Authorization": f"Bearer {plaintext}"},
-    )
+    check = f"{CHECKS}/{world['checks']['down'].id}"
+    headers = {"Authorization": f"Bearer {plaintext}"}
 
-    assert response.status_code == 200, response.text
-    assert api_body(response)["latest_status"] == "down"
-    assert api_body(response)["success_rate_24h"] == 50.0
+    changed = await client.patch(check, json={"description": "x"}, headers=headers)
+    assert changed.status_code == 200, changed.text
+    assert api_body(changed)["latest_status"] == "down"
+    assert api_body(changed)["success_rate_24h"] == 50.0
+
+    disabled = await client.post(f"{check}/disable", headers=headers)
+    assert disabled.status_code == 200, disabled.text
+    assert api_body(disabled)["latest_status"] == "unknown"
 
 
 async def test_a_viewer_reads_health_and_still_no_credential(

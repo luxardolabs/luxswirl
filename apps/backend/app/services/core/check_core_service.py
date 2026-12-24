@@ -485,7 +485,7 @@ class CheckCoreService:
             raise AgentNotFoundException(str(agent_id))
 
         # 3. Build clone data - merge source with overrides
-        data = await clone_data(db, source, overrides)
+        data = clone_data(source, overrides)
 
         # 4. Create new check using existing create_check method
         cloned_check = await CheckCoreService.create_check(
