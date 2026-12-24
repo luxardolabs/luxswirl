@@ -65,6 +65,14 @@ SSL_CERT_TONES: dict[str, dict[str, str]] = {
 }
 
 
+# Every key of the agent's own the certificate card reads.
+CERTIFICATE_PANEL_DEFAULTS: dict[str, Any] = {
+    "expiration_date": None,
+    "subject": None,
+    "issuer": None,
+}
+
+
 # Every key the synthetic panel reads, with what "not reported" looks like.
 SYNTHETIC_PANEL_DEFAULTS: dict[str, Any] = {
     "status": "unknown",
@@ -141,6 +149,33 @@ def _complete_synthetic(synthetic: dict[str, Any]) -> None:
         for item in synthetic["request_failures"]
         if isinstance(item, dict)
     ]
+
+
+def _complete_certificate(
+    metrics: dict[str, Any], *, warning_days: int, critical_days: int
+) -> None:
+    """Give the certificate in `metrics["response"]` every key its card reads. A
+    response or a certificate that is no mapping reported nothing: it is taken
+    out, and no card is drawn for it."""
+    response = metrics.get("response")
+    if not isinstance(response, dict):
+        metrics.pop("response", None)
+        return
+    cert = response.get("ssl_certificate")
+    if not isinstance(cert, dict) or not cert:
+        response.pop("ssl_certificate", None)
+        return
+    _complete_section(cert, CERTIFICATE_PANEL_DEFAULTS)
+    # The panel renders the raw notAfter string trimmed; trim it here so the
+    # template only renders.
+    expiry = cert["expiration_date"]
+    cert["expiration_display"] = str(expiry)[:20] if expiry else "Unknown"
+    cert.update(
+        ssl_expiry_fields(
+            expiry, warning_days=warning_days, critical_days=critical_days
+        )
+    )
+    cert["tone"] = SSL_CERT_TONES[cert["state"]]
 
 
 class ResultProxy:
@@ -322,23 +357,11 @@ class CheckDetailViewService:
             # Complete the certificate the agent reported: the panel reads the
             # expiry flags unconditionally, so they are set for every cert.
             if metrics:
-                response = metrics.get("response", {})
-                ssl_cert = response.get("ssl_certificate")
-                if ssl_cert:
-                    # The panel renders the raw notAfter string trimmed; trim it
-                    # here so the template only renders.
-                    expiry = ssl_cert.get("expiration_date")
-                    ssl_cert["expiration_display"] = (
-                        expiry[:20] if expiry else "Unknown"
-                    )
-                    ssl_cert.update(
-                        ssl_expiry_fields(
-                            ssl_cert.get("expiration_date"),
-                            warning_days=ssl_warning_days,
-                            critical_days=ssl_critical_days,
-                        )
-                    )
-                    ssl_cert["tone"] = SSL_CERT_TONES[ssl_cert["state"]]
+                _complete_certificate(
+                    metrics,
+                    warning_days=ssl_warning_days,
+                    critical_days=ssl_critical_days,
+                )
 
             history.append(history_item)
 

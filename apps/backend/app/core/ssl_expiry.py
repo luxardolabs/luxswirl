@@ -36,11 +36,15 @@ def _parse_expiry(expiration_date: str) -> datetime | None:
     # A certificate's validity dates are UTC; an ISO value without an offset is too.
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError:
+        # Its zone moves it off the calendar (year 1, or 9999).
+        return None
 
 
 def ssl_expiry_fields(
-    expiration_date: str | None,
+    expiration_date: object,
     *,
     warning_days: int,
     critical_days: int,
@@ -56,7 +60,8 @@ def ssl_expiry_fields(
     between "fine" and "expired".
 
     Args:
-        expiration_date: The agent's reported expiry, or None if it sent none.
+        expiration_date: The agent's reported expiry (its text), or None if it
+            sent none; anything else is an expiry no format reads.
         warning_days: Days out at which a certificate counts as expiring soon.
         critical_days: Days out at which it counts as critical.
 
@@ -77,7 +82,10 @@ def ssl_expiry_fields(
     if not expiration_date:
         return unknown
 
-    expires_at = _parse_expiry(expiration_date)
+    # The agent's JSON may hold anything here: a number is no date either.
+    expires_at = (
+        _parse_expiry(expiration_date) if isinstance(expiration_date, str) else None
+    )
     if expires_at is None:
         # A certificate whose expiry we cannot read is exactly the one an
         # operator needs to hear about, so this is a line in the log rather
