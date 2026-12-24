@@ -1,4 +1,4 @@
-"""An agent's clock lead: the three states it puts the agent in, and its badge.
+"""An agent's clock: how far ahead or behind the server's it runs.
 
 A report's own timestamp is the agent's clock as it sent the report; its lead
 over the server's clock as the report arrives puts the agent in one state:
@@ -12,6 +12,10 @@ REFUSING to FAST at `CLOCK_REFUSING_CLEAR_MARGIN`), so a clock hovering on a
 line stays in one state. The agent row keeps the lead as of the last change
 of state (`clock_ahead_seconds`); the state is read back from it, since every
 change stores a lead on its own side of the lines (`clock_state`).
+
+A slow clock is OK: its results are stored. How far behind it runs is kept
+apart (`clock_behind_seconds`, `next_clock_lag`), so that a result's age is
+read by the server's clock where silence is judged.
 """
 
 from datetime import datetime, timedelta
@@ -37,6 +41,11 @@ CLOCK_CLEAR_MARGIN = timedelta(seconds=30)
 # How far a REFUSING clock must come back before it is only FAST: a clock
 # jittering around five minutes stays REFUSING rather than flip every report.
 CLOCK_REFUSING_CLEAR_MARGIN = timedelta(seconds=270)
+
+# How far behind an agent's clock may run, or drift from the lag recorded,
+# before the lag is recorded anew. Well inside the grace a silence threshold
+# leaves (`liveness.GRACE_SECONDS`), wider than a report spends in flight.
+CLOCK_LAG_MARGIN = timedelta(seconds=30)
 
 # How long after the last result refused as stamped ahead the agents page shows
 # the agent's lost results ("N results lost (stamped ahead)").
@@ -77,6 +86,21 @@ def next_clock_state(current: ClockState, lead_seconds: int) -> ClockState:
     if lead_seconds > CLOCK_CLEAR_MARGIN.total_seconds():
         return ClockState.FAST
     return ClockState.OK
+
+
+def next_clock_lag(stored_seconds: int | None, lag_seconds: int) -> int | None:
+    """The lag to keep for a clock found `lag_seconds` behind the server's,
+    `stored_seconds` kept so far: none for a clock right to within the time a
+    report spends in flight, and the one kept while the clock stays near it, so
+    a steady clock, right or slow, changes nothing."""
+    if lag_seconds <= CLOCK_LAG_MARGIN.total_seconds():
+        return None
+    if (
+        stored_seconds is not None
+        and abs(lag_seconds - stored_seconds) <= CLOCK_LAG_MARGIN.total_seconds()
+    ):
+        return stored_seconds
+    return lag_seconds
 
 
 def shown_minutes(seconds: int) -> int:

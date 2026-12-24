@@ -261,6 +261,19 @@ class SilenceAlertCoreService:
             now - silent_after(c.interval_seconds, missed) for c, _, _ in targets
         )
         latest = await CheckResultCRUD.latest_result_times(db, check_ids, since)
+        # A slow clock stamps its results old: read by the server's clock.
+        by_slow_clocks = await CheckResultCRUD.slow_clock_result_times(
+            db,
+            [
+                (check.id, agent.id)
+                for check, _, pool in targets
+                for agent in pool
+                if agent.clock_behind_seconds is not None
+            ],
+            now,
+        )
+        for check_id, at in by_slow_clocks.items():
+            latest[check_id] = max(latest.get(check_id, at), at)
         held = await AlertCoverageCRUD.held_checks(db, alert.id)
         # A held check with no result in that window: when it last reported says
         # whether it fell silent before the alert came to cover it.
@@ -396,13 +409,14 @@ class SilenceAlertCoreService:
             CHECK_SUPPRESSED,
         ):
             return False
-        if last_result is None:
-            # Not in the threshold window: one probe for anything newer than
-            # the row, which would mean the check reported in between.
-            last_result = await CheckResultCRUD.newest_result_after(
-                db, check.id, last_row.sent_at
-            )
-        return last_result is None or last_result <= last_row.sent_at
+        if last_result is not None and last_result > last_row.sent_at:
+            return False
+        # One probe for anything stamped after the row, outside the threshold
+        # window: it would mean the check reported in between.
+        return (
+            await CheckResultCRUD.newest_result_after(db, check.id, last_row.sent_at)
+            is None
+        )
 
     @staticmethod
     def _check_context(

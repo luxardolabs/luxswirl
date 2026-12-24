@@ -140,10 +140,31 @@ class AgentCRUD:
         measured_at: datetime | None,
     ) -> bool:
         """Set how far ahead the agent's clock is (None, None: clear it);
-        True when written. A row another transaction holds for a write is
-        skipped (False), never waited for: it is a report's note, not worth a
-        wait toward the statement timeout, and the agent's next report writes
-        it again."""
+        True when written (`_note_clock`)."""
+        return await AgentCRUD._note_clock(
+            db,
+            agent_id,
+            {"clock_ahead_seconds": seconds, "clock_ahead_at": measured_at},
+        )
+
+    @staticmethod
+    async def set_clock_behind(
+        db: AsyncSession, agent_id: UUID, seconds: int | None
+    ) -> bool:
+        """Set how far behind the agent's clock is (None: it is not); True when
+        written (`_note_clock`)."""
+        return await AgentCRUD._note_clock(
+            db, agent_id, {"clock_behind_seconds": seconds}
+        )
+
+    @staticmethod
+    async def _note_clock(
+        db: AsyncSession, agent_id: UUID, values: dict[str, int | datetime | None]
+    ) -> bool:
+        """Write a report's note of the agent's clock; True when written. A row
+        another transaction holds for a write is skipped (False), never waited
+        for: the note is not worth a wait toward the statement timeout, and the
+        agent's next report writes it again."""
         free_row = (
             select(Agent.id)
             .where(Agent.id == agent_id)
@@ -152,7 +173,7 @@ class AgentCRUD:
         written = await db.scalar(
             update(Agent)
             .where(Agent.id.in_(free_row))
-            .values(clock_ahead_seconds=seconds, clock_ahead_at=measured_at)
+            .values(**values)
             .returning(Agent.id)
             .execution_options(synchronize_session=False)
         )

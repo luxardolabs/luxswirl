@@ -56,6 +56,7 @@ def make_agent(**overrides) -> Agent:
         "approval_status": "active",
         # The database's default, which an unflushed row does not carry.
         "future_refused_count": 0,
+        "clock_behind_seconds": None,
         # Numeric stat fields default to 0 so AgentResponse serialization
         # (which requires non-null floats) doesn't choke on freshly-created
         # test agents. Real agents fill these in via the heartbeat path.
@@ -78,7 +79,7 @@ def make_check(*, agent_id, **overrides) -> Check:
     defaults: dict[str, Any] = {
         "id": uuid4(),
         "agent_id": agent_id,
-        "display_name": f"test-check-{uuid4().hex[:8]}",
+        "display_name": f"test-check-{uuid4().hex[:12]}",
         "check_type": "ping",
         "target": "127.0.0.1",
         "interval_seconds": 60,

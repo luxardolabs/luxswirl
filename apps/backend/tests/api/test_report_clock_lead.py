@@ -497,9 +497,10 @@ async def test_a_lead_moving_within_a_minute_is_written_once(
     assert writes == 1
 
 
-async def test_right_and_slow_clocks_run_the_statements_of_a_report_without_one(
+async def test_right_and_steady_slow_clocks_run_the_statements_of_a_report_without_one(
     db: AsyncSession,
 ) -> None:
+    """A slow clock's lag is written by the first report that shows it, once."""
     agent, check_id = await agent_with_check(db, approval_status="active")
     await send_report(
         db, agent_report(agent.id, check_result(check_id, utc_now()), ahead=None)
@@ -514,6 +515,9 @@ async def test_right_and_slow_clocks_run_the_statements_of_a_report_without_one(
             agent.id, check_result(check_id, utc_now()), ahead=timedelta(seconds=-3)
         ),
     )
+    first_slow = await statements_run(
+        db, agent_report(agent.id, check_result(check_id, utc_now()), ahead=-FAST)
+    )
     slow = await statements_run(
         db, agent_report(agent.id, check_result(check_id, utc_now()), ahead=-FAST)
     )
@@ -522,6 +526,7 @@ async def test_right_and_slow_clocks_run_the_statements_of_a_report_without_one(
     )
 
     assert shape(right) == shape(none), (right, none)
+    assert agent_row_writes(first_slow) == 1
     assert shape(slow) == shape(none), (slow, none)
 
 
@@ -558,7 +563,7 @@ async def test_a_drift_across_the_tolerance_is_written_once(
 async def test_right_clocks_up_to_a_minute_fast_run_no_extra_statement(
     db: AsyncSession,
 ) -> None:
-    """From OK, a clock up to a minute fast (and a slow one) runs the
+    """From OK, a clock up to a minute fast (and one a little slow) runs the
     statements of a report with no clock, and leaves no lead."""
     agent, check_id = await agent_with_check(db, approval_status="active")
     await send_report(
@@ -571,7 +576,7 @@ async def test_right_clocks_up_to_a_minute_fast_run_no_extra_statement(
     none = await statements_run(
         db, agent_report(agent.id, check_result(check_id, utc_now()), ahead=None)
     )
-    for seconds in (-3600.0, -2.0, -0.4, 0.0, 29.9, 30.9, 45.0, 59.9, 60.0):
+    for seconds in (-29.0, -2.0, -0.4, 0.0, 29.9, 30.9, 45.0, 59.9, 60.0):
         right = await statements_run(
             db,
             agent_report(

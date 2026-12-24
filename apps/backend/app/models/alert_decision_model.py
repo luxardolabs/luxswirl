@@ -54,8 +54,5 @@ class AlertDecisionCursor(Base):
     decided_through: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        comment=(
-            "Timestamp of the newest result whose alerts are decided: a result "
-            "no newer is stale and never decided"
-        ),
+        comment="Timestamp of the newest decided result of an agent that runs the check",
     )

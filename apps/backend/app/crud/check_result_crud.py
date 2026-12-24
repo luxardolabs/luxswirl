@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload
 from sqlalchemy.sql import ColumnElement
 
+from app.core.clock_lead import CLOCK_LAG_MARGIN
 from app.core.datetime_utils import utc_now
 from app.crud._check_health import (
     current_result,
@@ -418,6 +419,58 @@ class CheckResultCRUD:
             .where(Check.id.in_(check_ids))
         )
         return dict(result.all())
+
+    @staticmethod
+    async def slow_clock_result_times(
+        db: AsyncSession, pairs: Sequence[tuple[UUID, UUID]], now: datetime
+    ) -> dict[UUID, datetime]:
+        """Each check's newest result time of the agents whose clocks run
+        behind (`clock_behind_seconds`), by the server's clock, however old:
+        `pairs` are each check and an agent of it.
+
+        A stamp plus the lag that would fall after `now` was not made by the
+        slow clock (it is from before the clock was set back) and is passed
+        over. One backward index probe per pair, in one query.
+        """
+        if not pairs:
+            return {}
+        uuids = ARRAY(PG_UUID(as_uuid=True))
+        pair = (
+            func.unnest(
+                cast([check_id for check_id, _ in pairs], uuids),
+                cast([agent_id for _, agent_id in pairs], uuids),
+            )
+            .table_valued(
+                column("check_id", PG_UUID(as_uuid=True)),
+                column("agent_id", PG_UUID(as_uuid=True)),
+            )
+            .render_derived(name="pair")
+        )
+        newest = (
+            select(CheckResult.timestamp)
+            .where(
+                CheckResult.check_id == pair.c.check_id,
+                CheckResult.agent_id == pair.c.agent_id,
+                CheckResult.timestamp
+                <= literal(now + CLOCK_LAG_MARGIN, DateTime(timezone=True))
+                - func.make_interval(0, 0, 0, 0, 0, 0, Agent.clock_behind_seconds),
+            )
+            .order_by(desc(CheckResult.timestamp))
+            .limit(1)
+            .lateral("newest_result")
+        )
+        result = await db.execute(
+            select(pair.c.check_id, newest.c.timestamp, Agent.clock_behind_seconds)
+            .select_from(pair)
+            .join(Agent, Agent.id == pair.c.agent_id)
+            .join(newest, true())
+            .where(Agent.clock_behind_seconds.is_not(None))
+        )
+        times: dict[UUID, datetime] = {}
+        for check_id, stamped, behind in result.all():
+            at = min(stamped + timedelta(seconds=behind), now)
+            times[check_id] = max(times.get(check_id, at), at)
+        return times
 
     @staticmethod
     async def count_deleted_with_agent(db: AsyncSession, agent_id: UUID) -> int:

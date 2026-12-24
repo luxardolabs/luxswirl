@@ -210,6 +210,13 @@ class Agent(UUIDBaseModel):
         comment="When the agent's clock state last changed",
     )
 
+    # BIGINT: a report may be stamped as early as the year 1.
+    clock_behind_seconds: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        comment="Seconds the agent's clock is behind the server's; NULL when it is not",
+    )
+
     future_refused_count: Mapped[int] = mapped_column(
         BigInteger,
         nullable=False,

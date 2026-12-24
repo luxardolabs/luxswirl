@@ -18,6 +18,7 @@ from app.core.clock_lead import (
     FUTURE_REFUSAL_SHOWN_FOR,
     RESULT_CLOCK_TOLERANCE,
     clock_state,
+    next_clock_lag,
     next_clock_state,
 )
 from app.core.datetime_utils import utc_now
@@ -56,8 +57,8 @@ from app.shared.logger import get_logger
 logger = get_logger("luxswirl.services.check_result")
 
 
-class _ClockLead(NamedTuple):
-    """A change to the agent row's clock lead: its seconds, None to clear."""
+class _ClockNote(NamedTuple):
+    """A change to the agent row's clock lead, or lag: its seconds, None to clear."""
 
     seconds: int | None
 
@@ -200,7 +201,10 @@ class CheckResultCoreService:
         agents page) and REFUSING (a red
         "clock N min fast: results may be lost"); `clock_ahead_seconds` and
         `clock_ahead_at` are written only when the state changes
-        (`_clock_lead_change`), skipped on a busy row. Every result refused as
+        (`_clock_lead_change`), skipped on a busy row. How far a slow clock is
+        behind is kept in the same way (`clock_behind_seconds`,
+        `_clock_lag_change`), for the silence alerts and the check's health to
+        read its results' ages by. Every result refused as
         in the future is counted on its own, once by its id
         (`refused_future_results`) and per episode (`future_refused_count`
         since `future_refused_since`, restarting after a day with none, and
@@ -429,11 +433,14 @@ class CheckResultCoreService:
         clock_lead = CheckResultCoreService._clock_lead_change(
             agent, report.timestamp, received_at
         )
+        clock_lag = CheckResultCoreService._clock_lag_change(
+            agent, report.timestamp, received_at
+        )
         # A report that writes nothing of the agent's (no result to store, no
-        # clock lead to change, no refusal to count) is not judged again: it
+        # clock note to change, no refusal to count) is not judged again: it
         # changes nothing. The admission read also holds the agent row FOR
         # KEY SHARE, which the refusal count below relies on.
-        if rows_to_insert or clock_lead is not None or future_refused:
+        if rows_to_insert or clock_lead or clock_lag or future_refused:
             await AgentCoreService.require_still_admitted(
                 db, agent.id, verified_key_hash
             )
@@ -509,6 +516,8 @@ class CheckResultCoreService:
                 clock_lead.seconds,
                 received_at if clock_lead.seconds is not None else None,
             )
+        if clock_lag is not None:
+            await AgentCRUD.set_clock_behind(db, agent.id, clock_lag.seconds)
         if future_refused:
             newly_refused = await RefusedFutureResultCRUD.add(
                 db, agent.id, future_refused, received_at
@@ -534,7 +543,7 @@ class CheckResultCoreService:
     @staticmethod
     def _clock_lead_change(
         agent: Agent, sent_at: datetime | None, received_at: datetime
-    ) -> _ClockLead | None:
+    ) -> _ClockNote | None:
         """How the agent row's clock lead changes with this report, or None.
 
         The lead is the report's timestamp (the agent's clock as it sent the
@@ -564,7 +573,20 @@ class CheckResultCoreService:
         moved_to = next_clock_state(current, lead)
         if moved_to is current:
             return None
-        return _ClockLead(None if moved_to is ClockState.OK else lead)
+        return _ClockNote(None if moved_to is ClockState.OK else lead)
+
+    @staticmethod
+    def _clock_lag_change(
+        agent: Agent, sent_at: datetime | None, received_at: datetime
+    ) -> _ClockNote | None:
+        """How the lag kept for the agent's clock changes with this report, or
+        None: measured fresh by each report, as the lead is, and written only
+        when it moves (`next_clock_lag`)."""
+        if sent_at is None:
+            return None
+        lag = math.floor((received_at - _in_utc(sent_at)).total_seconds())
+        kept = next_clock_lag(agent.clock_behind_seconds, lag)
+        return None if kept == agent.clock_behind_seconds else _ClockNote(kept)
 
     @staticmethod
     async def purge_expired_future_refusals(db: AsyncSession) -> int:
