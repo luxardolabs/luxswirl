@@ -75,7 +75,7 @@ class JobServer:
                 self.status[job_id] = "running"
         elif path.endswith("/results"):
             self.status[job_id] = json.loads(request.content).get("status", "x")
-        return httpx.Response(200, json={"data": {}})
+        return httpx.Response(200, json={"data": {"status": self.status.get(job_id)}})
 
 
 def _processor(server: JobServer, admission: Admission) -> JobProcessor:

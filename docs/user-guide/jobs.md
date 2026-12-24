@@ -122,9 +122,13 @@ pending → assigned → running → completed
 | `running`   | Executing now                         | Cancel         |
 | `completed` | Finished; results available           | Delete         |
 | `failed`    | Errored; error message available      | Delete         |
-| `cancelled` | Stopped before/during execution       | Delete         |
+| `cancelled` | Cancelled: its result is not kept     | Delete         |
 
 **Auto-purge:** every job gets an `expires_at` 7 days from creation. A background task deletes expired jobs of any status, **including their results** (jobs are not archived). Delete a job manually to clean it up sooner.
+
+**Cancelling:** a job the agent has not started never runs: the agent asks the server as it starts each job, and runs it only when the server answers that it is running. A job already running on the agent runs to its end; only its result is dropped.
+
+**While the server is away:** the agent asks again to start a job, and sends a finished job's result again, for about four minutes past the first attempt (longer when each attempt times out), then gives up. A job it could not start does not run; a result it could not deliver is lost, as it is when the agent stops meanwhile.
 
 **No auto-retry:** a failed job stays failed — create a new one to retry. Failed jobs may still carry partial results.
 
@@ -183,16 +187,16 @@ ______________________________________________________________________
 
 ## Troubleshooting
 
-| Symptom                                                         | Likely cause                                                    | Fix                                                                                                                |
-| --------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Stuck in `pending`                                              | Agent offline or not pulling jobs                               | Confirm the agent is online; check its logs; reload it; wait ~60s for the next pull                                |
-| Stuck in `assigned`                                             | Agent received it but is busy                                   | Check agent resource use; wait, or cancel and retry at higher priority                                             |
-| Stuck in `running`                                              | Long-running scan                                               | Large scans can take 10+ min; check agent logs; if truly stuck, cancel and adjust parameters                       |
-| `failed` with timeout                                           | Exceeded the job timeout                                        | Smaller subnet, higher `max_concurrent`, or split into multiple jobs                                               |
-| Scan finds no hosts                                             | Wrong subnet, firewall, or network unreachable from the agent   | Verify the CIDR; `docker exec luxswirl_agent ping <host>`; run `network_discover` first; allow ICMP from the agent |
-| Incomplete results                                              | `timeout` too low or hosts slow                                 | Raise `timeout` (15–20s); lower `max_concurrent`                                                                   |
-| `failed`, "could not run ping" or "could not open a connection" | The agent's machine is short of open files, processes or memory | Lower `max_concurrent`, or raise the agent container's limits                                                      |
-| Can't delete a job                                              | Insufficient permission, or already purged                      | Confirm your account can modify jobs; refresh (it may have auto-purged)                                            |
+| Symptom                                                         | Likely cause                                                             | Fix                                                                                                                              |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Stuck in `pending`                                              | Agent offline or not pulling jobs                                        | Confirm the agent is online; check its logs; reload it; wait ~60s for the next pull                                              |
+| Stuck in `assigned`                                             | Agent received it but is busy, or could not reach the server to start it | Check agent resource use and its log; wait, or cancel and create it again                                                        |
+| Stuck in `running`                                              | Long-running scan                                                        | Large scans can take 10+ min; check agent logs; if the agent stopped or could not deliver the result, cancel and create it again |
+| `failed` with timeout                                           | Exceeded the job timeout                                                 | Smaller subnet, higher `max_concurrent`, or split into multiple jobs                                                             |
+| Scan finds no hosts                                             | Wrong subnet, firewall, or network unreachable from the agent            | Verify the CIDR; `docker exec luxswirl_agent ping <host>`; run `network_discover` first; allow ICMP from the agent               |
+| Incomplete results                                              | `timeout` too low or hosts slow                                          | Raise `timeout` (15–20s); lower `max_concurrent`                                                                                 |
+| `failed`, "could not run ping" or "could not open a connection" | The agent's machine is short of open files, processes or memory          | Lower `max_concurrent`, or raise the agent container's limits                                                                    |
+| Can't delete a job                                              | Insufficient permission, or already purged                               | Confirm your account can modify jobs; refresh (it may have auto-purged)                                                          |
 
 ______________________________________________________________________
 

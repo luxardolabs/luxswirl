@@ -8,15 +8,44 @@ and handles job execution with proper error handling.
 import asyncio
 import contextlib
 import itertools
+from collections.abc import Callable
 from typing import Any
 
 import httpx
 
 from app.agent import server_api
 from app.agent.admission import Admission
-from app.agent.http_client import server_refused
+from app.agent.http_client import is_servers_error, server_refused
+from app.agent.result_limits import json_body, sendable
+from app.shared.agent_protocol import REFUSAL_STATUSES, response_data
 from app.shared.jobs.base import BaseJob
 from app.shared.logger import get_logger
+
+# The server's limit on a job's error (`JobResultSubmit.error`).
+MAX_JOB_ERROR_CHARS = 5000
+
+
+def _answered(response: httpx.Response) -> bool:
+    """Whether this is the server's own answer, which asking again will not change:
+    a success, a refusal it marked, or its JSON error (a job it does not have, a
+    result it cannot store). Else the server is down or busy, or a proxy spoke for
+    it (its error page, its 401), and the request is worth sending again."""
+    status = response.status_code
+    if status < 300 or status == 413 or server_refused(response):
+        return True
+    if status >= 500 or status in REFUSAL_STATUSES or status in (408, 429):
+        return False
+    return is_servers_error(response)
+
+
+def _job_status(response: httpx.Response) -> str | None:
+    """The job's status in the server's answer to its start; None when the answer
+    names none, and so is not the server's."""
+    try:
+        status = response_data(response.json()).get("status")
+    except ValueError:
+        return None
+    return status if isinstance(status, str) else None
 
 
 class JobProcessor:
@@ -31,8 +60,12 @@ class JobProcessor:
     - Queue statistics for heartbeat reporting
     """
 
-    # The longest a job waits on its start notice before it runs anyway.
+    # The longest one start notice waits for its answer.
     START_NOTICE_TIMEOUT = 5.0
+    # The waits, in seconds, between the attempts at a job's start notice and at its
+    # result while the server does not answer: about four minutes, past a restart or
+    # an upgrade of the server.
+    RETRY_DELAYS: tuple[float, ...] = (1, 2, 5, 10, 20, 30, 60, 60, 60)
 
     def __init__(self, config: dict[str, Any]):
         """
@@ -386,84 +419,134 @@ class JobProcessor:
         """The server's URL for `action` (start, results) on one of this agent's jobs."""
         return server_api.job_url(self.config, job_id, action)
 
-    async def _notify_started(self, job_id: str) -> bool:
-        """Tell the server the job has begun, so it shows as running; whether
-        the job may run.
-
-        Best effort: an unreachable or slow notice, or a refusal the server
-        did not mark, is logged and the job runs anyway, held back at most
-        START_NOTICE_TIMEOUT seconds; its result still reaches the server.
-        The server's own refusal (a 401 or 403 it marked, its 404 marked
-        `agent-unknown`) means the job does not run, and holds the agent out
-        (`Admission`).
+    async def _send(
+        self,
+        job_id: str,
+        action: str,
+        answered: Callable[[httpx.Response], bool],
+        **request: Any,
+    ) -> httpx.Response | None:
+        """POST `action` on the job until the server has `answered` it, waiting
+        `RETRY_DELAYS` between attempts; None when it never did. A stop or a hold
+        cancels the job's task, and the waiting with it, so neither waits on this.
         """
-        if self.client is None:
-            self.logger.warning(
-                "No server client; job start notice not sent",
+        for delay in (*self.RETRY_DELAYS, None):
+            if self.client is None:
+                self.logger.warning(
+                    "No server client: nothing sent for the job",
+                    extra={"job_id": job_id, "action": action},
+                )
+                return None
+            try:
+                response = await self.client.post(
+                    self._job_url(job_id, action), **request
+                )
+            # swallowed-exceptions: the server is unreachable, or a new agent key
+            # just replaced the client: the next attempt reads both afresh.
+            except (httpx.HTTPError, RuntimeError) as e:
+                self.logger.warning(
+                    "Could not reach the server about a job",
+                    extra={
+                        "job_id": job_id,
+                        "action": action,
+                        "error_type": type(e).__name__,
+                    },
+                )
+            else:
+                if answered(response):
+                    return response
+                self.logger.warning(
+                    "The server did not take a request about a job",
+                    extra={
+                        "job_id": job_id,
+                        "action": action,
+                        "status_code": response.status_code,
+                    },
+                )
+            if delay is not None:
+                await asyncio.sleep(delay)
+        return None
+
+    async def _notify_started(self, job_id: str) -> bool:
+        """Tell the server the job begins; whether the job may run: only when the
+        server answers that it is running.
+
+        A job cancelled or deleted since it was handed over does not run: the
+        server answers with its status, or with its own 404. The server's refusal of
+        the agent (a 401 or 403 it marked, its 404 marked `agent-unknown`) holds the
+        agent out too (`Admission`). An answer that is not the server's (it is down
+        or restarting, a proxy's page or unmarked 404) changes nothing: the notice is
+        sent again, and a job whose start the server never confirms does not run.
+        """
+        response = await self._send(
+            job_id,
+            "start",
+            lambda answer: (
+                _answered(answer)
+                and (answer.status_code >= 300 or _job_status(answer) is not None)
+            ),
+            timeout=self.START_NOTICE_TIMEOUT,
+        )
+        if response is None:
+            self.logger.error(
+                "The server never confirmed the job's start: not running it",
                 extra={"job_id": job_id},
             )
-            return True
-        try:
-            response = await self.client.post(
-                self._job_url(job_id, "start"), timeout=self.START_NOTICE_TIMEOUT
-            )
-            if server_refused(response):
-                self.logger.warning(
-                    "The server refused the job's start: not running it",
-                    extra={"job_id": job_id, "status_code": response.status_code},
-                )
-                self.admission.hold(f"a job's start is refused {response.status_code}")
-                return False
-            if response.status_code >= 300:
-                self.logger.warning(
-                    "Server refused the job start notice",
-                    extra={"job_id": job_id, "status_code": response.status_code},
-                )
-        # swallowed-exceptions: the notice is informational; the job must still run and report
-        except Exception:
+            return False
+        if server_refused(response):
             self.logger.warning(
-                "Could not send the job start notice",
-                extra={"job_id": job_id},
-                exc_info=True,
+                "The server refused the job's start: not running it",
+                extra={"job_id": job_id, "status_code": response.status_code},
             )
+            self.admission.hold(f"a job's start is refused {response.status_code}")
+            return False
+        status = _job_status(response) if response.status_code < 300 else None
+        if status != "running":
+            self.logger.warning(
+                "The job is not to run: not running it",
+                extra={
+                    "job_id": job_id,
+                    "status_code": response.status_code,
+                    "job_status": status,
+                },
+            )
+            return False
         return True
 
     async def _submit_result(self, job_id: str, result_data: dict[str, Any]) -> None:
         """
-        Submit job results to server.
+        Submit job results to server, again while it does not answer (`_send`). The
+        server keeps the first result it stores, so one sent twice is one result.
 
         Args:
             job_id: Job UUID
             result_data: Result data (status, result, error)
         """
-        result_url = self._job_url(job_id, "results")
-
-        try:
-            if not self.client:
-                await self.start()
-            assert self.client is not None
-
-            response = await self.client.post(result_url, json=result_data)
-
-            if response.status_code < 300:
-                self.logger.info(
-                    "Successfully submitted results for job",
-                    extra={"job_id": str(job_id)},
-                )
-            else:
-                self.logger.warning(
-                    "Failed to submit results for job",
-                    extra={
-                        "job_id": str(job_id),
-                        "status_code": response.status_code,
-                    },
-                )
-
-        # swallowed-exceptions: one failed job must not end the processor — the failure is reported back with the job
-        except Exception:
-            self.logger.exception(
-                "Error submitting results for job",
-                extra={"job_id": str(job_id)},
+        # What a scan read off the network can hold text no request can carry.
+        fitted = sendable(result_data)
+        if isinstance(fitted.get("error"), str):
+            fitted["error"] = fitted["error"][:MAX_JOB_ERROR_CHARS]
+        response = await self._send(
+            job_id,
+            "results",
+            _answered,
+            content=json_body(fitted),
+            headers={"Content-Type": "application/json"},
+        )
+        if response is not None and response.status_code < 300:
+            self.logger.info(
+                "Successfully submitted results for job",
+                extra={"job_id": job_id},
+            )
+        else:
+            self.logger.error(
+                "The job's result is lost: the server did not take it",
+                extra={
+                    "job_id": job_id,
+                    "status_code": response.status_code
+                    if response is not None
+                    else None,
+                },
             )
 
     def get_stats(self) -> dict[str, Any]:
