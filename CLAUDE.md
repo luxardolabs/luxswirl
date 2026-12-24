@@ -412,7 +412,7 @@ The `/metrics` endpoint exposes:
 - `luxswirl_check_last_execution_time` - Timestamp of last execution
 - `luxswirl_agent_up` - Whether agent is reporting (1/0)
 
-All metrics include labels: `agent`, `check`, `type`, `target` (the target's scheme, host and port alone, `core/target_origin.py`). An agent's `luxswirl_agent_checks_{executed,succeeded,failed}_total` are the running totals its heartbeats carry, set and never summed, so they restart with the agent. Each scrape drops every series of an agent archived, deleted or renamed, and of a check deleted, renamed, retyped or moved (`MetricsCollectorCoreService.refresh_agent_status`).
+All metrics include labels: `agent`, `check`, `type`, `target` (the target's scheme, host and port alone, `core/target_origin.py`). An agent's `luxswirl_agent_checks_{executed,succeeded,failed}_total` are the running totals its heartbeats carry, set and never summed, so they restart with the agent. A series belongs to the agent and the check that wrote it: each scrape drops every series of an agent archived, deleted or renamed (whoever has its name now), and of a check deleted, renamed, retyped or no longer run by that agent (`MetricsCollectorCoreService.refresh_agent_status`; for one placed by selector, by `AgentAssignmentCoreService.placement`, five statements a scrape at most). `luxswirl_check_http_status_code` holds the last run's code alone, and a figure that is no number is skipped.
 
 ## Security
 

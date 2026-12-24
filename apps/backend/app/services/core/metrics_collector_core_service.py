@@ -11,7 +11,7 @@ Performance:
 """
 
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -28,6 +28,7 @@ from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 
 # Server start time (set when this module is imported during lifespan startup).
@@ -229,8 +230,8 @@ agent_warnings_total = Counter(
     registry=registry,
 )
 
-# Every metric labelled by an agent alone, and the agent labels written to them
-# since the server started: a label whose agent is gone is dropped from them all.
+# Every metric labelled by an agent alone, and the agent whose figures each label
+# written to them holds: they go when the agent does, or takes another name.
 _AGENT_METRICS: tuple[Gauge | Counter | _AgentTotals, ...] = (
     agent_up,
     agent_last_seen,
@@ -245,7 +246,24 @@ _AGENT_METRICS: tuple[Gauge | Counter | _AgentTotals, ...] = (
     agent_errors_total,
     agent_warnings_total,
 )
-_agent_labels: set[str] = set()
+_label_agents: dict[str, UUID] = {}
+
+
+def _drop_agent_series(label: str) -> None:
+    """Stop exporting every agent metric under `label`."""
+    del _label_agents[label]
+    for metric in _AGENT_METRICS:
+        metric.remove(label)
+
+
+def _label_of(agent: Agent) -> str:
+    """The label `agent`'s figures are written under now. Those another agent of the
+    name wrote there are dropped: it was renamed, or deleted, since."""
+    label = agent_label(agent.agent_name, agent.id)
+    if _label_agents.get(label, agent.id) != agent.id:
+        _drop_agent_series(label)
+    _label_agents[label] = agent.id
+    return label
 
 
 # One exported series: its gauge and its label values.
@@ -270,14 +288,36 @@ _check_series: dict[tuple[UUID, UUID], _CheckSeries] = {}
 _series_writers: dict[_Series, int] = {}
 
 
+def _release(series: _Series) -> None:
+    """Stop exporting `series` for one of its writers: it goes with the last."""
+    _series_writers[series] -= 1
+    if _series_writers[series] == 0:
+        del _series_writers[series]
+        gauge, values = series
+        gauge.remove(*values)
+
+
 def _drop_check_series(key: tuple[UUID, UUID]) -> None:
     """Stop exporting what `key` wrote, but a series another key writes too."""
     for series in _check_series.pop(key).written:
-        _series_writers[series] -= 1
-        if _series_writers[series] == 0:
-            del _series_writers[series]
-            gauge, values = series
-            gauge.remove(*values)
+        _release(series)
+
+
+def _figure(value: object) -> float | None:
+    """A figure an agent reported as a gauge takes it, or None when it is no number
+    (null for a query that failed), which is no figure to export."""
+    if not isinstance(value, int | float | str):
+        return None
+    try:
+        return float(value)
+    except ValueError, OverflowError:
+        return None
+
+
+def _section(metrics: Mapping[str, object], kind: str) -> Mapping[str, object]:
+    """The figures of `kind` in a result's metrics; none when it is no object."""
+    section = metrics.get(kind)
+    return section if isinstance(section, Mapping) else {}
 
 
 # ============================================================================
@@ -407,8 +447,13 @@ class MetricsCollectorCoreService:
             series = _check_series[key] = _CheckSeries(*labels)
         written = series.written
 
-        def export(gauge: Gauge, values: tuple[str, ...], value: float) -> None:
-            gauge.labels(*values).set(value)
+        def export(
+            gauge: Gauge, values: tuple[str, ...], reported: object, scale: float = 1
+        ) -> None:
+            value = _figure(reported)
+            if value is None:
+                return
+            gauge.labels(*values).set(value / scale)
             if (gauge, values) not in written:
                 written.add((gauge, values))
                 writers = _series_writers.get((gauge, values), 0)
@@ -418,48 +463,49 @@ class MetricsCollectorCoreService:
         export(check_success, labels, 1 if result.success else 0)
         export(check_up, labels, 1)  # Just received result, so it's up
 
-        if result.latency_ms is not None:
-            export(check_latency_seconds, labels, result.latency_ms / 1000.0)
+        export(check_latency_seconds, labels, result.latency_ms, scale=1000)
 
         export(check_last_execution_time, labels, result.timestamp.timestamp())
 
-        # HTTP-specific metrics
-        if kind == "http" and result.http_status_code:
-            export(
-                check_http_status_code,
-                (agent_name, name, target, str(result.http_status_code)),
-                1,
-            )
+        # HTTP-specific metrics: the status of this run alone, none when it got none
+        if kind == "http":
+            code = str(result.http_status_code) if result.http_status_code else None
+            earlier = {
+                series
+                for series in written
+                if series[0] is check_http_status_code and series[1][-1] != code
+            }
+            for series_written in earlier:
+                _release(series_written)
+            written -= earlier
+            if code is not None:
+                export(check_http_status_code, (agent_name, name, target, code), 1)
 
         # Check-type-specific metrics from metrics JSON field
-        metrics_data = result.get_metrics()
 
         # DNS metrics
-        if kind == "dns" and "dns" in metrics_data:
-            dns = metrics_data["dns"]
+        if kind == "dns":
+            dns = _section(result.get_metrics(), kind)
             dns_labels = (agent_name, name, target)
-            if "ttl" in dns:
-                export(check_dns_ttl, dns_labels, dns["ttl"])
-            if "record_count" in dns:
-                export(check_dns_record_count, dns_labels, dns["record_count"])
+            export(check_dns_ttl, dns_labels, dns.get("ttl"))
+            export(check_dns_record_count, dns_labels, dns.get("record_count"))
 
         # Database metrics (MySQL/PostgreSQL)
-        if kind in ("mysql", "postgres") and kind in metrics_data:
-            db_metrics = metrics_data[kind]
-            if "connection_latency_ms" in db_metrics:
-                export(
-                    check_db_connection_latency_seconds,
-                    labels,
-                    db_metrics["connection_latency_ms"] / 1000.0,
-                )
-            if "query_latency_ms" in db_metrics:
-                export(
-                    check_db_query_latency_seconds,
-                    labels,
-                    db_metrics["query_latency_ms"] / 1000.0,
-                )
-            if "row_count" in db_metrics:
-                export(check_db_row_count, labels, db_metrics["row_count"])
+        if kind in ("mysql", "postgres"):
+            query = _section(result.get_metrics(), kind)
+            export(
+                check_db_connection_latency_seconds,
+                labels,
+                query.get("connection_latency_ms"),
+                scale=1000,
+            )
+            export(
+                check_db_query_latency_seconds,
+                labels,
+                query.get("query_latency_ms"),
+                scale=1000,
+            )
+            export(check_db_row_count, labels, query.get("row_count"))
 
     @staticmethod
     def update_agent_status(agent: Agent) -> None:
@@ -471,9 +517,8 @@ class MetricsCollectorCoreService:
         Args:
             agent: Agent to update metrics for
         """
-        label = agent_label(agent.agent_name, agent.id)
+        label = _label_of(agent)
         labels = {"agent": label}
-        _agent_labels.add(label)
 
         # Online by the one liveness rule: last seen within its silence
         # threshold for its own heartbeat interval.
@@ -494,9 +539,8 @@ class MetricsCollectorCoreService:
             metric: Agent metric data
             agent: Agent that reported the metrics
         """
-        label = agent_label(agent.agent_name, agent.id)
+        label = _label_of(agent)
         labels = {"agent": label}
-        _agent_labels.add(label)
 
         # Resource usage
         if metric.cpu_percent is not None:
@@ -536,9 +580,8 @@ class MetricsCollectorCoreService:
             metric: The heartbeat's metric data
             agent: Agent that reported it
         """
-        label = agent_label(agent.agent_name, agent.id)
+        label = _label_of(agent)
         labels = {"agent": label}
-        _agent_labels.add(label)
         if metric.errors_count is not None and metric.errors_count > 0:
             agent_errors_total.labels(**labels).inc(metric.errors_count)
         if metric.warnings_count is not None and metric.warnings_count > 0:
@@ -550,8 +593,9 @@ class MetricsCollectorCoreService:
         Refresh agent up/down status based on current time vs last_seen, and drop
         the series of every agent and check that is gone.
 
-        Called on every Prometheus scrape to ensure up metric is current.
-        Two narrow reads: every agent's liveness, every check's name and place.
+        Called on every Prometheus scrape to ensure up metric is current. Two narrow
+        reads, every agent's liveness and every check's name and place; and, once a
+        check placed by a selector has reported, who runs each (three at most).
 
         Args:
             db: Database session
@@ -562,41 +606,56 @@ class MetricsCollectorCoreService:
         # Up by the one liveness rule every page reads: last seen within its
         # silence threshold for its own heartbeat interval.
         now = utc_now()
-        labels: set[str] = set()
-        for agent_id, agent_name, last_seen, interval in agents:
-            is_up = seen_live(last_seen, interval, now)
-            label = agent_label(agent_name, agent_id)
-            labels.add(label)
-            agent_up.labels(agent=label).set(1 if is_up else 0)
+        labels = {row[0]: agent_label(row[1], row[0]) for row in agents}
         # An agent archived, deleted or renamed since the last scrape is no
         # longer exported, so nothing reads it as down, nor its last figures as
-        # today's.
-        for gone in _agent_labels - labels:
-            for metric in _AGENT_METRICS:
-                metric.remove(gone)
-        _agent_labels.clear()
-        _agent_labels.update(labels)
+        # today's, or as those of the agent that has its name now.
+        for label, agent_id in list(_label_agents.items()):
+            if labels.get(agent_id) != label:
+                _drop_agent_series(label)
+        for agent_id, _name, last_seen, interval in agents:
+            label = labels[agent_id]
+            _label_agents[label] = agent_id
+            agent_up.labels(agent=label).set(
+                1 if seen_live(last_seen, interval, now) else 0
+            )
 
         await MetricsCollectorCoreService._drop_gone_checks(db, labels)
 
     @staticmethod
-    async def _drop_gone_checks(db: AsyncSession, agent_labels: set[str]) -> None:
-        """Drop the series of each check deleted, renamed, retyped or (a manual
-        one) moved to another agent since they were written, or written under an
-        agent label no longer exported. (A check given another target drops its
-        old one's at its next result.)"""
+    async def _drop_gone_checks(
+        db: AsyncSession, agent_labels: Mapping[UUID, str]
+    ) -> None:
+        """Drop the series of each check deleted, renamed, retyped or no longer run
+        by the agent that wrote them, and those written under a name that is no
+        longer that agent's (`agent_labels`, by id). A check given another target
+        drops its old one's at its next result."""
         if not _check_series:
             return
         stored = {row.check_id: row for row in await CheckCRUD.list_series_names(db)}
+        shared = any(
+            check_id in stored and stored[check_id].only_agent_id is None
+            for _agent_id, check_id in _check_series
+        )
+        placement = await AgentAssignmentCoreService.placement(db) if shared else {}
+        running = {
+            (agent_id, check_id)
+            for check_id, agent_ids in placement.items()
+            for agent_id in agent_ids
+        }
 
         def is_gone(key: tuple[UUID, UUID], series: _CheckSeries) -> bool:
             agent_id, check_id = key
             check = stored.get(check_id)
             return (
                 check is None
-                or series.agent not in agent_labels
+                or series.agent != agent_labels.get(agent_id)
                 or (series.check, series.type) != (check.name, check.type)
-                or (check.only_agent_id not in (None, agent_id))
+                or (
+                    key not in running
+                    if check.only_agent_id is None
+                    else check.only_agent_id != agent_id
+                )
             )
 
         gone = [key for key, series in _check_series.items() if is_gone(key, series)]
