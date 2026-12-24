@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.models.enum_model import SettingCategory, SettingValueType
-from app.schemas.base_schema import storable_json
+from app.schemas.base_schema import finite_json, storable_json
 from app.schemas.setting_schema import SettingScalar
 
 # What a set secret reads as; an unset one reads as the empty string.
@@ -53,7 +53,9 @@ class AdminSettingValue(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    value: Annotated[SettingScalar, AfterValidator(storable_json)]
+    value: Annotated[
+        SettingScalar, AfterValidator(storable_json), AfterValidator(finite_json)
+    ]
 
 
 class MetricsToken(BaseModel):

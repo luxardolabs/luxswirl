@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from app.models.enum_model import AgentApprovalStatus, AgentStatus
 from app.schemas.base_schema import (
@@ -15,8 +15,11 @@ from app.schemas.base_schema import (
     BaseSchema,
     IpAddressText,
     PlainText,
+    ReportedCount,
+    ReportedFigure,
     StorableText,
     TimestampSchema,
+    fits_count_column,
 )
 
 
@@ -226,7 +229,7 @@ class AgentInDB(AgentBase, TimestampSchema):
     queue_depth: int | None = None
     checks_executed_total: int | None = None
     stored_reports_count: int | None = None
-    stored_reports_oldest_timestamp: float | None = None
+    stored_reports_oldest_timestamp: ReportedFigure = None
     dead_letter_count: int | None = None
     # The agent's clock lead when its clock state (FAST or REFUSING,
     # app/core/clock_lead.py) last changed, and when; both null while OK.
@@ -296,8 +299,29 @@ AgentFeatures = Annotated[
 ]
 
 
+# An agent's last error as its column holds it: cut, never refused.
+MAX_LAST_ERROR = 1000
+
+
+def _cut_last_error(text: str) -> str:
+    return text[:MAX_LAST_ERROR]
+
+
+LastErrorText = Annotated[StorableText, AfterValidator(_cut_last_error)]
+
+
+# A negative count is refused; the bound comes before the validator, or pydantic
+# writes it into the API document as no JSON Schema keyword.
+DeadLetterCount = Annotated[int, Field(ge=0), AfterValidator(fits_count_column)]
+
+
 class AgentHeartbeat(BaseSchema):
-    """Agent heartbeat payload."""
+    """Agent heartbeat payload.
+
+    A count its column cannot hold is kept at the column's edge, a figure no
+    agent can measure as none, and an over-long error cut: a refusal would cost
+    the whole heartbeat, and with it the agent's liveness.
+    """
 
     # Agent identifier
     agent_id: UUID = Field(..., description="Agent UUID from registration")
@@ -324,7 +348,9 @@ class AgentHeartbeat(BaseSchema):
         None, max_length=45, description="Agent IP address"
     )
     version: PlainText | None = Field(None, max_length=50, description="Agent version")
-    uptime_seconds: int | None = Field(None, description="Agent uptime in seconds")
+    uptime_seconds: ReportedCount | None = Field(
+        None, description="Agent uptime in seconds"
+    )
     status: AgentStatus = Field(
         AgentStatus.ONLINE, description="Agent status (online/degraded/offline)"
     )
@@ -342,17 +368,19 @@ class AgentHeartbeat(BaseSchema):
     )
 
     # Check stats
-    checks_total: int = Field(0, description="Total checks configured")
-    checks_active: int = Field(0, description="Checks currently running")
-    checks_executed_count: int = Field(0, description="Total checks executed")
-    checks_succeeded_count: int = Field(0, description="Total successful checks")
-    checks_failed_count: int = Field(0, description="Total failed checks")
+    checks_total: ReportedCount = Field(0, description="Total checks configured")
+    checks_active: ReportedCount = Field(0, description="Checks currently running")
+    checks_executed_count: ReportedCount = Field(0, description="Total checks executed")
+    checks_succeeded_count: ReportedCount = Field(
+        0, description="Total successful checks"
+    )
+    checks_failed_count: ReportedCount = Field(0, description="Total failed checks")
 
     # Performance metrics
-    cpu_percent: float | None = Field(None, description="CPU usage percentage")
-    memory_mb: int | None = Field(None, description="Memory usage in MB")
-    queue_depth: int = Field(0, description="Current result queue depth")
-    queue_max_size: int | None = Field(
+    cpu_percent: ReportedFigure = Field(None, description="CPU usage percentage")
+    memory_mb: ReportedCount | None = Field(None, description="Memory usage in MB")
+    queue_depth: ReportedCount = Field(0, description="Current result queue depth")
+    queue_max_size: ReportedCount | None = Field(
         None, description="Max queue size since last heartbeat"
     )
 
@@ -360,28 +388,28 @@ class AgentHeartbeat(BaseSchema):
     config_version: StorableText | None = Field(
         None, description="Last fetched config version"
     )
-    baseline_checks_count: int | None = Field(
+    baseline_checks_count: ReportedCount | None = Field(
         None, description="Number of baseline checks from config"
     )
-    remote_checks_count: int | None = Field(
+    remote_checks_count: ReportedCount | None = Field(
         None, description="Number of remote checks from the server"
     )
 
     # Job queue stats (NEW)
-    jobs_pending: int = Field(0, description="Jobs in queue waiting to run")
-    jobs_running: int = Field(0, description="Jobs currently executing")
-    jobs_completed_since_last: int = Field(
+    jobs_pending: ReportedCount = Field(0, description="Jobs in queue waiting to run")
+    jobs_running: ReportedCount = Field(0, description="Jobs currently executing")
+    jobs_completed_since_last: ReportedCount = Field(
         0, description="Jobs completed since last heartbeat"
     )
-    jobs_failed_since_last: int = Field(
+    jobs_failed_since_last: ReportedCount = Field(
         0, description="Jobs failed since last heartbeat"
     )
 
     # Error tracking
-    errors_since_last_heartbeat: int = Field(
+    errors_since_last_heartbeat: ReportedCount = Field(
         0, description="Errors since last heartbeat"
     )
-    warnings_since_last_heartbeat: int = Field(
+    warnings_since_last_heartbeat: ReportedCount = Field(
         0, description="Warnings since last heartbeat"
     )
 
@@ -392,38 +420,39 @@ class AgentHeartbeat(BaseSchema):
     agent_run_id: UUID | None = Field(
         None, description="Unique ID for this agent run session"
     )
-    heartbeats_total: int | None = Field(
+    heartbeats_total: ReportedCount | None = Field(
         None, description="Total heartbeats sent during this session"
     )
-    last_error_message: StorableText | None = Field(
+    last_error_message: LastErrorText | None = Field(
         None, description="Last error message"
     )
-    server_unreachable_count: int = Field(0, description="Failed server connections")
+    server_unreachable_count: ReportedCount = Field(
+        0, description="Failed server connections"
+    )
 
     # Reporter backlog metrics
-    stored_reports_count: int = Field(
+    stored_reports_count: ReportedCount = Field(
         0, description="Number of stored reports waiting to send"
     )
-    stored_reports_oldest_timestamp: float | None = Field(
+    stored_reports_oldest_timestamp: ReportedFigure = Field(
         None, description="Timestamp of oldest stored report"
     )
-    dead_letter_count: int | None = Field(
+    dead_letter_count: DeadLetterCount | None = Field(
         None,
-        ge=0,
         description="Report batches the agent dead-lettered after a permanent refusal",
     )
 
     # Resource monitoring: detect subprocess/FD leaks
-    open_file_descriptors: int | None = Field(
+    open_file_descriptors: ReportedCount | None = Field(
         None, description="Number of open file descriptors"
     )
-    fd_limit_soft: int | None = Field(
+    fd_limit_soft: ReportedCount | None = Field(
         None, description="Soft limit for file descriptors (ulimit)"
     )
-    fd_usage_percent: float | None = Field(
+    fd_usage_percent: ReportedFigure = Field(
         None, description="FD usage percentage vs soft limit"
     )
-    subprocess_count: int | None = Field(
+    subprocess_count: ReportedCount | None = Field(
         None, description="Number of child subprocesses"
     )
 
@@ -549,7 +578,7 @@ class AgentMetricSample(BaseSchema):
     """One self-monitoring sample an agent reported, as the sparklines read it."""
 
     timestamp: datetime
-    cpu_percent: float | None
+    cpu_percent: ReportedFigure
     memory_mb: int | None
     queue_depth: int | None
     checks_executed: int | None

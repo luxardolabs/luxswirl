@@ -11,11 +11,15 @@ from uuid import UUID
 from pydantic import BeforeValidator, Field, field_validator
 
 from app.models.enum_model import CheckErrorType, CheckFailureKind, CheckType
-from app.schemas.base_schema import BaseSchema, StorableJson, StorableText
+from app.schemas.base_schema import BaseSchema, StorableMetrics, StorableText
 
 # A result's metrics, measured as the JSON text that is stored (`metrics_json`).
 # The agent fits what it sends to this (`apps/agent/app/agent/result_limits.py`).
 MAX_METRICS_CHARS = 65535
+# The longest time a check can have taken, in milliseconds (about 31 years): far
+# past any timeout, and small enough that no sum of them over every stored result
+# overflows, which would stop the hourly and daily aggregates of every check.
+MAX_LATENCY_MS = 1e12
 
 
 def metrics_json(metrics: dict[str, Any]) -> str:
@@ -109,10 +113,14 @@ class CheckResultCreate(CheckResultBase):
     http_status_code: int | None = Field(
         None, ge=100, le=599, description="HTTP status code"
     )
-    http_response_time_ms: float | None = Field(
-        None, ge=0, description="HTTP response time"
+    # Bounded here, not on CheckResultBase, which also reads stored rows.
+    latency_ms: float | None = Field(
+        None, ge=0, le=MAX_LATENCY_MS, description="Check latency in milliseconds"
     )
-    metrics: StorableJson | None = Field(
+    http_response_time_ms: float | None = Field(
+        None, ge=0, le=MAX_LATENCY_MS, description="HTTP response time"
+    )
+    metrics: StorableMetrics | None = Field(
         None,
         description=(
             f"Additional metrics, at most {MAX_METRICS_CHARS} characters as compact JSON"

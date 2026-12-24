@@ -3785,7 +3785,7 @@
         "type": "object"
       },
       "AgentHeartbeat": {
-        "description": "Agent heartbeat payload.",
+        "description": "Agent heartbeat payload.\n\nA count its column cannot hold is kept at the column's edge, a figure no\nagent can measure as none, and an over-long error cut: a refusal would cost\nthe whole heartbeat, and with it the agent's liveness.",
         "example": {},
         "properties": {
           "agent_id": {
