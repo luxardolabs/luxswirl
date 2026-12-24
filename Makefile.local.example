@@ -41,7 +41,9 @@
 
 # `make prod-deploy` puts a released version on the prod node, over ssh, from a checkout
 # of its tag. It also reads .env.prod there (git-ignored): the settings prod runs with,
-# sent over the node's .env at each deploy. Back up on the node first: ./backup.sh
+# sent over the node's .env at each deploy. Make it by copying the node's own .env, never
+# from .env.example: the encryption key and database password must be the node's. Back up
+# on the node first: ./backup.sh
 #
 # PROD_NODE := prod.example
 # PROD_DIR := /opt/luxswirl
