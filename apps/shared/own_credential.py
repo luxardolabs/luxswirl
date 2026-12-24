@@ -23,12 +23,24 @@ OWN_CREDENTIAL_PREFIXES = (
     API_TOKEN_PREFIX,
 )
 
-# An API token's prefix is short enough to start an ordinary word (`lsw_docs`), and the
-# token list shows a token's first characters, so it is one only with a token's length
-# behind it (they are 43 characters). The others are read at any length.
+# What the makers have written after each prefix, in every release: 32 lower-case hex
+# characters for an agent key and a registration key, 64 for a recovery secret, 48 for a
+# metrics token, 43 URL-safe ones for an API token.
+#
+# An ordinary name can start as the last two do (`luxswirl_metrics_daily`,
+# `lsw_platform_documentation`), so those are told from it by shape. A whole one always
+# reads as one. One cut short does from its first 16 characters on: a metrics token's hex
+# (a name with a date in it holds fewer), an API token's when a capital is among them, as
+# it is in all but 1 in 4,000 cut at 16 and fewer the longer the cut. A shorter piece is
+# shown: it leaves over 128 bits of either unknown, and the token list itself shows a
+# token's first 8. The other three name nothing else, so they are read at any length.
 _OWN_CREDENTIAL = re.compile(
-    rf"(?:{AGENT_KEY_PREFIX}|{METRICS_TOKEN_PREFIX}|{REGISTRATION_KEY_PREFIX}"
-    rf"|{RECOVERY_SECRET_PREFIX})[\w-]++|{API_TOKEN_PREFIX}[\w-]{{16,}}+"
+    rf"(?:{AGENT_KEY_PREFIX}|{REGISTRATION_KEY_PREFIX}|{RECOVERY_SECRET_PREFIX})[\w-]++"
+    rf"|{METRICS_TOKEN_PREFIX}[0-9A-Fa-f]{{16}}[\w-]*+"
+    rf"|{API_TOKEN_PREFIX}(?:[\w-]{{43,}}+|(?=[a-z0-9_-]*+[A-Z])[\w-]{{16,}}+)"
+    # A recovery reset's temporary password: 20 URL-safe characters, a capital among
+    # them in all but 1 in 30,000. Never read cut short: words follow it too often.
+    r"|recovery-(?=[a-z0-9_-]{0,19}[A-Z])[A-Za-z0-9_-]{20}(?![\w-])"
 )
 
 

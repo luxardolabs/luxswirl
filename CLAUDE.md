@@ -452,7 +452,7 @@ LUXSWIRL_ALLOW_INSECURE_HTTP=true LUXSWIRL_SERVER_URL=http://test.example.com:90
 - Database connection strings (passwords masked: `mysql://user:***@host`)
 - Bearer tokens (`Bearer ***`)
 - API keys (`api_key=***`)
-- Every credential LuxSwirl issues, by its prefix (`apps/shared/own_credential.py`, the one list its makers, the redactor, the MCP audit and `mask_credentials` read)
+- Every credential LuxSwirl issues, by its prefix (`apps/shared/own_credential.py`, the one list its makers, the redactor, the MCP audit and `mask_credentials` read). A metrics token and an API token share their prefix with ordinary names (`luxswirl_metrics_daily`), so they are told by shape: whole always, cut short from the first 16 characters (hex for the one, with a capital among them for the other)
 - Password fields in JSON (`"password":"***"`)
 - Values a database error quotes: PostgreSQL's DETAIL (`Key (col)=(***)`, `Failing row contains (***)`), asyncpg's refused argument and a codec's `invalid UUID '***'`
 
