@@ -1,8 +1,8 @@
 """A bulk action from the Status page acts on the checks the page lists.
 
 "Select all N checks" is resolved on the server by the page's own query, from the
-page's own filters, and does nothing when it cannot be the N shown: another count
-now, no count, a filter it does not know, or more than one action takes.
+page's own filters, and does nothing when it cannot be the N shown: other checks
+now, no count or digest, a filter it does not know, or more than one action takes.
 """
 
 from __future__ import annotations
@@ -147,6 +147,7 @@ async def test_select_all_is_the_checks_the_page_lists(
     [
         ({"expected_count": "3"}, "2 match now"),
         ({"expected_count": ""}, "showed no count"),
+        ({"expected_digest": ""}, "not the same ones"),
         ({"filter_owner": "me"}, None),
         ({"tag": ""}, None),  # what a page of an older release posts
         ({"filter_status": "sideways"}, None),
@@ -168,6 +169,68 @@ async def test_a_selection_that_is_not_the_one_shown_does_nothing(
     if says:
         assert says in answer.headers["HX-Trigger"]
     assert await _jobs(db) == []
+
+
+@pytest.mark.parametrize("act", ACTS)
+@pytest.mark.parametrize("changed", [False, True])
+async def test_as_many_other_checks_are_not_the_ones_the_page_counted(
+    db: AsyncSession,
+    editor: AsyncClient,
+    fleet: dict[str, UUID],
+    act: str,
+    changed: bool,
+) -> None:
+    """The one check down recovers as another fails: still one check down."""
+    url, form_id, asked = ACTS[act]
+    fields = await _form(editor, form_id, "status=down")
+    if changed:
+        agent_id = await db.scalar(
+            select(Check.agent_id).where(Check.id == fleet["alpha-1"])
+        )
+        for name in ("alpha-1", "alpha-2"):
+            db.add(
+                make_check_result(
+                    check_id=fleet[name], agent_id=agent_id, success=name == "alpha-1"
+                )
+            )
+        await db.flush()
+    answer = await editor.post(url, data=fields | {"select_all": "true"} | asked)
+    taken = [job.params["check_ids"] for job in await _jobs(db)]
+    if changed:
+        assert answer.status_code == 422
+        assert "not the same ones" in answer.headers["HX-Trigger"]
+        assert taken == []
+    else:
+        assert answer.status_code == 200
+        assert taken == [[str(fleet["alpha-1"])]]
+
+
+async def test_every_page_carries_the_digest_of_the_whole_list(
+    db: AsyncSession, editor: AsyncClient, fleet: dict[str, UUID]
+) -> None:
+    """Whatever page it is on, and one past the last, which lists no check."""
+    agent_id = await db.scalar(
+        select(Check.agent_id).where(Check.id == fleet["alpha-1"])
+    )
+    db.add_all(
+        make_check(agent_id=agent_id, display_name=f"more-{n:02}", check_type="ping")
+        for n in range(8)
+    )
+    await db.flush()
+    names = LISTED | {f"more-{n:02}" for n in range(8)}
+    seen: list[str] = []
+    digests = set()
+    for page in (1, 2, 3):
+        text = (await editor.get(f"/dashboard?per_page=10&page={page}")).text
+        rows = text.split('id="check-rows"')[1]
+        seen += [name for name in names if name in rows]
+        assert "Checks (12)" in text
+        fields = await _form(editor, "bulk-action-form", f"page={page}")
+        digests.add(fields["expected_digest"])
+        if page == 3:
+            assert "No checks found" in rows
+    assert sorted(seen) == sorted(names)
+    assert len(digests) == 1 and digests != {""}
 
 
 @pytest.mark.parametrize("act", ACTS)

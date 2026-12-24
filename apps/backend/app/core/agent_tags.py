@@ -5,12 +5,11 @@ check placed by tag runs on it from its approval. The page that offers the appro
 names the tags it showed by their digest, so an approval holds for those alone.
 """
 
-import hashlib
-import json
 from collections.abc import Iterable
+
+from app.core.shown_digest import shown_digest
 
 
 def tags_digest(tags: Iterable[str] | None) -> str:
     """A short name for a set of tags, whatever their order."""
-    listed = json.dumps(sorted(set(tags or ())))
-    return hashlib.sha256(listed.encode()).hexdigest()[:32]
+    return shown_digest(tags or ())

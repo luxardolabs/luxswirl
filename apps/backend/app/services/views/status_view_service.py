@@ -16,7 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.percent import shown_percent
 from app.core.query_params import split_csv
+from app.core.shown_digest import shown_digest
 from app.models.enum_model import CheckHealthStatus, CheckType
+from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.check_bulk_form_schema import CheckSelectionForm
 from app.schemas.check_schema import (
@@ -502,17 +504,26 @@ class StatusViewService:
             db, "general.dashboard_refresh_interval", 10
         )
         summary = await StatusViewService.get_status_summary(db)
-        status_rows, total = await StatusViewService.get_all_checks_status(
-            db=db,
+        # One statement says which checks the page lists: its count, its rows and
+        # what "Select all" acts on are of the same ones.
+        matching = await CheckResultCoreService.filtered_check_ids(
+            db,
             agent_id=agent_id,
             check_type=check_type,
             status=status,
             tags=split_csv(tags),
             search=search,
-            limit=per_page,
-            offset=offset,
-            include_minute_bars=include_minute_bars,
         )
+        total = len(matching)
+        listed = matching[offset : offset + per_page]
+        status_rows: list[StatusRow] = []
+        if listed:
+            status_rows, _ = await StatusViewService.get_all_checks_status(
+                db=db,
+                check_ids=listed,
+                limit=per_page,
+                include_minute_bars=include_minute_bars,
+            )
         StatusViewService.attach_row_urls(request, status_rows)
         all_agents = await AgentCoreService.get_admitted_agents(db)
         all_types = await CheckCoreService.get_distinct_check_types(db)
@@ -539,6 +550,10 @@ class StatusViewService:
             "all_types": all_types,
             "all_tags": all_tags,
             "pagination": pagination,
+            # Past what one action takes, "Select all" is refused anyway.
+            "selection_digest": (
+                shown_digest(map(str, matching)) if total <= BULK_MAX else ""
+            ),
             "refresh_interval": refresh_interval,
             "page_title": page_title,
             "dashboard_urls": StatusViewService.build_dashboard_urls(request),

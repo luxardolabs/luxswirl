@@ -335,7 +335,7 @@ Select checks with the row checkboxes; when every check on the page is selected 
 - **Modify** — opens a panel to change interval, timeout, retries and agent for all selected checks; blank fields mean no change. Queues a background bulk-modify job.
 - **Delete** — confirmation required; queues a background bulk-delete job that removes the checks and cascades through their results.
 
-**Select all N checks** acts on those N or on nothing: when another number of checks match by the time you act (a status filter, or someone else's change), the action is refused and says so; reload the page and select again. One action takes at most 10,000 checks; a larger selection is refused, so narrow the filters.
+**Select all N checks** acts on those N or on nothing: when other checks match by the time you act, even as many (a status filter, or someone else's change), the action is refused and says so; reload the page, look again and select again. One action takes at most 10,000 checks; a larger selection is refused, so narrow the filters.
 
 The job's status shows above the list. When some checks failed (a synthetic check in an editor's selection, a check deleted meanwhile), it shows how many and the first errors, and stays until you reload the page.
 

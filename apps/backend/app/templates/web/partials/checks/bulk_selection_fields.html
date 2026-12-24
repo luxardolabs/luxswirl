@@ -1,10 +1,11 @@
 {#
     What "Select all N checks" acts on, posted by both bulk forms: every filter the
     page lists by (a new page filter goes here, and on CheckSelectionForm, or the
-    action reaches checks the page does not show), the count it showed, and the
-    page the swapped-in rows are of.
+    action reaches checks the page does not show), the count it showed, the digest of
+    the checks it counted, and the page the swapped-in rows are of.
 #}
 <input type="hidden" name="expected_count" value="{{ pagination.total }}">
+<input type="hidden" name="expected_digest" value="{{ selection_digest }}">
 <input type="hidden" name="filter_agent_id" value="{{ filters.agent_id or '' }}">
 <input type="hidden" name="filter_check_type" value="{{ filters.check_type or '' }}">
 <input type="hidden" name="filter_status" value="{{ filters.status or '' }}">

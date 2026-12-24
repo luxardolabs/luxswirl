@@ -3,7 +3,7 @@ The Status page's bulk bar and Modify panel, as their forms post them.
 
 "Select all N checks" acts on the checks the page counted, so the form carries
 the page's own filters (each named `filter_...`, apart from the fields a Modify
-changes) and the count it showed. A field neither form has is refused: a filter
+changes), the count it showed and the digest of the checks counted. A field neither form has is refused: a filter
 the server does not read would widen the selection without a word.
 """
 
@@ -47,6 +47,8 @@ class CheckSelectionForm(BaseModel):
     check_ids: list[UUID] = Field(default_factory=list)
     # The count the page showed, which "Select all" named.
     expected_count: Annotated[int | None, _Blank] = None
+    # `shown_digest` of the ids of the checks counted.
+    expected_digest: Annotated[str | None, _Blank] = Field(default=None, max_length=64)
     filter_agent_id: Annotated[UUID | None, _Blank] = None
     filter_check_type: Annotated[CheckType | None, _Blank] = None
     filter_status: Annotated[CheckHealthStatus | None, _Blank] = None

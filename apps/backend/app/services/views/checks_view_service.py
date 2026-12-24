@@ -23,6 +23,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.query_params import split_csv
+from app.core.shown_digest import shown_digest
 from app.core.synthetic_guard import require_admin_actor
 from app.core.synthetic_security import SyntheticSecurityError
 from app.models.enum_model import (
@@ -860,8 +861,8 @@ class ChecksViewService:
 
         Raises:
             ValidationException: Nothing is selected, more checks than one
-                action takes are, or the page listed another number of them than
-                match now. Nothing is to be changed or queued.
+                action takes are, or the page counted other checks than match
+                now. Nothing is to be changed or queued.
         """
         if selection.select_all:
             ids = await CheckResultCoreService.filtered_check_ids(
@@ -881,6 +882,15 @@ class ChecksViewService:
                 raise ValidationException(
                     f"The page showed {shown} and {len(ids):,} match now, so nothing "
                     "was changed. Reload the page and select them again."
+                )
+            if (
+                len(ids) <= BULK_MAX
+                and shown_digest(map(str, ids)) != selection.expected_digest
+            ):
+                raise ValidationException(
+                    "The list changed since the page showed it: as many checks "
+                    "match, but not the same ones, so nothing was changed. Reload "
+                    "the page, look again and select them again."
                 )
         else:
             ids = list(dict.fromkeys(selection.check_ids))

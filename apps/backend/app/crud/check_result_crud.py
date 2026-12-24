@@ -382,7 +382,8 @@ class CheckResultCRUD:
         total = total_result.scalar_one()
 
         # Paginated results
-        query = query.order_by(Agent.id, Check.display_name).limit(limit).offset(skip)
+        query = query.order_by(Agent.id, Check.display_name, Check.id)
+        query = query.limit(limit).offset(skip)
         result = await db.execute(query)
         checks_and_agents = result.all()
 
@@ -399,7 +400,8 @@ class CheckResultCRUD:
         *,
         placement: Placement | None = None,
     ) -> list[UUID]:
-        """The id of every check `get_checks_with_agents_filtered` counts, unpaged."""
+        """The id of every check `get_checks_with_agents_filtered` counts, unpaged
+        and in the order it lists them."""
         query = await CheckResultCRUD._filtered(
             db,
             select(Check.id).join(Agent, Check.agent_id == Agent.id),
@@ -410,7 +412,9 @@ class CheckResultCRUD:
             search,
             placement=placement,
         )
-        result = await db.execute(query.order_by(Agent.id, Check.display_name))
+        result = await db.execute(
+            query.order_by(Agent.id, Check.display_name, Check.id)
+        )
         return list(result.scalars().all())
 
     @staticmethod
