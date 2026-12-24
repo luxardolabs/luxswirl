@@ -422,14 +422,18 @@ class AgentAssignmentCoreService:
         """The version of `agent`'s check list, sent on every heartbeat.
 
         The agent fetches its checks again whenever this changes, so it covers
-        both an edit to its checks (`checks_updated_at`) and a distributed
-        check moving to or from it. An empty list has a version too, so a
-        check moving to an agent that had none changes it.
+        an edit to any check it runs, whichever agent owns it (each check's
+        `updated_at`), a distributed check moving to or from it, and a reload
+        asked of it (`checks_updated_at`). An empty list has a version too, so
+        a check moving to an agent that had none changes it. It reads nothing
+        but the checks it lists.
         """
         checks = await AgentAssignmentCoreService.get_checks_for_agent(db, agent)
         stamp = agent.checks_updated_at.isoformat() if agent.checks_updated_at else ""
-        ids = ",".join(sorted(str(check.id) for check in checks))
-        return hashlib.sha256(f"{stamp}|{ids}".encode()).hexdigest()[:32]
+        served = ",".join(
+            sorted(f"{check.id}@{check.updated_at.isoformat()}" for check in checks)
+        )
+        return hashlib.sha256(f"{stamp}|{served}".encode()).hexdigest()[:32]
 
     @staticmethod
     def _placed_on(
