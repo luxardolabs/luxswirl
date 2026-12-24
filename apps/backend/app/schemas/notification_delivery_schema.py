@@ -17,12 +17,14 @@ from app.schemas.setting_schema import NetworkProtection
 @dataclass(frozen=True)
 class DeliveryOutcome:
     """How one delivery attempt ended: `sent` or `failed`, the error stored and
-    shown with it (`NotificationCoreService._delivery_error`), and whether
-    another attempt may succeed."""
+    shown with it (`NotificationCoreService._delivery_error`), whether another
+    attempt may succeed, and whether a failed one was received by somebody, or
+    may have been (`BaseNotificationProvider.may_have_arrived`)."""
 
     status: NotificationStatus
     error: str | None
     retryable: bool
+    reached: bool = False
 
 
 @dataclass(frozen=True)

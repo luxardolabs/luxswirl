@@ -10,9 +10,9 @@ the scheduler runs `evaluate_silence_alerts` every minute.
 Each silence is an episode, recorded by the newest notification row for the
 alert and its subject (check or agent): it notifies once, then follows the
 alert's resend settings, and ends when data arrives after that row. A recovery
-notification goes out then if the alert asks for one and some provider was sent
-the silence; otherwise its end is recorded as a suppressed row. The next silence
-is a new episode. A silence no provider was sent is notified again while it
+notification goes out then if the alert asks for one and the silence reached
+somebody; otherwise its end is recorded as a suppressed row. The next silence
+is a new episode. A silence that reached nobody is notified again while it
 lasts (`AlertTellingCoreService`).
 
 A silent check whose agents are all offline is the agent's silence, not the
@@ -92,6 +92,8 @@ class _Notice:
     context: NotificationContext | None = None
     decision: SendDecision = _FRESH
     suppressed: str | None = None
+    # The row of an untold silence this tells late.
+    untold: NotificationLog | None = None
 
 
 def _missed_intervals(alert: Alert) -> int:
@@ -205,6 +207,12 @@ class SilenceAlertCoreService:
 
         if notice.context is None:
             return
+        if notice.untold is not None and not await AlertTellingCoreService.due_again(
+            db, notice.untold.alert, notice.untold
+        ):
+            # The notices recorded before it in this pass took the room its
+            # provider's rate limit had left: the next pass asks again.
+            return
         written = await AlertEvaluationCoreService.queue_for_providers(
             db,
             notice.alert_id,
@@ -288,7 +296,15 @@ class SilenceAlertCoreService:
         )
 
         notices: list[_Notice] = []
-        silent: list[tuple[Check, list[Agent], SendDecision, datetime | None]] = []
+        silent: list[
+            tuple[
+                Check,
+                list[Agent],
+                SendDecision,
+                NotificationLog | None,
+                datetime | None,
+            ]
+        ] = []
         for check, agents, pool in targets:
             last_result = latest.get(check.id)
             last_row = last_rows.get(check.id)
@@ -361,27 +377,29 @@ class SilenceAlertCoreService:
                     )
                 continue
 
+            untold: NotificationLog | None = None
             if in_episode and last_row and last_row.notification_hash == CHECK_SILENT:
                 decision = await AlertEvaluationCoreService.same_state_decision(
                     db, alert, last_row
                 )
+                untold = None if decision.is_resend else last_row
             else:
                 # First contact, or a suppressed silence that outlived its
                 # agent's outage: now the check's own.
                 decision = _FRESH
             if not decision.send:
                 continue
-            silent.append((check, agents, decision, last_result))
+            silent.append((check, agents, decision, untold, last_result))
 
         # A first notice for a check silent longer than the look-back window
         # finds out when it last reported, for the message: one read for all.
         undated = [
             check.id
-            for check, _, decision, last_result in silent
+            for check, _, decision, _, last_result in silent
             if last_result is None and not decision.is_resend
         ]
         newest = await CheckResultCRUD.newest_result_times(db, undated)
-        for check, agents, decision, last_result in silent:
+        for check, agents, decision, untold, last_result in silent:
             last_result = last_result or newest.get(check.id)
             age = now - (last_result or check.created_at)
             notices.append(
@@ -391,6 +409,7 @@ class SilenceAlertCoreService:
                     counter="notified",
                     check_id=check.id,
                     decision=decision,
+                    untold=untold,
                     context=SilenceAlertCoreService._check_context(
                         alert,
                         check,
@@ -411,7 +430,7 @@ class SilenceAlertCoreService:
         db: AsyncSession, alert: Alert, last_row: NotificationLog
     ) -> bool:
         """Whether the end of the silence `last_row` records is notified: the
-        alert asks for it, and some provider was sent the silence or may be."""
+        alert asks for it, and the silence reached somebody or may have."""
         return alert.notify_on_recovery and await AlertTellingCoreService.was_told(
             db, alert, last_row
         )
@@ -557,6 +576,7 @@ class SilenceAlertCoreService:
                     counter="notified",
                     agent_id=agent.id,
                     decision=decision,
+                    untold=last_row if in_episode and not decision.is_resend else None,
                     context=SilenceAlertCoreService._agent_context(
                         alert,
                         agent,

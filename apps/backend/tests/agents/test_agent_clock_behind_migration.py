@@ -1,4 +1,5 @@
-"""Migration 032 adds the agent row's clock lag, and takes it away again.
+"""Migration 032 adds the agent row's clock lag and a notification row's record of
+whether anybody received it, and takes them away again.
 
 The suite's schema is already at head, so this runs the revision itself, down
 and up again, and reads what the database holds after each step.
@@ -15,6 +16,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.models.agent_model import Agent
 from app.models.alert_decision_model import AlertDecisionCursor
+from app.models.notification_log_model import NotificationLog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,9 +55,10 @@ async def _column(db: AsyncSession, table: str, name: str) -> tuple[Any, ...] | 
     return None if row is None else tuple(row)
 
 
-async def test_the_lag_column_goes_and_comes_back(db: AsyncSession) -> None:
+async def test_the_columns_go_and_come_back(db: AsyncSession) -> None:
     await db.run_sync(lambda s: _run(s.connection(), "downgrade"))
     assert await _column(db, "agents", "clock_behind_seconds") is None
+    assert await _column(db, "notification_logs", "reached") is None
     before = await _column(db, "alert_decision_cursors", "decided_through")
 
     await db.run_sync(lambda s: _run(s.connection(), "upgrade"))
@@ -63,6 +66,11 @@ async def test_the_lag_column_goes_and_comes_back(db: AsyncSession) -> None:
         "bigint",
         False,
         Agent.__table__.c.clock_behind_seconds.comment,
+    )
+    assert await _column(db, "notification_logs", "reached") == (
+        "boolean",
+        False,
+        NotificationLog.__table__.c.reached.comment,
     )
     after = await _column(db, "alert_decision_cursors", "decided_through")
     assert after is not None and after != before

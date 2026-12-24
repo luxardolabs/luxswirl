@@ -5,6 +5,11 @@ server's as it arrives is kept on the agent row (`app/core/clock_lead.py`,
 `next_clock_lag`), so the age of a result it stamped is read by the server's
 clock. NULL while the clock is not behind, and until an agent's next report.
 
+A notification row says apart from its status whether anybody received it, or
+may have (`notification_logs.reached`): an email some of its recipients were
+refused, a request whose answer never came. NULL on every row stored before,
+whose status says it.
+
 A decision cursor's comment says whose results it is moved by: the agents that
 run the check.
 
@@ -51,9 +56,19 @@ def upgrade() -> None:
             comment="Seconds the agent's clock is behind the server's; NULL when it is not",
         ),
     )
+    op.add_column(
+        "notification_logs",
+        sa.Column(
+            "reached",
+            sa.Boolean(),
+            nullable=True,
+            comment="True once an attempt was received by somebody, or may have been; NULL when none was, and on a row an older release sent",
+        ),
+    )
     _comment_cursor(_CURSOR, _CURSOR_BEFORE)
 
 
 def downgrade() -> None:
     _comment_cursor(_CURSOR_BEFORE, _CURSOR)
+    op.drop_column("notification_logs", "reached")
     op.drop_column("agents", "clock_behind_seconds")

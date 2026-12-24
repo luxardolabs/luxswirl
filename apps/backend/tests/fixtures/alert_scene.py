@@ -38,10 +38,12 @@ SECOND = "second.example.test"
 
 class Wire:
     """What each provider was sent, by its URL's host. A host in `dead`
-    refuses the connection, an attempt that is tried again."""
+    refuses the connection, an attempt that is tried again; one in `late` takes
+    the notification and answers after the provider's timeout."""
 
     def __init__(self) -> None:
         self.dead: set[str] = set()
+        self.late: set[str] = set()
         self.tries = 0
         self.got: list[tuple[str, NotificationContext]] = []
 
@@ -64,6 +66,8 @@ def open_wire() -> Iterator[Wire]:
         if host in wire.dead:
             raise httpx.ConnectError("refused")
         wire.got.append((host, context))
+        if host in wire.late:
+            raise httpx.ReadTimeout("no answer")
         return True
 
     with patch(

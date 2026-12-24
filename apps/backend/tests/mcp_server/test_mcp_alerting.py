@@ -40,6 +40,7 @@ from fixtures.factories import (
     make_notification_provider,
     make_user,
 )
+from fixtures.mail import replace_mail_client
 from fixtures.outbox import deliver_in
 from httpx import ASGITransport
 from jsonschema import Draft202012Validator
@@ -165,7 +166,7 @@ class Mailbox:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.sent: list[tuple[Any, dict[str, Any]]] = []
-        monkeypatch.setattr(aiosmtplib, "send", self._send)
+        replace_mail_client(monkeypatch, self._send)
 
     async def _send(self, message: Any, **settings: Any) -> tuple[dict[str, Any], str]:
         self.sent.append((message, settings))
@@ -459,7 +460,7 @@ async def test_a_refused_test_send_is_reported_without_what_was_sent(
     async def refuse(message: Any, **settings: Any) -> None:
         raise aiosmtplib.SMTPAuthenticationError(535, f"no: {settings['password']}")
 
-    monkeypatch.setattr(aiosmtplib, "send", refuse)
+    replace_mail_client(monkeypatch, refuse)
     provider_id = await _add(
         db, make_notification_provider(provider_type="email", config=_email_config())
     )
@@ -480,7 +481,7 @@ async def test_a_test_send_that_never_answers_ends_as_a_timeout(
     async def hang(message: Any, **settings: Any) -> None:
         await asyncio.sleep(5)
 
-    monkeypatch.setattr(aiosmtplib, "send", hang)
+    replace_mail_client(monkeypatch, hang)
     monkeypatch.setattr(notification_core_service, "TEST_SEND_TIMEOUT_SECONDS", 0.05)
     provider_id = await _add(
         db, make_notification_provider(provider_type="email", config=_email_config())

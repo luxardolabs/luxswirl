@@ -2,15 +2,15 @@
 
 An endpoint's answer is its status alone: its body is never read, however large.
 An email's subject is one line, whatever the text put in it. A recipient the
-mail server refused is a failure, told by count and code, not a success.
+mail server refused is a failure, told by count and code, not a success. Apart
+from how it ended, each send says whether somebody received it, or may have.
 """
 
 from __future__ import annotations
 
 import asyncio
+import time
 import zlib
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
@@ -20,6 +20,7 @@ from app.notifications.registry import NotificationRegistry
 from app.schemas.notification_delivery_schema import DeliveryOutcome
 from app.services.core.notification_core_service import NotificationCoreService
 from fixtures.factories import make_notification_provider
+from fixtures.mail import MailServer, listening
 from fixtures.outbox_hooks import notification_context
 
 pytestmark = pytest.mark.integration
@@ -32,21 +33,16 @@ EMAIL = {
 }
 
 
-@asynccontextmanager
-async def _listening(handle: Any) -> AsyncIterator[int]:
-    server = await asyncio.start_server(handle, "127.0.0.1", 0)
-    async with server:
-        yield server.sockets[0].getsockname()[1]
-
-
-async def _deliver(kind: str, config: dict[str, Any]) -> DeliveryOutcome:
+async def _deliver(
+    kind: str, config: dict[str, Any], *, timeout_seconds: float = 20
+) -> DeliveryOutcome:
     return await NotificationCoreService.deliver(
         kind,
         make_notification_provider().id,
         config,
         notification_context("n"),
         DEFAULT_NETWORK,
-        timeout_seconds=20,
+        timeout_seconds=timeout_seconds,
     )
 
 
@@ -79,7 +75,7 @@ async def test_an_endpoints_answer_is_judged_without_its_body(
         return content
 
     monkeypatch.setattr(httpx.Response, "aread", aread)
-    async with _listening(handle) as port:
+    async with listening(handle) as port:
         outcome = await _deliver(
             kind, {"post_url": f"http://127.0.0.1:{port}/api/webhook/h"}
         )
@@ -89,40 +85,12 @@ async def test_an_endpoints_answer_is_judged_without_its_body(
     assert read == []
 
 
-class MailServer:
-    """A plain SMTP server that refuses the recipients naming `refused`."""
-
-    def __init__(self, refused: str = "") -> None:
-        self.refused = refused
-        self.accepted: list[str] = []
-        self.messages: list[str] = []
-
-    async def __call__(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
-        w.write(b"220 test\r\n")
-        while line := (await r.readline()).decode():
-            verb = line[:4].upper()
-            answer = b"250 ok\r\n"
-            if verb == "RCPT":
-                if self.refused and self.refused in line:
-                    answer = b"550 no such user\r\n"
-                else:
-                    self.accepted.append(line.strip())
-            elif verb == "DATA":
-                w.write(b"354 go\r\n")
-                self.messages.append((await r.readuntil(b"\r\n.\r\n")).decode())
-            w.write(answer)
-            await w.drain()
-            if verb == "QUIT":
-                break
-        w.close()
-
-
 @pytest.mark.parametrize(
     "between", ["", "\n", "\r", "\r\n", "\v", "\f", "\x85", "\u2028"]
 )
 async def test_a_line_break_in_the_text_never_stops_the_email(between: str) -> None:
     mail = MailServer()
-    async with _listening(mail) as port:
+    async with listening(mail) as port:
         provider = NotificationRegistry.create_provider(
             "email",
             {**EMAIL, "port": port, "custom_subject": "{{ERROR_MESSAGE}}"},
@@ -139,7 +107,7 @@ async def test_a_line_break_in_the_text_never_stops_the_email(between: str) -> N
 
 async def test_every_recipient_taken_is_sent() -> None:
     mail = MailServer()
-    async with _listening(mail) as port:
+    async with listening(mail) as port:
         outcome = await _deliver("email", {**EMAIL, "port": port})
 
     assert (outcome.status, len(mail.accepted)) == ("sent", 2)
@@ -147,7 +115,7 @@ async def test_every_recipient_taken_is_sent() -> None:
 
 async def test_a_refused_recipient_is_a_failure_told_by_count_and_code() -> None:
     mail = MailServer(refused="oncall@")
-    async with _listening(mail) as port:
+    async with listening(mail) as port:
         outcome = await _deliver("email", {**EMAIL, "port": port})
 
     assert len(mail.accepted) == 1
@@ -156,4 +124,80 @@ async def test_a_refused_recipient_is_a_failure_told_by_count_and_code() -> None
         "RecipientsRefusedError: 1 of 2 recipients refused (SMTP 550)",
     )
     # The other recipient has it: another attempt would send it to them again.
-    assert outcome.retryable is False
+    assert (outcome.retryable, outcome.reached) == (False, True)
+
+
+@pytest.mark.parametrize("kind", ["webhook", "homeassistant"])
+@pytest.mark.parametrize(
+    ("answer", "error", "reached"),
+    [
+        ("late", "ReadTimeout", True),
+        ("none", "RemoteProtocolError", True),
+        ("503 Busy", "HTTP 503", False),
+        ("404 Gone", "HTTP 404", False),
+        ("refused", "ConnectError", False),
+        ("no-tls", "ConnectError", False),
+    ],
+)
+async def test_a_post_whose_answer_never_came_may_have_arrived(
+    kind: str, answer: str, error: str, reached: bool
+) -> None:
+    async def handle(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        if answer != "no-tls":
+            await r.readuntil(b"\r\n\r\n")
+        if answer == "late":
+            await r.read()
+        elif answer[0].isdigit():
+            w.write(f"HTTP/1.1 {answer}\r\nContent-Length: 0\r\n\r\n".encode())
+        w.close()
+
+    scheme = "https" if answer == "no-tls" else "http"
+    async with listening(handle) as listened:
+        # Nothing listens on port 1.
+        port = 1 if answer == "refused" else listened
+        outcome = await _deliver(
+            kind,
+            {"post_url": f"{scheme}://127.0.0.1:{port}/api/webhook/h", "timeout": 1},
+        )
+
+    assert (outcome.error or "").startswith(error), outcome
+    assert (outcome.status, outcome.reached) == ("failed", reached), outcome
+
+
+@pytest.mark.parametrize(
+    ("drops_at", "reached"),
+    [("EHLO", False), ("MAIL", False), ("RCPT", False), ("message", True)],
+)
+async def test_an_email_may_have_arrived_once_its_message_was_handed_over(
+    drops_at: str, reached: bool
+) -> None:
+    async with listening(MailServer(drops_at=drops_at)) as port:
+        outcome = await _deliver("email", {**EMAIL, "port": port})
+
+    assert (outcome.status, outcome.retryable) == ("failed", True), outcome
+    assert outcome.reached is reached
+
+
+@pytest.mark.parametrize(("holds_at", "reached"), [("RCPT", False), ("message", True)])
+@pytest.mark.parametrize(
+    ("timeout", "error"), [(1, "SMTPReadTimeoutError"), (30, "TimeoutError")]
+)
+async def test_an_email_cut_off_may_have_arrived_once_handed_over(
+    timeout: int, error: str, holds_at: str, reached: bool
+) -> None:
+    """By the provider's own timeout, or by the attempt's, which ends it then."""
+    began = time.monotonic()
+    async with listening(MailServer(drops_at=holds_at, holds=True)) as port:
+        config = {**EMAIL, "port": port, "timeout_seconds": timeout}
+        outcome = await _deliver("email", config, timeout_seconds=2)
+    assert time.monotonic() - began < 15
+
+    assert (outcome.error or "").startswith(error), outcome
+    assert outcome.reached is reached
+
+
+async def test_an_email_every_recipient_of_which_was_refused_reached_nobody() -> None:
+    async with listening(MailServer(refused="@example.test")) as port:
+        outcome = await _deliver("email", {**EMAIL, "port": port})
+
+    assert (outcome.status, outcome.reached) == ("failed", False)

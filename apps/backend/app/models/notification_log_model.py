@@ -195,6 +195,15 @@ class NotificationLog(Base, TimestampMixin, TableNameMixin, SerializerMixin):
         comment="When delivery ended (sent, failed, suppressed or rate limited by the worker)",
     )
 
+    # Whether anybody was told, apart from the status shown: a delivery can fail
+    # for some of its recipients, or be cut off with its request already sent.
+    # Read through `NotificationLogCRUD` (`_REACHED`).
+    reached: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        comment="True once an attempt was received by somebody, or may have been; NULL when none was, and on a row an older release sent",
+    )
+
     error_message: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,

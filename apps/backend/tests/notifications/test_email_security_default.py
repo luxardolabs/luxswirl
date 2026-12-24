@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import aiosmtplib
 import pytest
 from app.notifications.providers.base import NotificationContext
 from app.notifications.providers.email import EmailNotificationProvider
+from fixtures.mail import replace_mail_client
 
 CONFIG = {
     "hostname": "smtp.example.test",
@@ -42,7 +42,7 @@ async def test_only_none_sends_unencrypted(
         used.update(settings)
         return {}, "OK"
 
-    monkeypatch.setattr(aiosmtplib, "send", send)
+    replace_mail_client(monkeypatch, send)
     provider = EmailNotificationProvider({**CONFIG, **said})
 
     await provider.send(

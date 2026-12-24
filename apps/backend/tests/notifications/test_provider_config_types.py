@@ -12,7 +12,6 @@ import ssl
 from collections.abc import AsyncIterator
 from typing import Any
 
-import aiosmtplib
 import pytest
 import pytest_asyncio
 from app.core.config import settings
@@ -23,6 +22,7 @@ from app.notifications.providers.base import DEFAULT_NETWORK, BaseNotificationPr
 from app.notifications.registry import NotificationRegistry
 from app.services.core.notification_core_service import NotificationCoreService
 from fixtures.factories import make_notification_provider
+from fixtures.mail import replace_mail_client
 from fixtures.mcp_client import make_mcp_token
 from fixtures.outbox_hooks import notification_context
 from httpx import ASGITransport, AsyncClient
@@ -230,7 +230,7 @@ async def _tls_context(
         contexts.append(sent["tls_context"])
         return {}, "OK"
 
-    monkeypatch.setattr(aiosmtplib, "send", send)
+    replace_mail_client(monkeypatch, send)
     await _stored("email", config).send(notification_context("n"))
     return contexts[0]
 

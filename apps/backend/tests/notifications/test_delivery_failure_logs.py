@@ -18,12 +18,12 @@ import types
 import aiosmtplib
 import httpx
 import pytest
-from app.notifications.providers import email as email_mod
 from app.notifications.providers import homeassistant as ha_mod
 from app.notifications.providers import webhook as hook_mod
 from app.notifications.providers.base import NotificationContext
 from app.services.core.notification_core_service import NotificationCoreService
 from fixtures.factories import make_alert, make_notification_provider
+from fixtures.mail import replace_mail_client
 from fixtures.outbox import queue_and_deliver
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -149,7 +149,7 @@ async def test_a_failed_email_is_logged_once_without_a_traceback(
     async def refuse(*args, **kwargs):
         raise aiosmtplib.SMTPAuthenticationError(535, "authentication failed")
 
-    monkeypatch.setattr(email_mod, "aiosmtplib", types.SimpleNamespace(send=refuse))
+    replace_mail_client(monkeypatch, refuse)
     mail = make_notification_provider(
         provider_type="email",
         config={

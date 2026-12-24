@@ -23,6 +23,10 @@ DEFAULT_NETWORK = NetworkProtection(
 # reader of the provider (the list, the masking, each delivery) pays for it.
 MAX_PROVIDER_URL_LENGTH = 2048
 
+# How a request that was sent ends without an answer; one that was not sent ends
+# as a connect, write or pool error.
+_NO_ANSWER = (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError)
+
 
 def provider_url(config: dict[str, Any], field: str) -> str:
     """`config[field]` as a URL a provider can send to: http or https, at most
@@ -123,6 +127,13 @@ class BaseNotificationProvider(ABC):
         self.config = read_config(self.get_config_schema(), config, stored=stored)
         self.validate_config(self.config)
         self.network = network or DEFAULT_NETWORK
+
+    def may_have_arrived(self, error: Exception) -> bool:
+        """Whether the send that ended in `error` was received all the same, or
+        may have been: its request was sent, and the endpoint gave no answer in
+        time, or dropped the connection. An answer, a refused connection, and a
+        failed lookup or TLS handshake are a no."""
+        return isinstance(error, _NO_ANSWER)
 
     def network_targets(self) -> list[str]:
         """The operator-given URLs this provider connects to, which the SSRF settings

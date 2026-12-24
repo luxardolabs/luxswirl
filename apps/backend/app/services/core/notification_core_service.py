@@ -31,7 +31,10 @@ from app.models.enum_model import NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.notifications.config_fields import ConfigFieldError, read_config
-from app.notifications.providers.base import NotificationContext
+from app.notifications.providers.base import (
+    BaseNotificationProvider,
+    NotificationContext,
+)
 from app.notifications.providers.email import RecipientsRefusedError
 from app.notifications.registry import NotificationRegistry
 from app.schemas.notification_delivery_schema import DeliveryOutcome
@@ -568,6 +571,7 @@ class NotificationCoreService:
         one whose mail server refused some of the recipients, since the others
         have it; any other failure may be.
         """
+        provider_instance: BaseNotificationProvider | None = None
         try:
             provider_instance = NotificationRegistry.create_provider(
                 provider_type, config, network
@@ -594,6 +598,8 @@ class NotificationCoreService:
                 status=NotificationStatus.FAILED,
                 error=error_msg,
                 retryable=NotificationCoreService._worth_retrying(e),
+                reached=provider_instance is not None
+                and provider_instance.may_have_arrived(e),
             )
 
     @staticmethod

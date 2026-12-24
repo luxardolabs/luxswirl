@@ -213,7 +213,7 @@ class NotificationDeliveryCoreService:
         Read as the alert stands at delivery: a notification whose alert,
         provider or check was disabled, deleted, taken off the alert or
         snoozed since it was decided is suppressed, and so is the recovery of
-        an outage no provider was sent.
+        an outage that reached nobody.
         """
         alert = row.alert
         if alert.is_deleted or not alert.is_enabled:
@@ -304,8 +304,9 @@ class NotificationDeliveryCoreService:
         Sent, or failed for good (a refusal that would repeat, or the last of
         `MAX_ATTEMPTS`), ends the row's delivery; any other failure leaves it
         `retrying`, due again after the next of `RETRY_DELAYS`, its error
-        shown meanwhile. False when the row is no longer this attempt's (see
-        `NotificationLogCRUD.finish_attempt`).
+        shown meanwhile. An attempt somebody received, or may have, marks the
+        row `reached`, which no later attempt takes back. False when the row is
+        no longer this attempt's (see `NotificationLogCRUD.finish_attempt`).
         """
         done: dict[str, Any] = {
             "delivered_at": now,
@@ -329,6 +330,8 @@ class NotificationDeliveryCoreService:
                 "status": NotificationStatus.FAILED,
                 "error_message": outcome.error,
             }
+        if outcome.reached or outcome.status == NotificationStatus.SENT:
+            values["reached"] = True
         recorded = await NotificationLogCRUD.finish_attempt(
             db, claimed.log_id, claimed.attempt, values
         )

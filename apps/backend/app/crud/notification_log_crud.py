@@ -60,12 +60,20 @@ _AWAITING = (
     NotificationStatus.RETRYING,
 )
 
+# A notification somebody received, or may have, whatever its delivery ended as:
+# the one answer to "was anyone told?". A row sent by a release that did not
+# record it is one by its status.
+_REACHED = or_(
+    NotificationLog.status == NotificationStatus.SENT,
+    NotificationLog.reached.is_(True),
+)
+
 
 class OutageDelivery(NamedTuple):
     """What became of one outage's notifications."""
 
-    # Whether any provider was sent one.
-    sent: bool
+    # Whether any reached somebody, or may have.
+    reached: bool
     # Whether any still awaits its delivery.
     awaiting: bool
     # How each provider's newest ended, and when.
@@ -293,10 +301,11 @@ class NotificationLogCRUD:
         excluding: UUID,
     ) -> int:
         """A provider's deliveries that count against its rate limit: those
-        sent at `since` or later, by when their delivery ended (a row from
-        before delivery was recorded, by its decision), and every one being
-        sent now, under a lease still live at `now`. One the limit held back
-        was not sent and does not count.
+        that reached somebody, or may have (`_REACHED`), at `since` or later,
+        by when their delivery ended (one still tried again, or from before
+        delivery was recorded, by its decision), and every one being sent now,
+        under a lease still live at `now`. One the limit held back was not sent
+        and does not count.
 
         The row `excluding` (the one being judged) is never counted, and
         neither is a `sending` row whose lease has lapsed: its worker stopped
@@ -314,10 +323,7 @@ class NotificationLogCRUD:
                         NotificationLog.status == NotificationStatus.SENDING,
                         NotificationLog.lease_expires_at > now,
                     ),
-                    and_(
-                        NotificationLog.status == NotificationStatus.SENT,
-                        ended_at >= since,
-                    ),
+                    and_(_REACHED, ended_at >= since),
                 ),
             )
         )
@@ -365,7 +371,7 @@ class NotificationLogCRUD:
                 NotificationLog.notification_provider_id,
                 NotificationLog.status,
                 func.coalesce(NotificationLog.delivered_at, NotificationLog.sent_at),
-                func.bool_or(NotificationLog.status == NotificationStatus.SENT).over(),
+                func.bool_or(_REACHED).over(),
                 func.bool_or(NotificationLog.status.in_(_AWAITING)).over(),
             )
             .where(in_state, seq <= last, seq > before_it)
@@ -374,7 +380,7 @@ class NotificationLogCRUD:
         )
         rows = result.all()
         return OutageDelivery(
-            sent=any(sent for *_, sent, _ in rows),
+            reached=any(reached for *_, reached, _ in rows),
             awaiting=any(awaiting for *_, awaiting in rows),
             ended={
                 provider_id: (NotificationStatus(status), ended_at)
@@ -384,11 +390,11 @@ class NotificationLogCRUD:
         )
 
     @staticmethod
-    async def count_sent_or_awaiting(
+    async def count_reached_or_awaiting(
         db: AsyncSession, provider_id: UUID, since: datetime
     ) -> int:
-        """How many notifications a provider was sent at `since` or later, and
-        all that await their delivery to it."""
+        """How many notifications of a provider reached somebody, or may have,
+        at `since` or later, and all that await their delivery to it."""
         count = await db.scalar(
             select(func.count())
             .select_from(NotificationLog)
@@ -397,7 +403,7 @@ class NotificationLogCRUD:
                 or_(
                     NotificationLog.status.in_(_AWAITING),
                     and_(
-                        NotificationLog.status == NotificationStatus.SENT,
+                        _REACHED,
                         func.coalesce(
                             NotificationLog.delivered_at, NotificationLog.sent_at
                         )
@@ -416,7 +422,8 @@ class NotificationLogCRUD:
         row for a check that is not a parent's outage over it (`parent_down`):
         those are the alert's last word on the subject, which decides its next
         notification, so an outage longer than the retention still ends with
-        its recovery. The number deleted."""
+        its recovery. The rows of one decision, one a provider, are kept
+        together. The number deleted."""
         newer = aliased(NotificationLog)
 
         def own_state(row: Any) -> Any:
@@ -445,11 +452,15 @@ class NotificationLogCRUD:
             return and_(
                 *row_conditions,
                 ~exists().where(
+                    # One decision's rows, one a provider, share their instant:
+                    # any of them can be the one that reached somebody.
                     *newer_conditions,
                     or_(
                         newer.sent_at > NotificationLog.sent_at,
                         and_(
                             newer.sent_at == NotificationLog.sent_at,
+                            newer.notification_provider_id
+                            == NotificationLog.notification_provider_id,
                             newer.decision_seq > NotificationLog.decision_seq,
                         ),
                     ),

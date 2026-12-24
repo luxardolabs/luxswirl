@@ -1,6 +1,7 @@
-"""An outage no provider was sent (its provider disabled, its pair snoozed, its
-delivery failed for good or dropped by a rate limit) is told once one can be,
-while it goes on; one that ended untold is never told of, its end included."""
+"""An outage that reached nobody (its provider disabled, its pair snoozed, its
+delivery failed for good or dropped by a rate limit) is told once it can be,
+while it goes on; one that ended untold is never told of, its end included. One
+that somebody received, or may have, though its delivery failed, was told."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from datetime import timedelta
 import pytest
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
+from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.notification_log_model import NotificationLog
 from app.schemas.notification_provider_schema import NotificationProviderUpdate
 from app.services.core.alert_core_service import AlertCoreService
@@ -24,7 +26,8 @@ from fixtures.alert_scene import (
     open_wire,
     second_provider,
 )
-from fixtures.factories import make_check
+from fixtures.factories import make_alert_check_mapping, make_check
+from fixtures.mail import MailServer, listening
 from fixtures.outbox import decide_in, deliver_in
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -266,6 +269,160 @@ async def test_a_rate_limited_outage_is_told_when_its_window_has_room(
     assert len({context.check_name for _, context in wire.got}) == 3
 
 
+# --- a failed delivery that somebody received, or may have ---------------------
+
+
+@pytest.mark.parametrize("refused", ["", "gone@"], ids=["control", "one-refused"])
+async def test_an_outage_some_recipients_got_is_told_once_and_so_is_its_end(
+    db: AsyncSession, refused: str
+) -> None:
+    scene = await make_scene(db)
+    mail = MailServer(refused=refused)
+    start = utc_now() - timedelta(minutes=20)
+    async with listening(mail) as port:
+        scene.provider.provider_type = "email"
+        scene.provider.config = {
+            "hostname": "127.0.0.1",
+            "port": port,
+            "security": "none",
+            "from_email": "from@example.test",
+            "to_email": "good@example.test, gone@example.test",
+        }
+        await db.flush()
+        for hour in range(3):
+            await scene.fail(start, hour * 2, hour * 2 + 1)
+            await scene.age_log(61)
+        assert (await _latest(scene)).status == ("failed" if refused else "sent")
+        await scene.report(scene.agents[0], start + timedelta(minutes=10), True)
+
+    assert len(mail.messages) == 2
+
+
+async def test_an_outage_answered_too_late_is_tried_out_then_not_told_again(
+    db: AsyncSession, wire: Wire
+) -> None:
+    """The five attempts of one notification, and nothing after them but the
+    recovery."""
+    scene = await make_scene(db)
+    start = utc_now() - timedelta(minutes=20)
+    wire.late.add(FIRST)
+    await scene.fail(start, 0, 0)
+    await _exhaust(scene)
+    assert (await _latest(scene)).status == "failed"
+    for hour in range(3):
+        await scene.age_log(61)
+        await scene.fail(start, hour + 1, hour + 1)
+        await _exhaust(scene)
+    assert wire.told() == ["down"] * 5
+
+    wire.late.clear()
+    await scene.report(scene.agents[0], start + timedelta(minutes=10), True)
+    assert wire.told() == ["down"] * 5 + ["up"]
+
+
+async def test_a_later_refused_attempt_does_not_take_back_that_one_may_have_arrived(
+    db: AsyncSession, wire: Wire
+) -> None:
+    scene = await make_scene(db)
+    start = utc_now() - timedelta(minutes=20)
+    wire.late.add(FIRST)
+    await scene.fail(start, 0, 0)
+    wire.late.clear()
+    wire.dead.add(FIRST)
+    await _exhaust(scene)
+    wire.dead.clear()
+    await scene.age_log(61)
+    await scene.fail(start, 1, 2)
+    await scene.report(scene.agents[0], start + timedelta(minutes=3), True)
+
+    assert wire.told() == ["down", "up"]
+
+
+@pytest.mark.parametrize("taken", ["late", "dead"])
+async def test_a_failed_delivery_that_may_have_arrived_counts_towards_the_limit(
+    db: AsyncSession, wire: Wire, taken: str
+) -> None:
+    scene = await make_scene(db)
+    scene.provider.rate_limit_count = 1
+    scene.provider.rate_limit_window_minutes = 600
+    other = make_check(agent_id=scene.agents[0].id, display_name="other")
+    db.add(other)
+    await db.flush()
+    await AlertCoreService.add_check(db, scene.alert.id, other.id)
+    start = utc_now() - timedelta(minutes=20)
+    getattr(wire, taken).add(FIRST)
+    await scene.fail(start, 0, 0)
+    await _exhaust(scene)
+    getattr(wire, taken).clear()
+    sent = len(wire.got)
+    await scene.report(scene.agents[0], start, False, check=other)
+
+    assert len(wire.got) - sent == (0 if taken == "late" else 1)
+
+
+async def test_a_row_sent_before_it_was_recorded_who_received_it_counts_as_told(
+    db: AsyncSession, wire: Wire
+) -> None:
+    scene = await make_scene(db)
+    start = utc_now() - timedelta(minutes=20)
+    await scene.fail(start, 0, 0)
+    row = await _latest(scene)
+    assert row.reached is True
+    row.reached = None
+    await db.flush()
+    await scene.age_log(120)
+    await scene.fail(start, 1, 2)
+    await scene.report(scene.agents[0], start + timedelta(minutes=3), True)
+
+    assert wire.told() == ["down", "up"]
+
+
+@pytest.mark.parametrize("dead", [FIRST, SECOND])
+async def test_an_outage_past_the_log_retention_stays_told(
+    db: AsyncSession, wire: Wire, dead: str
+) -> None:
+    """One provider was sent it and the other failed, whichever was decided
+    last."""
+    scene = await make_scene(db)
+    await second_provider(scene)
+    start = utc_now() - timedelta(minutes=20)
+    wire.dead.add(dead)
+    await scene.fail(start, 0, 0)
+    await _exhaust(scene)
+    await scene.age_log(60 * 24 * 91)
+    await NotificationLogCRUD.delete_older_than(db, utc_now() - timedelta(days=90))
+    wire.dead.clear()
+    await scene.fail(start, 1, 3)
+    assert len(wire.got) == 1
+    await scene.report(scene.agents[0], start + timedelta(minutes=5), True)
+
+    assert sorted(wire.told()) == ["down", "up", "up"]
+
+
+async def test_max_resends_is_the_outages_not_each_late_announcements(
+    db: AsyncSession, wire: Wire
+) -> None:
+    """A provider down for five hours: the outage's three resends, and an
+    announcement tried again an hour after each failure."""
+    scene = await make_scene(db, alert={"resend_interval_minutes": 5, "max_resends": 3})
+    wire.dead.add(FIRST)
+    start = utc_now() - timedelta(minutes=600)
+    for tick in range(60):
+        at = start + timedelta(minutes=5 * tick)
+        await scene.report(scene.agents[0], at, False)
+        await _exhaust(scene)
+        await scene.age_log(5)
+    rows = await db.scalars(
+        select(NotificationLog.is_resend).where(
+            NotificationLog.alert_id == scene.alert.id
+        )
+    )
+    resends = list(rows)
+
+    assert resends.count(True) == 3
+    assert 2 <= resends.count(False) <= 6
+
+
 # --- the silence alerts -------------------------------------------------------
 
 
@@ -320,6 +477,37 @@ async def test_a_silence_that_ended_untold_is_told_neither_start_nor_end(
 
     assert wire.told() == []
     assert (await _latest(scene)).status == "suppressed"
+
+
+async def test_a_silence_pass_tells_late_no_more_than_the_window_takes(
+    db: AsyncSession, wire: Wire
+) -> None:
+    """One notification an hour, four checks silent at once: each hour's pass
+    queues one more."""
+    scene = await _silent(db, "no_data")
+    scene.provider.rate_limit_count = 1
+    scene.provider.rate_limit_window_minutes = 60
+    others = [
+        make_check(agent_id=scene.agents[0].id, display_name=f"other-{n}")
+        for n in range(3)
+    ]
+    for other in others:
+        other.created_at = scene.check.created_at
+    db.add_all(others)
+    await db.flush()
+    db.add_all(
+        make_alert_check_mapping(alert_id=scene.alert.id, check_id=other.id)
+        for other in others
+    )
+    await _silence_pass(scene)
+    assert await _rows(scene) == 4
+    for hour in range(1, 5):
+        await scene.age_log(61)
+        await _silence_pass(scene)
+        await _silence_pass(scene)
+        assert await _rows(scene) == 4 + min(hour, 3), hour
+
+    assert len({context.check_name for _, context in wire.got}) == 4
 
 
 async def _silent(db: AsyncSession, trigger: str) -> Scene:

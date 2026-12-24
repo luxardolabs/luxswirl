@@ -37,7 +37,7 @@ Sends notifications via an SMTP server.
 | **Custom Subject**    | No       | —        | Overrides the default subject template                                                                      |
 | **Timeout (seconds)** | No       | 30       | Range 1–300                                                                                                 |
 
-A mail server that refuses some of the recipients and takes the message for the others makes the notification **Failed**, with how many were refused and the server's code (`1 of 2 recipients refused (SMTP 550)`). A line break in the text put into a subject, an error's say, becomes a space.
+A mail server that refuses some of the recipients and takes the message for the others makes the notification **Failed**, with how many were refused and the server's code (`1 of 2 recipients refused (SMTP 550)`). It is not sent again: the others have it, so its alert counts as told, and it counts towards the rate limit. A line break in the text put into a subject, an error's say, becomes a space.
 
 Emails are sent as **HTML with a plain-text fallback**. The HTML version has a status-colored header (green for UP, red for DOWN), an organized field layout, monospace technical details, and a mobile-responsive design.
 
@@ -302,19 +302,19 @@ Each provider can cap its own volume to prevent spam:
 | **Rate Limit Count**            | null    | Max notifications per window. `null` = unlimited |
 | **Rate Limit Window (minutes)** | 60      | The counting window, up to 525600 (a year)       |
 
-When the delivery worker is about to send a notification, it counts how many were sent via that provider within the window, by when they were delivered, plus every other one being sent now (a notification left **Sending** by a server that stopped, whose claim has lapsed, is not counted, and a notification never counts against itself). One the limit held back was not sent and does not count, so a provider asked for more than its limit keeps sending up to it. If the count has reached the limit, it does not send and logs it as `rate_limited` until the window rolls forward:
+When the delivery worker is about to send a notification, it counts how many were sent via that provider within the window, by when they were delivered (a failed one that somebody received, or may have, included), plus every other one being sent now (a notification left **Sending** by a server that stopped, whose claim has lapsed, is not counted, and a notification never counts against itself). One the limit held back was not sent and does not count, so a provider asked for more than its limit keeps sending up to it. If the count has reached the limit, it does not send and logs it as `rate_limited` until the window rolls forward:
 
 ```
 sent_in_window = COUNT(logs WHERE provider = X
                        AND id != this_notification
                        AND ((status = 'sending' AND lease_expires_at > NOW())
-                            OR (status = 'sent'
+                            OR ((status = 'sent' OR reached)
                                 AND delivered_at >= NOW() - window_minutes)))
 if sent_in_window >= rate_limit_count:  suppress (log "rate_limited")
 else:                                   send
 ```
 
-Rate limiting is **per provider**, so different destinations can have different limits. Rough starting points: email 10–20/hour (respect Gmail/Office 365 limits); Slack ~1/second; Home Assistant usually needs none. An outage the limit dropped is not lost while it goes on: if no provider was sent it, it is announced once the window has room, counting what the provider was sent within the window and what still awaits it, so a full window never fills with repeats. If important notifications get suppressed, raise the count or window, or split critical alerts onto a separate higher-limit provider.
+Rate limiting is **per provider**, so different destinations can have different limits. Rough starting points: email 10–20/hour (respect Gmail/Office 365 limits); Slack ~1/second; Home Assistant usually needs none. An outage the limit dropped is not lost while it goes on: if it reached nobody, it is announced once the window has room, counting what the provider was sent within the window and what still awaits it, so a full window never fills with repeats. If important notifications get suppressed, raise the count or window, or split critical alerts onto a separate higher-limit provider.
 
 ______________________________________________________________________
 

@@ -25,6 +25,7 @@ from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.notification_log_model import NotificationLog
+from app.models.notification_provider_model import NotificationProvider
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import AlertCreate, AlertUpdate, SilencePassCounts
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
@@ -44,7 +45,7 @@ from fixtures.factories import (
 )
 from fixtures.outbox import deliver_committed, deliver_in
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -510,6 +511,40 @@ async def test_a_pass_never_waits_on_a_provider_and_each_notice_is_sent_once(
 
     assert counts["notified"] == 3, counts
     assert sorted(delivered) == sorted(c.display_name for c in checks)
+
+
+async def test_the_scheduled_pass_tells_late_no_more_than_the_window_takes(
+    worker_db, sent
+) -> None:
+    """One notification an hour, three checks silent at once: the job, each of
+    its notices in a transaction of its own, queues one of the two left."""
+    async with worker_db() as s:
+        agent = await _agent(s)
+        checks = [
+            await _check(s, agent, last_result_ago=timedelta(hours=3)) for _ in range(3)
+        ]
+        await _alert(s, "no_data", checks)
+        await s.execute(
+            update(NotificationProvider).values(
+                rate_limit_count=1, rate_limit_window_minutes=60
+            )
+        )
+        await s.commit()
+    first = await evaluate_silence_alerts()
+    await deliver_committed()
+    async with worker_db() as s:
+        an_hour = timedelta(minutes=61)
+        await s.execute(
+            update(NotificationLog).values(
+                sent_at=NotificationLog.sent_at - an_hour,
+                delivered_at=NotificationLog.delivered_at - an_hour,
+            )
+        )
+        await s.commit()
+    second = await evaluate_silence_alerts()
+    await deliver_committed()
+
+    assert (first["notified"], second["notified"], len(sent)) == (3, 1, 2)
 
 
 async def test_one_failing_alert_does_not_stop_the_others(

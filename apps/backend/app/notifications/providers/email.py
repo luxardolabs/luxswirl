@@ -2,14 +2,17 @@
 Email (SMTP) Notification Provider.
 """
 
+import asyncio
 import logging
 import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import getaddresses
-from typing import Any
+from types import TracebackType
+from typing import Any, Literal
 
 import aiosmtplib
+from aiosmtplib.typing import Default
 
 from app.notifications.config_fields import ConfigFieldError, require_fields
 from app.notifications.email_templates import render_email
@@ -34,6 +37,37 @@ class RecipientsRefusedError(Exception):
         super().__init__(f"{refused} of {recipients} recipients refused (SMTP {code})")
 
 
+class _MailClient(aiosmtplib.SMTP):
+    """The SMTP client, noting when it gets as far as handing the message over
+    (its errors are the same types at every step of the conversation), and
+    hanging up at once when its attempt is cut off."""
+
+    handing_over = False
+
+    async def data(
+        self,
+        message: str | bytes,
+        /,
+        *,
+        timeout: float | Literal[Default.token] | None = Default.token,
+    ) -> aiosmtplib.SMTPResponse:
+        self.handing_over = True
+        return await super().data(message, timeout=timeout)
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if isinstance(exc, asyncio.CancelledError):
+            # A server that does not answer would not answer a QUIT either, and
+            # waiting for it would outlast the attempt's lease.
+            self.close()
+            return
+        await super().__aexit__(exc_type, exc, traceback)
+
+
 class EmailNotificationProvider(BaseNotificationProvider):
     """
     Email notification provider using SMTP.
@@ -42,11 +76,21 @@ class EmailNotificationProvider(BaseNotificationProvider):
     """
 
     provider_type = "email"
+    _client: _MailClient | None = None
 
     @property
     def logger(self) -> logging.Logger:
         """Get logger instance (lazy initialization to ensure proper configuration)."""
         return logging.getLogger("luxswirl.notifications.email")
+
+    def may_have_arrived(self, error: Exception) -> bool:
+        """The message reached the recipients the server took it for; and it may
+        have reached them all when it was handed over and no answer came."""
+        if isinstance(error, RecipientsRefusedError):
+            return True
+        if isinstance(error, aiosmtplib.SMTPResponseException):
+            return False
+        return self._client is not None and self._client.handing_over
 
     def validate_config(self, config: dict[str, Any]) -> None:
         """
@@ -266,13 +310,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             extra={"use_tls": use_tls, "start_tls": start_tls},
         )
 
-        # Send email using aiosmtplib
-        self.logger.debug(
-            "Attempting SMTP connection",
-            extra={"smtp_hostname": hostname, "smtp_port": port},
-        )
-        refused, _ = await aiosmtplib.send(
-            msg,
+        self._client = _MailClient(
             hostname=hostname,
             port=port,
             username=username,
@@ -282,6 +320,12 @@ class EmailNotificationProvider(BaseNotificationProvider):
             tls_context=tls_context,
             timeout=timeout,
         )
+        self.logger.debug(
+            "Attempting SMTP connection",
+            extra={"smtp_hostname": hostname, "smtp_port": port},
+        )
+        async with self._client as client:
+            refused, _ = await client.send_message(msg)
         if refused:
             named = getaddresses([str(msg[h]) for h in _RECIPIENT_HEADERS if msg[h]])
             raise RecipientsRefusedError(

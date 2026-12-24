@@ -420,8 +420,8 @@ class AlertEvaluationCoreService:
     @staticmethod
     async def _ends_breach(db: AsyncSession, alert: Alert, check: Check) -> bool:
         """Whether the alert's last word on the check, a parent's outage over it
-        aside, was its outage or breach, and some provider was sent it or still
-        may be: a recovery tells of the end of an outage the alert announced,
+        aside, was its outage or breach, and it reached somebody or still may: a
+        recovery tells of the end of an outage the alert announced,
         never of one nobody was told of."""
         breach = await AlertEvaluationCoreService._breach_row(db, alert, check)
         return breach is not None and await AlertTellingCoreService.was_told(
@@ -961,14 +961,15 @@ class AlertEvaluationCoreService:
         - `is_resend`: True only when this fire is a same-state resend after the
           configured `resend_interval_minutes`. False on first contact and state
           transitions. Written through to `notification_logs.is_resend`.
-        - `resend_count`: 0 on fresh fires, `prior_count + 1` on resends. Written
+        - `resend_count`: 0 on fresh fires, `prior_count + 1` on resends, the
+          prior count on an outage told late. Written
           through to `notification_logs.resend_count`. If `alert.max_resends` is
           configured and the count would exceed it, returns `send=False`.
 
         De-duplication strategy:
         - Snoozed alert-check pair → skip
         - Hash key changed (or legacy `check_result.success` changed) → fresh send
-        - Same state, an outage no provider was sent, and one now can be → fresh send
+        - Same state, an outage that reached nobody, and now can → told late
         - Same state, no resend interval configured → skip
         - Same state, resend interval elapsed, under max_resends → resend
         """
@@ -1004,9 +1005,14 @@ class AlertEvaluationCoreService:
         db: AsyncSession, alert: Alert, last_notification: NotificationLog
     ) -> SendDecision:
         """Same state as last time: announced as new when it is an outage nobody
-        was told of and someone now can be, else resent as the alert asks."""
+        was told of and someone now can be, else resent as the alert asks. The
+        resends counted so far stay counted: `max_resends` is the outage's."""
         if await AlertTellingCoreService.due_again(db, alert, last_notification):
-            return SendDecision(send=True, is_resend=False, resend_count=0)
+            return SendDecision(
+                send=True,
+                is_resend=False,
+                resend_count=last_notification.resend_count or 0,
+            )
         return AlertEvaluationCoreService.resend_decision(alert, last_notification)
 
     @staticmethod
