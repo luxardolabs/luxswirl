@@ -13,7 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import JobStatus, JobType, ScanCheckKind
-from app.schemas.base_schema import StorableJson, TagList
+from app.schemas.base_schema import CheckTagList, StorableJson, TagList
 from app.schemas.job_schema import JobResponse
 from app.schemas.paginated_response_schema import PaginatedResponse
 from app.shared.jobs.network_scan import MAX_SCAN_PORTS
@@ -108,7 +108,7 @@ class AdminJobChecks(BaseModel):
         description="Kind `tcp` only: make checks for these ports, on each host the "
         "scan found them open on",
     )
-    tags: TagList = Field(default_factory=list[str])
+    tags: CheckTagList = Field(default_factory=list[str])
 
     @model_validator(mode="after")
     def _ports_are_tcp(self) -> Self:

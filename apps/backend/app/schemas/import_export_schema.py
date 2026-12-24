@@ -11,7 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import AssignmentMode, CheckType, DnsRecordType, HttpMethod
-from app.schemas.base_schema import EncryptedText, StorableText, TagList
+from app.schemas.base_schema import CheckTagList, EncryptedText, StorableText
 from app.schemas.check_schema import (
     PORT_DESCRIPTION,
     AcceptedStatusesField,
@@ -86,7 +86,7 @@ class CheckExport(BaseModel):
     accepted_statuses: AcceptedStatusesField = None
     json_path: StorableText | None = None
     expected_value: StorableText | None = None
-    tags: TagList | None = None
+    tags: CheckTagList | None = None
     retry_interval_seconds: int | None = Field(
         default=None, description="Seconds between retries"
     )

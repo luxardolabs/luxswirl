@@ -260,17 +260,20 @@ TagList = Annotated[list[Tag], Field(max_length=MAX_TAGS)]
 
 
 def refuse_comma(value: str) -> str:
-    """Refuse a tag holding a comma: the web forms and filters send an agent's
-    tags as one comma-joined field, so such a tag would come back split in two
+    """Refuse a tag of an agent or a check holding a comma: web forms and filters
+    send tags as one comma-joined field, so such a tag would come back split in two
     (and an agent's tags decide which checks, synthetic ones included, it runs)."""
     if "," in value:
-        raise ValueError("an agent tag must not contain a comma")
+        raise ValueError("a tag must not contain a comma")
     return value
 
 
 AgentTag = Annotated[Tag, AfterValidator(refuse_comma)]
 AgentTagList = Annotated[list[AgentTag], Field(max_length=MAX_TAGS)]
 """An agent's tags as input: a TagList whose tags hold no comma."""
+
+CheckTagList = AgentTagList
+"""A check's tags as input, held as an agent's are."""
 
 _AGENT_TAG_LIST = TypeAdapter(AgentTagList)
 

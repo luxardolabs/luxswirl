@@ -147,6 +147,11 @@ def _posted(
     if check_type is not None:
         changes["check_type"] = check_type
     for name, value in changes.items():
+        if name == "tags" and value is not None:
+            # check-form.js adds the field once a tag is changed.
+            fields.append((name, value))
+            form.seen.append(True)
+            continue
         where = [i for i, (n, _) in enumerate(fields) if n == name and form.seen[i]]
         assert where, f"the form shows no {name}"
         if value is None:

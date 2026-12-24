@@ -13,7 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import ImportMode
-from app.schemas.base_schema import TagList
+from app.schemas.base_schema import CheckTagList, TagList
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckCreate,
@@ -53,8 +53,8 @@ class TagChange(BaseModel):
     # Stripped as CheckUpdate strips, so a tag is added and removed as it is stored.
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    tags: TagList | None = Field(None, description="Replace every tag with these")
-    add_tags: TagList | None = Field(
+    tags: CheckTagList | None = Field(None, description="Replace every tag with these")
+    add_tags: CheckTagList | None = Field(
         None, description="Tags to add, the check's others kept; not with `tags`"
     )
     remove_tags: TagList | None = Field(

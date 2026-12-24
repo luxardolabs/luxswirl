@@ -222,11 +222,22 @@ function renderTags() {
         container.appendChild(pill);
     });
 
-    // Update hidden input
-    const hiddenInput = document.getElementById('tags-hidden');
-    if (hiddenInput) {
-        hiddenInput.value = checkFormTags.join(',');
-    }
+/**
+ * The tags as changed: drawn, and posted, one field a tag, or a blank one for none.
+ * Until then nothing is posted, and a save leaves the stored tags alone
+ */
+function changeTags(tags) {
+    checkFormTags = tags;
+    renderTags();
+    document.getElementById('tags-posted')?.replaceChildren(
+        ...(tags.length ? tags : ['']).map(tag => {
+            const field = document.createElement('input');
+            field.type = 'hidden';
+            field.name = 'tags';
+            field.value = tag;
+            return field;
+        })
+    );
 }
 
 /**
@@ -252,8 +263,7 @@ function addTag() {
         return;
     }
 
-    checkFormTags.push(tag);
-    renderTags();
+    changeTags([...checkFormTags, tag]);
     input.value = '';
     input.focus();
 }
@@ -262,8 +272,7 @@ function addTag() {
  * Remove a tag
  */
 function removeTag(tag) {
-    checkFormTags = checkFormTags.filter(t => t !== tag);
-    renderTags();
+    changeTags(checkFormTags.filter(t => t !== tag));
 }
 
 /**
@@ -283,8 +292,7 @@ function addTagFromBrowser(tag) {
     if (checkFormTags.includes(tag)) {
         return; // Tag already added
     }
-    checkFormTags.push(tag);
-    renderTags();
+    changeTags([...checkFormTags, tag]);
 }
 
 /**
@@ -364,8 +372,7 @@ export function init() {
         }
     });
 
-    // The type's fields and the stored tags, as the form arrives: its tags field is
-    // posted from what is drawn, so an edit without them would clear them
+    // The type's fields and the stored tags, as the form arrives
     onPanelForm('form[data-existing-tags]', (form) => {
         updateFormFields();
         initTags(JSON.parse(form.dataset.existingTags));

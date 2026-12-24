@@ -81,9 +81,19 @@ _SYNTHETIC_ADMIN_DENIED_UPDATE_SCRIPT = (
     "administrator privileges. Please contact your administrator."
 )
 
-# The form's settings of any check type that a field left blank clears. A blank
-# timeout or retry count is not one: every check holds those.
-_CLEARED_WHEN_BLANK = ("tags", "depends_on_check_id", "resend_notification_after")
+# The form's settings of any check type that a field left blank clears.
+_CLEARED_WHEN_BLANK = (
+    "tags",
+    "depends_on_check_id",
+    "resend_notification_after",
+    "timeout_seconds",
+    "retry_attempts",
+    "retry_interval_seconds",
+)
+
+# The longest name a check takes, and what the clone form adds to its source's.
+_MAX_NAME = 255
+_CLONE = "-clone"
 
 # What an edit or a clone reads from the form by itself; the rest it takes as is.
 _READ_APART = (
@@ -588,7 +598,7 @@ class ChecksViewService:
             bulk_item_names,
             form_kwargs["interval"],
             form_kwargs["enabled"],
-            form_kwargs.get("tags", ""),
+            form_kwargs.get("tags"),
             form_kwargs.get("expected_status"),
             form_kwargs.get("http_method"),
             form_kwargs.get("verify_ssl", True),
@@ -989,19 +999,17 @@ class ChecksViewService:
         }
 
     @staticmethod
-    def parse_tags(tags: str | None) -> list[str] | None:
+    def parse_tags(tags: list[str] | None) -> list[str] | None:
         """
-        Parse comma-separated tags string into list.
+        The tags the form posted, one a field.
 
         Args:
-            tags: Comma-separated tags string
+            tags: The posted fields; one blank field means no tags
 
         Returns:
             List of trimmed tags or None if empty
         """
-        if not tags:
-            return None
-        return [t.strip() for t in tags.split(",") if t.strip()]
+        return [t.strip() for t in tags or () if t.strip()] or None
 
     @staticmethod
     def parse_optional_int(value: str | None) -> int | None:
@@ -1050,7 +1058,7 @@ class ChecksViewService:
         target: str,
         enabled: bool,
         interval: int,
-        tags: str | None = None,
+        tags: list[str] | None = None,
         # HTTP fields
         http_method: str | None = None,
         expected_status: int | None = None,
@@ -1092,7 +1100,7 @@ class ChecksViewService:
             target: Check target (URL, hostname, etc.)
             enabled: Whether check is enabled
             interval: Check interval in seconds
-            tags: Comma-separated tags
+            tags: The tags, one an item
             ... (all other form fields)
 
         Returns:
@@ -1174,7 +1182,7 @@ class ChecksViewService:
         target: str | None = None,
         enabled: bool | None = None,
         interval: int | None = None,
-        tags: str | None = None,
+        tags: list[str] | None = None,
         # HTTP fields
         http_method: str | None = None,
         expected_status: int | None = None,
@@ -1220,7 +1228,7 @@ class ChecksViewService:
             CheckUpdate schema ready for service layer
         """
         # Parse complex fields if provided
-        tags_list = ChecksViewService.parse_tags(tags) if tags is not None else None
+        tags_list = ChecksViewService.parse_tags(tags)
         agent_selector_dict = (
             ChecksViewService.parse_agent_selector(agent_selector)
             if agent_selector is not None
@@ -1283,7 +1291,7 @@ class ChecksViewService:
         bulk_item_names: list[str],
         interval: int,
         enabled: bool,
-        tags: str | None = None,
+        tags: list[str] | None = None,
         expected_status: int | None = None,
         http_method: str | None = None,
         verify_ssl: bool = True,
@@ -1301,7 +1309,7 @@ class ChecksViewService:
             bulk_item_names: List of display names from form
             interval: Check interval in seconds
             enabled: Whether checks are enabled
-            tags: Comma-separated tags
+            tags: The tags, one an item
             ... (other form fields)
 
         Returns:

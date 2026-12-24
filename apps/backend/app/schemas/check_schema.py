@@ -29,11 +29,11 @@ from app.schemas.base_schema import (
     MAX_TAG_LENGTH,
     MAX_TAGS,
     BaseSchema,
+    CheckTagList,
     DisplayName,
     EncryptedText,
     StorableJson,
     StorableText,
-    TagList,
     TimestampSchema,
     upper_or_none,
 )
@@ -166,7 +166,7 @@ class CheckCreate(CheckBase, OneStatusRule):
         le=100,
         description="Resend notification if down X times consecutively (NULL = disabled)",
     )
-    tags: TagList | None = Field(
+    tags: CheckTagList | None = Field(
         None, description="Tags for organizing/filtering checks"
     )
 
@@ -249,7 +249,7 @@ class CheckUpdate(OneStatusRule):
     retry_attempts: int | None = Field(None, ge=0, le=10)
     retry_interval_seconds: int | None = Field(None, ge=1, le=300)
     resend_notification_after: int | None = Field(None, ge=1, le=100)
-    tags: TagList | None = None
+    tags: CheckTagList | None = None
 
     # Agent assignment (Phase 2)
     assignment_mode: AssignmentMode | None = None
@@ -419,7 +419,7 @@ class BulkCheckCreateRequest(OneStatusRule):
         10, gt=0, le=300, description="Check timeout in seconds"
     )
     enabled: bool = Field(True, description="Whether check is enabled")
-    tags: TagList | None = Field(
+    tags: CheckTagList | None = Field(
         None, description="Tags for organizing/filtering checks"
     )
     resend_notification_after: int | None = Field(

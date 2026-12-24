@@ -270,8 +270,9 @@
             </div>
             {% endif %}
 
-            <!-- Hidden input to store tags as comma-separated values -->
-            <input type="hidden" name="tags" id="tags-hidden" value="">
+            {# check-form.js puts one hidden field a tag here once a tag is changed: a
+               check whose tags are not touched keeps them. #}
+            <div id="tags-posted"></div>
         </div>
 
         <!-- Alerts Assignment -->

@@ -20,7 +20,7 @@ def test_only_provided_fields_are_set_and_parsed() -> None:
         display_name="api",
         enabled=False,
         interval=30,
-        tags="a, b,,",
+        tags=["a", " b", ""],
         port="5353",
         timeout_seconds="7",
         retry_attempts="",

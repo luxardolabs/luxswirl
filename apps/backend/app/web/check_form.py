@@ -45,7 +45,8 @@ class CheckFormFields:
     """
 
     enabled: Annotated[bool, Form()] = False
-    tags: Annotated[str, Form()] = ""
+    # One field a tag, posted once the tags are changed; one blank field clears them.
+    tags: Annotated[list[str] | None, Form()] = None
     http_method: Annotated[str | None, Form()] = None
     # One code, or several codes and classes: "200", "200, 401, 3xx".
     expected_status: Annotated[str | None, Form()] = None
