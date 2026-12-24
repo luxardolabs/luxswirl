@@ -126,27 +126,31 @@ async def update_agent_web(
     watchdog_stall_threshold: Annotated[str | None, Form()] = None,
     log_level: Annotated[str | None, Form()] = None,
 ) -> Response:
-    """Update agent via web form."""
+    """Update agent via web form: a field posted blank is cleared, one not
+    posted is left as it is. A blank one is read as None above, so which were
+    posted is read from the form itself."""
+    posted = await request.form()
+    fields = {
+        "agent_name": agent_name,
+        "hostname": hostname,
+        "tags": tags,
+        "heartbeat_interval": heartbeat_interval,
+        "check_sync_interval": check_sync_interval,
+        "report_interval": report_interval,
+        "report_batch_size": report_batch_size,
+        "report_max_files_per_batch": report_max_files_per_batch,
+        "report_process_interval": report_process_interval,
+        "report_max_queue_size": report_max_queue_size,
+        "report_backpressure_threshold": report_backpressure_threshold,
+        "max_concurrent_checks": max_concurrent_checks,
+        "watchdog_interval": watchdog_interval,
+        "watchdog_stall_threshold": watchdog_stall_threshold,
+        "log_level": log_level,
+    }
     kind, message, status = await AgentsViewService.handle_update_agent_form(
         db,
         agent_id,
-        {
-            "agent_name": agent_name,
-            "hostname": hostname,
-            "tags": tags,
-            "heartbeat_interval": heartbeat_interval,
-            "check_sync_interval": check_sync_interval,
-            "report_interval": report_interval,
-            "report_batch_size": report_batch_size,
-            "report_max_files_per_batch": report_max_files_per_batch,
-            "report_process_interval": report_process_interval,
-            "report_max_queue_size": report_max_queue_size,
-            "report_backpressure_threshold": report_backpressure_threshold,
-            "max_concurrent_checks": max_concurrent_checks,
-            "watchdog_interval": watchdog_interval,
-            "watchdog_stall_threshold": watchdog_stall_threshold,
-            "log_level": log_level,
-        },
+        {name: value or "" for name, value in fields.items() if name in posted},
         current_user,
     )
     return agent_status_message(request, kind, message, status)

@@ -691,49 +691,59 @@ class AgentsViewService:
     async def handle_update_agent_form(
         db: AsyncSession,
         agent_id: UUID,
-        form_kwargs: dict[str, Any],
+        form_kwargs: dict[str, str],
         current_user: AuthedUser,
     ) -> tuple[str, str, int]:
         """
         Apply an agent-update form. Returns (kind, message, status):
           kind ∈ {"success", "error"}
-        Trims & coerces form fields, then triggers force_reload so the agent
-        picks up the new config on the next heartbeat.
+        `form_kwargs` holds the fields the form posted, as text: one posted
+        blank is cleared (a number then runs at its default), and one not
+        posted is left as it is. The name cannot be cleared once an agent has
+        one. Trims & coerces form fields, then triggers force_reload so the
+        agent picks up the new config on the next heartbeat.
         """
         try:
             update_dict: dict[str, Any] = {}
+            agent = await AgentCoreService.get_agent(db, agent_id)
 
             agent_name = form_kwargs.get("agent_name")
-            if agent_name is not None and agent_name.strip():
-                update_dict["agent_name"] = agent_name.strip()
+            if agent_name is not None:
+                if agent_name.strip():
+                    update_dict["agent_name"] = agent_name.strip()
+                elif agent.agent_name:
+                    raise ValueError("Agent name is required")
 
             hostname = form_kwargs.get("hostname")
-            if hostname is not None and hostname.strip():
-                update_dict["hostname"] = hostname.strip()
+            if hostname is not None:
+                update_dict["hostname"] = hostname.strip() or None
 
             tags = form_kwargs.get("tags")
             if tags is not None:
-                parsed_tags = [t.strip() for t in str(tags).split(",") if t.strip()]
-                update_dict["tags"] = parsed_tags or None
+                parsed_tags = [t.strip() for t in tags.split(",") if t.strip()]
+                # None posted for an agent that has none changes nothing, so it
+                # is left out: a tag change waits for the placement lock.
+                if parsed_tags or agent.tags:
+                    update_dict["tags"] = parsed_tags or None
 
-            # 0 clears the setting (stored as unset); any
+            # Blank or 0 clears the setting (stored as unset); any
             # other value goes to AgentUpdate, whose bounds refuse it if out of
             # range. A value that is not a number is refused here.
-            def _parse_int(v: str | int | float | None, name: str) -> None:
-                if v is not None and str(v).strip():
-                    try:
-                        n = int(v)
-                    except ValueError:
-                        raise ValueError(f"{name} must be a whole number") from None
-                    update_dict[name] = n or None
+            def _parse_int(v: str | None, name: str) -> None:
+                if v is None:
+                    return
+                try:
+                    update_dict[name] = int(v.strip() or 0) or None
+                except ValueError:
+                    raise ValueError(f"{name} must be a whole number") from None
 
-            def _parse_float(v: str | int | float | None, name: str) -> None:
-                if v is not None and str(v).strip():
-                    try:
-                        f = float(v)
-                    except ValueError:
-                        raise ValueError(f"{name} must be a number") from None
-                    update_dict[name] = f or None
+            def _parse_float(v: str | None, name: str) -> None:
+                if v is None:
+                    return
+                try:
+                    update_dict[name] = float(v.strip() or 0) or None
+                except ValueError:
+                    raise ValueError(f"{name} must be a number") from None
 
             _parse_int(form_kwargs.get("heartbeat_interval"), "heartbeat_interval")
             _parse_int(form_kwargs.get("check_sync_interval"), "check_sync_interval")

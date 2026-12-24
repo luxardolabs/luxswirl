@@ -1,10 +1,12 @@
 {% from 'macros/form_fields.html' import input %}
+{# A name, once given, can be changed but not cleared. #}
+{% set name_required = agent.approval_status == 'pending' or agent.agent_name is not none %}
             <div class="grid grid-cols-2 gap-3">
                 <div>
-                    <label class="label text-sm" for="agent_name">Agent Name{% if agent.approval_status == 'pending' %} <span class="text-red-400">*</span>{% endif %}</label>
+                    <label class="label text-sm" for="agent_name">Agent Name{% if name_required %} <span class="text-red-400">*</span>{% endif %}</label>
                     {{ input(name='agent_name', class='input font-mono', placeholder='my-agent',
                              value=(agent.agent_name or ''),
-                             required=(agent.approval_status == 'pending')) }}
+                             required=name_required) }}
                 </div>
                 <div>
                     <label class="label text-sm" for="hostname">Hostname</label>
@@ -19,13 +21,13 @@
                         Heartbeat
                         <span class="text-xs text-dark-text-muted font-normal">(default: {{ default_heartbeat }}s)</span>
                     </label>
-                    {{ input(name="heartbeat_interval", type="number", value=agent.heartbeat_interval if agent.heartbeat_interval is not none else default_heartbeat, id="heartbeat_interval", min="1", max="600", class="input font-mono") }}
+                    {{ input(name="heartbeat_interval", type="number", value=agent.heartbeat_interval if agent.heartbeat_interval is not none else '', placeholder=default_heartbeat, id="heartbeat_interval", min="1", max="600", class="input font-mono") }}
                 </div>
                 <div>
                     <label class="label text-sm" for="check_sync_interval">
                         Check Sync
                         <span class="text-xs text-dark-text-muted font-normal">(default: {{ default_check_sync }}s)</span>
                     </label>
-                    {{ input(name="check_sync_interval", type="number", value=agent.check_sync_interval if agent.check_sync_interval is not none else default_check_sync, id="check_sync_interval", min="1", max="600", class="input font-mono") }}
+                    {{ input(name="check_sync_interval", type="number", value=agent.check_sync_interval if agent.check_sync_interval is not none else '', placeholder=default_check_sync, id="check_sync_interval", min="1", max="600", class="input font-mono") }}
                 </div>
             </div>
