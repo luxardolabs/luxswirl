@@ -20,6 +20,8 @@ Two surfaces:
 
 from __future__ import annotations
 
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+
 import httpx
 
 from app.checks._ssrf_http import VettedTransport
@@ -102,6 +104,16 @@ def server_refused(response: httpx.Response) -> bool:
     return is_marked_refusal(response) or names_agent_unknown(response)
 
 
+def is_servers_error(response: httpx.Response) -> bool:
+    """Whether the body is the LuxSwirl server's JSON error envelope, which a
+    proxy's own error page is not."""
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and {"error", "request_id"} <= body.keys()
+
+
 def check_client(*, verify: bool = True) -> httpx.AsyncClient:
     """Return the shared client for check targets with this TLS-verification setting.
 
@@ -111,7 +123,13 @@ def check_client(*, verify: bool = True) -> httpx.AsyncClient:
     client = _check_clients.get(verify)
     if client is None:
         # Every connection on an address the SSRF policy allows.
-        client = httpx.AsyncClient(transport=VettedTransport(verify=verify))
+        # And with no cookie kept: every check shares this client, so a cookie
+        # one target set would be sent to another's (`ssrf_guarded_send` keeps a
+        # run's own cookies through its redirects).
+        client = httpx.AsyncClient(
+            transport=VettedTransport(verify=verify),
+            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+        )
         _check_clients[verify] = client
     return client
 

@@ -293,7 +293,11 @@ async def ssrf_guarded_send(
 
     ``timeout`` is per-REQUEST on purpose: ``client`` is shared across checks (pooled by
     TLS-verify setting), so a client-level timeout would apply one check's value to
-    every other check using the same pool."""
+    every other check using the same pool.
+
+    A cookie an answer sets is sent on this run's later hops alone, as a browser
+    follows a sign-in's redirects; the client itself keeps none."""
+    cookies = httpx.Cookies()
     content = None if method.upper() in ("GET", "HEAD", "OPTIONS") else body
     request = client.build_request(
         method, url, headers=headers, content=content, timeout=timeout
@@ -303,7 +307,9 @@ async def ssrf_guarded_send(
         response = await _send(client, request)
         if not response.is_redirect or response.next_request is None:
             return response
+        cookies.extract_cookies(response)
         request = response.next_request
+        cookies.set_cookie_header(request)
         request.extensions["timeout"] = httpx.Timeout(timeout).as_dict()
     # Redirects disabled or limit reached — issue the final hop.
     return await _send(client, request)
