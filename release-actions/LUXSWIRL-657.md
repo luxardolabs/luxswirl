@@ -2,45 +2,86 @@
 
 **Before and during the upgrade**
 
-- **Upgrade the server and every agent.** One fix is on each side: a check's target could freeze an agent with a small packed answer, and a provider setting could freeze the server.
-- **Run migration 032** (`setup.sh` does it): it adds two empty columns, one to the agents table and one to the notification log.
-- **Look for checks that lost their tags.** From 2026.11.0 to 2026.12.1, saving a check in the web form deleted its tags. The upgrade stops it and cannot bring them back: add them again, first where an alert filters by tag.
-- **Look at the agents of Replicate and Distribute checks edited on the web.** The form did not show the tags a check had, so a click in it could drop them, or place the check on every tagged agent.
+- **Upgrade the server and every agent.** Several fixes need both sides: a check's target could freeze an agent, stop everything it reports, or hide its own outage.
+- **Run migrations 030 to 032** (`setup.sh` does it). 032 adds two empty columns, one to the agents table and one to the notification log.
+- **Reload Status pages left open in a browser.** Until then a bulk action from one is refused.
+- **Check `DATABASE__URL` if its password holds an `@`.** Written as it is, it now stops the start with a message that says how to encode it. Such an address could not connect before.
+
+**After the upgrade, look at these**
+
+- **Uptime history that is gone.** Earlier releases deleted hourly and daily history once the check results behind it had expired (90 days by default), on any server that stayed up for a day. With retention under 30 days they also lost the days up to day 30. The upgrade stops it and cannot bring that history back; 90-day uptime fills up again.
+- **Checks that lost their tags.** From 2026.11.0 to 2026.12.1, saving a check in the web form deleted its tags. Add them again, first where an alert filters by tag.
+- **The agents of Replicate and Distribute checks edited on the web.** The form did not show the tags a check had, so a click in it could drop them, or place the check on every tagged agent.
+- **Accounts made on the web with "Account is active" unticked.** They were made active. Disable the ones that should not be.
+- **Dependents of a check.** Saving the dependents panel while it was filtered detached the ones it hid.
+- **Agents whose edit form was saved.** They hold the default heartbeat and check-sync intervals of that day as their own. Empty the fields to follow the server's again.
+- **Certificate alerts renamed on the web.** The form could drop their 1-day and 3-day warnings.
+
+**Checks that can turn red, or stop**
+
+- **A JSON check whose answer is `false`** passed for almost any expected value. It now passes only for `false`.
+- **An HTTP or JSON check fails on an answer over 32 MiB unpacked**, a JSON one also when reading it takes over 1 GiB of memory, and **a database check past 16 MiB or 100,000 rows.** Use HEAD for a large download.
+- **JSON checks with Verify SSL off** now skip verification; they did not before.
+- **An agent can run up to 4 short-lived child processes**, at most 1 GiB each, inside `AGENT_MEM_LIMIT`.
+- **A per-agent check limit or watchdog setting takes effect** for the first time. Look at any you stored.
+- **Each agent loads its checks once more** after the upgrade.
 
 **Alerts**
 
 - **Expect some late alerts just after the upgrade.** An outage still going on that nobody was told of is announced at its next failed result. An outage whose delivery failed for good is tried again after an hour, then hourly while it lasts.
 - **A check several agents run is down while any of them fails**, on the dashboard and status pages as in alerts. One may turn Down where it showed Up. A Distribute check keeps its status while it moves between agents.
+- **An alert switched on again, or given another kind of trigger, tells of what it finds**: an outage, a silence or an expiring certificate going on is announced again.
+- **An alert whose `on_status` has no `"error"` is refused** (`422`). It never worked; stored ones still load.
 - **A disabled or silent parent check no longer mutes the checks that depend on it.**
 - **An agent whose clock is slow no longer raises "no data" alerts.**
 - **`max_resends` counts for the whole outage**, late announcements included.
-- **An endpoint that takes a notification and then drops the connection** counts as not told, and may be sent it again each hour while the outage lasts.
 
 **Notification providers**
 
+- **Slack and Discord need a relay or an email address.** They refuse LuxSwirl's own webhook message; the guides said otherwise.
+- **Saving refuses what cannot be sent:** recipients separated by semicolons or with a trailing comma, more than one From address, a URL with no host, the headers `Content-Length` and `Transfer-Encoding`. A stored provider with no usable recipient or host fails each delivery, naming the field.
 - **`verify_ssl` is on or off.** A provider that held a CA file's path there uses normal verification now: have the server trust that CA, or turn verification off.
-- **Timeouts are whole seconds:** 1 to 60 for webhooks and Home Assistant, 1 to 300 for email. A longer stored one is read as the most allowed. An address holds no line break. The API refuses a config outside these with a `422`, also one read back and sent unchanged.
+- **Timeouts are whole seconds:** 1 to 60 for webhooks and Home Assistant, 1 to 300 for email. A longer stored one is read as the most allowed. The API refuses a config outside these with a `422`, also one read back and sent unchanged.
 - **Notifications a rate limit held back no longer count towards it.** The window is at most a year.
 - **An email that some recipients were refused shows as Failed.** The others have it, and it counts as told.
 
-**Checks and agents**
+**Checks, import and bulk changes**
 
-- **An HTTP or JSON check fails on an answer over 32 MiB unpacked.** Use HEAD for a large download. An answer of several gzip members is read whole, so its size can grow.
+- **A `replace` import clears a setting its entry names as `null`**, and keeps one it leaves out. A replace from an export restores the check as it was exported.
+- **An entry with a value out of range refuses the whole call** over the admin API and MCP (`422`); the web upload reports that entry alone.
+- **Export again the checks you rely on.** An earlier export can hold `"match_mode": "ANY"` for a check that matched as `all`; an import reads it as `any`.
+- **A new check tag holds no comma**, and a new Replicate or Distribute check must name agents: a selector that can match none is refused.
+- **One web bulk action takes at most 10,000 checks.** A bulk update that changed nothing ends `failed`, and a finished job names what it skipped.
 - **A new check sent with no retries takes the setting `check.default_retry_attempts`.** It took 2 whatever the setting.
+
+**Agents and jobs**
+
 - **A pending or rejected agent cannot be given a key.** An agent whose key was revoked before its approval registers again, and that new entry is the one to approve.
+- **An approval is refused when the agent's tags changed after the page was loaded.** Reload it and read them.
+- **Jobs stuck in `running` or `assigned` are marked failed** at the first cleanup after the upgrade. An agent runs a job only once the server has answered its start.
 - **The stale-agent cleanup keeps an agent whose Replicate or Distribute check a live agent still runs**, and names it under `kept`.
 
-**Import and bulk changes**
+**Settings**
 
-- **A `replace` import keeps what an entry leaves out.** Send `null` to clear tags or a description. An entry with `"uses_agent_interval": false` and no interval gives a check that had none of its own 60 seconds.
-- **An entry with a value out of range refuses the whole call** over the admin API and MCP (`422`); the web upload reports that entry alone.
-- **`match_mode` is read in any case.** An export that holds `"ANY"` imports as `any`; the stored check matched as `all`.
-- **A bulk update that changed nothing ends `failed`.**
+- **Hourly history is kept at least 90 days** (`database.hourly_aggregate_retention_days`); a lower value is refused, and a stored one is treated as 90.
+- **Screenshots and traces are kept as long as `database.artifacts_retention_days` says.** They were deleted after 30 days whatever it said, so an install set higher uses more disk.
+- **`SERVER__DEFAULT_RETENTION_DAYS` is what Reset returns to.** An install where it was set can show another number than its database keeps: save the number you want once.
+- **Five settings that did nothing are gone** (`404`): `system.metrics_ttl_seconds`, `system.max_history_points`, `system.agent_active_window_minutes`, `job.default_timeout_seconds`, `job.synthetic_timeout_seconds`.
+
+**Dashboard and status pages**
+
+- **Some figures change.** A disabled check is `unknown`, in the admin API and MCP too. Agents that do not report, and the checks of archived agents, are left out of the counts and the 24-hour rate.
+- **A public page can be 15 seconds behind.** A group stored as collapsed shows closed. A new page address holds ASCII letters and digits only.
 
 **Admin API, MCP and Prometheus**
 
 - **A token's 300 requests a minute cover the whole admin API**, refused ones included; they were counted for each route. A script that spreads its calls over many routes can meet a `429`.
-- **MCP refuses an argument it does not know** when it rejects, pauses or disables an agent.
+- **A user holds at most 25 live API tokens.** One who has more keeps them.
+- **Every MCP tool refuses an argument it does not know.**
+- **Cloning a check that has alerts needs `alerts:write`.**
+- **A blocked address, or a clone of a check past a limit, answers `422`**, not `400`.
+- **The same check listed twice on a status page is refused.**
 - **The MCP activity record no longer shows URL paths**, which can hold a token.
+- **A script that sends `HX-Request` to the web pages** gets a `204` with `HX-Redirect` where it got a `307`.
 - **`luxswirl_agent_checks_executed_total`, `_succeeded_total` and `_failed_total` are the agent's own totals.** They were far too high. They drop once at the upgrade, and restart with the agent; their `_created` samples are gone.
 - **`luxswirl_check_http_status_code` has one series a check**, its last status. The series of a removed or renamed agent or check go at the next scrape.
