@@ -244,7 +244,8 @@ async def test_approving_an_agent_runs_bcrypt_off_the_event_loop(
 async def test_issuing_an_agent_key_runs_bcrypt_off_the_event_loop(
     db: AsyncSession, bcrypt_calls: BcryptCalls
 ) -> None:
-    agent, _ = await AgentCoreService.register_agent(db, hostname="off-loop.test")
+    agent = make_agent()
+    db.add(agent)
     await db.flush()
     _, key = await _off_loop(
         bcrypt_calls, AgentCoreService.generate_agent_key(db, agent.id)

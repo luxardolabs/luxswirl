@@ -8,10 +8,12 @@ from uuid import UUID
 
 from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, selectinload
 
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import DuplicateResourceException
 from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
@@ -28,6 +30,28 @@ _KEPT_WHEN_STALE = (
     AgentApprovalStatus.ARCHIVED,
 )
 
+# Statuses an agent is approved from: until it is, no key is made for it.
+APPROVABLE_STATUSES = (AgentApprovalStatus.PENDING, AgentApprovalStatus.REJECTED)
+
+NAME_INDEX = "ix_agents_agent_name"
+
+
+async def _flush_name(db: AsyncSession, agent_name: str | None) -> None:
+    """Write the session's changes, among them an agent named `agent_name`.
+
+    Raises:
+        DuplicateResourceException: another agent took that name since it was
+            looked up, and the unique index refused it.
+    """
+    try:
+        await db.flush()
+    except IntegrityError as e:
+        if NAME_INDEX in str(e.orig):
+            raise DuplicateResourceException(
+                f"Agent with name '{agent_name}' already exists"
+            ) from e
+        raise
+
 
 class AgentCRUD:
     """Database queries for agents."""
@@ -36,8 +60,10 @@ class AgentCRUD:
 
     @staticmethod
     async def add_agent(db: AsyncSession, agent: Agent) -> Agent:
+        # Read before the flush: a refused flush expires the row.
+        name = agent.agent_name
         db.add(agent)
-        await db.flush()
+        await _flush_name(db, name)
         await db.refresh(agent)
         return agent
 
@@ -48,8 +74,12 @@ class AgentCRUD:
 
     @staticmethod
     async def save_and_reload_agent(db: AsyncSession, agent: Agent) -> Agent:
-        """Write an agent's changed fields; the refreshed row."""
-        await db.flush()
+        """Write an agent's changed fields; the refreshed row.
+
+        Raises:
+            DuplicateResourceException: another agent has its new name.
+        """
+        await _flush_name(db, agent.agent_name)
         await db.refresh(agent)
         return agent
 
@@ -87,11 +117,16 @@ class AgentCRUD:
         """Store an agent's FIRST key hash, only while it has none; the agent, or None.
 
         One statement checks and writes, so two concurrent requests cannot both
-        claim it. None means the agent has a key already, or does not exist.
+        claim it. None means the agent has a key already, awaits approval, or
+        does not exist.
         """
         return await db.scalar(
             update(Agent)
-            .where(Agent.id == agent_id, Agent.api_key_hash.is_(None))
+            .where(
+                Agent.id == agent_id,
+                Agent.api_key_hash.is_(None),
+                Agent.approval_status.not_in(APPROVABLE_STATUSES),
+            )
             .values(api_key_hash=key_hash, api_key_created_at=created_at)
             .returning(Agent)
             .execution_options(populate_existing=True)

@@ -96,8 +96,9 @@ TOOLS: list[Tool] = [
         name="approve_agent",
         description=(
             "Admit a pending or rejected agent: it fetches its own key and starts "
-            "running its checks. An agent a synthetic check already reaches is an "
-            "admin's to approve."
+            "running its checks. One whose key was revoked cannot be: its install "
+            "registers again as a new agent. An agent a synthetic check already "
+            "reaches is an admin's to approve."
         ),
         inputSchema=_ONE_AGENT,
     ),
@@ -171,18 +172,19 @@ TOOLS: list[Tool] = [
     Tool(
         name="create_agent_key",
         description=(
-            "A first key for an agent that has none. The key is in this answer "
-            "alone and cannot be read again. An approved agent fetches its own "
-            "key, so this is rarely needed."
+            "A first key for an approved agent that has none. The key is in this "
+            "answer alone and cannot be read again. An approved agent fetches its "
+            "own key, so this is rarely needed."
         ),
         inputSchema=_ONE_AGENT,
     ),
     Tool(
         name="regenerate_agent_key",
         description=(
-            "Replace an agent's key: the old one stops working now and its running "
-            "jobs fail. The agent recovers the new key by itself. The key is in "
-            "this answer alone and cannot be read again."
+            "Replace an approved agent's key: the old one stops working now and its "
+            "running jobs fail. An active agent recovers a new key by itself; one "
+            "that is not active, or whose recovery secret a revoke voided, cannot. "
+            "The key is in this answer alone and cannot be read again."
         ),
         inputSchema=_ONE_AGENT,
         annotations=DESTRUCTIVE,

@@ -27,7 +27,7 @@ from app.core.liveness import agent_live
 from app.core.rate_limit import CredentialAttempt
 from app.core.recovery_secret import recovery_secret_digest, recovery_secret_matches
 from app.core.synthetic_guard import require_admin_actor
-from app.crud.agent_crud import AgentCRUD
+from app.crud.agent_crud import APPROVABLE_STATUSES, AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus
@@ -53,7 +53,6 @@ logger = get_logger("luxswirl.services.agent")
 
 # The statuses each operator action moves an agent from. Restore is the only
 # way out of archived, so no other action takes an archived agent.
-_APPROVABLE = (AgentApprovalStatus.PENDING, AgentApprovalStatus.REJECTED)
 _DISABLEABLE = (AgentApprovalStatus.ACTIVE, AgentApprovalStatus.PAUSED)
 _ARCHIVABLE = (
     AgentApprovalStatus.ACTIVE,
@@ -71,6 +70,15 @@ def _require_status(
             f"An agent can be {verb} only when "
             f"{' or '.join(str(status) for status in allowed)}; "
             f"this one is {agent.approval_status}"
+        )
+
+
+def _require_past_approval(agent: Agent) -> None:
+    """Refuse a key for an agent awaiting approval: it speaks with its recovery
+    secret alone, which a key would shut out, and approval makes its key."""
+    if agent.approval_status in APPROVABLE_STATUSES:
+        raise ValidationException(
+            f"This agent is {agent.approval_status}: approve it, and it gets its key"
         )
 
 
@@ -909,11 +917,12 @@ class AgentCoreService:
 
         Raises:
             AgentNotFoundException: If agent not found
+            ValidationException: If the agent awaits approval
             ValueError: If agent already has a key
         """
 
         # Raises AgentNotFoundException for an unknown agent.
-        await AgentCoreService.get_agent_by_id(db, agent_id)
+        _require_past_approval(await AgentCoreService.get_agent_by_id(db, agent_id))
 
         new_key = new_agent_key()
         key_hash = await bcrypt_hash_threaded(new_key)
@@ -946,12 +955,14 @@ class AgentCoreService:
 
         Raises:
             AgentNotFoundException: If agent not found
+            ValidationException: If the agent awaits approval
         """
 
         # Locked and read as stored now, so a revoke committed meanwhile is
         # never written over with this session's older copy of the row.
         await AgentCRUD.lock(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
+        _require_past_approval(agent)
 
         # Generate new key
         new_key = new_agent_key()
@@ -1038,8 +1049,8 @@ class AgentCoreService:
 
         Raises:
             AgentNotFoundException: If agent not found
-            ValidationException: If the agent is already active, or in a
-                status it cannot be approved from
+            ValidationException: If the agent is already active, in a status it
+                cannot be approved from, or a revoke voided its recovery secret
             CheckBusyException: A non-admin's wait for the placement lock or
                 the agent's row ran out
         """
@@ -1062,7 +1073,19 @@ class AgentCoreService:
 
         if agent.approval_status == "active":
             raise ValidationException("Agent is already approved")
-        _require_status(agent, _APPROVABLE, "approved")
+        _require_status(agent, APPROVABLE_STATUSES, "approved")
+        # Its install could never fetch the key: a revoke voided the secret that
+        # asks for it. (One registered before secrets existed has none on record
+        # and is approved: its key is handed to it by a person.)
+        if (
+            settings.security.auth_enabled
+            and agent.recovery_secret_voided_at is not None
+        ):
+            raise ValidationException(
+                "This agent's recovery secret was voided by a revoke, so its "
+                "install can never connect as this agent. It registers again as "
+                "a new pending agent: approve that one, and delete this one"
+            )
         # Approval starts every synthetic check the agent's name or tags already
         # match: putting that code on a new host is an admin's.
         if await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent):
@@ -1073,6 +1096,7 @@ class AgentCoreService:
         key_hash = await bcrypt_hash_threaded(api_key)
 
         agent.approval_status = AgentApprovalStatus.ACTIVE
+        agent.status_reason = None
         agent.api_key_hash = key_hash
         agent.api_key_created_at = utc_now()
         agent.approved_at = utc_now()
@@ -1101,6 +1125,9 @@ class AgentCoreService:
         Raises:
             AgentNotFoundException: If agent not found
         """
+        # Locked: an approval in flight is judged as committed. As in
+        # pause_agent, before its jobs are failed.
+        await AgentCRUD.lock(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, (AgentApprovalStatus.PENDING,), "rejected")
 
@@ -1163,6 +1190,10 @@ class AgentCoreService:
         Raises:
             AgentNotFoundException: If agent not found
         """
+        # Locked, so a change in flight is judged as committed, never undone:
+        # FOR NO KEY UPDATE, which a long write of the agent's checks (FOR KEY
+        # SHARE on this row) does not hold up.
+        await AgentCRUD.lock_without_key(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, (AgentApprovalStatus.PAUSED,), "resumed")
 
@@ -1223,6 +1254,8 @@ class AgentCoreService:
         Raises:
             AgentNotFoundException: If agent not found
         """
+        # Locked: see resume_agent.
+        await AgentCRUD.lock_without_key(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, (AgentApprovalStatus.DISABLED,), "enabled")
 
@@ -1283,6 +1316,8 @@ class AgentCoreService:
             AgentNotFoundException: If agent not found
             ValidationException: If the agent is not archived
         """
+        # Locked: see resume_agent.
+        await AgentCRUD.lock_without_key(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, (AgentApprovalStatus.ARCHIVED,), "restored")
 

@@ -515,7 +515,9 @@ async def test_a_recovery_secret_never_rewrites_a_pending_agent_that_holds_a_key
     # An admin can issue a pending agent its key; from then on only that key
     # updates the agent.
     agent_id, secret = await _registered(client, registration_key)
-    await AgentCoreService.generate_agent_key(db, agent_id)
+    holder = await AgentCoreService.get_agent_by_id(db, agent_id)
+    holder.api_key_hash = "a-key-hash"
+    await db.flush()
 
     resp = await client.post(
         "/api/v1/agent/heartbeat",
