@@ -32,6 +32,9 @@ pytestmark = pytest.mark.unit
 
 _TEMPLATES = BACKEND_ROOT / "templates"
 _INPUT = re.compile(r"\{\{\s*input\((.*?)\)\s*\}\}", re.DOTALL)
+# A form a script draws holds its fields as HTML.
+_SCRIPTS = BACKEND_ROOT / "static/js"
+_DRAWN = re.compile(r"<input\b[^>]*>")
 _LIMIT = re.compile(r"\b(min|max|step|maxlength|pattern)=[\"']?([^\"',) ]+)")
 
 # The server's rule for each field that names a limit, by its form name. A name used
@@ -83,8 +86,8 @@ _SCAN = "web/partials/job_create_form.html"
 
 
 def _fields() -> Iterator[tuple[Path, str, dict[str, str]]]:
-    """Each `input(...)` with a limit written in a template: its file, its name and
-    its limits. One that takes a limit from the server's own rule writes none."""
+    """Each `input(...)` with a limit written in a template, and each field a script
+    draws: its file, its name and its limits. One that takes a limit from the server's own rule writes none."""
     for path in sorted(_TEMPLATES.rglob("*.html")):
         for call in _INPUT.findall(path.read_text()):
             limits = dict(_LIMIT.findall(call))
@@ -92,6 +95,13 @@ def _fields() -> Iterator[tuple[Path, str, dict[str, str]]]:
             limits = {k: v for k, v in limits.items() if "_value" not in v}
             if limits and named and "field." not in call:
                 yield path.relative_to(_TEMPLATES), named[1], limits
+    for path in sorted(_SCRIPTS.glob("*.js")):
+        for tag in _DRAWN.findall(path.read_text()):
+            # A number field with no limit written has the browser's own step, 1.
+            limits = dict(_LIMIT.findall(tag))
+            named = re.search(r'\bname="([\w-]+)"', tag)
+            if named and (limits or 'type="number"' in tag):
+                yield path.relative_to(_SCRIPTS), named[1], limits
 
 
 def _pattern(template: str) -> str:

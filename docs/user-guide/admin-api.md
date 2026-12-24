@@ -286,14 +286,14 @@ An unknown provider or check id is a `422` that names it. A global alert covers 
 
 `trigger_config` must fit `trigger_type` (`422` names the field). It is stored in the form evaluation reads, with defaults filled in:
 
-| `trigger_type`                      | `trigger_config`                                                                               |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `status_change`, `repeated_failure` | `on_status` (`["error"]`, or `"success"`), `consecutive_failures` (1-100, default 1)           |
-| `threshold`                         | `value` (a number, required), `operator` (`>`, `>=`, `<`, `<=`, `==`), `metric` (`latency_ms`) |
-| `ssl_cert_expiry`                   | `days_thresholds` (1 to 10 whole numbers of days, 1-365, default `[30]`)                       |
-| `no_data`, `agent_offline`          | `missed_intervals` (1-100, default 3)                                                          |
+| `trigger_type`                      | `trigger_config`                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `status_change`, `repeated_failure` | `on_status` (default `["error"]`; must hold `"error"`), `consecutive_failures` (1-100, default 1) |
+| `threshold`                         | `value` (a number, required), `operator` (`>`, `>=`, `<`, `<=`, `==`), `metric` (`latency_ms`)    |
+| `ssl_cert_expiry`                   | `days_thresholds` (1 to 10 whole numbers of days, 1-365, default `[30]`)                          |
+| `no_data`, `agent_offline`          | `missed_intervals` (1-100, default 3)                                                             |
 
-Each also takes `check_filters` for a global alert: `agent_ids`, `check_types`, `check_names` (`*` and `?` are wildcards) and `tags` (a check needs all of them). A check must match every filter given, as it is when its result is evaluated; an empty list is not a filter, and a non-global alert reads none. A `trigger_config` is replaced whole, its filters included. A `PATCH` with a new `trigger_type` must send its `trigger_config`; a `trigger_config` sent alone is held to the alert's type. A field sent as `null` is cleared (`description`, `resend_interval_minutes`, `max_resends`, the templates); a required field cannot be (`422`).
+Each also takes `check_filters` for a global alert: `agent_ids`, `check_types`, `check_names` (`*` and `?` are wildcards) and `tags` (a check needs all of them). A check must match every filter given, as it is when its result is evaluated; an empty list is not a filter, a filter that names an agent or tag nothing has is taken and matches no check, and a non-global alert reads none. A `trigger_config` is replaced whole, its filters included. A `PATCH` with a new `trigger_type` must send its `trigger_config`; a `trigger_config` sent alone is held to the alert's type. An alert given another trigger type starts afresh, as one switched on again does; `status_change` and `repeated_failure` are one trigger, so an outage told of goes on through a change between them. `notify_on_recovery` tells when a check is up again: an `on_status` without `"error"` is refused. A field sent as `null` is cleared (`description`, `resend_interval_minutes`, `max_resends`, the templates); a required field cannot be (`422`).
 
 A snooze, however often repeated, ends at most a day from now; each one is logged with the token's user. Snoozing a check the alert does not watch is a `404`.
 

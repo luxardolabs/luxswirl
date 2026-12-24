@@ -20,6 +20,9 @@ from app.schemas.base_schema import (
     TimestampSchema,
 )
 
+# The most characters the custom subject's column holds.
+MAX_SUBJECT_LENGTH = 500
+
 
 def _check_missed_intervals(config: dict[str, Any] | None) -> dict[str, Any] | None:
     """A silence trigger's `missed_intervals` is a whole number in range."""
@@ -72,7 +75,7 @@ class AlertBase(BaseSchema):
         description="Maximum number of resends",
     )
     custom_subject: StorableText | None = Field(
-        None, max_length=500, description="Custom subject template"
+        None, max_length=MAX_SUBJECT_LENGTH, description="Custom subject template"
     )
     custom_message: StorableText | None = Field(
         None, description="Custom message body template"
@@ -163,6 +166,15 @@ class AlertUpdate(BaseSchema):
         cls, value: dict[str, Any] | None
     ) -> dict[str, Any] | None:
         return _check_missed_intervals(value)
+
+    @field_validator("custom_subject")
+    @classmethod
+    def _subject_fits(cls, value: str | None) -> str | None:
+        """v1 of the API published no maximum, and its contract refuses a new one,
+        so it is held here."""
+        if value is not None and len(value) > MAX_SUBJECT_LENGTH:
+            raise ValueError(f"must be at most {MAX_SUBJECT_LENGTH} characters")
+        return value
 
     model_config = {
         "json_schema_extra": {
@@ -324,7 +336,6 @@ class AlertFormData:
 
     provider_ids: list[UUID]
     check_ids: list[UUID]
-    days_thresholds: list[int] | None = None
 
 
 class AlertCheckSnooze(BaseSchema):

@@ -10,7 +10,14 @@ here first, and stored in this normal form.
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
 
 from app.core.liveness import MAX_MISSED_INTERVALS
 from app.models.enum_model import AlertTriggerType, CheckType
@@ -65,12 +72,25 @@ class StatusChangeConfig(BaseModel):
     model_config = _STRICT
 
     on_status: list[Literal["error", "success"]] = Field(
-        ["error"], min_length=1, description="error is down, success is up"
+        ["error"],
+        min_length=1,
+        description="error is down, success is up; must hold error",
     )
     consecutive_failures: int = Field(
         1, ge=1, le=100, description="How many failures in a row before it fires"
     )
     check_filters: CheckFilters | None = None
+
+    @field_validator("on_status")
+    @classmethod
+    def _fires_on_a_failure(cls, value: list[str]) -> list[str]:
+        """An alert follows an outage and its end: one that never fires on the
+        outage has no end to tell of."""
+        if "error" not in value:
+            raise ValueError(
+                'must hold "error"; notify_on_recovery tells when the check is up again'
+            )
+        return value
 
 
 class ThresholdConfig(BaseModel):

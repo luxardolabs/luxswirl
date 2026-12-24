@@ -136,6 +136,8 @@ async def test_a_snooze_ends_within_a_day_however_often_repeated(
         ("status_change", {"consecutive_failures": "3"}),
         ("status_change", {"consecutive_failures": 0}),
         ("status_change", {"on_status": ["broken"]}),
+        ("status_change", {"on_status": ["success"]}),
+        ("repeated_failure", {"on_status": ["success"]}),
         ("status_change", {"surprise": 1}),
         ("threshold", {"operator": ">"}),
         ("threshold", {"value": "1000"}),
@@ -723,3 +725,56 @@ async def test_a_check_delete_and_a_detach_of_it_never_deadlock(
 
     async with worker_db() as s:
         assert await s.get(Check, low) is None
+
+
+@pytest.mark.parametrize(("length", "status"), [(500, 200), (501, 422)])
+async def test_a_subject_its_column_cannot_hold_is_refused(
+    db: AsyncSession, client: AsyncClient, length: int, status: int
+) -> None:
+    editor = await _as(db, "editor")
+    alert = make_alert()
+    db.add(alert)
+    await db.flush()
+
+    resp = await client.patch(
+        f"{ALERTS}/{alert.id}", json={"custom_subject": "s" * length}, headers=editor
+    )
+
+    assert resp.status_code == status, resp.text
+
+
+async def test_an_alert_stored_with_a_status_now_refused_is_read_and_renamed(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    editor = await _as(db, "editor")
+    config = {"on_status": ["success"], "consecutive_failures": 1}
+    alert = make_alert(trigger_type="status_change", trigger_config=config)
+    db.add(alert)
+    await db.flush()
+
+    renamed = await client.patch(
+        f"{ALERTS}/{alert.id}", json={"name": "renamed"}, headers=editor
+    )
+
+    assert renamed.status_code == 200, renamed.text
+    assert api_body(renamed)["trigger_config"] == config
+
+
+async def test_a_filter_naming_no_agent_is_taken_and_covers_nothing(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """As a tag no check has: filters are matched against the checks as they are."""
+    editor = await _as(db, "editor")
+    resp = await client.post(
+        ALERTS,
+        json={
+            "name": "nowhere",
+            "trigger_type": "status_change",
+            "trigger_config": {"check_filters": {"agent_ids": [str(uuid4())]}},
+            "is_global": True,
+        },
+        headers=editor,
+    )
+
+    assert resp.status_code == 201, resp.text
+    assert api_body(resp)["check_ids"] == []

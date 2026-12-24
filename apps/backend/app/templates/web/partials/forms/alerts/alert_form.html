@@ -99,30 +99,13 @@
                         <p class="text-xs text-dark-text-muted mb-2">Select thresholds (use "Resend Interval" below to control frequency)</p>
                         {% set selected_thresholds = ssl_days_thresholds %}
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input type="hidden" name="trigger_days_shown" value="true">
+                            {% for days in ssl_days_offered %}
                             <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                                {{ checkbox(name="trigger_days_threshold_7", value="7", checked=(7 in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                                <span class="text-sm">7 days</span>
+                                {{ checkbox(name=("trigger_days_threshold_" ~ days), value=days, checked=(days in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
+                                <span class="text-sm">{{ days }} {{ 'day' if days == 1 else 'days' }}</span>
                             </label>
-                            <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                                {{ checkbox(name="trigger_days_threshold_14", value="14", checked=(14 in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                                <span class="text-sm">14 days</span>
-                            </label>
-                            <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                                {{ checkbox(name="trigger_days_threshold_21", value="21", checked=(21 in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                                <span class="text-sm">21 days</span>
-                            </label>
-                            <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                                {{ checkbox(name="trigger_days_threshold_30", value="30", checked=(30 in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                                <span class="text-sm">30 days</span>
-                            </label>
-                            <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                                {{ checkbox(name="trigger_days_threshold_60", value="60", checked=(60 in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                                <span class="text-sm">60 days</span>
-                            </label>
-                            <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                                {{ checkbox(name="trigger_days_threshold_90", value="90", checked=(90 in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                                <span class="text-sm">90 days</span>
-                            </label>
+                            {% endfor %}
                         </div>
                     </div>
                     {% endif %}

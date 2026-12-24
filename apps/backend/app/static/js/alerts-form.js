@@ -77,7 +77,7 @@ function updateTriggerConfig() {
                             name="trigger_threshold_value"
                             class="input"
                             value="${defaults.latency_threshold_ms}"
-                            min="1"
+                            step="any"
                             required
                             placeholder="e.g., 1000"
                         >

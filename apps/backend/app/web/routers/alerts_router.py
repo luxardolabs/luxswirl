@@ -5,7 +5,7 @@ Provides interface for creating, editing, and managing alert rules
 that trigger notifications based on check status changes.
 """
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -148,9 +148,7 @@ async def create_alert(
         missed_intervals = form.get("trigger_missed_intervals", "3")
         trigger_config = {"missed_intervals": int(str(missed_intervals))}
     elif trigger_type == "ssl_cert_expiry":
-        # Use parsed thresholds or default to 30 days
-        days_thresholds = form_data.days_thresholds or [30]
-        trigger_config = {"days_thresholds": days_thresholds}
+        trigger_config = {"days_thresholds": AlertFormViewService.parse_days(form)}
 
     # Debug logging
     logger.info(
@@ -282,13 +280,10 @@ async def update_alert(
 
     # Build trigger config from form fields (if present)
     # Note: trigger_type itself cannot be changed, only the config values
-    trigger_config = None
+    trigger_config: dict[str, Any] | None = None
     if "trigger_consecutive_failures" in form:
         consecutive_failures = form.get("trigger_consecutive_failures", "3")
-        trigger_config = {
-            "on_status": ["error"],
-            "consecutive_failures": int(str(consecutive_failures)),
-        }
+        trigger_config = {"consecutive_failures": int(str(consecutive_failures))}
     elif "trigger_threshold_value" in form:
         threshold_metric = form.get("trigger_threshold_metric", "latency_ms")
         threshold_operator = form.get("trigger_threshold_operator", ">")
@@ -301,21 +296,10 @@ async def update_alert(
     elif "trigger_missed_intervals" in form:
         missed_intervals = form.get("trigger_missed_intervals", "3")
         trigger_config = {"missed_intervals": int(str(missed_intervals))}
-    elif any(key.startswith("trigger_days_threshold_") for key in form):
-        # Collect all selected threshold checkboxes
-        days_thresholds = []
-        for key in form:
-            if key.startswith("trigger_days_threshold_"):
-                days_thresholds.append(int(str(form[key])))
-
-        # Sort thresholds for cleaner storage
-        days_thresholds.sort()
-
-        # Require at least one threshold
-        if not days_thresholds:
-            days_thresholds = [30]  # Default fallback
-
-        trigger_config = {"days_thresholds": days_thresholds}
+    elif "trigger_days_shown" in form or any(
+        key.startswith("trigger_days_threshold_") for key in form
+    ):
+        trigger_config = {"days_thresholds": AlertFormViewService.parse_days(form)}
 
     # Update alert (DTO built in the view seam)
     alert = await AlertsViewService.update_alert(

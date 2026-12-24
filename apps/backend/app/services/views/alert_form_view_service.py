@@ -6,6 +6,7 @@ including checkbox collection and threshold extraction.
 """
 
 import math
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
@@ -35,14 +36,29 @@ class AlertFormViewService:
         return int(value) if value.is_integer() else value
 
     @staticmethod
+    def parse_days(form: Mapping[str, object]) -> list[int]:
+        """The days before expiry ticked, lowest first.
+
+        Raises:
+            ValueError: None is, so the alert would never fire.
+        """
+        days = sorted(
+            int(str(value))
+            for key, value in form.items()
+            if key.startswith("trigger_days_threshold_")
+        )
+        if not days:
+            raise ValueError("Choose at least one number of days before expiry")
+        return days
+
+    @staticmethod
     def parse_alert_form(form: dict[str, Any]) -> AlertFormData:
         """
-        Parse alert form data for providers, checks, and thresholds.
+        Parse alert form data for providers and checks.
 
         Extracts:
         - Provider IDs from checkboxes (prefix: "provider_")
         - Check IDs from checkboxes (prefix: "check_")
-        - Days thresholds for SSL cert expiry (prefix: "trigger_days_threshold_")
 
         Args:
             form: Form data dictionary
@@ -62,22 +78,7 @@ class AlertFormViewService:
             if key.startswith("check_"):
                 check_ids.append(UUID(form[key]))
 
-        # Collect days thresholds for SSL cert expiry (if present)
-        collected_thresholds: list[int] = []
-        for key in form:
-            if key.startswith("trigger_days_threshold_"):
-                collected_thresholds.append(int(form[key]))
-
-        # Sort thresholds for cleaner storage
-        days_thresholds: list[int] | None
-        if collected_thresholds:
-            collected_thresholds.sort()
-            days_thresholds = collected_thresholds
-        else:
-            days_thresholds = None  # Not an SSL cert expiry alert
-
         return AlertFormData(
             provider_ids=provider_ids,
             check_ids=check_ids,
-            days_thresholds=days_thresholds,
         )

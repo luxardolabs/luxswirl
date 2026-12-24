@@ -23,6 +23,10 @@ from app.shared.logger import get_logger
 logger = get_logger("luxswirl.web.services.alerts")
 
 
+# The days before expiry the form offers; an alert's own are offered beside them.
+_DAYS_OFFERED = frozenset({7, 14, 21, 30, 60, 90})
+
+
 class AlertsViewService:
     """Web service for alert operations."""
 
@@ -67,7 +71,9 @@ class AlertsViewService:
         # An SSL-expiry alert's checked thresholds: its own when it has any,
         # else the 30-day default the create form starts from.
         config = (alert.trigger_config if alert else None) or {}
-        ssl_days_thresholds = config.get("days_thresholds") or [30]
+        ssl_days_thresholds = config.get("days_thresholds") or [
+            config.get("days_threshold", 30)
+        ]
 
         return {
             "alert": alert,
@@ -75,6 +81,11 @@ class AlertsViewService:
             "checks": checks,
             "form_action": form_action,
             "ssl_days_thresholds": ssl_days_thresholds,
+            "ssl_days_offered": sorted(
+                _DAYS_OFFERED.union(
+                    d for d in ssl_days_thresholds if isinstance(d, int)
+                )
+            ),
         }
 
     @staticmethod
@@ -149,10 +160,10 @@ class AlertsViewService:
         so an alert stored with a name the input now refuses is still edited.
         """
         stored = await AlertCoreService.get_alert_response(db, alert_id)
-        filters = (stored.trigger_config or {}).get("check_filters")
-        if trigger_config is not None and filters:
-            # The form shows no filters, so saving it keeps those stored.
-            trigger_config = {**trigger_config, "check_filters": filters}
+        if trigger_config is not None:
+            trigger_config = AlertsViewService._with_what_the_form_hides(
+                trigger_config, stored.trigger_config or {}
+            )
         update_data = AlertUpdate(
             name=None if name.strip() == stored.name else name,
             description=description or None,
@@ -165,6 +176,26 @@ class AlertsViewService:
             trigger_config=trigger_config,
         )
         return await AlertCoreService.update_alert_response(db, alert_id, update_data)
+
+    @staticmethod
+    def _with_what_the_form_hides(
+        posted: dict[str, Any], stored: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """The posted config with the stored settings the form does not show (the
+        check filters, the statuses it fires on), or None when nothing changed: a
+        stored config is then left as it is, one the input now refuses included."""
+        hidden = ["check_filters"]
+        if "consecutive_failures" in posted:
+            hidden.append("on_status")
+        config = {**posted, **{key: stored[key] for key in hidden if stored.get(key)}}
+        if config == stored:
+            return None
+        if "consecutive_failures" in posted and "error" not in config.get(
+            "on_status", ()
+        ):
+            # One that fires on no failure never could: the form counts failures.
+            config["on_status"] = ["error"]
+        return config
 
     @staticmethod
     async def set_alert_enabled(
