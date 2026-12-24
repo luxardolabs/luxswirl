@@ -89,7 +89,8 @@ async def test_control_no_route_answers_a_non_admin(
     async with client:
         for method, path, data in _routes(target.id):
             resp = await client.request(method, path, data=data or None)
-            assert resp.status_code == 307, (method, path, resp.status_code)
+            sent_home = 307 if method == "GET" else 303
+            assert resp.status_code == sent_home, (method, path, resp.status_code)
             assert "admin_required" in resp.headers["location"], (method, path)
     await db.refresh(target)
     assert target.role == "admin" and target.is_active

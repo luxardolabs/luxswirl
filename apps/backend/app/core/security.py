@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Annotated
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
@@ -227,27 +227,67 @@ async def get_optional_user(
 # ========================================================================
 
 
+def _is_htmx_fragment(request: Request) -> bool:
+    """Whether htmx asks for a part of a page. Its history-restore request reads
+    no `HX-Redirect`: it swaps in whatever whole page it is answered with."""
+    return (
+        request.headers.get("HX-Request") == "true"
+        and request.headers.get("HX-History-Restore-Request") != "true"
+    )
+
+
+def _web_redirect(request: Request, target: str) -> HTTPException:
+    """Send a refused web request to `target`, a path on this site.
+
+    A 307 has the browser send the same request again, so only a GET or HEAD gets
+    one: a form is answered 303, or its body, a password included, would be sent
+    to `target`. htmx follows any 3xx inside its own request and swaps the page it
+    lands on into a fragment, so it is told to move the whole page instead.
+    """
+    target = safe_redirect_target(target)
+    if _is_htmx_fragment(request):
+        return HTTPException(
+            status_code=status.HTTP_204_NO_CONTENT, headers={"HX-Redirect": target}
+        )
+    return HTTPException(
+        status_code=(
+            status.HTTP_307_TEMPORARY_REDIRECT
+            if request.method in ("GET", "HEAD")
+            else status.HTTP_303_SEE_OTHER
+        ),
+        headers={"Location": target},
+    )
+
+
+def _page_to_return_to(request: Request) -> str | None:
+    """The page a signed-out request came from, to land on after sign-in; None
+    when it names none. A form's or a fragment's own path is no page."""
+    if _is_htmx_fragment(request):
+        try:
+            current = urlsplit(request.headers.get("HX-Current-URL", ""))
+        except ValueError:
+            return None
+        page = f"{current.path}?{current.query}" if current.query else current.path
+        return safe_redirect_target(page, default="") or None
+    return request.url.path if request.method in ("GET", "HEAD") else None
+
+
 async def _unauthenticated_web_redirect(
     request: Request, db: AsyncSession
 ) -> HTTPException:
     """Build the redirect for an unauthenticated web request.
 
     First run (no user at all, FLEET-ADMIN-BOOTSTRAP-STANDARD) -> /setup, since no
-    credentials exist yet. Otherwise -> /login, preserving the originally
-    requested path. Both targets are resolved by route name.
+    credentials exist yet. Otherwise -> /login, preserving the page the visitor
+    was on. Both targets are resolved by route name.
     """
     if await admin_bootstrap_crud.count_users(db) == 0:
-        return HTTPException(
-            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
-            headers={"Location": request.app.url_path_for("admin.setup")},
-        )
-    # The requested path rides as an encoded query value; the whole target still
-    # goes through the one safe-redirect helper, since part of it is the request's.
+        return _web_redirect(request, request.app.url_path_for("admin.setup"))
     login = request.app.url_path_for("auth.login_page")
-    target = f"{login}?{urlencode({'redirect': request.url.path})}"
-    return HTTPException(
-        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
-        headers={"Location": safe_redirect_target(target, default=login)},
+    page = _page_to_return_to(request)
+    # The page rides as an encoded query value; login judges it again.
+    return _web_redirect(
+        request, f"{login}?{urlencode({'redirect': page})}" if page else login
     )
 
 
@@ -272,7 +312,7 @@ async def get_current_user_web(
         The authenticated principal as a CurrentUserDTO (converted in session scope).
 
     Raises:
-        HTTPException with 307 redirect to login (or /setup on first run)
+        HTTPException redirecting to login, or /setup on first run (`_web_redirect`)
     """
     if not session_token:
         # No session: first-run -> /setup wizard, otherwise /login.
@@ -292,10 +332,7 @@ async def get_current_user_web(
         change_password,
         request.app.url_path_for("auth.logout"),
     }:
-        raise HTTPException(
-            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
-            headers={"Location": f"{change_password}?required=true"},
-        )
+        raise _web_redirect(request, f"{change_password}?required=true")
 
     # Session is valid — convert to the DTO here, in session scope.
     return CurrentUserDTO.model_validate(session.user)
@@ -309,10 +346,7 @@ async def require_admin_web(
     if current_user.role != "admin":
         # Redirect to home page with error message
         home = request.app.url_path_for("home.redirect")
-        raise HTTPException(
-            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
-            headers={"Location": f"{home}?error=admin_required"},
-        )
+        raise _web_redirect(request, f"{home}?error=admin_required")
     return current_user
 
 
@@ -324,10 +358,7 @@ async def require_editor_web(
     if current_user.role not in ("admin", "editor"):
         # Redirect to home page with error message
         home = request.app.url_path_for("home.redirect")
-        raise HTTPException(
-            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
-            headers={"Location": f"{home}?error=editor_required"},
-        )
+        raise _web_redirect(request, f"{home}?error=editor_required")
     return current_user
 
 

@@ -6,7 +6,7 @@ the contract of the surface, not a style choice.
 
 - these (API): raise `HTTPException` 401/403, so a programmatic client gets a
   status it can branch on.
-- `app/web/deps` (web): raise a 307 to `/login` or `/`, so a browser lands on a
+- `app/web/deps` (web): raise a redirect to `/login` or `/`, so a browser lands on a
   page instead of a JSON body in an HTMX swap target.
 
 Keeping both sets in one module lets a web page answer a JSON 403 and an API

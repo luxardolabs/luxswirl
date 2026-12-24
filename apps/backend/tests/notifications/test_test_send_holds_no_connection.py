@@ -147,9 +147,9 @@ async def test_only_an_editor_sends_a_test(
         anonymous = await client.post(web)
 
     assert (refused.status_code, api.status_code, anonymous.status_code) == (
-        307,
+        303,
         403,
-        307,
+        303,
     )
     assert "editor_required" in refused.headers["location"]
     assert "/login" in anonymous.headers["location"]

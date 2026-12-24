@@ -104,9 +104,10 @@ async def test_control_viewer_refused_on_every_editor_route(
         data={"agent_name": "renamed", "confirm_name": agent.agent_name},
         headers=HX,
     )
-    # The web surface refuses a non-editor by redirecting home (require_editor_web).
-    assert resp.status_code == 307, (method, path, resp.status_code)
-    assert "editor_required" in resp.headers.get("location", "")
+    # The web surface refuses a non-editor by redirecting home (require_editor_web),
+    # an htmx request by HX-Redirect.
+    assert resp.status_code == 204, (method, path, resp.status_code)
+    assert "editor_required" in resp.headers.get("hx-redirect", "")
     fresh = await _fresh(db, agent.id)
     assert (fresh.approval_status, fresh.api_key_hash, fresh.agent_name) == before
 

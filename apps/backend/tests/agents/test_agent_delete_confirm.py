@@ -240,7 +240,8 @@ async def test_a_viewer_is_not_offered_the_delete(db: AsyncSession) -> None:
 
     assert panel.status_code == 200, panel.text
     assert 'name="confirm_name"' not in panel.text
-    assert refused.status_code == 307
+    assert refused.status_code == 303
+    assert "editor_required" in refused.headers["location"]
     assert await _jobs(db, agent.id) == []
 
 
