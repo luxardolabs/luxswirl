@@ -17,6 +17,7 @@ from app.core.agent_tags import tags_digest
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
 from app.core.display_settings import current_display_settings
+from app.core.percent import shown_percent
 from app.core.target_origin import shown_target
 from app.models.enum_model import UserRole
 from app.schemas.pagination_schema import paginated_url
@@ -354,6 +355,8 @@ def register_filters(jinja_env: Environment) -> None:
     jinja_env.filters["clock_minutes"] = shown_minutes
     jinja_env.filters["tags_digest"] = tags_digest
     jinja_env.filters["clock_refusing"] = clock_refusing
+    # A percentage to so many places, never rounded up to 100.
+    jinja_env.filters["shown_percent"] = shown_percent
     # Whether an agent's results lost to a fast stamp are still shown.
     jinja_env.filters["future_refusal_recent"] = future_refusal_recent
     jinja_env.globals["static_version"] = static_version(

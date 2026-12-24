@@ -4,8 +4,9 @@ Statement builders shared by the check and check-result queries. Health follows
 the rule its alerts are judged by (`CheckOutageCoreService`) within the silence
 threshold (app.core.liveness): a check is down while any agent that runs it now
 has a failing latest result, up when every one succeeds, and unknown when none
-has a result within the threshold (it never reported, or has gone silent). A
-distribute check whose agent has none is as its pool's newest result says.
+has a result within the threshold (it never reported, or has gone silent) or it
+is disabled: nothing runs it, so its last result says nothing of now. A distribute
+check whose agent has none is as its pool's newest result says.
 """
 
 from datetime import datetime
@@ -26,10 +27,12 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.selectable import LateralFromClause
 
 from app.core.check_placement import Placement
+from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.liveness import (
     DEFAULT_CHECK_INTERVAL_SECONDS,
@@ -39,22 +42,49 @@ from app.core.liveness import (
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import AssignmentMode, CheckHealthStatus
+from app.models.enum_model import (
+    AgentApprovalStatus,
+    AssignmentMode,
+    CheckHealthStatus,
+)
+
+
+def _silent_after(
+    interval: InstrumentedAttribute[int] | InstrumentedAttribute[int | None],
+    default: int,
+) -> ColumnElement[int]:
+    """`app.core.liveness.silent_after`, in seconds, in SQL: an interval of 0,
+    like none, reads as the default, as `interval or default` does, and the
+    arithmetic is in bigint, so no stored interval overflows it."""
+    return (
+        cast(func.coalesce(func.nullif(interval, 0), default), BigInteger)
+        * DEFAULT_MISSED_INTERVALS
+        + GRACE_SECONDS
+    )
 
 
 def silent_after_seconds() -> ColumnElement[int]:
-    """`app.core.liveness.silent_after(Check.interval_seconds)`, in SQL: an
-    interval of 0, like none, reads as the default, as `interval or default` does,
-    and the arithmetic is in bigint, so no stored interval overflows it."""
-    return (
-        cast(
-            func.coalesce(
-                func.nullif(Check.interval_seconds, 0), DEFAULT_CHECK_INTERVAL_SECONDS
+    """How long a check may go without a result before it is silent."""
+    return _silent_after(Check.interval_seconds, DEFAULT_CHECK_INTERVAL_SECONDS)
+
+
+def agent_reporting() -> ColumnElement[bool]:
+    """The agents that report now: active, and `app.core.liveness.agent_live`."""
+    return and_(
+        Agent.approval_status == AgentApprovalStatus.ACTIVE,
+        Agent.last_seen
+        >= literal(utc_now(), DateTime(timezone=True))
+        - func.make_interval(
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            _silent_after(
+                Agent.heartbeat_interval, settings.server.default_heartbeat_interval
             ),
-            BigInteger,
-        )
-        * DEFAULT_MISSED_INTERVALS
-        + GRACE_SECONDS
+        ),
     )
 
 
@@ -65,8 +95,8 @@ def current_result(
     within its silence threshold, of the agents that run it now, a failing one
     if there is any, else the newest; and where a distribute check's agent has
     none (the check has just moved to it), the newest of the rest of its pool.
-    One index probe per check and agent. A check with none is silent, and its
-    health unknown. The threshold runs back from `at`, now by default.
+    One index probe per check and agent. A check with none is silent or disabled,
+    and its health unknown. The threshold runs back from `at`, now by default.
 
     A slow clock stamps its results old: its lag (`clock_behind_seconds`) widens
     the threshold for its own, and dates them among the others'.
@@ -127,6 +157,7 @@ def current_result(
         .select_from(run)
         .join(Agent, Agent.id == cast(run.c.agent_id, Uuid))
         .join(latest, true())
+        .where(Check.enabled.is_(True))
         .order_by(
             stand_in,
             # A failing result decides among the agents that run the check; of the

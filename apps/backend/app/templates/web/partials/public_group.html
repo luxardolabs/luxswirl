@@ -1,9 +1,12 @@
 {% from 'macros/cards.html' import card %}
 <!-- Group Container -->
 {% call card() %}
+    <!-- Open unless the group is collapsed; status-page-public.js keeps what a visitor chose through a refresh. -->
+    <details id="{{ item.dom_id }}" class="group/section" data-status-group{% if not item.collapsed %} open{% endif %}>
     <!-- Group Header -->
-    <div class="flex items-center justify-between mb-6">
+    <summary class="flex items-center justify-between cursor-pointer list-none [&::-webkit-details-marker]:hidden">
         <h2 class="text-xl font-bold text-dark-text-primary flex items-center gap-3">
+            <span class="w-4 h-4 text-dark-text-muted inline-flex transition-transform group-open/section:rotate-90 [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-right.svg" %}</span>
             <span class="w-5 h-5 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/folder.svg" %}</span>
             {{ item.name }}
         </h2>
@@ -29,10 +32,10 @@
             {% endif %}
             <span class="text-sm text-dark-text-muted">{{ item.total }} service{{ 's' if item.total != 1 else '' }}</span>
         </div>
-    </div>
+    </summary>
 
     <!-- Group Checks - Same polished cards -->
-    <div class="flex flex-wrap gap-4 mt-4 card-grid">
+    <div class="flex flex-wrap gap-4 mt-6 card-grid">
         {% for check in item.checks %}
         <!-- Super Compact Card with sparkle ✨ -->
         <div class="status-card animate-fade-in w-64 flex-shrink-0 rounded-lg border transition-all duration-300 p-3 group
@@ -208,4 +211,5 @@
         and {{ item.more }} more check{{ 's' if item.more != 1 else '' }} not shown
     </p>
     {% endif %}
+    </details>
 {% endcall %}

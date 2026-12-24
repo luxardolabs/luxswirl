@@ -13,6 +13,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.percent import shown_percent
 from app.core.ssl_expiry import ssl_expiry_fields
 from app.core.synthetic_timings import build_synthetic_view
 from app.core.target_origin import bucket_error, masked_error, masked_metrics
@@ -618,7 +619,9 @@ class CheckDetailViewService:
 
         # None with no results in the range: no data, not 0 % uptime.
         uptime_pct = (
-            round((stats.successful / stats.total) * 100, 2) if stats.total else None
+            shown_percent(stats.successful / stats.total * 100, 2)
+            if stats.total
+            else None
         )
 
         # Fetch artifacts for synthetic checks (linked via check_result_id foreign key).

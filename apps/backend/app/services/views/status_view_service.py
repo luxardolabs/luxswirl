@@ -14,10 +14,16 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.percent import shown_percent
 from app.core.query_params import split_csv
 from app.models.enum_model import CheckHealthStatus, CheckType
 from app.schemas.auth_schema import AuthedUser
-from app.schemas.check_schema import DashboardCheck, DashboardCheckAgent, DashboardUrls
+from app.schemas.check_schema import (
+    DashboardCheck,
+    DashboardCheckAgent,
+    DashboardUrls,
+    SearchText,
+)
 from app.schemas.pagination_schema import build_pagination
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -105,8 +111,8 @@ class StatusRow:
 
     @property
     def health(self) -> CheckHealthStatus:
-        """Up, down, or unknown when there is no current result (none yet, or
-        the check has gone silent)."""
+        """Up, down, or unknown when there is no current result (none yet, the
+        check is disabled, or it has gone silent)."""
         if self.success is None:
             return CheckHealthStatus.UNKNOWN
         return CheckHealthStatus.UP if self.success else CheckHealthStatus.DOWN
@@ -135,7 +141,7 @@ class StatusRow:
         """Format uptime percentage for display; "-" with no results in 24 h."""
         if self.uptime_24h is None:
             return "-"
-        return f"{self.uptime_24h:.1f}%"
+        return f"{shown_percent(self.uptime_24h, 1):.1f}%"
 
     def to_dashboard_check(self) -> DashboardCheck:
         """This row as a dashboard/status-page card.
@@ -181,6 +187,7 @@ class StatusViewService:
         limit: int = 1000,
         offset: int = 0,
         include_minute_bars: bool = False,
+        searched: SearchText | None = None,
     ) -> tuple[list[StatusRow], int]:
         """
         Get status of all checks with filtering.
@@ -196,6 +203,8 @@ class StatusViewService:
             limit: Max results
             offset: Pagination offset
             include_minute_bars: Generate 15-minute status bars for each check
+            searched: What a search matches, when the caller has read it for
+                several searches; the search reads it otherwise
 
         Returns:
             Tuple of (status rows, total count)
@@ -211,6 +220,7 @@ class StatusViewService:
             status=status,
             tags=tags,
             search=search,
+            searched=searched,
             check_ids=check_ids,
             skip=offset,
             limit=limit,
@@ -305,7 +315,7 @@ class StatusViewService:
 
         for check, agent in checks_and_agents:
             latest_result = latest_results_map.get(check.id)
-            # A check that has gone silent shows no data, not its last state
+            # A check that has gone silent or is disabled shows no data, not its last state
             # (the same rule as the no_data alert's default).
             current = current_results.get(check.id)
             stats = stats_map.get(check.id)
@@ -395,7 +405,7 @@ class StatusViewService:
 
         # None with no results in 24 h: no data, not a 0 % success rate.
         overall_success_rate = (
-            round((data["overall_successful"] / data["overall_total"]) * 100, 2)
+            shown_percent(data["overall_successful"] / data["overall_total"] * 100, 1)
             if data["overall_total"]
             else None
         )
@@ -404,7 +414,7 @@ class StatusViewService:
 
         def share(count: int) -> float:
             """That count as a percentage of the enabled checks."""
-            return round(count / enabled * 100, 1) if enabled else 0.0
+            return shown_percent(count / enabled * 100, 1) if enabled else 0.0
 
         unknown_count = enabled - data["up_count"] - data["down_count"]
 

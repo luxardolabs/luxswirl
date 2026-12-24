@@ -7,6 +7,8 @@ the dashboard rendering view-model assembly via DashboardRender.
 """
 
 import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 from urllib.parse import urlencode
@@ -16,6 +18,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.query_params import split_csv
+from app.core.render_cache import RenderCache
 from app.models.enum_model import CheckHealthStatus, CheckType, MaintenanceJobKind
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
@@ -39,6 +42,32 @@ from app.services.views._dashboard_render import DashboardRender
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.status_pages")
+
+
+# How long an anonymous render is kept: an open page asks every 20 s, so it is at
+# most this much older than what a render would say.
+PUBLIC_RENDER_SECONDS = 15
+public_renders = RenderCache(
+    ttl=PUBLIC_RENDER_SECONDS, max_entries=64, max_bytes=64 * 1024 * 1024
+)
+
+type DrawContent = Callable[[dict[str, Any]], str]
+"""Draws a status page's refreshed part from its context (the web layer's)."""
+
+
+@contextmanager
+def _refusing_deep_json() -> Iterator[None]:
+    """A form field's JSON nested past what the parser follows is a ValueError (a
+    400), as text that is no JSON is."""
+    try:
+        yield
+    except RecursionError:
+        raise ValueError("The JSON nests too deeply") from None
+
+
+def _changed(sent: str | None, stored: str | None) -> bool:
+    """Whether a form field was edited: a browser sends each line break as CRLF."""
+    return (sent or "").replace("\r\n", "\n") != (stored or "").replace("\r\n", "\n")
 
 
 def _normalize_status_bar_minutes(minutes: int | None) -> int:
@@ -404,19 +433,26 @@ class StatusPagesViewService:
         is_public: bool,
         status_bar_minutes: int,
     ) -> StatusPageInDB:
-        """Update a status page (merges existing config with new status_bar_minutes)."""
+        """Update a status page (merges existing config with new status_bar_minutes).
+
+        The form sends every field back, so only those edited are written: text
+        stored before a rule existed stays, and the page still saves.
+        """
         existing_page = await StatusPageCoreService.get_status_page(db, status_page_id)
         existing_config = (existing_page.config or {}) if existing_page else {}
         existing_config["status_bar_minutes"] = _normalize_status_bar_minutes(
             status_bar_minutes
         )
 
-        data = StatusPageUpdate(
-            name=name,
-            slug=slug,
-            description=description if description else None,
-            is_public=is_public,
-            config=existing_config,
+        edited: dict[str, str | None] = {}
+        if _changed(name, existing_page.name):
+            edited["name"] = name
+        if _changed(slug, existing_page.slug):
+            edited["slug"] = slug
+        if _changed(description, existing_page.description):
+            edited["description"] = description or None
+        data = StatusPageUpdate.model_validate(
+            {**edited, "is_public": is_public, "config": existing_config}
         )
         updated_page = await StatusPageCoreService.update_status_page(
             db, status_page_id, data
@@ -524,7 +560,8 @@ class StatusPagesViewService:
         items_json: str,
     ) -> dict[str, Any]:
         """Reorder dashboard items, return refreshed dashboard_items context."""
-        items = json.loads(items_json)
+        with _refusing_deep_json():
+            items = json.loads(items_json)
         await StatusPageCoreService.reorder_all_items(db, status_page_id, items)
         logger.info(
             "Reordered items in status page",
@@ -551,7 +588,8 @@ class StatusPagesViewService:
     ) -> tuple[dict[str, Any] | None, str | None]:
         """Add a group; returns (context, error)."""
         name = name or "New Group"
-        filter = json.loads(filter_json) if filter_json is not None else None
+        with _refusing_deep_json():
+            filter = json.loads(filter_json) if filter_json is not None else None
 
         status_page = await StatusPageCoreService.add_group_to_page(
             db, status_page_id, name, filter
@@ -617,7 +655,8 @@ class StatusPagesViewService:
         filter_json: str,
     ) -> dict[str, Any]:
         """Update filters for a dynamic filter group, return dashboard_items context."""
-        filter = json.loads(filter_json) if filter_json else {}
+        with _refusing_deep_json():
+            filter = json.loads(filter_json) if filter_json else {}
         await StatusPageCoreService.update_group_filters(
             db, status_page_id, item_index, filter
         )
@@ -686,15 +725,56 @@ class StatusPagesViewService:
         return f"{login}?{urlencode({'redirect': page})}"
 
     @staticmethod
+    async def _public_content(
+        db: AsyncSession,
+        request: Request,
+        status_page: StatusPageInDB,
+        time_range: int | None,
+        draw: DrawContent,
+    ) -> str:
+        """The page's refreshed part (overall status and cards), drawn by `draw`.
+
+        A public page's is kept for PUBLIC_RENDER_SECONDS per page, version and
+        range, since anyone may ask for it: the page itself is read on every
+        request, so one edited is drawn anew at once and one made private is
+        never answered from here. It holds nothing about who asks.
+        """
+        minutes = _resolve_time_range(time_range, status_page.config)
+
+        async def render() -> str:
+            return draw(
+                {
+                    **await DashboardRender.render_public_dashboard(
+                        db, status_page, time_range_minutes=minutes
+                    ),
+                    # One finished choice per time-range option, label, href and
+                    # whether it is the current one, so the selector only renders.
+                    "time_range_choices": _time_range_choices(
+                        request.url_for(
+                            "public_status_pages.show", slug=status_page.slug
+                        ).path,
+                        selected=minutes,
+                    ),
+                }
+            )
+
+        if not status_page.is_public:
+            return await render()
+        return await public_renders.get(
+            (status_page.id, status_page.updated_at, minutes), render
+        )
+
+    @staticmethod
     async def build_public_view(
         db: AsyncSession,
         request: Request,
         current_user: AuthedUser | None,
         slug: str,
         time_range: int | None,
+        draw: DrawContent,
     ) -> tuple[dict[str, Any] | None, str | None]:
         """
-        Resolve a public status page by slug.
+        Resolve a public status page by slug, its content drawn by `draw`.
 
         Returns (context, signal). signal ∈ {None, "not_found", "redirect_login", error_str}.
           - context populated, signal None → render full page
@@ -708,37 +788,15 @@ class StatusPagesViewService:
         if not status_page.is_public and not current_user:
             return None, "redirect_login"
 
-        time_range_minutes = _resolve_time_range(time_range, status_page.config)
-        dashboard_data = await DashboardRender.render_public_dashboard(
-            db, status_page, time_range_minutes=time_range_minutes
-        )
         return {
             "request": request,
             "current_user": current_user,
             "status_page": status_page,
-            **{
-                k: dashboard_data[k]
-                for k in (
-                    "overall_status",
-                    "overall_uptime",
-                    "total_checks",
-                    "checks_up",
-                    "checks_down",
-                    "checks_unknown",
-                    "rendered_items",
-                    "time_range_minutes",
-                    "time_range_label",
-                    "num_bars",
-                    "bucket_minutes",
-                )
-            },
             "page_title": status_page.name,
-            # One finished choice per time-range option — label, href and whether
-            # it is the current one — so the selector only renders.
-            "time_range_choices": _time_range_choices(
-                request.url_for("public_status_pages.show", slug=status_page.slug).path,
-                selected=time_range_minutes,
+            "content_html": await StatusPagesViewService._public_content(
+                db, request, status_page, time_range, draw
             ),
+            "time_range_minutes": _resolve_time_range(time_range, status_page.config),
             "partial_url_base": request.url_for(
                 "public_status_pages.partial", slug=status_page.slug
             ).path,
@@ -751,45 +809,22 @@ class StatusPagesViewService:
         current_user: AuthedUser | None,
         slug: str,
         time_range: int | None,
-    ) -> tuple[dict[str, Any] | None, int | None]:
+        draw: DrawContent,
+    ) -> tuple[str, int]:
         """
         Same as build_public_view but for HTMX polling partial.
 
-        Returns (context, http_status). status is set on error (404, 401),
-        None on success.
+        Returns (html, http_status): the content with 200, nothing with 404 or 401.
         """
         current_user = _signed_in(current_user)
         status_page = await StatusPageCoreService.get_page_by_slug(db, slug)
         if not status_page:
-            return None, 404
+            return "", 404
         if not status_page.is_public and not current_user:
-            return None, 401
-
-        time_range_minutes = _resolve_time_range(time_range, status_page.config)
-        dashboard_data = await DashboardRender.render_public_dashboard(
-            db, status_page, time_range_minutes=time_range_minutes
-        )
-        return {
-            "request": request,
-            "current_user": current_user,
-            "status_page": status_page,
-            **{
-                k: dashboard_data[k]
-                for k in (
-                    "overall_status",
-                    "overall_uptime",
-                    "total_checks",
-                    "checks_up",
-                    "checks_down",
-                    "checks_unknown",
-                    "rendered_items",
-                    "time_range_minutes",
-                    "time_range_label",
-                    "num_bars",
-                    "bucket_minutes",
-                )
-            },
-        }, None
+            return "", 401
+        return await StatusPagesViewService._public_content(
+            db, request, status_page, time_range, draw
+        ), 200
 
     # ---- helpers -----------------------------------------------------------
 

@@ -282,3 +282,10 @@ async def render_log_row(
         {"request": request, "log": log, "current_user": current_user},
         headers={"HX-Trigger": hx_toast_trigger(message)},
     )
+
+
+def public_status_content(context: dict[str, Any]) -> str:
+    """The part of a public status page its refresh replaces, as HTML."""
+    return templates.get_template("partials/status_page_public_content.html").render(
+        context
+    )

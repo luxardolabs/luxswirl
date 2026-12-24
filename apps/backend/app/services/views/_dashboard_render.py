@@ -2,19 +2,27 @@
 Dashboard rendering — view-model assembly for status-page dashboards.
 """
 
+import hashlib
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import replace
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.percent import shown_percent
 from app.core.sparkline import sparkline_path
 from app.models.enum_model import CheckHealthStatus
 from app.schemas.admin_status_page_schema import MAX_FILTER_GROUPS, MAX_GROUP_CHECKS
-from app.schemas.check_result_schema import CheckUptime, StatusBarResult
-from app.schemas.check_schema import DashboardCheck
+from app.schemas.check_result_schema import (
+    CheckUptime,
+    RecentCheckResult,
+    StatusBarResult,
+)
+from app.schemas.check_schema import DashboardCheck, SearchText
 from app.schemas.status_page_schema import FilterGroupMatch, StatusPageInDB
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -78,6 +86,53 @@ def overall_health(up: int, down: int) -> str:
     if up == 0:
         return "outage"
     return "degraded"
+
+
+def _filter_of(item: dict[str, Any]) -> dict[str, Any]:
+    """A filter group's filter; a listed group's is empty."""
+    filter: dict[str, Any] = item.get("filter") or {}
+    return filter
+
+
+def group_dom_id(name: str, nth: int) -> str:
+    """The element id of the `nth` group of that name on a page: a group keeps it,
+    and with it what a visitor opened or closed, when the items around it change."""
+    digest = hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:12]
+    return f"group-{digest}-{nth}"
+
+
+def minute_bars(
+    results: Iterable[StatusBarResult | RecentCheckResult], now: datetime, minutes: int
+) -> list[dict[str, Any]]:
+    """One check's bars, one a minute for `minutes` back from `now`, newest first.
+
+    A result belongs to the nearest minute. A bar fails when any of its results
+    failed, one agent's among several included, and shows the HTTP status of a
+    failed one; a minute with no result is unknown.
+    """
+    by_minute: dict[int, list[StatusBarResult | RecentCheckResult]] = {}
+    for result in results:
+        minute = round((now - result.timestamp).total_seconds() / 60)
+        by_minute.setdefault(minute, []).append(result)
+    bars: list[dict[str, Any]] = []
+    for minute in range(minutes):
+        ran = by_minute.get(minute, [])
+        failed = [result for result in ran if not result.success]
+        latencies = [r.latency_ms for r in ran if r.latency_ms is not None]
+        bars.append(
+            {
+                "success": not failed if ran else None,
+                "count": len(ran),
+                "avg_latency": (
+                    round(sum(latencies) / len(latencies), 1) if latencies else 0
+                ),
+                "http_status_code": (
+                    (failed or ran)[0].http_status_code if ran else None
+                ),
+                "minutes_ago": minute,
+            }
+        )
+    return bars
 
 
 class DashboardRender:
@@ -282,7 +337,7 @@ class DashboardRender:
 
     @staticmethod
     async def get_checks_matching_filter(
-        db: AsyncSession, filter: dict[str, Any]
+        db: AsyncSession, filter: dict[str, Any], searched: SearchText | None = None
     ) -> FilterGroupMatch:
         """
         The checks a filter group shows: at most MAX_GROUP_CHECKS, cut by the
@@ -291,6 +346,7 @@ class DashboardRender:
         Args:
             db: Database session
             filter: Filter configuration dict with agent_id, check_type, tags, search
+            searched: What a search matches, when the caller has read it
 
         Returns:
             The shown dashboard rows, status included, and the count left out
@@ -301,6 +357,7 @@ class DashboardRender:
             check_type=filter.get("check_type"),
             tags=filter.get("tags") or None,
             search=filter.get("search"),
+            searched=searched,
             limit=MAX_GROUP_CHECKS,
         )
         checks = [row.to_dashboard_check() for row in status_rows]
@@ -313,9 +370,16 @@ class DashboardRender:
         """Each filter group's match, by item index: the page's first
         MAX_FILTER_GROUPS filter groups are resolved, and any past them (a page
         stored before the cap) is marked unresolved, so a render's statements
-        stop growing at the cap.
+        stop growing at the cap. The checks' names and targets are read once for
+        all the groups that search them.
         """
         matches: dict[int, FilterGroupMatch] = {}
+        searches = sum(
+            1 for i in items if i.get("type") == "group" and _filter_of(i).get("search")
+        )
+        searched = (
+            await CheckResultCoreService.get_search_text(db) if searches > 1 else None
+        )
         for idx, item in enumerate(items):
             if item.get("type") != "group" or "filter" not in item:
                 continue
@@ -327,7 +391,7 @@ class DashboardRender:
             # so there is no single predicate to batch them into without
             # de-multiplexing the rows back per group.
             matches[idx] = await DashboardRender.get_checks_matching_filter(
-                db, item.get("filter", {})
+                db, _filter_of(item), searched
             )
         return matches
 
@@ -348,57 +412,10 @@ class DashboardRender:
         Returns:
             List of minute bars with status and counts
         """
-        now = utc_now()
-        minute_bars = []
-
-        # Get raw data with 2-minute buffer via core service
         results = await CheckResultCoreService.get_raw_results_for_status_bar(
             db, check_id, minutes=minutes + 2
         )
-
-        # Find the closest result for each minute
-        minute_bars_dict = {}
-        for minute_offset in range(minutes):
-            # Find result closest to this exact minute
-            closest_result = None
-            min_distance = float("inf")
-
-            for result_row in results:
-                exact_minutes_ago = (now - result_row.timestamp).total_seconds() / 60
-                distance = abs(exact_minutes_ago - minute_offset)
-
-                if distance < min_distance:
-                    min_distance = distance
-                    closest_result = result_row
-
-            minute_bars_dict[minute_offset] = closest_result
-
-        # Create bars (most recent first)
-        for minute_offset in range(minutes):
-            closest_result = minute_bars_dict.get(minute_offset)
-            if closest_result:
-                minute_bars.append(
-                    {
-                        "success": closest_result.success,
-                        "count": 1,
-                        "avg_latency": round(closest_result.latency_ms or 0, 1),
-                        "http_status_code": closest_result.http_status_code,
-                        "minutes_ago": minute_offset,
-                    }
-                )
-            else:
-                # No data for this minute - show as unknown
-                minute_bars.append(
-                    {
-                        "success": None,
-                        "count": 0,
-                        "avg_latency": 0,
-                        "http_status_code": None,
-                        "minutes_ago": minute_offset,
-                    }
-                )
-
-        return minute_bars
+        return minute_bars(results, utc_now(), minutes)
 
     @staticmethod
     async def calculate_checks_uptime_bulk(
@@ -425,7 +442,7 @@ class DashboardRender:
         summaries = {
             check_id: CheckUptime(
                 uptime={
-                    hours: round(ok / total * 100, 2) if total else None
+                    hours: shown_percent(ok / total * 100, 2) if total else None
                     for hours, (total, ok) in per_window.items()
                 }
             )
@@ -475,8 +492,7 @@ class DashboardRender:
         Generate status bars for multiple checks using adaptive bucketing.
         For short ranges (<=30m): 1-minute bars.
         For longer ranges: aggregated buckets (5m/10m/30m) via SQL.
-
-        TODO: Add caching here (15-30 second cache recommended for public pages).
+        A bar fails when any result in it failed, whatever its size.
 
         Args:
             db: Database session
@@ -494,68 +510,16 @@ class DashboardRender:
         now = utc_now()
 
         if bucket_minutes == 1:
-            # Original per-minute approach for short ranges (optimized algorithm)
             all_results = await CheckResultCoreService.get_results_for_status_bars_bulk(
                 db, check_ids, minutes=minutes + 2
             )
-
-            # Group results by check_id
             results_by_check: dict[UUID, list[StatusBarResult]] = {}
-            for result_row in all_results:
-                if result_row.check_id not in results_by_check:
-                    results_by_check[result_row.check_id] = []
-                results_by_check[result_row.check_id].append(result_row)
-
-            bars_map = {}
-            for check_id in check_ids:
-                results = results_by_check.get(check_id, [])
-
-                # Pre-compute minute offsets for O(n) instead of O(n*m)
-                minute_bars_dict: dict[int, Any] = {}
-                for result_row in results:
-                    exact_minutes_ago = (
-                        now - result_row.timestamp
-                    ).total_seconds() / 60
-                    nearest_minute = round(exact_minutes_ago)
-                    if 0 <= nearest_minute < minutes:
-                        if nearest_minute not in minute_bars_dict:
-                            minute_bars_dict[nearest_minute] = result_row
-                        else:
-                            # Keep the one closest to the exact minute
-                            existing = minute_bars_dict[nearest_minute]
-                            existing_dist = abs(
-                                (now - existing.timestamp).total_seconds() / 60
-                                - nearest_minute
-                            )
-                            new_dist = abs(exact_minutes_ago - nearest_minute)
-                            if new_dist < existing_dist:
-                                minute_bars_dict[nearest_minute] = result_row
-
-                minute_bars = []
-                for minute_offset in range(minutes):
-                    closest_result = minute_bars_dict.get(minute_offset)
-                    if closest_result:
-                        minute_bars.append(
-                            {
-                                "success": closest_result.success,
-                                "count": 1,
-                                "avg_latency": round(closest_result.latency_ms or 0, 1),
-                                "http_status_code": closest_result.http_status_code,
-                                "minutes_ago": minute_offset,
-                            }
-                        )
-                    else:
-                        minute_bars.append(
-                            {
-                                "success": None,
-                                "count": 0,
-                                "avg_latency": 0,
-                                "http_status_code": None,
-                                "minutes_ago": minute_offset,
-                            }
-                        )
-                bars_map[check_id] = minute_bars
-            return bars_map
+            for result in all_results:
+                results_by_check.setdefault(result.check_id, []).append(result)
+            return {
+                check_id: minute_bars(results_by_check.get(check_id, []), now, minutes)
+                for check_id in check_ids
+            }
 
         # Bucketed approach for longer ranges — aggregation done in SQL
         all_buckets = await CheckResultCoreService.get_bucketed_status_bars_bulk(
@@ -818,7 +782,7 @@ class DashboardRender:
 
         # PHASE 3: Build rendered items
         rendered_items: list[dict[str, Any]] = []
-        all_checks = []
+        groups_named: Counter[str] = Counter()
 
         for item, check_ids, match in items_with_checks:
             item_type = item.get("type")
@@ -827,7 +791,6 @@ class DashboardRender:
                 check = check_map.get(check_ids[0])
                 if check:
                     rendered_items.append({"type": "check", "check": check})
-                    all_checks.append(check)
 
             elif item_type == "group":
                 group_name = item.get("name", "Unnamed Group")
@@ -847,6 +810,10 @@ class DashboardRender:
                     {
                         "type": "group",
                         "name": group_name,
+                        "dom_id": group_dom_id(
+                            str(group_name), groups_named[str(group_name)]
+                        ),
+                        "collapsed": item.get("collapsed") is True,
                         "checks": group_checks,
                         "total": len(group_checks),
                         "up": group_counts[CheckHealthStatus.UP],
@@ -866,19 +833,20 @@ class DashboardRender:
                         "max_filter_groups": MAX_FILTER_GROUPS,
                     }
                 )
-                all_checks.extend(group_checks)
+                groups_named[str(group_name)] += 1
 
-        # Overall stats. A check with no current result (none yet, disabled,
+        # Overall stats, each check counted once however many items show it. A check with no current result (none yet, disabled,
         # silent) is unknown: it is counted on its own and left out of the
         # up/down ratio, since nothing says it is failing.
-        total_checks = len(all_checks)
-        counts = health_counts(all_checks)
+        shown = list(check_map.values())
+        total_checks = len(shown)
+        counts = health_counts(shown)
         checks_up = counts[CheckHealthStatus.UP]
         checks_down = counts[CheckHealthStatus.DOWN]
         checks_unknown = counts[CheckHealthStatus.UNKNOWN]
         known = checks_up + checks_down
         overall_status = overall_health(checks_up, checks_down)
-        overall_uptime = round(checks_up / known * 100, 1) if known else None
+        overall_uptime = shown_percent(checks_up / known * 100, 1) if known else None
 
         bucket_size = DashboardRender._get_bucket_size(time_range_minutes)
         num_bars = time_range_minutes // bucket_size

@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.check_failure import stored_kind
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
+from app.core.percent import shown_percent
 from app.core.target_origin import bucket_error, masked_error, masked_metrics
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -237,7 +238,9 @@ class AdminCheckResultCoreService:
             hours=hours,
             total=total,
             successful=successful,
-            uptime_percent=round(successful / total * 100, 3) if total else None,
+            uptime_percent=(
+                shown_percent(successful / total * 100, 3) if total else None
+            ),
             avg_latency_ms=stats.avg_latency,
             min_latency_ms=stats.min_latency,
             max_latency_ms=stats.max_latency,

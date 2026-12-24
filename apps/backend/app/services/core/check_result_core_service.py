@@ -46,7 +46,7 @@ from app.schemas.check_result_schema import (
     StatusBarResult,
     metrics_json,
 )
-from app.schemas.check_schema import CheckStatusInfo
+from app.schemas.check_schema import CheckStatusInfo, SearchText
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
@@ -604,6 +604,11 @@ class CheckResultCoreService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    async def get_search_text(db: AsyncSession) -> SearchText:
+        """What a search of the checks in use matches. Delegates to CRUD."""
+        return await CheckResultCRUD.get_search_text(db)
+
+    @staticmethod
     async def get_checks_with_agents_filtered(
         db: AsyncSession,
         agent_id: UUID | None = None,
@@ -613,10 +618,12 @@ class CheckResultCoreService:
         search: str | None = None,
         check_ids: list[UUID] | None = None,
         *,
+        searched: SearchText | None = None,
         skip: int = 0,
         limit: int = 1000,
     ) -> tuple[list[tuple[CheckStatusInfo, AgentOption]], int]:
-        """Filtered checks, each with its agent, and the total that match."""
+        """Filtered checks, each with its agent, and the total that match; `searched`
+        is what `get_search_text` answered, when the caller has read it."""
         rows, total = await CheckResultCRUD.get_checks_with_agents_filtered(
             db,
             agent_id=agent_id,
@@ -624,6 +631,7 @@ class CheckResultCoreService:
             status=status,
             tags=tags,
             search=search,
+            searched=searched,
             check_ids=check_ids,
             placement=(
                 await AgentAssignmentCoreService.placement(db, check_ids)

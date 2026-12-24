@@ -33,7 +33,12 @@ from app.web.deps import (
     drawn_page_is_current,
 )
 from app.web.hx_responses import hx_close_panel_and_refresh, hx_toast_trigger
-from app.web.render import error_page, error_partial, public_error_page
+from app.web.render import (
+    error_page,
+    error_partial,
+    public_error_page,
+    public_status_content,
+)
 from app.web.templates import templates
 
 logger = get_logger("luxswirl.web.routers.status_pages")
@@ -474,7 +479,7 @@ async def view_public_status_page(
     """Public view of a status page by slug at /status/{slug}."""
     try:
         context, signal = await StatusPagesViewService.build_public_view(
-            db, request, current_user, slug, time_range
+            db, request, current_user, slug, time_range, public_status_content
         )
         if signal == "redirect_login":
             return RedirectResponse(
@@ -517,11 +522,7 @@ async def view_public_status_page_partial(
     time_range: TimeRangeFilter = None,
 ) -> HTMLResponse:
     """Partial refresh endpoint for public status page (HTMX polling)."""
-    context, status_code = await StatusPagesViewService.build_public_view_partial(
-        db, request, current_user, slug, time_range
+    content, status_code = await StatusPagesViewService.build_public_view_partial(
+        db, request, current_user, slug, time_range, public_status_content
     )
-    if status_code is not None:
-        return HTMLResponse(content="", status_code=status_code)
-    return templates.TemplateResponse(
-        request, "partials/status_page_public_content.html", context
-    )
+    return HTMLResponse(content=content, status_code=status_code)

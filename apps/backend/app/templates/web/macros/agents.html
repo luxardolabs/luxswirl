@@ -81,7 +81,7 @@
             </div>
             {% if item.agent.checks_executed_total %}
                 <p class="text-xl font-bold {% if item.agent.success_rate >= 99 %}text-green-400{% elif item.agent.success_rate >= 95 %}text-amber-400{% else %}text-red-400{% endif %}">
-                    {{ "%.1f"|format(item.agent.success_rate) }}%
+                    {{ "%.1f"|format(item.agent.success_rate|shown_percent(1)) }}%
                 </p>
             {% else %}
                 <p class="text-xl font-bold text-dark-text-muted">-</p>

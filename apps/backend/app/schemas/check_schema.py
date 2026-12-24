@@ -527,6 +527,11 @@ class BulkCheckCreateResponse(BaseSchema):
     }
 
 
+type SearchText = dict[UUID, tuple[str, str]]
+"""What a search of checks matches, by check id: the name, and the target as the
+reader is shown it, both case-folded."""
+
+
 @dataclass(frozen=True)
 class DashboardCheckAgent:
     """The agent as a dashboard row names it.

@@ -10,14 +10,14 @@ ______________________________________________________________________
 
 **Create New** opens a form:
 
-| Field           | Required           | Notes                                                                                                       |
-| --------------- | ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| **Name**        | Yes                | 3–100 chars; shown at the top of the public page                                                            |
-| **Slug**        | Yes                | 3–50 chars, `[a-z0-9-]` only, unique; auto-generated as the kebab-case name. Public URL is `/status/{slug}` |
-| **Description** | No                 | ≤500 chars; subtitle on the public page                                                                     |
-| **Is Public**   | No (default false) | Public = viewable by anyone with the URL; Private = requires a LuxSwirl login                               |
+| Field           | Required           | Notes                                                                                                                              |
+| --------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**        | Yes                | 1–255 chars; shown at the top of the public page                                                                                   |
+| **Slug**        | Yes                | letters a-z, digits, `-` and `_`, stored lower-case, unique; auto-generated as the kebab-case name. Public URL is `/status/{slug}` |
+| **Description** | No                 | ≤1,000 chars; subtitle on the public page                                                                                          |
+| **Is Public**   | No (default false) | Public = viewable by anyone with the URL; Private = requires a LuxSwirl login                                                      |
 
-> **Security:** public pages expose check names, targets, and current status. Don't put internal hostnames or infrastructure details on a public page — see [Data exposure](#data-exposure).
+> **Security:** public pages show check names, types and current status to anyone. Don't put a check whose name gives away an internal hostname or infrastructure detail on a public page — see [Data exposure](#data-exposure).
 
 After creating, you land on the **Manage** screen to add checks and groups.
 
@@ -29,11 +29,11 @@ The **Manage** screen is a two-panel drag-and-drop editor: the left panel is you
 
 ### Container groups (manual)
 
-A static, hand-picked list of checks. Create one with a **Group Name**, an optional **collapsed by default**, and **Sort by** (Manual / Name / Status) + direction. Drag checks into it from the Available panel or other groups.
+A static, hand-picked list of checks. Create one with a **Group Name** and **Sort by** (Manual / Name / Status) + direction. Drag checks into it from the Available panel or other groups.
 
 ### Dynamic groups (filter-based)
 
-Auto-populate with checks matching filter criteria and update themselves as you add/remove/retag checks. Same name/collapse/sort options, plus **filter criteria**: **Agent ID**, **Tags** (comma-separated), **Type**.
+Auto-populate with checks matching filter criteria and update themselves as you add/remove/retag checks. Same name and sort options, plus **filter criteria**: **Agent ID**, **Tags** (comma-separated), **Type**. A check must match each criterion given; for **Tags**, one that has, or whose agent has, **any** of those listed, so a second tag adds checks rather than narrowing the group. To show only some of a tag's checks, give those a tag of their own.
 
 ```
 "All Production Checks"   → Tags: production            Sort: Status (desc)   # failing first
@@ -57,9 +57,9 @@ ______________________________________________________________________
 
 ## Public view
 
-At `/status/{slug}` the page shows an **overall status hero**, then ungrouped checks and groups in your saved order, refreshing every 20 seconds via HTMX (no full reload).
+At `/status/{slug}` the page shows an **overall status hero**, then ungrouped checks and groups in your saved order, all of it refreshing every 20 seconds via HTMX (no full reload).
 
-**Overall status** is computed from each check's current result. A check with no current result (none yet, disabled, or gone silent) is unknown: it is left out of the verdict and the percentage, since nothing says it is failing.
+**Overall status** is computed from each check's current result. A check with no current result (none yet, disabled, or gone silent) is unknown: it is left out of the verdict and the percentage, since nothing says it is failing. A check several agents run is failing while any of them fails, and a check shown in more than one place on the page counts once.
 
 | Indicator                         | Condition                                    |
 | --------------------------------- | -------------------------------------------- |
@@ -68,7 +68,7 @@ At `/status/{slug}` the page shows an **overall status hero**, then ungrouped ch
 | 🔴 **Service Outage**             | Every check with a current result is failing |
 | ⚪ **Status Unknown**             | No check on the page has a current result    |
 
-An outage is called only when nothing on the page is serving: while any check passes, the page reports a partial disruption and how many services are affected, whatever their share. The percentage beside it is the share of checks with a current result that are passing. Each group's header follows the same rule (All Operational, N Issues, All Down, No Data). **Each check** displays its name, target, current status (Up/Down/Unknown), most-recent latency (color-coded: green \<100ms, yellow 100–500ms, red >500ms), and 24h uptime % (green ≥99%, yellow 95–99%, red \<95%; "No data" when the check has no results in the last 24 hours). **Groups** show a header with check count and a collapse/expand toggle; collapsed groups show only the group's overall status.
+An outage is called only when nothing on the page is serving: while any check passes, the page reports a partial disruption and how many services are affected, whatever their share. The percentage beside it is the share of checks with a current result that are passing. Each group's header follows the same rule (All Operational, N Issues, All Down, No Data). **Each check** displays its name, type, current status (Up/Down/Unknown), most-recent latency (color-coded: green \<100ms, yellow 100–500ms, red >500ms), and 24h uptime % (green ≥99%, yellow 95–99%, red \<95%; "No data" when the check has no results in the last 24 hours; never shown as 100% when a run failed). A bar of its timeline is red when any run in it failed. **Groups** show a header with check count and a collapse/expand toggle; a collapsed group shows only the group's overall status. A group is drawn open unless its `collapsed` is set (by the [admin API](admin-api.md#status-pages) or MCP), and one a visitor opens or closes stays so through the refresh.
 
 **Public vs private:** a public page (`is_public=true`) is viewable at `/status/{slug}` with no auth; a private page redirects to login. Slugs aren't secret tokens — for sensitive internal pages, either use an unguessable slug or keep the page private.
 
@@ -88,15 +88,15 @@ ______________________________________________________________________
 
 ## Data exposure
 
-Review names and targets before making a page public.
+Review check and group names before making a page public.
 
-| Visible on public pages  | Never exposed                                    |
-| ------------------------ | ------------------------------------------------ |
-| Check names              | Agent details (name, ID, location)               |
-| Check targets            | Check configuration (interval, timeout, headers) |
-| Current status (up/down) | Credentials                                      |
-| Latency                  | Historical event logs                            |
-| 24h uptime %             | Other status pages, user accounts                |
+| Visible on public pages  | Never exposed                      |
+| ------------------------ | ---------------------------------- |
+| Check names              | Agent details (name, ID, location) |
+| Check types              | Check targets and configuration    |
+| Current status (up/down) | Credentials                        |
+| Latency                  | Historical event logs              |
+| 24h uptime %             | Other status pages, user accounts  |
 
 Use generic, customer-friendly names ("Database Server", not `db-prod-01.internal.company.com`), avoid internal IPs and admin interfaces, and consider separate public and internal pages with different detail levels.
 
@@ -150,7 +150,7 @@ Show critical services first, less important ones below.
 
 1. Create "System Status" (slug `system`).
 1. Container Group "Critical Services" at the top — drag in critical checks.
-1. Container Group "Standard Services" below; "Monitoring & Tools" at the bottom (optionally collapsed by default).
+1. Container Group "Standard Services" below; "Monitoring & Tools" at the bottom (optionally `collapsed`, set by the admin API).
 
 Or use Dynamic Groups filtered by `critical` / `standard` / `monitoring` tags, each sorted by Status so failures surface first.
 
@@ -162,7 +162,7 @@ The public page is built for accessibility: color-coded status indicators paired
 
 ## Performance
 
-A page's checks and container groups are read together in a fixed number of queries, however many checks they name; each dynamic group adds its own few queries, which is why a page shows at most 10 of them and each at most 1,000 checks (see [Page limits](#page-limits)). The 20-second auto-refresh repeats that work for every open viewer, and public pages can have many. For large pages, use groups (default lower-priority ones to collapsed), aim for **\<50 checks per page**, and split by environment or service. There is no caching layer today, and the 20s refresh interval is fixed.
+A page's checks and container groups are read together in a fixed number of queries, however many checks they name; each dynamic group adds its own few queries, which is why a page shows at most 10 of them and each at most 1,000 checks (see [Page limits](#page-limits)). A public page's overall status and cards are drawn at most once every 15 seconds per time range and server process, however many viewers ask, so what they show can be up to 15 seconds older than the data. An edit of the page shows at once, and a page made private stops being served at once; a private page is drawn for each request. For large pages, use groups, aim for **\<50 checks per page**, and split by environment or service. The 20s refresh interval is fixed.
 
 ______________________________________________________________________
 

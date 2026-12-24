@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     Row,
     and_,
+    any_,
     cast,
     column,
     desc,
@@ -36,11 +37,12 @@ from app.core.check_placement import Placement
 from app.core.clock_lead import CLOCK_LAG_MARGIN
 from app.core.datetime_utils import utc_now
 from app.crud._check_health import (
+    agent_reporting,
     current_result,
     health_condition,
     silent_after_seconds,
 )
-from app.crud._check_search import ids_matching_search
+from app.crud._check_search import ids_matching_search, ids_with_text, search_text
 from app.models.agent_model import Agent
 from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
@@ -50,6 +52,7 @@ from app.models.enum_model import (
     AssignmentMode,
     CheckHealthStatus,
 )
+from app.schemas.check_schema import SearchText
 
 
 def _in_use() -> ColumnElement[bool]:
@@ -255,6 +258,18 @@ class CheckResultCRUD:
         return list(result.all())
 
     @staticmethod
+    async def get_search_text(db: AsyncSession) -> SearchText:
+        """What a search of the checks in use matches, as a viewer is shown them:
+        read once for the several searches of one page."""
+        return await search_text(
+            db,
+            select(Check.id, Check.display_name, Check.target)
+            .join(Agent, Check.agent_id == Agent.id)
+            .where(_in_use()),
+            full_target=False,
+        )
+
+    @staticmethod
     async def get_checks_with_agents_filtered(
         db: AsyncSession,
         agent_id: UUID | None = None,
@@ -265,6 +280,7 @@ class CheckResultCRUD:
         check_ids: list[UUID] | None = None,
         *,
         search_full_target: bool = False,
+        searched: SearchText | None = None,
         placement: Placement | None = None,
         skip: int = 0,
         limit: int = 1000,
@@ -272,6 +288,8 @@ class CheckResultCRUD:
         """
         Get filtered checks with their agents, paginated. A `status` filter
         needs `placement`, the agents that run each check placed by a selector.
+        `searched` is `get_search_text`'s answer, for a caller that has it: the
+        search then reads no rows.
 
         Returns:
             Tuple of (list of (Check, Agent) tuples, total count)
@@ -305,15 +323,22 @@ class CheckResultCRUD:
             )
 
         if search:
-            matching = await ids_matching_search(
-                db,
-                select(Check.id, Check.display_name, Check.target)
-                .join(Agent, Check.agent_id == Agent.id)
-                .where(*conditions),
-                search,
-                full_target=search_full_target,
+            matching = (
+                ids_with_text(searched, search)
+                if searched is not None
+                else await ids_matching_search(
+                    db,
+                    select(Check.id, Check.display_name, Check.target)
+                    .join(Agent, Check.agent_id == Agent.id)
+                    .where(*conditions),
+                    search,
+                    full_target=search_full_target,
+                )
             )
-            conditions.append(Check.id.in_(matching))
+            # One array, not one parameter an id: a statement takes 32,767.
+            conditions.append(
+                Check.id == any_(cast(matching, ARRAY(PG_UUID(as_uuid=True))))
+            )
 
         if status in set(CheckHealthStatus):
             current = current_result(placement or Placement())
@@ -646,21 +671,25 @@ class CheckResultCRUD:
             )
         ).one()
 
-        # Active agents
-
+        # The agents that report now
         active_agents_result = await db.execute(
-            select(func.count(Agent.id)).where(
-                Agent.last_seen >= utc_now() - timedelta(minutes=10)
-            )
+            select(func.count(Agent.id)).where(agent_reporting())
         )
         active_agents = active_agents_result.scalar_one()
 
-        # Overall 24h stats
+        # Overall 24h stats, of the checks the dashboard lists
         overall_stats_result = await db.execute(
             select(
                 func.count(CheckResult.id).label("total"),
                 func.sum(func.cast(CheckResult.success, Integer)).label("successful"),
-            ).where(CheckResult.timestamp >= cutoff_24h)
+            ).where(
+                CheckResult.timestamp >= cutoff_24h,
+                CheckResult.check_id.in_(
+                    select(Check.id)
+                    .join(Agent, Check.agent_id == Agent.id)
+                    .where(_in_use())
+                ),
+            )
         )
         overall_stats = overall_stats_result.one()
 

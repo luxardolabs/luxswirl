@@ -10,12 +10,12 @@ ______________________________________________________________________
 
 Four cards at the top give instant health metrics:
 
-| Card                 | Primary                                          | Secondary                                              |
-| -------------------- | ------------------------------------------------ | ------------------------------------------------------ |
-| **Total Checks**     | Enabled checks                                   | Total including disabled (e.g. `47` / "52 total")      |
-| **Up**               | Checks currently passing (green)                 | Success rate of enabled checks (e.g. `45` / `95.7%`)   |
-| **Down**             | Checks currently failing (red)                   | Failure rate (e.g. `2` / `4.3%`)                       |
-| **24h Success Rate** | Overall success % over 24h (`-` with no results) | Number of agents reporting (e.g. `99.2%` / "3 agents") |
+| Card                 | Primary                                                                                            | Secondary                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| **Total Checks**     | Enabled checks                                                                                     | Total including disabled (e.g. `47` / "52 total")          |
+| **Up**               | Checks currently passing (green)                                                                   | Success rate of enabled checks (e.g. `45` / `95.7%`)       |
+| **Down**             | Checks currently failing (red)                                                                     | Failure rate (e.g. `2` / `4.3%`)                           |
+| **24h Success Rate** | Success % over 24h of the checks counted here (`-` with no results); under 100 whenever one failed | Active agents heartbeating now (e.g. `99.2%` / "3 agents") |
 
 ______________________________________________________________________
 
