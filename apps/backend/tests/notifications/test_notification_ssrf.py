@@ -114,7 +114,7 @@ async def test_a_name_that_rebinds_after_the_save_gets_no_connection(
         db, provider_type, f"http://rebind.test{PATHS[provider_type]}"
     )
 
-    sent, error = await NotificationCoreService.test_provider(db, provider.id)
+    sent, error = await NotificationCoreService.test_provider(provider.id)
 
     assert sent is False
     assert opened == []
@@ -140,7 +140,7 @@ async def test_a_name_that_rebinds_after_its_check_is_never_dialed_there(
         provider = await _provider(
             db, provider_type, f"http://late.test:{port}{PATHS[provider_type]}"
         )
-        sent, _ = await NotificationCoreService.test_provider(db, provider.id)
+        sent, _ = await NotificationCoreService.test_provider(provider.id)
 
     assert METADATA not in opened
     assert opened == ["127.0.0.1"]
@@ -161,7 +161,7 @@ async def test_a_name_is_dialed_on_its_vetted_address(
         provider = await _provider(
             db, provider_type, f"http://hooks.lan:{port}{PATHS[provider_type]}"
         )
-        sent, error = await NotificationCoreService.test_provider(db, provider.id)
+        sent, error = await NotificationCoreService.test_provider(provider.id)
 
     assert (sent, error) == (True, None)
     assert opened == ["127.0.0.1"]
@@ -177,9 +177,9 @@ async def test_a_private_address_follows_the_setting_on_send(
         provider = await _provider(
             db, provider_type, f"http://127.0.0.1:{port}{PATHS[provider_type]}"
         )
-        allowed = await NotificationCoreService.test_provider(db, provider.id)
+        allowed = await NotificationCoreService.test_provider(provider.id)
         await _block_private_networks(db)
-        refused = await NotificationCoreService.test_provider(db, provider.id)
+        refused = await NotificationCoreService.test_provider(provider.id)
 
     assert allowed == (True, None)
     assert refused[0] is False

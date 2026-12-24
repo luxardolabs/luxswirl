@@ -15,7 +15,7 @@ from app.services.views.notification_providers_view_service import (
     NotificationProvidersViewService,
 )
 from app.shared.logger import get_logger
-from app.web.deps import EditorUserWeb
+from app.web.deps import EditorUserWeb, EditorUserWebNoSession
 from app.web.hx_responses import hx_close_panel_and_refresh, hx_empty_with_toast
 from app.web.templates import templates
 
@@ -145,8 +145,7 @@ async def toggle_provider(
 async def test_provider(
     request: Request,
     provider_id: UUID,
-    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    current_user: EditorUserWeb,
+    current_user: EditorUserWebNoSession,
 ) -> HTMLResponse:
     """Send a test notification through this provider (toast feedback)."""
-    return await NotificationProvidersViewService.test_provider(db, provider_id)
+    return await NotificationProvidersViewService.test_provider(provider_id)

@@ -244,7 +244,7 @@ async def test_stored_bad_value_test_send_fails_before_sending(
     db: AsyncSession, requests_seen: list[httpx.Request]
 ) -> None:
     provider = await _stored_bad(db)
-    ok, error = await NotificationCoreService.test_provider(db, provider.id)
+    ok, error = await NotificationCoreService.test_provider(provider.id)
     assert ok is False
     assert requests_seen == []
     assert "X-Token" in (error or ""), error

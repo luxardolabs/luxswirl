@@ -270,11 +270,9 @@ class NotificationProvidersViewService:
         return provider
 
     @staticmethod
-    async def test_provider(db: AsyncSession, provider_id: UUID) -> HTMLResponse:
+    async def test_provider(provider_id: UUID) -> HTMLResponse:
         """Send a test notification and report the outcome as a toast."""
-        success, error_msg = await NotificationCoreService.test_provider(
-            db, provider_id
-        )
+        success, error_msg = await NotificationCoreService.test_provider(provider_id)
         if success:
             return hx_empty_with_toast("Test notification sent successfully!")
         return hx_empty_with_toast(f"Test failed: {error_msg}", kind="error")

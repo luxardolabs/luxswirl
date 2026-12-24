@@ -264,9 +264,7 @@ async def handle_disable_provider(arguments: dict[str, Any]) -> list[TextContent
 
 async def handle_test_provider(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
-        await AdminNotificationCoreService.test_provider(
-            get_db(), _provider_id(arguments)
-        )
+        await AdminNotificationCoreService.test_provider(_provider_id(arguments))
     )
 
 

@@ -13,10 +13,11 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, Path
+from fastapi import Cookie, Depends, Header, Path, Request
 from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.query_params import empty_to_none
 from app.core.security import (
     get_current_user_web,
@@ -24,13 +25,32 @@ from app.core.security import (
     require_admin_web,
     require_editor_web,
 )
-from app.db import get_db
+from app.db import get_db, worker_session
 from app.schemas.auth_schema import CurrentUserDTO
 from app.services.views.status_pages_view_service import StatusPagesViewService
 
 CurrentUserWeb = Annotated[CurrentUserDTO, Depends(get_current_user_web)]
 AdminUserWeb = Annotated[CurrentUserDTO, Depends(require_admin_web)]
 EditorUserWeb = Annotated[CurrentUserDTO, Depends(require_editor_web)]
+
+
+async def require_editor_in_own_session(
+    request: Request,
+    session_token: Annotated[
+        str | None, Cookie(alias=settings.security.session_cookie_name)
+    ] = None,
+) -> CurrentUserDTO:
+    """An editor, as `require_editor_web`, judged in a session closed before the
+    route runs: for a route that waits on something outside the database, which
+    would otherwise hold the request's connection for as long as it waits."""
+    async with worker_session() as db:
+        user = await get_current_user_web(request, db, session_token)
+    return await require_editor_web(request, user)
+
+
+EditorUserWebNoSession = Annotated[
+    CurrentUserDTO, Depends(require_editor_in_own_session)
+]
 OptionalUserWeb = Annotated[CurrentUserDTO | None, Depends(get_optional_user)]
 
 

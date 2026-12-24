@@ -126,9 +126,9 @@ class AdminNotificationCoreService:
         await NotificationCoreService.delete_provider(db, provider_id)
 
     @staticmethod
-    async def test_provider(db: AsyncSession, provider_id: UUID) -> ProviderTestResult:
+    async def test_provider(provider_id: UUID) -> ProviderTestResult:
         """Send the provider a test notification; its outcome, no URL in the error."""
-        success, error = await NotificationCoreService.test_provider(db, provider_id)
+        success, error = await NotificationCoreService.test_provider(provider_id)
         return ProviderTestResult(success=success, error=mask_url_paths(error))
 
     @staticmethod

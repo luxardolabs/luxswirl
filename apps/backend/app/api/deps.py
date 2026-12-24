@@ -44,7 +44,7 @@ from app.core.security import (
     verify_recovery_registration_key,
     verify_registration_token,
 )
-from app.db import get_db
+from app.db import get_db, worker_session
 from app.models.enum_model import UserRole
 from app.schemas.admin_check_schema import AdminBulkCreate, AdminBulkModify
 from app.schemas.agent_schema import AgentHeartbeat, AgentRegisterRequest
@@ -343,17 +343,23 @@ _ADMIN_CALLS_SURFACE = "admin-api-token-calls"
 
 async def require_api_user(
     request: Request,
-    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     authorization: Annotated[str | None, Header()] = None,
 ) -> ApiPrincipal:
     """The user whose unrevoked, unexpired API token authenticated this request.
+
+    Authenticated in a session of its own, as `/mcp` does: it stamps the token's
+    last use, and in the route's transaction that would hold the token's row for
+    as long as the route takes, so the token's next request would wait on it.
 
     The request is marked for its audit row (`app/api/audit_middleware.py`), so
     every authenticated call is recorded, whatever its route answers. One past
     the token's budget is refused (429) before it is marked: it writes no row.
     """
     token = bearer_value(authorization)
-    principal = await ApiTokenCoreService.authenticate(db, token) if token else None
+    principal = None
+    if token:
+        async with worker_session() as db:
+            principal = await ApiTokenCoreService.authenticate(db, token)
     if principal is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

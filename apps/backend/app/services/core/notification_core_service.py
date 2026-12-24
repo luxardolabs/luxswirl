@@ -27,6 +27,7 @@ from app.core.exceptions import NotFoundException, ValidationException
 from app.core.http_header import HeaderRefusedError
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.crud.notification_provider_crud import NotificationProviderCRUD
+from app.db import worker_session
 from app.models.enum_model import NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
@@ -49,9 +50,8 @@ logger = get_logger("luxswirl.services.notification")
 
 _CONTEXT = TypeAdapter(NotificationContext)
 
-# How long a test send may take. It is made inside the request's transaction, which
-# the database ends after 30 idle seconds (`app/db/database.py`): cut off before
-# that, an endpoint that never answers is reported as a timeout, not a server error.
+# How long a test send may take: someone is waiting on it, and a proxy in front of
+# the server gives up on a request that takes much longer.
 TEST_SEND_TIMEOUT_SECONDS = 25.0
 
 
@@ -373,15 +373,17 @@ class NotificationCoreService:
 
     @staticmethod
     async def test_provider(
-        db: AsyncSession,
         provider_id: UUID,
         test_message: str | None = None,
     ) -> tuple[bool, str | None]:
         """
         Send a test notification through a provider.
 
+        The provider is read in a session of its own, closed before the send, so
+        an endpoint that never answers holds no database connection. A caller
+        holds none either: it has run no statement in a session still open.
+
         Args:
-            db: Database session
             provider_id: Provider ID
             test_message: Custom test message
 
@@ -391,7 +393,11 @@ class NotificationCoreService:
         Raises:
             NotFoundException: If provider not found
         """
-        provider = await NotificationCoreService.get_provider_by_id(db, provider_id)
+        async with worker_session() as db:
+            provider = await NotificationCoreService.get_provider_by_id(db, provider_id)
+            network = await SettingsCoreService.get_network_protection(db)
+        if provider.provider_type is None:
+            return False, "Unknown notification provider type"
 
         # Create test notification context
         context = NotificationContext(
@@ -414,7 +420,7 @@ class NotificationCoreService:
             provider_instance = NotificationRegistry.create_provider(
                 provider.provider_type,
                 provider.config,
-                await SettingsCoreService.get_network_protection(db),
+                network,
             )
             async with asyncio.timeout(TEST_SEND_TIMEOUT_SECONDS):
                 success = await provider_instance.send(context)

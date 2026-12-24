@@ -204,9 +204,8 @@ async def admin_test_provider(
     request: Request,
     provider_id: UUID,
     principal: ApiEditor,
-    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[ProviderTestResult]:
     """Send the provider a test notification now."""
     return DataResponse(
-        data=await AdminNotificationCoreService.test_provider(db, provider_id)
+        data=await AdminNotificationCoreService.test_provider(provider_id)
     )

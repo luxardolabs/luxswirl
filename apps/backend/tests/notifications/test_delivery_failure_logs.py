@@ -135,7 +135,7 @@ async def test_a_failed_test_send_logs_no_endpoint_path(
 
     with caplog.at_level(logging.DEBUG):
         results = [
-            await NotificationCoreService.test_provider(db, provider.id)
+            await NotificationCoreService.test_provider(provider.id)
             for provider in (ha, hook)
         ]
 
@@ -268,7 +268,7 @@ async def _fail_both_ways(
     await db.flush()
     with caplog.at_level(logging.DEBUG):
         rows = await queue_and_deliver(db, [provider.id], _context(), alert_id=alert.id)
-        ok, error = await NotificationCoreService.test_provider(db, provider.id)
+        ok, error = await NotificationCoreService.test_provider(provider.id)
     assert [row.status in UNDELIVERED for row in rows] == [True]
     assert not ok
     assert rows[0].error_message == error
