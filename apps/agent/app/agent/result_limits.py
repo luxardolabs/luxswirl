@@ -1,9 +1,15 @@
 """Fit a check result to the server's per-result limits before it is queued.
 
 The server validates each result of a report on its own and skips one it
-cannot store, so a value outside its schema loses that result. Where the fix is
-harmless the agent makes it here instead, once, for every result:
+cannot store, so a value outside its schema loses that result; and a value JSON
+cannot carry stops the whole report. Where the fix is harmless the agent makes it
+here instead, for every result, as it is queued and again as a stored one is read
+back for replay:
 
+- what a target said can hold a NUL or a lone surrogate (`"\\ud800"` in its JSON),
+  which no column holds and UTF-8 cannot encode: each is replaced by U+FFFD, in
+  every string and key of the result, and any other value JSON cannot carry (an
+  infinity, an object of a synthetic script) by null or its text (`sendable`);
 - `error` longer than the server's 4,000 characters is truncated, ending in a
   marker that says so;
 - `response_data` longer than 65,535 characters is truncated the same way;
@@ -19,6 +25,8 @@ harmless the agent makes it here instead, once, for every result:
 from __future__ import annotations
 
 import json
+import math
+import re
 from typing import Any
 
 # The server's CheckResultCreate limits.
@@ -32,6 +40,48 @@ HTTP_STATUS_MAX = 599
 MAX_METRIC_STRING_CHARS = 4000
 
 TRUNCATED_MARKER = "... [truncated]"
+
+# How deep the server lets objects and arrays nest (its MAX_JSON_DEPTH, 64), less
+# the levels of the result around its metrics.
+MAX_DEPTH = 60
+# Past any count or size; Python refuses to write an integer of thousands of digits.
+_MAX_INTEGER_BITS = 1024
+# The text no column can store: a NUL, and a surrogate with no other half.
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def sendable(value: object, depth: int = 0) -> Any:
+    """`value` as JSON the server can read and store: what cannot be is replaced,
+    at any depth, so one odd value costs neither its result nor the report."""
+    if isinstance(value, str):
+        return _UNSTORABLE.sub("\ufffd", value)
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value if value.bit_length() <= _MAX_INTEGER_BITS else None
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict | list | tuple):
+        if depth >= MAX_DEPTH:
+            return "[nested too deep]"
+        if isinstance(value, dict):
+            return {
+                sendable(str(key)): sendable(item, depth + 1)
+                for key, item in value.items()
+            }
+        return [sendable(item, depth + 1) for item in value]
+    return sendable(str(value))
+
+
+def json_body(value: object) -> bytes:
+    """`value` as a request's JSON body.
+
+    Raises:
+        TypeError, ValueError, RecursionError: JSON or UTF-8 cannot carry it;
+            never for what `sendable` returned.
+    """
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return text.encode()
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -76,9 +126,14 @@ def _fit_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
 
 def fit_result(result: dict[str, Any]) -> dict[str, Any]:
     """`result` with its fields fitted to the server's limits (see the module).
+    Fitting a fitted result changes nothing.
 
     Returns the same dict, changed in place, for chaining.
     """
+    fitted = sendable(result)
+    result.clear()
+    result.update(fitted)
+
     error = result.get("error")
     if isinstance(error, str):
         result["error"] = _truncate(error, MAX_ERROR_CHARS)

@@ -31,7 +31,7 @@ from app.agent.dead_letter import (
     insert_dead_letter,
     prune_dead_letters,
 )
-from app.agent.result_limits import fit_result
+from app.agent.result_limits import fit_result, json_body
 from app.shared.logger import get_logger
 
 # SQL constants
@@ -623,6 +623,7 @@ class Reporter:
             extra={"batch_size": len(batch), "reports_url": self.reports_url},
         )
 
+        body = _encoded_report(payload)
         status_code: int | None = None
         detail = ""
         for attempt in range(self.max_retries):
@@ -638,7 +639,11 @@ class Reporter:
                 if not self.client:
                     await self.start()
                 assert self.client is not None
-                resp = await self.client.post(self.reports_url, json=payload)
+                resp = await self.client.post(
+                    self.reports_url,
+                    content=body,
+                    headers={"Content-Type": "application/json"},
+                )
             except httpx.RequestError:
                 self.logger.warning(
                     "Connection error while sending results", exc_info=True
@@ -835,7 +840,13 @@ class Reporter:
             for row_id, created_at, payload in rows:
                 try:
                     checks = json.loads(gzip.decompress(payload))
-                    results.append(StoredBatch(row_id, created_at, checks))
+                    # A batch stored by an older release can hold text the
+                    # server refuses, or that no request can carry.
+                    results.append(
+                        StoredBatch(
+                            row_id, created_at, [fit_result(each) for each in checks]
+                        )
+                    )
                 # swallowed-exceptions: one corrupt row must not wedge replay of every row behind it
                 except Exception:
                     self.logger.warning(
@@ -1102,13 +1113,25 @@ class Reporter:
         return metrics
 
 
-# Simplified function for backward compatibility
 def _halves(batch: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """`batch` cut in two, in order."""
     mid = len(batch) // 2
     return [batch[:mid], batch[mid:]]
 
 
+def _encoded_report(payload: dict[str, Any]) -> bytes:
+    """The report's body. A result JSON cannot carry is that result's fault, never
+    the network's: retried as it is, it would hold back every result behind it. So
+    each is fitted (`fit_result`, in place), after which any report encodes."""
+    try:
+        return json_body(payload)
+    except TypeError, ValueError, RecursionError:
+        for result in payload["checks"]:
+            fit_result(result)
+        return json_body(payload)
+
+
+# Simplified function for backward compatibility
 async def push_results(
     config: dict[str, Any], payload: list[dict[str, Any]], logger: logging.Logger
 ) -> bool:
