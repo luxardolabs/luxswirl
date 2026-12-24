@@ -3,7 +3,7 @@
  * Three.js animated logo for LuxSwirl monitoring platform
  */
 
-import * as THREE from '/static/js/vendor/three.module.js';
+import * as THREE from './vendor/three.module.js';
 
 export function initLogo(containerId, initialConfig = {}) {
     const container = document.getElementById(containerId);

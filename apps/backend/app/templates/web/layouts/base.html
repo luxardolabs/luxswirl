@@ -21,8 +21,10 @@
     <!-- Chart.js - Self-hosted -->
     <script src="/static/js/vendor/chart.umd.js?v={{ static_version }}"></script>
 
-    <!-- Custom JS - ES6 modules, bootstrapped from one entry point -->
-    <script type="module" src="/static/js/main.js?v={{ static_version }}"></script>
+    <!-- Custom JS - ES6 modules, bootstrapped from one entry point. The version
+         is in the path of a script that imports others: they are named relative to it, so each release
+         loads its own copy of them all -->
+    <script type="module" src="/static/v/{{ static_version }}/js/main.js?v={{ static_version }}"></script>
 
     {% block head %}{% endblock %}
 </head>

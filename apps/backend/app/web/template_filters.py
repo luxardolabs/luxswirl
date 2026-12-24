@@ -14,6 +14,7 @@ from jinja2.filters import do_xmlattr
 from jinja2.nodes import EvalContext
 
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
+from app.core.config import settings
 from app.core.display_settings import current_display_settings
 from app.core.target_origin import shown_target
 from app.models.enum_model import UserRole
@@ -244,28 +245,21 @@ def timeago(dt: datetime | None, style: str = "short") -> str:
         return f"{value}{short_suffix} ago"
 
 
-def _compute_static_version() -> str:
-    """Compute a short cache-busting token from the newest mtime in app/static/.
+# What an image built without a commit says its commit is.
+_UNSTAMPED = frozenset({"", "dev", "local", "unknown"})
 
-    Appended as ?v=<token> on <script src> and <link href> tags so browsers
-    refetch when any static file is updated. Computed once at app startup;
-    an app restart picks up new file changes.
-    """
-    static_root = Path(__file__).resolve().parents[1] / "static"
-    try:
-        newest_mtime = max(
-            (p.stat().st_mtime for p in static_root.rglob("*") if p.is_file()),
-            default=0.0,
-        )
-    except OSError:
-        newest_mtime = 0.0
-    # usedforsecurity=False: this is a cache-busting token, not a digest anyone
-    # relies on. The flag is what makes that explicit to ruff's S324 — and it is
-    # what keeps this from raising on a FIPS-enabled host, where an md5() without
-    # it is refused outright.
-    return hashlib.md5(str(newest_mtime).encode(), usedforsecurity=False).hexdigest()[
-        :8
-    ]
+
+def static_version(commit: str, static_root: Path) -> str:
+    """The version in every static URL, so an upgrade loads its own files: the
+    `commit` the image was built from, or where none was stamped a digest of the
+    files under `static_root`."""
+    if commit not in _UNSTAMPED:
+        return commit
+    digest = hashlib.sha256()
+    for path in sorted(p for p in static_root.rglob("*") if p.is_file()):
+        content = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest.update(f"{path.relative_to(static_root)} {content}\n".encode())
+    return digest.hexdigest()[:12]
 
 
 # The attribute names the templates write, Alpine's `@click` and htmx's `hx-on::x` among them.
@@ -360,7 +354,9 @@ def register_filters(jinja_env: Environment) -> None:
     jinja_env.filters["clock_refusing"] = clock_refusing
     # Whether an agent's results lost to a fast stamp are still shown.
     jinja_env.filters["future_refusal_recent"] = future_refusal_recent
-    jinja_env.globals["static_version"] = _compute_static_version()
+    jinja_env.globals["static_version"] = static_version(
+        settings.build_commit, Path(__file__).resolve().parents[1] / "static"
+    )
     # paginated_url is universal (every paginated page uses the same URL
     # construction); registering as a global avoids per-template imports.
     jinja_env.globals["paginated_url"] = paginated_url

@@ -5,7 +5,7 @@
  * variables live, so the look can be tuned without a rebuild.
  */
 
-import { initLogo } from '/static/js/logo-animation.js';
+import { initLogo } from './logo-animation.js';
 
 // CSS Glow variables
 let cssGlowColor = '#ff3300';

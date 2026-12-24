@@ -376,7 +376,11 @@ async def unexpected_exception_handler(request: Request, exc: Exception) -> Resp
 # Mount static files (package-relative so it resolves regardless of CWD).
 # Fleet-canonical location: app/static/, a sibling of app/templates/.
 _APP_DIR = Path(__file__).parent
-app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
+_static_files = StaticFiles(directory=str(_APP_DIR / "static"))
+# The same files under a release's own path: a script's imports carry no `?v=`, so a
+# page loads one that has any from here, and its relative imports follow.
+app.mount("/static/v/{release}", _static_files, name="static_release")
+app.mount("/static", _static_files, name="static")
 
 # MCP server for AI agents: authenticates by the user's lsw_ API token (app/mcp/).
 # Served at /mcp exactly as well as under it: a client configured without the

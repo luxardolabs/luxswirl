@@ -164,7 +164,9 @@ apps/backend/app/
 
 Routers stay tiny: parse query params, call `await SomeViewService.build_*_context(...)`, hand the dict to `templates.TemplateResponse`. Pagination math, multi-service aggregation, default-from-settings fallback all live in the view service.
 
-Panels are swapped into `#panel-container` (`base.html`); what a panel's form needs set up when it arrives (its stored tags drawn, its fields wired) goes through `onPanelForm` (`static/js/panel-form.js`).
+Panels are swapped into `#panel-container` (`base.html`); what a panel's form needs set up when it arrives (its stored tags drawn, its fields wired) goes through `onPanelForm` (`static/js/panel-form.js`), which runs at `htmx:afterSettle`: a class or style set at `htmx:afterSwap` on an element whose id the old panel had is put back by htmx. The check form posts an agent selector only once it is changed (`check-assignment-selector.js`).
+
+**Static versions:** every script and stylesheet URL carries `?v={{ static_version }}` (the image's commit, or a digest of the files where none is stamped). A script that imports others is loaded from `/static/v/{{ static_version }}/js/...`, the same files under the release's own path, and names its imports relatively, so they are versioned too; every static answer is `Cache-Control: no-cache` (kept, and revalidated by its ETag).
 
 **Features:** real-time updates (HTMX 10s polling), side-panel check details, 4h/8h/24h/3d/7d range selector, 30-minute status bars, Chart.js latency charts, URL-state filtering, configurable pagination (10–200), dark mode, responsive.
 

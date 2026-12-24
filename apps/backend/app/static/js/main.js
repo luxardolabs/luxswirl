@@ -6,21 +6,21 @@
  * the whole first-party JS surface for the authenticated layout.
  */
 
-import { init as initApp } from '/static/js/app.js';
-import { init as initCheckDetail } from '/static/js/check-detail.js';
-import { init as initAlertsForm } from '/static/js/alerts-form.js';
-import { init as initCheckForm } from '/static/js/check-form.js';
-import { init as initCheckAssignmentSelector } from '/static/js/check-assignment-selector.js';
-import { init as initAgentDetail } from '/static/js/agent-detail.js';
-import { init as initDatabaseHealth } from '/static/js/database-health.js';
-import { init as initSettings } from '/static/js/settings.js';
-import { init as initRegistrationKeys } from '/static/js/registration-keys.js';
-import { init as initAgents } from '/static/js/agents.js';
-import { init as initImportExport } from '/static/js/import-export.js';
-import { init as initJobs } from '/static/js/jobs.js';
-import { init as initStatusPages } from '/static/js/status-pages.js';
-import { init as initDependentsManager } from '/static/js/dependents-manager.js';
-import { init as initNetworkScanDetail } from '/static/js/network-scan-detail.js';
+import { init as initApp } from './app.js';
+import { init as initCheckDetail } from './check-detail.js';
+import { init as initAlertsForm } from './alerts-form.js';
+import { init as initCheckForm } from './check-form.js';
+import { init as initCheckAssignmentSelector } from './check-assignment-selector.js';
+import { init as initAgentDetail } from './agent-detail.js';
+import { init as initDatabaseHealth } from './database-health.js';
+import { init as initSettings } from './settings.js';
+import { init as initRegistrationKeys } from './registration-keys.js';
+import { init as initAgents } from './agents.js';
+import { init as initImportExport } from './import-export.js';
+import { init as initJobs } from './jobs.js';
+import { init as initStatusPages } from './status-pages.js';
+import { init as initDependentsManager } from './dependents-manager.js';
+import { init as initNetworkScanDetail } from './network-scan-detail.js';
 
 function initAll() {
     initApp();

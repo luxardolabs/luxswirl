@@ -5,7 +5,7 @@ a registration key, an API token, the metrics token, an agent's recovery
 secret. A shared proxy or the browser cache must not keep any of them, so every
 dynamic response the app answers is marked, not only the routes known today to
 carry one.
-Static assets keep their own caching, and a route that sets `Cache-Control`
+A static asset is kept and asked about at each use, and a route that sets `Cache-Control`
 itself keeps its own.
 """
 
@@ -87,11 +87,13 @@ async def test_a_refusal_is_marked_too(client: AsyncClient) -> None:
     _not_stored(response.headers)
 
 
-async def test_a_static_asset_keeps_its_own_caching(client: AsyncClient) -> None:
+async def test_a_static_asset_is_kept_and_asked_about_at_each_use(
+    client: AsyncClient,
+) -> None:
     response = await client.get("/static/js/agents.js")
 
     assert response.status_code == 200
-    assert "no-store" not in response.headers.get("cache-control", "")
+    assert response.headers["cache-control"] == "no-cache"
     assert "pragma" not in response.headers
 
 

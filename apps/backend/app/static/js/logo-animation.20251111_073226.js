@@ -3,7 +3,7 @@
  * Three.js animated logo with Saturn-style particle rings
  */
 
-import * as THREE from '/static/js/vendor/three.module.js';
+import * as THREE from './vendor/three.module.js';
 
 export function initLogo(containerId, initialConfig = {}, callbacks = {}) {
     const container = document.getElementById(containerId);

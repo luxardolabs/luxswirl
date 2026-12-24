@@ -2,7 +2,7 @@
  * Login Page - Animated Logo Initialization
  */
 
-import { initLogo } from '/static/js/logo-animation.js';
+import { initLogo } from './logo-animation.js';
 
 // Login page preset configuration
 const loginPreset = {

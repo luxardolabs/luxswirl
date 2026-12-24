@@ -30,7 +30,8 @@ def add_security_headers(path: str, response: Response) -> Response:
     - Content-Security-Policy: Restricts resource loading
     - Referrer-Policy: Controls referer information leakage
     - Permissions-Policy: Disables unnecessary browser features
-    - Cache-Control: no-store and Pragma: no-cache on every dynamic response
+    - Cache-Control: no-store and Pragma: no-cache on every dynamic response,
+      no-cache (kept, and revalidated at each use) on a static asset
     """
     # Prevent clickjacking attacks
     response.headers["X-Frame-Options"] = "DENY"
@@ -96,11 +97,17 @@ def add_security_headers(path: str, response: Response) -> Response:
 
     # No cache keeps a dynamic response: several show a secret once (a new
     # agent or API key, a recovery secret, the metrics token), and marking
-    # every one means a new route needs nothing to be covered. Static assets
-    # keep their caching; a response that sets Cache-Control itself keeps it.
-    if not path.startswith(STATIC_PREFIX) and "cache-control" not in response.headers:
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Pragma"] = "no-cache"
+    # every one means a new route needs nothing to be covered. A static asset is
+    # kept but asked about at each use, a 304 while it is unchanged (its ETag): a
+    # script's imports carry no version, and without this a browser guesses how
+    # long to go on running the copy from before an upgrade. A response that sets
+    # Cache-Control itself keeps it.
+    if "cache-control" not in response.headers:
+        if path.startswith(STATIC_PREFIX):
+            response.headers["Cache-Control"] = "no-cache"
+        else:
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
 
     return response
 
