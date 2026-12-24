@@ -84,6 +84,11 @@ class UnplainDatabaseUrlError(UnallowableTargetError):
     """Raised for a database URL a driver could read another way."""
 
 
+class UnreadableUrlError(UnallowableTargetError):
+    """Raised for a URL whose host cannot be read, so nothing can be vetted: another
+    reader may well find a host in it (`http://[::1]x@169.254.169.254/`)."""
+
+
 class TooManyHostsError(UnallowableTargetError):
     """Raised for an address naming more than `MAX_TARGET_HOSTS` hosts."""
 
@@ -261,8 +266,17 @@ def extract_hosts(target: str, *, database: bool = False) -> list[str]:
 
     Raises:
         UnplainDatabaseUrlError: A driver would read it, and it is not a plain URL.
+        UnreadableUrlError: It is a URL, and its host cannot be read.
         TooManyHostsError: It names more than `MAX_TARGET_HOSTS` hosts.
     """
+    if "://" in target:
+        try:
+            urlparse(target)
+        except ValueError:
+            raise UnreadableUrlError(
+                "This URL is blocked: its host cannot be read. Write an IPv6 address "
+                "in brackets on its own, as http://[2001:db8::1]:8080/."
+            ) from None
     if database and _reads_as_database_url(target):
         _require_plain_database_url(target)
         hosts = url_hosts(target)
