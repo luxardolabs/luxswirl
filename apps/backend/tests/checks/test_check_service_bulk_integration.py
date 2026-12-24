@@ -10,6 +10,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from app.core.check_config import UNSET_RUNS_AS
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNotFoundException
 from app.crud.alert_crud import AlertCRUD
@@ -382,11 +383,11 @@ class TestCloneCheck:
 
         await self._assert_clone_state(db, cloned.id, alert_ids)
 
-    async def test_a_check_stored_without_a_timeout_clones_with_the_default(
+    async def test_a_check_stored_without_a_timeout_clones_with_the_one_it_runs_at(
         self, db: AsyncSession
     ):
         # timeout_seconds is nullable in the table but required by CheckCreate:
-        # cloning such a check failed validation (a 500) instead of cloning it.
+        # the clone is given what an agent runs a check with none at.
         agent = make_agent()
         db.add(agent)
         await db.flush()
@@ -407,7 +408,7 @@ class TestCloneCheck:
             skip_config_update=True,
         )
 
-        assert cloned.timeout_seconds == 10  # check.default_timeout's default
+        assert cloned.timeout_seconds == UNSET_RUNS_AS["timeout_seconds"]
 
     async def test_clone_overrides_win_and_unset_fields_keep_the_source(
         self, db: AsyncSession
