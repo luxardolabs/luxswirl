@@ -41,7 +41,9 @@ class _Transport(asyncio.Transport):
         self.protocol = protocol
 
 
-class _Conn:
+class Connection:
+    """A connection whose query answers no rows."""
+
     def __init__(self) -> None:
         self._transport = _Transport()
 
@@ -62,7 +64,7 @@ async def test_postgres_retry_success_metrics_name_no_failure(monkeypatch) -> No
         calls["n"] += 1
         if calls["n"] == 1:
             raise asyncpg.PostgresError("first attempt refused")
-        return _Conn()
+        return Connection()
 
     monkeypatch.setattr(pg_mod, "target_allowed", _allowed)
     monkeypatch.setattr(pg_mod.asyncpg, "connect", connect)
@@ -76,7 +78,7 @@ async def test_postgres_retry_success_metrics_name_no_failure(monkeypatch) -> No
 
 async def test_control_postgres_first_try_success_metrics_clean(monkeypatch) -> None:
     async def connect(*args, **kwargs):
-        return _Conn()
+        return Connection()
 
     monkeypatch.setattr(pg_mod, "target_allowed", _allowed)
     monkeypatch.setattr(pg_mod.asyncpg, "connect", connect)

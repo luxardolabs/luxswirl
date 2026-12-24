@@ -198,7 +198,9 @@ async def test_stop_cancels_the_job_the_worker_is_running() -> None:
     await processor.start()
     await processor.client.aclose()
     processor.client = httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": {}}))
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"data": {"status": "running"}})
+        )
     )
     await processor.enqueue_jobs(
         [{"job_id": "33333333-3333-3333-3333-333333333333", "job_type": "blocking"}]

@@ -20,6 +20,7 @@ from app.checks import tcp as tcp_mod
 from app.checks.json import JSONCheck
 from app.checks.postgres import PostgreSQLCheck
 from app.checks.tcp import TCPCheck
+from test_check_error_db_metrics import Connection
 
 pytestmark = pytest.mark.unit
 
@@ -40,14 +41,6 @@ async def _allowed(*args, **kwargs) -> None:
     return None
 
 
-class _Conn:
-    async def fetch(self, query):
-        return []
-
-    async def close(self):
-        return None
-
-
 def _flaky_connect(first: BaseException):
     calls = {"n": 0}
 
@@ -55,7 +48,7 @@ def _flaky_connect(first: BaseException):
         calls["n"] += 1
         if calls["n"] == 1:
             raise first
-        return _Conn()
+        return Connection()
 
     return connect
 
@@ -82,7 +75,7 @@ async def test_control_postgres_first_try_success_has_no_error(monkeypatch) -> N
     monkeypatch.setattr(pg_mod, "target_allowed", _allowed)
 
     async def connect(*args, **kwargs):
-        return _Conn()
+        return Connection()
 
     monkeypatch.setattr(pg_mod.asyncpg, "connect", connect)
 

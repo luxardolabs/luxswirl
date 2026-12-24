@@ -71,7 +71,9 @@ async def test_a_running_job_is_cancelled_by_the_hold(
     await agent.load_checks()
     agent.job_processor.register_job_type(_Blocking)
     agent.job_processor.client = httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": {}}))
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"data": {"status": "running"}})
+        )
     )
     job = asyncio.create_task(
         agent.job_processor._execute_job(
