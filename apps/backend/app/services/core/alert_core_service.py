@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.alert_state import same_trigger
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     CheckBusyException,
@@ -137,9 +138,12 @@ class AlertCoreService:
         return alert.trigger_type
 
     @staticmethod
-    def _to_response(alert: Alert, covered: dict[UUID, list[UUID]]) -> AlertResponse:
-        """The API shape of an alert loaded with both of its mapping lists;
-        `covered` holds the checks each global one covers."""
+    def _to_response(
+        alert: Alert, covered: dict[UUID, list[UUID]], providers: dict[UUID, int]
+    ) -> AlertResponse:
+        """The API shape of an alert loaded with its check mappings; `covered`
+        holds the checks each global one covers, `providers` how many each
+        alert notifies."""
         return AlertResponse(
             id=alert.id,
             name=alert.name,
@@ -153,7 +157,7 @@ class AlertCoreService:
             max_resends=alert.max_resends,
             custom_subject=alert.custom_subject,
             custom_message=alert.custom_message,
-            notification_provider_count=alert.notification_provider_count,
+            notification_provider_count=providers.get(alert.id, 0),
             check_count=(
                 len(covered[alert.id]) if alert.is_global else alert.check_count
             ),
@@ -173,7 +177,8 @@ class AlertCoreService:
         if alert is None:
             raise NotFoundException(f"Alert {alert_id} not found")
         covered = await AlertCoverageCoreService.covered_by_global(db, [alert])
-        return AlertCoreService._to_response(alert, covered)
+        providers = await AlertCRUD.provider_counts(db, [alert_id])
+        return AlertCoreService._to_response(alert, covered, providers)
 
     @staticmethod
     async def update_alert_response(
@@ -202,7 +207,10 @@ class AlertCoreService:
             db, skip=skip, limit=limit, is_enabled=is_enabled, is_global=is_global
         )
         covered = await AlertCoverageCoreService.covered_by_global(db, alerts)
-        return [AlertCoreService._to_response(a, covered) for a in alerts], total
+        providers = await AlertCRUD.provider_counts(db, [a.id for a in alerts])
+        return [
+            AlertCoreService._to_response(a, covered, providers) for a in alerts
+        ], total
 
     @staticmethod
     async def create_alert_response(
@@ -390,7 +398,7 @@ class AlertCoreService:
         """
         alert = await AlertCoreService.get_alert_by_id(db, alert_id)
 
-        was_enabled = alert.is_enabled
+        was_enabled, was_trigger = alert.is_enabled, alert.trigger_type
 
         # A field sent is written; a nullable one sent as null is cleared. A
         # required one sent as null is left as it is (a form leaves it empty).
@@ -398,7 +406,9 @@ class AlertCoreService:
             if value is None and field in _REQUIRED_ALERT_FIELDS:
                 continue
             setattr(alert, field, value)
-        if {"trigger_type", "trigger_config"} & data.model_fields_set:
+        # Only a config sent, or read by another trigger, is held to the rules: a
+        # stored one an older release took stays as it is.
+        if data.trigger_type is not None or data.trigger_config is not None:
             alert.trigger_config = AlertCoreService._valid_trigger_config(
                 AlertCoreService.known_trigger_type(alert), alert.trigger_config or {}
             )
@@ -408,7 +418,9 @@ class AlertCoreService:
             # A disabled alert sees no outage end, so a hold kept through that
             # could hold back a later one.
             await AlertCoverageCRUD.end_hold(db, alert_id)
-        elif not was_enabled:
+        elif not was_enabled or not same_trigger(was_trigger, alert.trigger_type):
+            # As one switched on again: nothing watched for the end of what it told
+            # of by the trigger it now has.
             await AlertEvaluationCoreService.start_afresh(db, alert)
 
         logger.info("Updated alert", extra={"alert_id": str(alert_id)})
@@ -664,9 +676,15 @@ class AlertCoreService:
             # One query for the whole selection's current assignments; the
             # writes run per check, but the reads do not scale with it.
             assigned = await AlertCRUD.list_alert_ids_for_checks(db, check_ids)
-            for cid in check_ids:
-                if alert_id not in assigned.get(cid, ()):
-                    await AlertCoreService.add_check(db, alert_id, cid)
+            gained = [
+                cid
+                for cid in dict.fromkeys(check_ids)
+                if alert_id not in assigned.get(cid, ())
+            ]
+            for cid in gained:
+                await AlertCRUD.add_check_mapping(db, alert_id, cid)
+            if gained:
+                await AlertEvaluationCoreService.start_afresh(db, alert, gained)
         logger.info(
             "Assigned alert to checks",
             extra={"alert_id": str(alert_id), "check_count": len(check_ids)},

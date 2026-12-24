@@ -57,10 +57,7 @@ class AlertCRUD:
         if include_deleted:
             query = query.execution_options(include_deleted=True)
         if with_mappings:
-            query = query.options(
-                selectinload(Alert.notification_mappings),
-                selectinload(Alert.check_mappings),
-            )
+            query = query.options(selectinload(Alert.check_mappings))
         result = await db.execute(query)
         return result.scalar_one_or_none()
 
@@ -95,7 +92,7 @@ class AlertCRUD:
         is_global: bool | None = None,
         include_deleted: bool = False,
     ) -> tuple[Sequence[Alert], int]:
-        """Paginated list of alerts with notification_mappings loaded."""
+        """Paginated list of alerts with their check mappings loaded."""
         query = select(Alert)
         if include_deleted:
             query = query.execution_options(include_deleted=True)
@@ -109,10 +106,7 @@ class AlertCRUD:
         ) or 0
 
         result = await db.execute(
-            query.options(
-                selectinload(Alert.notification_mappings),
-                selectinload(Alert.check_mappings),
-            )
+            query.options(selectinload(Alert.check_mappings))
             .order_by(Alert.id)
             .offset(skip)
             .limit(limit)
@@ -379,6 +373,28 @@ class AlertCRUD:
         return result.scalars().all()
 
     @staticmethod
+    async def last_agent_words(
+        db: AsyncSession, alert_id: UUID
+    ) -> list[tuple[NotificationLog, datetime | None]]:
+        """The alert's last row for each agent it has one for, and when that
+        agent was last heard from."""
+        result = await db.execute(
+            select(NotificationLog, Agent.last_seen)
+            .join(Agent, Agent.id == NotificationLog.agent_id)
+            .where(
+                NotificationLog.alert_id == alert_id,
+                NotificationLog.status.in_(DEDUP_RELEVANT_STATUSES),
+            )
+            .ext(distinct_on(NotificationLog.agent_id))
+            .order_by(
+                NotificationLog.agent_id,
+                NotificationLog.sent_at.desc(),
+                NotificationLog.decision_seq.desc(),
+            )
+        )
+        return [(row, last_seen) for row, last_seen in result.all()]
+
+    @staticmethod
     async def list_enabled_alerts_by_trigger(
         db: AsyncSession, trigger_types: Sequence[AlertTriggerType]
     ) -> Sequence[Alert]:
@@ -511,6 +527,24 @@ class AlertCRUD:
             .order_by(AlertNotificationMapping.notification_provider_id)
         )
         return list(result.scalars().all())
+
+    @staticmethod
+    async def provider_counts(
+        db: AsyncSession, alert_ids: Collection[UUID]
+    ) -> dict[UUID, int]:
+        """How many providers `list_provider_ids` lists for each of these alerts;
+        one with none is left out."""
+        result = await db.execute(
+            select(AlertNotificationMapping.alert_id, func.count())
+            .join(
+                NotificationProvider,
+                NotificationProvider.id
+                == AlertNotificationMapping.notification_provider_id,
+            )
+            .where(AlertNotificationMapping.alert_id.in_(list(alert_ids)))
+            .group_by(AlertNotificationMapping.alert_id)
+        )
+        return dict(result.all())
 
     @staticmethod
     async def list_mapped_provider_ids(db: AsyncSession, alert_id: UUID) -> list[UUID]:

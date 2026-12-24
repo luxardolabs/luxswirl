@@ -331,11 +331,15 @@ class NotificationLogCRUD:
 
     @staticmethod
     async def outage_delivery(
-        db: AsyncSession, row: NotificationLog, state: str, *, before: int | None = None
+        db: AsyncSession,
+        row: NotificationLog,
+        states: Collection[str],
+        *,
+        before: int | None = None,
     ) -> OutageDelivery:
         """What became of the newest outage recorded for `row`'s alert and
-        subject (check or agent): its notifications are the rows in `state`
-        since the alert was last in another, a parent's outage over the subject
+        subject (check or agent): its notifications are the rows in one of
+        `states`, the outage's, since the alert was last in another, a parent's outage over the subject
         aside, for every provider. With `before`, the newest outage decided
         before that `decision_seq`."""
         seq = NotificationLog.decision_seq
@@ -351,7 +355,7 @@ class NotificationLogCRUD:
                 NotificationLog.notification_hash != PARENT_DOWN,
             ),
         )
-        in_state = and_(own, NotificationLog.notification_hash == state)
+        in_state = and_(own, NotificationLog.notification_hash.in_(list(states)))
         last = (
             select(func.max(seq))
             .where(in_state, *([seq < before] if before is not None else []))
@@ -361,7 +365,10 @@ class NotificationLogCRUD:
             select(func.coalesce(func.max(seq), 0))
             .where(
                 own,
-                NotificationLog.notification_hash.is_distinct_from(state),
+                or_(
+                    NotificationLog.notification_hash.is_(None),
+                    NotificationLog.notification_hash.not_in(list(states)),
+                ),
                 seq < last,
             )
             .scalar_subquery()

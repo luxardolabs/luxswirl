@@ -20,13 +20,20 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import (
+    AGENT_OFFLINE,
+    AGENT_ONLINE,
+    CERTIFICATE_SAFE,
+    CHECK_REPORTING,
+    CHECK_SILENT,
     OUTAGE_STATES,
     RECOVERY_NOT_ANNOUNCED,
     THRESHOLD_BREACHED,
     THRESHOLD_CLEAR,
+    by_own_name,
 )
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
+from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -39,6 +46,7 @@ from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.check_outage_schema import CheckView
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
@@ -219,9 +227,11 @@ class AlertEvaluationCoreService:
         """A stored state key as the current keys read it. A threshold key
         stored with its comparison (`threshold:latency_ms:>:100`, `...:ok`) is
         the breach, or the safe side, it recorded; one too long for the column,
-        stored as its SHA-256, is read by the alert's comparison as it stands."""
+        stored as its SHA-256, is read by the alert's comparison as it stands.
+        status_change and repeated_failure read each other's as their own."""
         if stored is None or stored in (THRESHOLD_BREACHED, THRESHOLD_CLEAR):
             return stored
+        stored = by_own_name(alert.trigger_type, stored)
         if stored.startswith("threshold:"):
             return THRESHOLD_CLEAR if stored.endswith(":ok") else THRESHOLD_BREACHED
         if alert.trigger_type == AlertTriggerType.THRESHOLD:
@@ -288,15 +298,15 @@ class AlertEvaluationCoreService:
             thresholds = sorted(
                 config.get("days_thresholds") or [config.get("days_threshold", 30)]
             )
-            metrics = check_result.get_metrics() or {}
-            ssl_cert = metrics.get("response", {}).get("ssl_certificate") or {}
-            days_until = ssl_cert.get("days_until_expiration")
+            days_until = AlertEvaluationCoreService._days_left(
+                AlertEvaluationCoreService._certificate(check_result)
+            )
             if days_until is None:
                 return "ssl:unknown"
             for t in thresholds:
                 if days_until <= t:
                     return f"ssl:lte:{t}"
-            return "ssl:ok"
+            return CERTIFICATE_SAFE
 
         return f"{trigger_type}:active"
 
@@ -467,6 +477,23 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    def _certificate(check_result: CheckResult) -> dict[str, Any]:
+        """The certificate the result's metrics describe, empty when they describe
+        none: an agent chooses their shape, so nothing in them is taken as read."""
+        found: Any = check_result.get_metrics()
+        for key in ("response", "ssl_certificate"):
+            found = found.get(key) if isinstance(found, dict) else None
+        return found if isinstance(found, dict) else {}
+
+    @staticmethod
+    def _days_left(certificate: dict[str, Any]) -> int | float | None:
+        """The days until the certificate expires, or None when they are no number."""
+        days = certificate.get("days_until_expiration")
+        if isinstance(days, bool) or not isinstance(days, int | float):
+            return None
+        return days
+
+    @staticmethod
     def _ssl_warned(row: NotificationLog) -> bool:
         """Whether `row` warned of a certificate: in a band, or unreadable."""
         state = row.notification_hash
@@ -501,16 +528,12 @@ class AlertEvaluationCoreService:
             days_thresholds = [config.get("days_threshold", 30)]
 
         # Get SSL cert info from check result metrics
-        metrics = check_result.get_metrics()
-        if not metrics:
-            return False
-
-        ssl_cert = metrics.get("response", {}).get("ssl_certificate")
+        ssl_cert = AlertEvaluationCoreService._certificate(check_result)
         if not ssl_cert:
             # No SSL cert data - not applicable
             return False
 
-        days_until_expiration = ssl_cert.get("days_until_expiration")
+        days_until_expiration = AlertEvaluationCoreService._days_left(ssl_cert)
         if days_until_expiration is None:
             # A certificate whose expiry cannot be read is one this alert cannot
             # watch: say so (state `ssl:unknown`, once) rather than stay silent.
@@ -641,7 +664,7 @@ class AlertEvaluationCoreService:
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
             return (
                 AlertEvaluationCoreService._compute_alert_state_key(alert, check_result)
-                == "ssl:ok"
+                == CERTIFICATE_SAFE
             )
         if alert.trigger_type == AlertTriggerType.THRESHOLD:
             # The check succeeds while its latency breaches: only the latency
@@ -652,11 +675,10 @@ class AlertEvaluationCoreService:
     @staticmethod
     def _ssl_detail(check_result: CheckResult) -> str | None:
         """What an SSL expiry alert found, in one line, or None without a cert."""
-        metrics = check_result.get_metrics() or {}
-        cert = metrics.get("response", {}).get("ssl_certificate") or {}
+        cert = AlertEvaluationCoreService._certificate(check_result)
         if not cert:
             return None
-        days = cert.get("days_until_expiration")
+        days = AlertEvaluationCoreService._days_left(cert)
         if days is None:
             return (
                 "SSL certificate expiry could not be read "
@@ -676,7 +698,9 @@ class AlertEvaluationCoreService:
         *,
         is_recovery: bool,
     ) -> NotificationContext:
-        """The provider-neutral payload every notification for this fire carries."""
+        """The provider-neutral payload every notification for this fire carries.
+        What the agent wrote is masked as the target is: an error can quote the
+        target, its credentials included."""
         return NotificationContext(
             check_name=check.display_name,
             check_type=check.check_type,
@@ -691,7 +715,7 @@ class AlertEvaluationCoreService:
             success=check_result.success,
             latency_ms=check_result.latency_ms,
             timestamp=check_result.timestamp.isoformat(),
-            error_message=check_result.error,
+            error_message=mask_credentials(check_result.error),
             error_type=check_result.error_type,
             http_status_code=check_result.http_status_code,
             alert_name=alert.name,
@@ -700,7 +724,7 @@ class AlertEvaluationCoreService:
             custom_subject=alert.custom_subject,
             custom_message=alert.custom_message,
             detail=(
-                AlertEvaluationCoreService._ssl_detail(check_result)
+                mask_credentials(AlertEvaluationCoreService._ssl_detail(check_result))
                 if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY
                 else None
             ),
@@ -809,30 +833,20 @@ class AlertEvaluationCoreService:
     async def start_afresh(
         db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None = None
     ) -> int:
-        """Close each outage or breach the alert last told of, as it covers these
-        checks again (all of its checks by default); how many.
+        """Close each outage, breach, silence or certificate warning the alert last
+        told of, as it covers these checks again (all of its checks by default);
+        how many.
 
         While it was off nothing saw whether that outage ended, so what it told
         of before says nothing of an outage it finds now: one `suppressed` row
-        in the clear state, and the next failing result is announced, whether
-        its outage is a new one or has gone on throughout.
+        in the clear state, and what it finds next is announced, whether its
+        outage is a new one or has gone on throughout. A silence is known to have
+        ended by the data since: that one is left, for the silence pass to tell
+        of its end.
         """
-        breach_key = AlertEvaluationCoreService._breach_key(alert)
-        if breach_key is None:
-            return 0
-        clear_key = (
-            THRESHOLD_CLEAR
-            if alert.trigger_type == AlertTriggerType.THRESHOLD
-            else breach_key.replace(":down", ":up")
+        open_rows, clear_key = await AlertEvaluationCoreService._open_outages(
+            db, alert, check_ids
         )
-        told = [
-            row
-            for row in await AlertCRUD.last_words(
-                db, alert.id, skip_hashes=(PARENT_DOWN,), check_ids=check_ids
-            )
-            if AlertEvaluationCoreService._comparable_key(alert, row.notification_hash)
-            == breach_key
-        ]
         now = utc_now()
         await AlertCRUD.add_notification_logs(
             db,
@@ -843,15 +857,103 @@ class AlertEvaluationCoreService:
                     check_result_id=row.check_result_id,
                     check_result_timestamp=row.check_result_timestamp,
                     check_id=row.check_id,
+                    agent_id=row.agent_id,
                     status=NotificationStatus.SUPPRESSED.value,
                     error_message=SWITCHED_ON_AGAIN,
                     notification_hash=clear_key,
                     sent_at=now,
                 )
-                for row in told
+                for row in open_rows
             ],
         )
-        return len(told)
+        return len(open_rows)
+
+    @staticmethod
+    async def _open_outages(
+        db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None
+    ) -> tuple[list[NotificationLog], str]:
+        """The alert's last row for each subject (a check of `check_ids`, or an
+        agent) it last told an outage of, and the state that ends one."""
+        if alert.trigger_type == AlertTriggerType.AGENT_OFFLINE:
+            return (
+                await AlertEvaluationCoreService._open_agent_outages(
+                    db, alert, check_ids
+                ),
+                AGENT_ONLINE,
+            )
+        last = await AlertCRUD.last_words(
+            db, alert.id, skip_hashes=(PARENT_DOWN,), check_ids=check_ids
+        )
+        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+            warned = [
+                row for row in last if AlertEvaluationCoreService._ssl_warned(row)
+            ]
+            return warned, CERTIFICATE_SAFE
+        if alert.trigger_type == AlertTriggerType.NO_DATA:
+            silent = [row for row in last if row.notification_hash == CHECK_SILENT]
+            newest = await CheckResultCRUD.newest_result_times(
+                db, [row.check_id for row in silent if row.check_id is not None]
+            )
+            return [
+                row
+                for row in silent
+                if row.check_id is not None
+                and newest.get(row.check_id, row.sent_at) <= row.sent_at
+            ], CHECK_REPORTING
+        breach_key = AlertEvaluationCoreService._breach_key(alert)
+        if breach_key is None:
+            return [], ""
+        return [
+            row
+            for row in last
+            if AlertEvaluationCoreService._comparable_key(alert, row.notification_hash)
+            == breach_key
+        ], (
+            THRESHOLD_CLEAR
+            if alert.trigger_type == AlertTriggerType.THRESHOLD
+            else breach_key.replace(":down", ":up")
+        )
+
+    @staticmethod
+    async def _open_agent_outages(
+        db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None
+    ) -> list[NotificationLog]:
+        """The alert's last row for each agent it told was offline and that has
+        sent nothing since. With `check_ids`, checks the alert came to cover, only
+        the agents it covers through them alone: it never stopped watching one
+        that another of its checks may run on."""
+        offline = [
+            row
+            for row, last_seen in await AlertCRUD.last_agent_words(db, alert.id)
+            if row.notification_hash == AGENT_OFFLINE
+            and (last_seen is None or last_seen <= row.sent_at)
+        ]
+        if check_ids is None or not offline:
+            return offline
+        off = {
+            check_id
+            for _, check_id in await AlertCoverageCRUD.switched_off_pairs(
+                db, [alert.id]
+            )
+        }
+        own = None if alert.is_global else await AlertCRUD.list_check_ids(db, alert.id)
+        filters = (
+            AlertCoverageCoreService.filters(alert.trigger_config)
+            if alert.is_global
+            else None
+        )
+        gained: set[UUID] = set()
+        kept: set[UUID] = set()
+        for check, _, pool in await AgentAssignmentCoreService.assigned_agents_by_check(
+            db
+        ):
+            if (
+                check.id not in off
+                and (own is None or check.id in own)
+                and AlertCoverageCoreService.matches(filters, check)
+            ):
+                (gained if check.id in check_ids else kept).update(a.id for a in pool)
+        return [row for row in offline if row.agent_id in gained - kept]
 
     @staticmethod
     async def _handle_parent_suppression(

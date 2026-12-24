@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.alert_state import OUTAGE_STATES
+from app.core.alert_state import ENDED_OUTAGES, OUTAGE_STATES, recorded_as
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD, OutageDelivery
@@ -91,12 +91,13 @@ class AlertTellingCoreService:
     async def ends_untold_outage(db: AsyncSession, recovery: NotificationLog) -> bool:
         """Whether the recovery row `recovery`, about to be delivered, tells of
         the end of an outage that reached nobody. One with no outage recorded
-        before it (its rows purged) is delivered."""
-        state = AlertTellingCoreService._outage_state(recovery.alert)
-        if state is None:
+        before it (its rows purged) is delivered. The outage is the one the row's
+        own state ends, whatever the alert's trigger was changed to since."""
+        outage = ENDED_OUTAGES.get(recovery.notification_hash or "")
+        if outage is None:
             return False
         delivery = await NotificationLogCRUD.outage_delivery(
-            db, recovery, state, before=recovery.decision_seq
+            db, recovery, recorded_as(outage), before=recovery.decision_seq
         )
         return bool(delivery.ended or delivery.awaiting) and not delivery.reached
 
@@ -116,9 +117,9 @@ class AlertTellingCoreService:
         not in the state its alert's outages are recorded in (an SSL alert's
         row, or one an older release wrote its own way)."""
         state = AlertTellingCoreService._outage_state(alert)
-        if state is None or outage.notification_hash != state:
+        if state is None or outage.notification_hash not in recorded_as(state):
             return None
-        return await NotificationLogCRUD.outage_delivery(db, outage, state)
+        return await NotificationLogCRUD.outage_delivery(db, outage, recorded_as(state))
 
     @staticmethod
     async def _has_room(
