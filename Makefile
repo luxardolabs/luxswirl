@@ -40,8 +40,9 @@ DEV_MIGRATE           := alembic -c /app/alembic.ini upgrade head
 DEV_MIGRATE_SERVICE   := luxswirl_server
 PROD_MIGRATE          := alembic -c /app/alembic.ini upgrade head
 PROD_MIGRATE_SERVICE  := luxswirl_server
-# The tracked files a prod service bind-mounts, sent beside compose.yml by prod-sync.
-PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template
+# The tracked files prod-sync sends beside compose.yml: the ones a prod service bind-mounts, and
+# backup.sh, which the node's cron runs every night.
+PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template backup.sh
 # Prod runs behind its host's edge, as any install behind a proxy does: the node is installed
 # with ./setup.sh, which also makes what stays there (the certificate, data/agent).
 PROD_PROFILES         := proxy

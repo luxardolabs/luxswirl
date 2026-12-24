@@ -304,7 +304,7 @@ Dev runs **baked images** (code COPYd in — no source bind-mounts), so a code c
 
 ### Installing it (what a user runs)
 
-Prod is installed as any user installs it, and the docs name no other way with Docker:
+A user installs and upgrades with these, and the docs name no other way with Docker. Our own prod is deployed with `make prod-deploy` (below), never by hand on the node:
 
 ```bash
 ./setup.sh luxswirl.example.com   # install; after `git pull`, ./setup.sh upgrades (backup first, then migrations)
@@ -317,7 +317,7 @@ make install-test                 # all of it, from the README, on a clean clone
 - **Fronts are profiles**, chosen by `COMPOSE_PROFILES` in `.env`: `nginx` publishes `HTTP_PORT` with the site `nginx/conf.d/luxswirl.conf` (untracked, made once from `nginx/luxswirl.conf.example`), and `proxy` runs behind the operator's own proxy with no host port (`nginx/proxy.conf.template`, `--proxy-network`, `--proxy-from`, `--proxy-address`). The proxy front answers `PROXY_FROM` alone and proxies to the server by address (`FRONT_SERVER_ADDRESS`), never by name.
 - **A changed front is tried for real:** nginx judges its configuration first, and when it cannot start, `setup.sh` puts the previous `.env` back.
 - **The bundled agent** posts to `http://luxswirl_server:9000`, whatever `STACK_SUFFIX` is, so `ALLOWED_HOSTS` always lists `luxswirl_server`. Its data is a host directory beside `compose.yml`, mounted at `/app/data`.
-- **`make prod-deploy`** (emitted; hosts in `Makefile.local`) puts a released version on a node `setup.sh` installed behind a proxy (`PROD_PROFILES := proxy`, `PROD_FILES`).
+- **`make prod-deploy`** (emitted) puts a released version on a node `setup.sh` installed behind a proxy (`PROD_PROFILES := proxy`). Run it from a checkout of the release's tag that holds `Makefile.local` (`PROD_NODE`, `PROD_DIR`, `PROD_URL`) and `.env.prod`, the copy of prod's settings that each deploy sends over the node's `.env`: change prod's settings there. It sends `compose.yml` and `PROD_FILES` (nginx's two files, and the `backup.sh` the node's cron runs), pulls, migrates, recreates what changed and checks `/health`. It takes no backup: run `./backup.sh` on the node first.
 - The image tags in the docs equal `VERSION`: the install test's `settings` part fails until a release bumps both. `make install-test-release` runs it on the published images, from the tag.
 
 ### Build & release
