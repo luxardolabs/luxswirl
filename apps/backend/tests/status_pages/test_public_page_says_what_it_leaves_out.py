@@ -203,3 +203,15 @@ async def test_a_groups_line_names_its_checks_with_no_recent_result(
     whole, part = _group_lines(body)
     assert "no recent results" not in whole
     assert "3 services, 2 with no recent results" in part
+
+
+async def test_an_outage_with_a_group_past_the_limit_says_some_are_not_shown(
+    visitor: AsyncClient, db: AsyncSession, agent: Agent
+) -> None:
+    await _checks(db, agent, ["payments"], False, tags=["pay"])
+    pay = {"type": "group", "name": "g", "filter": {"tags": ["pay"]}}
+
+    headline = _headline(await _body(visitor, db, [pay] * (FILTER_GROUPS + 1)))
+
+    assert "Service Outage" in headline
+    assert "1 of 1 services are down; some checks are not shown" in headline

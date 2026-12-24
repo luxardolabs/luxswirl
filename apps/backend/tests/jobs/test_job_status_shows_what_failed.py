@@ -269,3 +269,50 @@ async def test_an_alert_deleted_meanwhile_undoes_nothing_else(
         check = await s.get(Check, check_id)
         assert check is not None
         assert check.interval_seconds == (interval or 60)
+
+
+async def _shown(maker, web: AsyncClient, owner: UUID, **fields: Any) -> str:
+    (job_id,) = await _add(
+        maker,
+        MaintenanceJob(
+            kind=MaintenanceJobKind.BULK_CHECK_DELETE,
+            params={"check_ids": []},
+            owner_id=owner,
+            **fields,
+        ),
+    )
+    page = await web.get(f"/maintenance/{job_id}/status")
+    assert page.status_code == 200, page.text[:300]
+    return " ".join(page.text.split())
+
+
+async def test_a_running_job_shows_how_far_it_is(
+    worker_db, web: AsyncClient, user
+) -> None:
+    shown = await _shown(
+        worker_db,
+        web,
+        user[0],
+        status=MaintenanceJobStatus.RUNNING,
+        progress={"message": "Deleting checks", "processed": 3, "total": 7},
+    )
+
+    assert "Deleting checks (3 / 7)" in shown
+
+
+async def test_a_job_with_more_errors_than_are_kept_says_so(
+    worker_db, web: AsyncClient, user
+) -> None:
+    shown = await _shown(
+        worker_db,
+        web,
+        user[0],
+        status=MaintenanceJobStatus.DONE,
+        progress={
+            "message": "Deleted 0 of 60 check(s); 60 failed",
+            "failure_count": 60,
+            "errors": ["first", "second"],
+        },
+    )
+
+    assert "Only the first 2 errors are kept." in shown

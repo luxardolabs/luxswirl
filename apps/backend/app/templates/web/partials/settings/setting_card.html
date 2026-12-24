@@ -114,7 +114,7 @@
                                  attrs={'aria-label': setting.display_name ~ ' value', 'step': 'any' if value_type == 'float' else '1'}) }}
                         <!-- Unit Label -->
                         <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-dark-text-muted">
-                            {% if 'seconds' in setting.key %}s{% elif 'minutes' in setting.key %}min{% elif 'days' in setting.key %}days{% elif 'milliseconds' in setting.key or '_ms' in setting.key %}ms{% endif %}
+                            {% if 'minutes' in setting.key %}min{% elif 'days' in setting.key %}days{% endif %}
                         </span>
                     </div>
                 </div>
