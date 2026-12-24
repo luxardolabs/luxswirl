@@ -162,6 +162,27 @@ class AlertCRUD:
         return result.scalars().all()
 
     @staticmethod
+    async def list_mappings_to_copy(
+        db: AsyncSession, check_id: UUID
+    ) -> Sequence[AlertCheckMapping]:
+        """The mappings a copy of the check takes: its assignments, and a global
+        alert's pair that is switched off or overridden."""
+        result = await db.execute(
+            select(AlertCheckMapping)
+            .join(Alert, Alert.id == AlertCheckMapping.alert_id)
+            .where(
+                AlertCheckMapping.check_id == check_id,
+                or_(
+                    Alert.is_global.is_(False),
+                    AlertCheckMapping.is_enabled.is_(False),
+                    AlertCheckMapping.override_resend_interval.is_not(None),
+                    AlertCheckMapping.override_max_resends.is_not(None),
+                ),
+            )
+        )
+        return result.scalars().all()
+
+    @staticmethod
     async def list_alert_ids_for_checks(
         db: AsyncSession, check_ids: Sequence[UUID]
     ) -> dict[UUID, set[UUID]]:

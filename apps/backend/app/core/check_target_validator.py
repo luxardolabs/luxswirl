@@ -3,13 +3,14 @@
 Thin wrapper over ``shared.ssrf`` so the server (validates at check create/update
 time) and the agent (re-validates at fetch time) share one set of blocked ranges
 and one resolver. Raises ``CheckTargetBlockedError`` — the server's exception type,
-which the API and web error layers already translate to a 4xx.
+a refused value like any other (422).
 
 Settings (Settings > Security):
 - security.block_cloud_metadata (default True) — blocks 169.254.0.0/16 + IPv6 link-local
 - security.block_private_networks (default False) — blocks RFC 1918, IPv6 ULA, loopback, 0.0.0.0 and CGNAT
 """
 
+from app.core.exceptions import ValidationException
 from app.shared.ssrf import (
     SsrfBlockedError,
     UnallowableTargetError,
@@ -17,7 +18,7 @@ from app.shared.ssrf import (
 )
 
 
-class CheckTargetBlockedError(ValueError):
+class CheckTargetBlockedError(ValidationException):
     """Raised when a check target is blocked by SSRF protection."""
 
 

@@ -291,7 +291,14 @@ class AdminCheckCoreService:
         data: AdminCheckClone,
         *,
         actor_is_admin: bool,
+        may_assign_alerts: bool,
     ) -> CheckResponse:
+        """Copy a check, its alert assignments included.
+
+        Raises:
+            TokenScopeException: There are some to copy, and the token may not
+                assign alerts; nothing is made.
+        """
         source = await CheckCoreService.get_check_by_id(db, check_id)
         clone = await CheckCoreService.clone_check(
             db,
@@ -299,6 +306,7 @@ class AdminCheckCoreService:
             data.agent_id or source.agent_id,
             data.overrides(),
             actor_is_admin=actor_is_admin,
+            may_assign_alerts=may_assign_alerts,
         )
         return await AdminCheckCoreService._reloaded(db, clone.id, role)
 

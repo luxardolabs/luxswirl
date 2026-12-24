@@ -19,6 +19,7 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     CheckBusyException,
     NotFoundException,
+    TokenScopeException,
     ValidationException,
 )
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
@@ -541,6 +542,8 @@ class AlertCoreService:
         db: AsyncSession,
         source_check_id: UUID,
         target_check_id: UUID,
+        *,
+        may_assign_alerts: bool,
     ) -> None:
         """Map the target check to every alert of the source, state included.
 
@@ -550,13 +553,25 @@ class AlertCoreService:
         for a mapping the target already has, too. The snooze is not copied: it
         pauses notifications about the source's own current failure, which the
         new check does not share, and carrying it over would silence the new
-        check's first failures.
+        check's first failures. A global alert's pair with nothing particular to
+        it is not copied: the alert covers the target as it covers any check.
+
+        Raises:
+            TokenScopeException: There is a mapping to copy, and the caller may
+                not assign alerts.
         """
+        sources = await AlertCRUD.list_mappings_to_copy(db, source_check_id)
+        if sources and not may_assign_alerts:
+            raise TokenScopeException(
+                "The check has alerts, which its copy would be assigned too: "
+                "this API token's scopes do not grant alerts:write",
+                "alerts:write",
+            )
         held = {
             mapping.alert_id: mapping
             for mapping in await AlertCRUD.list_check_mappings(db, target_check_id)
         }
-        for source in await AlertCRUD.list_check_mappings(db, source_check_id):
+        for source in sources:
             mapping = held.get(source.alert_id) or await AlertCRUD.add_check_mapping(
                 db, source.alert_id, target_check_id
             )

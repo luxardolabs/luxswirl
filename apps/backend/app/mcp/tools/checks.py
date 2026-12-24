@@ -10,6 +10,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from app.core.query_params import empty_to_none
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response, selected_response
 from app.mcp.tools._base import (
@@ -57,7 +58,8 @@ _HOURS = {
 
 
 def _when(value: Any, field_name: str) -> datetime | None:
-    if value in (None, ""):
+    value = empty_to_none(value)
+    if value is None:
         return None
     if not isinstance(value, str):
         raise MCPValidationError(f"{field_name} must be an ISO 8601 datetime")
@@ -217,7 +219,8 @@ TOOLS: list[Tool] = [
         name="clone_check",
         description=(
             "Copy a check, optionally to another agent and with changes: `changes` is "
-            "the same body as POST /api/v1/admin/checks/{id}/clone."
+            "the same body as POST /api/v1/admin/checks/{id}/clone. The copy is assigned "
+            "the check's alerts, which needs alerts:write too."
         ),
         inputSchema={
             "type": "object",
@@ -384,6 +387,7 @@ async def handle_clone_check(arguments: dict[str, Any]) -> list[TextContent]:
             check_id,
             data,
             actor_is_admin=principal().actor_is_admin,
+            may_assign_alerts=principal().may_assign_alerts,
         ),
         fields,
     )

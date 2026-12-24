@@ -337,6 +337,7 @@ async def admin_clone_check(
             check_id,
             data or AdminCheckClone(),
             actor_is_admin=principal.actor_is_admin,
+            may_assign_alerts=principal.may_assign_alerts,
         )
     )
 

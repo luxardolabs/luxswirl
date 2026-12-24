@@ -86,6 +86,12 @@ class ApiPrincipal:
             self.scopes, "checks:admin"
         )
 
+    @property
+    def may_assign_alerts(self) -> bool:
+        """Whether this request may put alerts on a check: its token grants
+        `alerts:write`."""
+        return scope_grants(self.scopes, "alerts:write")
+
 
 class ApiWhoAmIResponse(BaseSchema):
     """The user and token behind the calling credential."""

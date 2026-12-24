@@ -53,10 +53,8 @@ from starlette.websockets import WebSocketClose
 from app.core import rate_limit
 from app.core.admin_openapi import ADMIN_API_PREFIX
 from app.core.api_credential import bearer_value, refusal
-from app.core.check_target_validator import CheckTargetBlockedError
-from app.core.exceptions import LuxSwirlException
+from app.core.exceptions import LuxSwirlException, TokenScopeException
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
-from app.core.synthetic_security import SyntheticSecurityError
 from app.db import worker_session
 from app.mcp.authorization import AuthorizationError, authorize_tool_call, may_call
 from app.mcp.authorization.registry import is_meta_tool
@@ -226,14 +224,17 @@ async def _run(handler: ToolHandler, arguments: dict[str, Any]) -> list[TextCont
     except (ToolError, MCPValidationError) as exc:
         # Expected, agent-correctable failures (a bad id, an unknown field).
         raise _ToolFailed(f"Error: {exc}", str(exc)) from exc
+    except TokenScopeException as exc:
+        # A scope only the stored data showed the call needs: denied as the gate denies.
+        raise AuthorizationError(
+            MCPDenialCode.SCOPE_INSUFFICIENT,
+            exc.message,
+            required_scope=exc.required_scope,
+        ) from exc
     except LuxSwirlException as exc:
-        # The core's own refusals (not found, invalid, not allowed): written for users.
+        # The core's own refusals (not found, invalid, not allowed, a target the SSRF
+        # protection blocks, a script the AST validation refuses): written for users.
         raise _ToolFailed(f"Error: {exc.message}", exc.message) from exc
-    except (CheckTargetBlockedError, SyntheticSecurityError) as exc:
-        # A target the SSRF protection refuses, a script the AST validation refuses:
-        # each names what it refused and why (never the URL's credentials), as the
-        # admin API's error handlers answer them.
-        raise _ToolFailed(f"Error: {exc}", str(exc)) from exc
 
 
 async def _audit(

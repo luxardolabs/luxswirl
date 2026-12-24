@@ -325,3 +325,12 @@ class AuthorizationException(LuxSwirlException):
 
     status_code = 403
     error_code = "AUTHORIZATION_FAILED"
+
+
+class TokenScopeException(AuthorizationException):
+    """Raised when a call turns out to need a scope its API token does not grant,
+    which what is stored decides, not the route or the body."""
+
+    def __init__(self, message: str, required_scope: str) -> None:
+        super().__init__(message)
+        self.required_scope = required_scope

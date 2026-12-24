@@ -203,7 +203,7 @@ async def test_a_clone_of_an_unreadable_selector_asks_for_another(
         status = await forms._save(web, check, "clone", forms._posted(page))
 
     assert "A clone needs another" in page
-    assert status == 400
+    assert status == 422
 
 
 @pytest.mark.parametrize(

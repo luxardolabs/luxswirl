@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import ParseResult, urlparse
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import attributes
@@ -30,6 +31,7 @@ from app.core.exceptions import (
     CheckNameTakenException,
     CheckNotFoundException,
     ValidationException,
+    validation_message,
 )
 from app.core.synthetic_guard import (
     SYNTHETIC,
@@ -420,6 +422,7 @@ class CheckCoreService:
         skip_config_update: bool = False,
         *,
         actor_is_admin: bool = False,
+        may_assign_alerts: bool = True,
     ) -> Check:
         """
         Clone an existing check to create a new one.
@@ -439,6 +442,8 @@ class CheckCoreService:
             overrides: Optional CheckCreate with fields to override
                        (e.g., new display_name, different interval)
             skip_config_update: If True, skip updating agent.checks_updated_at
+            may_assign_alerts: Whether the caller may put alerts on a check (an API
+                token may lack the scope; a signed-in user has none to lack)
 
         Returns:
             Newly created Check object
@@ -446,6 +451,10 @@ class CheckCoreService:
         Raises:
             CheckNotFoundException: If source check not found
             AgentNotFoundException: If target agent not found
+            TokenScopeException: If there are alerts to copy and the caller
+                may not assign any
+            ValidationException: If the source holds a value no check takes now
+                (one stored before its limit) and `overrides` does not replace it
 
         Example:
             # Clone with same name
@@ -480,7 +489,10 @@ class CheckCoreService:
             raise AgentNotFoundException(str(agent_id))
 
         # 3. Build clone data - merge source with overrides
-        clone_data = await CheckCoreService._merge_clone_data(db, source, overrides)
+        try:
+            clone_data = await CheckCoreService._merge_clone_data(db, source, overrides)
+        except ValidationError as e:
+            raise ValidationException(validation_message(e)) from None
 
         # 4. Create new check using existing create_check method
         cloned_check = await CheckCoreService.create_check(
@@ -499,7 +511,9 @@ class CheckCoreService:
         # producing a half-wired one. Each mapping keeps the source's enabled
         # state and overrides, a global alert switched off for the source
         # included; a snooze is not copied.
-        await AlertCoreService.copy_check_mappings(db, check_id, cloned_check.id)
+        await AlertCoreService.copy_check_mappings(
+            db, check_id, cloned_check.id, may_assign_alerts=may_assign_alerts
+        )
 
         logger.info(
             "Cloned check",
