@@ -37,7 +37,7 @@ from fixtures.factories import (
     make_notification_provider,
 )
 from fixtures.outbox import decide_in, deliver_in
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -131,14 +131,20 @@ async def test_enabling_a_global_alert_covers_the_checks_made_while_it_was_off(
     await _report(db, check)
     assert await _states(db, alert, check) == ["status:down"]
 
-    # Off and on again: still covered, and started afresh, so it tells of the
-    # outage it finds, then of its end.
+    # Off and on again once it was told of: still covered, and started afresh, so
+    # it tells of the outage it finds, then of its end.
+    await db.execute(update(NotificationLog).values(status="sent"))
     await AlertCoreService.update_alert(db, alert.id, AlertUpdate(is_enabled=False))
     await AlertCoreService.update_alert(db, alert.id, AlertUpdate(is_enabled=True))
     await _report(db, check)
     await _report(db, check, success=True)
     states = await _states(db, alert, check)
-    assert states == ["status:down", "status:up", "status:down", "status:up"]
+    assert states == [
+        "status:down",
+        "before:check:down",
+        "status:down",
+        "status:up",
+    ]
 
 
 async def test_a_check_already_down_is_told_of_at_its_next_result_once(

@@ -68,6 +68,17 @@ async def _report(worker_db, check_id: UUID, agent_id: UUID, ok: bool) -> None:
         await s.commit()
 
 
+async def _delivered(worker_db) -> None:
+    """Every notification decided so far reached its provider."""
+    async with worker_db() as s:
+        await s.execute(
+            update(NotificationLog)
+            .where(NotificationLog.status == "pending")
+            .values(status="sent", delivered_at=utc_now())
+        )
+        await s.commit()
+
+
 async def _states(worker_db, alert_id: UUID) -> list[str | None]:
     async with worker_db() as s:
         return list(
@@ -153,6 +164,7 @@ async def test_an_outage_that_began_while_off_is_told_once_on(
     alert_id, check_id, agent_id = await _seed(worker_db)
     await _report(worker_db, check_id, agent_id, False)
     await decide_committed()
+    await _delivered(worker_db)
     if how == "pair":
         await _tick(worker_db, alert_id, check_id, False)
     elif how == "alert":
@@ -194,6 +206,7 @@ async def test_a_result_queued_before_a_change_and_decided_beside_it(
         await asyncio.wait_for(decide_committed(), 15)
         await s.commit()
     assert await _states(worker_db, alert_id) == ["status:down"]
+    await _delivered(worker_db)
     await _report(worker_db, check_id, agent_id, False)
     await decide_committed()
     if change == "disable":
@@ -209,7 +222,7 @@ async def test_a_result_queued_before_a_change_and_decided_beside_it(
     await _report(worker_db, check_id, agent_id, False)
     await decide_committed()
     # Switched on again it starts afresh; a filter put back does not.
-    afresh = [] if change == "rescope" else ["status:up", "status:down"]
+    afresh = [] if change == "rescope" else ["before:check:down", "status:down"]
     assert await _states(worker_db, alert_id) == ["status:down", *afresh]
 
 
@@ -264,6 +277,7 @@ async def _report_at(
         )
         await s.commit()
     await decide_committed()
+    await _delivered(worker_db)
 
 
 async def test_an_edit_during_an_outage_does_not_tell_of_it_again(worker_db) -> None:
@@ -430,7 +444,7 @@ async def test_an_outage_that_goes_on_is_told_again_once_on_again(
         await _report_at(worker_db, check_id, agent_id, True)
     assert await _states(worker_db, alert_id) == [
         "status:down",
-        "status:up",
+        "before:check:down",
         "status:down",
         "status:up",
     ]
@@ -444,7 +458,11 @@ async def test_a_latency_breach_starts_afresh_too(worker_db) -> None:
         await _enable(worker_db, alert_id, on)
     await _report_at(worker_db, check_id, agent_id, True, SLOW)
     states = await _states(worker_db, alert_id)
-    assert states == ["threshold:breached", "threshold:ok", "threshold:breached"]
+    assert states == [
+        "threshold:breached",
+        "before:threshold:breached",
+        "threshold:breached",
+    ]
 
 
 async def test_assigning_an_alert_a_check_has_already_tells_nothing_again(
@@ -481,4 +499,4 @@ async def test_a_check_taken_off_an_alerts_list_and_put_back_starts_afresh(
             await s.commit()
         await _report_at(worker_db, check_id, agent_id, not ids)
     states = await _states(worker_db, alert_id)
-    assert states == ["status:down", "status:up", "status:down"]
+    assert states == ["status:down", "before:check:down", "status:down"]

@@ -21,8 +21,10 @@ CHECK_SILENT = "no_data:silent"
 CHECK_SUPPRESSED = "no_data:agent_offline"
 CHECK_REPORTING = "no_data:reporting"
 
-# An SSL expiry alert's certificate outside every band it warns of.
+# An SSL expiry alert's certificate outside every band it warns of, and one it
+# warned of, in any band.
 CERTIFICATE_SAFE = "ssl:ok"
+CERTIFICATE_WARNED = "ssl:warned"
 
 AGENT_OFFLINE = "agent_offline:offline"
 AGENT_ONLINE = "agent_offline:online"
@@ -59,6 +61,19 @@ ENDED_OUTAGES = {
 def recorded_as(outage: str) -> frozenset[str]:
     """Every state an outage in the state `outage` is recorded in."""
     return _CHECK_DOWN if outage in _CHECK_DOWN else frozenset({outage})
+
+
+def told_before(outage: str) -> str:
+    """The state of an alert switched on again whose last word was an outage in
+    the state `outage`: what it finds now is a new state, so an outage is
+    announced, and one that was told of and has ended since is told to have."""
+    return f"before:{'check:down' if outage in _CHECK_DOWN else outage}"
+
+
+def told_as(outage: str) -> frozenset[str]:
+    """`recorded_as(outage)`, and the state of an alert switched on again during
+    it: an outage told of before that is one its end is told of after."""
+    return recorded_as(outage) | {told_before(outage)}
 
 
 def by_own_name(trigger_type: AlertTriggerType | None, state: str) -> str:

@@ -42,6 +42,7 @@ from app.core.alert_state import (
     CHECK_SILENT,
     CHECK_SUPPRESSED,
     RECOVERY_NOT_ANNOUNCED,
+    told_as,
 )
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
@@ -322,7 +323,7 @@ class SilenceAlertCoreService:
             if expected_from >= now - threshold:
                 if (
                     last_row is not None
-                    and last_row.notification_hash == CHECK_SILENT
+                    and last_row.notification_hash in told_as(CHECK_SILENT)
                     and last_result is not None
                     and last_result > last_row.sent_at
                 ):
@@ -384,8 +385,8 @@ class SilenceAlertCoreService:
                 )
                 untold = None if decision.is_resend else last_row
             else:
-                # First contact, or a suppressed silence that outlived its
-                # agent's outage: now the check's own.
+                # First contact, an alert switched on again, or a suppressed
+                # silence that outlived its agent's outage: now the check's own.
                 decision = _FRESH
             if not decision.send:
                 continue
@@ -443,10 +444,9 @@ class SilenceAlertCoreService:
         last_result: datetime | None,
     ) -> bool:
         """Whether `last_row` records a silence of `check` that no result has
-        ended since."""
+        ended since (one told of before the alert was switched on again, too)."""
         if last_row is None or last_row.notification_hash not in (
-            CHECK_SILENT,
-            CHECK_SUPPRESSED,
+            told_as(CHECK_SILENT) | {CHECK_SUPPRESSED}
         ):
             return False
         if last_result is not None and last_result > last_row.sent_at:
@@ -528,7 +528,7 @@ class SilenceAlertCoreService:
             if not agent_offline(agent, now, missed):
                 if (
                     last_row is not None
-                    and last_row.notification_hash == AGENT_OFFLINE
+                    and last_row.notification_hash in told_as(AGENT_OFFLINE)
                     and last is not None
                     and last > last_row.sent_at
                 ):

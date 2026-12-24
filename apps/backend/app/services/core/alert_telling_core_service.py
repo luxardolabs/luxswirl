@@ -18,12 +18,18 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.alert_state import ENDED_OUTAGES, OUTAGE_STATES, recorded_as
+from app.core.alert_state import (
+    CERTIFICATE_SAFE,
+    ENDED_OUTAGES,
+    OUTAGE_STATES,
+    recorded_as,
+    told_as,
+)
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD, OutageDelivery
 from app.models.alert_model import Alert
-from app.models.enum_model import NotificationStatus
+from app.models.enum_model import AlertTriggerType, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 
@@ -40,9 +46,12 @@ class AlertTellingCoreService:
     @staticmethod
     async def was_told(db: AsyncSession, alert: Alert, outage: NotificationLog) -> bool:
         """Whether the outage `outage` is the newest row of reached somebody, or
-        may have, or still may."""
-        delivery = await AlertTellingCoreService._delivery(db, alert, outage)
-        return delivery is None or delivery.reached or delivery.awaiting
+        may have, or still may; before the alert was switched on again, too."""
+        state = AlertTellingCoreService._outage_state(alert, outage)
+        if state is None or outage.notification_hash not in told_as(state):
+            return True
+        delivery = await NotificationLogCRUD.outage_delivery(db, outage, told_as(state))
+        return delivery.reached or delivery.awaiting
 
     @staticmethod
     async def due_again(
@@ -97,16 +106,20 @@ class AlertTellingCoreService:
         if outage is None:
             return False
         delivery = await NotificationLogCRUD.outage_delivery(
-            db, recovery, recorded_as(outage), before=recovery.decision_seq
+            db, recovery, told_as(outage), before=recovery.decision_seq
         )
         return bool(delivery.ended or delivery.awaiting) and not delivery.reached
 
     @staticmethod
-    def _outage_state(alert: Alert) -> str | None:
-        """The state the alert's outages are recorded in, or None for one that
-        has none: an SSL alert, or a trigger type this release does not know."""
+    def _outage_state(alert: Alert, outage: NotificationLog) -> str | None:
+        """The state the alert's outages are recorded in: for a certificate, the
+        band `outage` warned of. None for a trigger type this release does not
+        know."""
         if alert.trigger_type is None:
             return None
+        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+            state = outage.notification_hash
+            return state if state != CERTIFICATE_SAFE else None
         return OUTAGE_STATES.get(alert.trigger_type)
 
     @staticmethod
@@ -114,9 +127,9 @@ class AlertTellingCoreService:
         db: AsyncSession, alert: Alert, outage: NotificationLog
     ) -> OutageDelivery | None:
         """What became of the outage's notifications, or None when `outage` is
-        not in the state its alert's outages are recorded in (an SSL alert's
-        row, or one an older release wrote its own way)."""
-        state = AlertTellingCoreService._outage_state(alert)
+        not in the state its alert's outages are recorded in (one an older
+        release wrote its own way)."""
+        state = AlertTellingCoreService._outage_state(alert, outage)
         if state is None or outage.notification_hash not in recorded_as(state):
             return None
         return await NotificationLogCRUD.outage_delivery(db, outage, recorded_as(state))

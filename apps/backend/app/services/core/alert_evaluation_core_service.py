@@ -21,15 +21,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import (
     AGENT_OFFLINE,
-    AGENT_ONLINE,
     CERTIFICATE_SAFE,
-    CHECK_REPORTING,
+    CERTIFICATE_WARNED,
     CHECK_SILENT,
     OUTAGE_STATES,
     RECOVERY_NOT_ANNOUNCED,
     THRESHOLD_BREACHED,
     THRESHOLD_CLEAR,
     by_own_name,
+    told_before,
 )
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
@@ -37,7 +37,7 @@ from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
-from app.crud.notification_log_crud import PARENT_DOWN
+from app.crud.notification_log_crud import PARENT_DOWN, NotificationLogCRUD
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -153,7 +153,7 @@ class AlertEvaluationCoreService:
                             db, alert, check, check_result, view=view
                         )
                     await AlertEvaluationCoreService._note_cleared(
-                        db, alert, check, check_result, view
+                        db, alert, check, check_result, view, decided
                     )
             except Exception:
                 logger.exception(
@@ -417,15 +417,18 @@ class AlertEvaluationCoreService:
         db: AsyncSession, alert: Alert, check: Check
     ) -> NotificationLog | None:
         """The alert's last row for the check, a parent's outage over it aside,
-        when it was the alert's outage or breach; None otherwise."""
+        when it was the alert's outage or breach, or records that the alert was
+        switched on again during one; None otherwise."""
         last = await AlertCRUD.get_last_notification_for_dedup(
             db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
-        if last is None or AlertEvaluationCoreService._comparable_key(
-            alert, last.notification_hash
-        ) != AlertEvaluationCoreService._breach_key(alert):
+        breach = AlertEvaluationCoreService._breach_key(alert)
+        if last is None or breach is None:
             return None
-        return last
+        state = AlertEvaluationCoreService._comparable_key(
+            alert, last.notification_hash
+        )
+        return last if state in (breach, told_before(breach)) else None
 
     @staticmethod
     async def _ends_breach(db: AsyncSession, alert: Alert, check: Check) -> bool:
@@ -495,10 +498,20 @@ class AlertEvaluationCoreService:
 
     @staticmethod
     def _ssl_warned(row: NotificationLog) -> bool:
-        """Whether `row` warned of a certificate: in a band, or unreadable."""
+        """Whether `row` warned of a certificate, in a band or unreadable, or
+        records that the alert was switched on again after such a warning."""
         state = row.notification_hash
         return state is not None and (
-            state.startswith("ssl:lte:") or state == "ssl:unknown"
+            state.startswith("ssl:lte:")
+            or state in ("ssl:unknown", told_before(CERTIFICATE_WARNED))
+        )
+
+    @staticmethod
+    def _certificate_safe(alert: Alert, check_result: CheckResult) -> bool:
+        """Whether the result's certificate is outside every band of the alert."""
+        return (
+            AlertEvaluationCoreService._compute_alert_state_key(alert, check_result)
+            == CERTIFICATE_SAFE
         )
 
     @staticmethod
@@ -662,10 +675,7 @@ class AlertEvaluationCoreService:
         if not alert.notify_on_recovery:
             return False
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
-            return (
-                AlertEvaluationCoreService._compute_alert_state_key(alert, check_result)
-                == CERTIFICATE_SAFE
-            )
+            return AlertEvaluationCoreService._certificate_safe(alert, check_result)
         if alert.trigger_type == AlertTriggerType.THRESHOLD:
             # The check succeeds while its latency breaches: only the latency
             # back on the safe side is a recovery.
@@ -780,12 +790,16 @@ class AlertEvaluationCoreService:
         check: Check,
         check_result: CheckResult,
         view: CheckView,
+        decided: Mapping[UUID, datetime] | None = None,
     ) -> None:
         """Record the end of an outage the alert announced when no recovery
         told of it (the alert does not notify on recovery, or the recovery was
         snoozed): one `suppressed` row per provider, its state key the clear
         state's. De-duplication reads the alert's last row, so the next outage
-        is a new state, announced, not a repeat of the first."""
+        is a new state, announced, not a repeat of the first. A certificate's
+        renewal is recorded so when the alert does not notify on recovery, once
+        no agent that runs the check sees the old one; one snoozed is told once
+        the snooze ends."""
         breach: NotificationLog | None = None
         if alert.trigger_type == AlertTriggerType.THRESHOLD:
             if view.clear(alert.trigger_config):
@@ -799,6 +813,24 @@ class AlertEvaluationCoreService:
             and view.up
         ):
             breach = await AlertEvaluationCoreService._breach_row(db, alert, check)
+        elif (
+            alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY
+            and not alert.notify_on_recovery
+            and AlertEvaluationCoreService._certificate_safe(alert, check_result)
+        ):
+            last = await AlertCRUD.get_last_notification_for_dedup(
+                db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
+            )
+            if last is not None and AlertEvaluationCoreService._ssl_warned(last):
+                seen = await CheckOutageCoreService.view(
+                    db, check, check_result, decided
+                )
+                if all(
+                    AlertEvaluationCoreService._certificate_safe(alert, result)
+                    for result in seen.results
+                    if AlertEvaluationCoreService._certificate(result)
+                ):
+                    breach = last
         if breach is None:
             return
         state_key = AlertEvaluationCoreService._compute_alert_state_key(
@@ -833,20 +865,24 @@ class AlertEvaluationCoreService:
     async def start_afresh(
         db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None = None
     ) -> int:
-        """Close each outage, breach, silence or certificate warning the alert last
-        told of, as it covers these checks again (all of its checks by default);
-        how many.
+        """Set apart each outage, breach, silence or certificate warning the alert
+        last told of, as it covers these checks again (all of its checks by
+        default); how many.
 
         While it was off nothing saw whether that outage ended, so what it told
         of before says nothing of an outage it finds now: one `suppressed` row
-        in the clear state, and what it finds next is announced, whether its
-        outage is a new one or has gone on throughout. A silence is known to have
-        ended by the data since: that one is left, for the silence pass to tell
-        of its end.
+        in a state of its own (`told_before`), and what it finds next is
+        announced: an outage, whether a new one or one that has gone on
+        throughout, or the end of the one it told of. An outage still on its way
+        to everybody is left: it is told once, when it arrives. A silence is
+        known to have ended by the data since: that one is left too, for the
+        silence pass to tell of its end.
         """
-        open_rows, clear_key = await AlertEvaluationCoreService._open_outages(
+        last_told, state = await AlertEvaluationCoreService._open_outages(
             db, alert, check_ids
         )
+        on_their_way = await NotificationLogCRUD.on_their_way(db, last_told)
+        open_rows = [row for row in last_told if row.id not in on_their_way]
         now = utc_now()
         await AlertCRUD.add_notification_logs(
             db,
@@ -860,7 +896,7 @@ class AlertEvaluationCoreService:
                     agent_id=row.agent_id,
                     status=NotificationStatus.SUPPRESSED.value,
                     error_message=SWITCHED_ON_AGAIN,
-                    notification_hash=clear_key,
+                    notification_hash=told_before(state),
                     sent_at=now,
                 )
                 for row in open_rows
@@ -873,22 +909,25 @@ class AlertEvaluationCoreService:
         db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None
     ) -> tuple[list[NotificationLog], str]:
         """The alert's last row for each subject (a check of `check_ids`, or an
-        agent) it last told an outage of, and the state that ends one."""
+        agent) it last told an outage of, and the state of such an outage."""
         if alert.trigger_type == AlertTriggerType.AGENT_OFFLINE:
             return (
                 await AlertEvaluationCoreService._open_agent_outages(
                     db, alert, check_ids
                 ),
-                AGENT_ONLINE,
+                AGENT_OFFLINE,
             )
         last = await AlertCRUD.last_words(
             db, alert.id, skip_hashes=(PARENT_DOWN,), check_ids=check_ids
         )
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
-            warned = [
-                row for row in last if AlertEvaluationCoreService._ssl_warned(row)
-            ]
-            return warned, CERTIFICATE_SAFE
+            again = told_before(CERTIFICATE_WARNED)
+            return [
+                row
+                for row in last
+                if AlertEvaluationCoreService._ssl_warned(row)
+                and row.notification_hash != again
+            ], CERTIFICATE_WARNED
         if alert.trigger_type == AlertTriggerType.NO_DATA:
             silent = [row for row in last if row.notification_hash == CHECK_SILENT]
             newest = await CheckResultCRUD.newest_result_times(
@@ -899,7 +938,7 @@ class AlertEvaluationCoreService:
                 for row in silent
                 if row.check_id is not None
                 and newest.get(row.check_id, row.sent_at) <= row.sent_at
-            ], CHECK_REPORTING
+            ], CHECK_SILENT
         breach_key = AlertEvaluationCoreService._breach_key(alert)
         if breach_key is None:
             return [], ""
@@ -908,11 +947,7 @@ class AlertEvaluationCoreService:
             for row in last
             if AlertEvaluationCoreService._comparable_key(alert, row.notification_hash)
             == breach_key
-        ], (
-            THRESHOLD_CLEAR
-            if alert.trigger_type == AlertTriggerType.THRESHOLD
-            else breach_key.replace(":down", ":up")
-        )
+        ], breach_key
 
     @staticmethod
     async def _open_agent_outages(

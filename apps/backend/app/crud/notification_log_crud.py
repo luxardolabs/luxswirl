@@ -9,8 +9,10 @@ from uuid import UUID
 
 from sqlalchemy import (
     Row,
+    ScalarResult,
     Select,
     and_,
+    case,
     delete,
     exists,
     func,
@@ -22,6 +24,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.alert_state import recorded_as
 from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
@@ -395,6 +398,60 @@ class NotificationLogCRUD:
                 if status not in _AWAITING
             },
         )
+
+    @staticmethod
+    async def on_their_way(
+        db: AsyncSession, rows: Collection[NotificationLog]
+    ) -> set[UUID]:
+        """Which of `rows`, each one alert's newest for its subject (a check, or
+        for all of them an agent), record an outage that has reached nobody and
+        still awaits a delivery: read as `outage_delivery` reads each, in one
+        statement for each state they are in."""
+        found: set[UUID] = set()
+        first = next(iter(rows), None)
+        if first is None:
+            return found
+        by_state: dict[frozenset[str], dict[UUID, UUID]] = {}
+        for row in rows:
+            subject_id = row.check_id or row.agent_id
+            if row.notification_hash is not None and subject_id is not None:
+                states = recorded_as(row.notification_hash)
+                by_state.setdefault(states, {})[subject_id] = row.id
+        for states, group in by_state.items():
+            subject = (
+                NotificationLog.check_id
+                if first.check_id is not None
+                else NotificationLog.agent_id
+            )
+            state = NotificationLog.notification_hash
+            seq = NotificationLog.decision_seq
+            # Where each subject's outage began: after its last row in another state.
+            other = or_(state.is_(None), state.not_in([*states, PARENT_DOWN]))
+            told = (
+                select(
+                    subject.label("subject"),
+                    seq.label("seq"),
+                    state.in_(list(states)).label("in_state"),
+                    NotificationLog.status.in_(_AWAITING).label("awaiting"),
+                    _REACHED.label("reached"),
+                    func.max(case((other, seq), else_=0))
+                    .over(partition_by=subject)
+                    .label("before"),
+                )
+                .where(
+                    NotificationLog.alert_id == first.alert_id,
+                    subject.in_(list(group)),
+                )
+                .subquery()
+            )
+            on_the_way: ScalarResult[UUID] = await db.scalars(
+                select(told.c.subject)
+                .where(told.c.in_state, told.c.seq > told.c.before)
+                .group_by(told.c.subject)
+                .having(func.bool_or(told.c.awaiting), ~func.bool_or(told.c.reached))
+            )
+            found.update(group[subject_id] for subject_id in on_the_way)
+        return found
 
     @staticmethod
     async def count_reached_or_awaiting(
