@@ -359,7 +359,9 @@
 {% endmacro %}
 
 {% macro sparkline(values, type='cpu', color='brand') %}
-{% if values and values|length > 0 %}
+{# One figure a sample, oldest first; a sample with none is not drawn. #}
+{% set numeric_vals = values|reject('none')|list if values else [] %}
+{% if numeric_vals %}
     <!-- Set colors based on color theme -->
     {% if color == 'brand' %}
         {% set gradient_start = 'rgb(59, 130, 246)' %}
@@ -400,8 +402,7 @@
 
     <div class="relative rounded-lg p-3 bg-gradient-to-b from-dark-bg-primary to-dark-bg-tertiary shadow-inner">
         <svg class="w-full h-16" viewBox="0 0 300 60" preserveAspectRatio="none">
-            {% set numeric_vals = values|reject('none')|list %}
-            {% set max_val = numeric_vals|max if numeric_vals else 1 %}
+            {% set max_val = numeric_vals|max %}
             {% set min_val = 0 %}
             {% set range_val = max_val if max_val > 0 else 1 %}
             {% set points = [] %}
@@ -409,7 +410,7 @@
                 {% if val is not none %}
                     {% set x = loop.index0 * (300 / (values|length - 1)) if values|length > 1 else 150 %}
                     {% set y = 60 - (val / range_val * 50) if range_val > 0 else 60 %}
-                    {% set _ = points.append("%s,%s"|format(x, y)) %}
+                    {% set _ = points.append((x, y, val)) %}
                 {% endif %}
             {% endfor %}
 
@@ -423,24 +424,21 @@
 
             <!-- Smooth curved fill area -->
             {% set curve_points = [] %}
-            {% for point in points %}
+            {% for x, y, _val in points %}
                 {% if loop.first %}
-                    {% set _ = curve_points.append("M " + point) %}
+                    {% set _ = curve_points.append("M %s,%s"|format(x, y)) %}
                 {% else %}
-                    {% set prev_point = points[loop.index0 - 1] %}
-                    {% set prev_x = prev_point.split(',')[0]|float %}
-                    {% set prev_y = prev_point.split(',')[1]|float %}
-                    {% set curr_x = point.split(',')[0]|float %}
-                    {% set curr_y = point.split(',')[1]|float %}
-                    {% set cp1_x = prev_x + (curr_x - prev_x) * 0.5 %}
-                    {% set cp1_y = prev_y %}
-                    {% set cp2_x = prev_x + (curr_x - prev_x) * 0.5 %}
-                    {% set cp2_y = curr_y %}
-                    {% set _ = curve_points.append("C %s,%s %s,%s %s,%s"|format(cp1_x, cp1_y, cp2_x, cp2_y, curr_x, curr_y)) %}
+                    {% set prev_x, prev_y, _prev = points[loop.index0 - 1] %}
+                    {% set mid_x = prev_x + (x - prev_x) * 0.5 %}
+                    {% set _ = curve_points.append("C %s,%s %s,%s %s,%s"|format(mid_x, prev_y, mid_x, y, x, y)) %}
                 {% endif %}
             {% endfor %}
+            {# A lone point: a line of no length, which its round cap draws as a dot. #}
+            {% if points|length == 1 %}
+                {% set _ = curve_points.append("L %s,%s"|format(points[0][0], points[0][1])) %}
+            {% endif %}
             <path
-                d="{{ curve_points|join(' ') }} L 300,60 L 0,60 Z"
+                d="{{ curve_points|join(' ') }} L {{ points[-1][0] }},60 L {{ points[0][0] }},60 Z"
                 fill="url(#gradient-{{ type }}-{{ color }})"
             />
 
@@ -456,25 +454,21 @@
             />
 
             <!-- Invisible hover targets at data points -->
-            {% for point in points %}
-                {% set point_index = loop.index0 %}
-                {% set point_value = values[point_index] if point_index < values|length else none %}
+            {% for x, y, point_value in points %}
                 <!-- Larger invisible circle for better hover detection -->
                 <circle
-                    cx="{{ point.split(',')[0] }}"
-                    cy="{{ point.split(',')[1] }}"
+                    cx="{{ x }}"
+                    cy="{{ y }}"
                     r="8"
                     fill="transparent"
                     class="sparkline-hover-zone cursor-pointer"
                 >
-                    {% if point_value is not none %}
-                    <title>Value: {{ "%.1f"|format(point_value) if point_value is number else point_value }}</title>
-                    {% endif %}
+                    <title>Value: {{ "%.1f"|format(point_value) }}</title>
                 </circle>
                 <!-- Small visible dot on hover -->
                 <circle
-                    cx="{{ point.split(',')[0] }}"
-                    cy="{{ point.split(',')[1] }}"
+                    cx="{{ x }}"
+                    cy="{{ y }}"
                     r="0"
                     fill="{{ dot_color }}"
                     stroke="white"
@@ -482,9 +476,7 @@
                     class="sparkline-dot"
                     data-dot="true"
                 >
-                    {% if point_value is not none %}
-                    <title>Value: {{ "%.1f"|format(point_value) if point_value is number else point_value }}</title>
-                    {% endif %}
+                    <title>Value: {{ "%.1f"|format(point_value) }}</title>
                 </circle>
             {% endfor %}
         </svg>
