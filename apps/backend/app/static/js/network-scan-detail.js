@@ -2,7 +2,7 @@
  * Discovered-hosts table on a network-scan job detail panel.
  *
  * The panel arrives via an HTMX swap, so this module registers delegated
- * listeners once and (re)initialises the table whenever a swap brings one in —
+ * listeners once and sets a table up when a swap brings one in —
  * a per-partial <script> would not re-run for a module that has already
  * evaluated.
  */
@@ -18,7 +18,7 @@ const SORT_ACTIVE =
     'host-sort-btn p-1 text-[10px] btn-secondary btn-sm !bg-brand-600/20 !text-brand-300 !border-brand-600/40';
 const SORT_INACTIVE = 'host-sort-btn p-1 text-[10px] btn-secondary btn-sm';
 
-// Sort state is per-card and survives re-renders of the same panel.
+// The open card's sort state.
 const sortState = { field: 'ip', direction: 'asc' };
 
 function card() {
@@ -111,11 +111,15 @@ export function init() {
         }
     });
 
-    document.body.addEventListener('htmx:afterSwap', () => {
+    // Once a card: the page behind the panel swaps its own table in on a timer,
+    // which must not undo the filter and the order chosen here.
+    let ready = null;
+    const setUp = () => {
         const root = card();
-        if (root) initTable(root);
-    });
-
-    const root = card();
-    if (root) initTable(root);
+        if (!root || root === ready) return;
+        ready = root;
+        initTable(root);
+    };
+    document.body.addEventListener('htmx:afterSettle', setUp);
+    setUp();
 }

@@ -2,9 +2,14 @@
  * Check Assignment Selector - Tag-based agent selector for replicate/distribute modes (ES6 Module)
  */
 
-// Module scope variables
+import { onPanelForm } from './panel-form.js';
+
+// The selector as stored, with what was changed here: its other keys are kept
+let selector = {};
 let selectorTags = [];
 let availableTags = [];
+// The open form's editor, kept across a change of mode
+let editor = null;
 
 /**
  * Render selector tags
@@ -36,8 +41,29 @@ function renderTags() {
         tagsContainer.appendChild(pill);
     });
 
-    updateHiddenField();
+    sayWhatNoTagsMatch();
     updateBrowserButtons();
+}
+
+/**
+ * What a selector with no tags matches, which its mode decides
+ */
+function sayWhatNoTagsMatch() {
+    const note = document.getElementById('selector-no-tags');
+    if (!note) return;
+    note.classList.toggle('hidden', selectorTags.length > 0);
+    note.textContent = document.getElementById('tag-match-mode')?.value === 'any'
+        ? 'No tags chosen: under ANY, this matches no agent.'
+        : 'No tags chosen: this matches every agent that has a tag.';
+}
+
+/**
+ * The tags as changed: drawn, and posted
+ */
+function changeTags(tags) {
+    selectorTags = tags;
+    renderTags();
+    postSelector({ tags });
 }
 
 /**
@@ -67,25 +93,24 @@ function updateBrowserButtons() {
 }
 
 /**
- * Update hidden field with JSON selector
+ * Post the selector with `changes`. Until then its field is disabled, and a save
+ * leaves the stored selector alone.
  */
-function updateHiddenField() {
-    const hiddenInput = document.getElementById('agent-selector-hidden');
-    if (!hiddenInput) return;
+function postSelector(changes) {
+    const field = document.getElementById('agent-selector-hidden');
+    if (!field) return;
 
-    const matchModeSelect = document.getElementById('tag-match-mode');
-    const matchMode = matchModeSelect ? matchModeSelect.value : 'all';
-
-    hiddenInput.value = JSON.stringify({
-        tags: selectorTags,
-        match_mode: matchMode
-    });
+    selector = { ...selector, ...changes };
+    // Any stored mode but "any" is read as "all", the only other one a save takes
+    if (selector.match_mode && selector.match_mode !== 'any') selector.match_mode = 'all';
+    field.value = JSON.stringify(selector);
+    field.disabled = false;
 }
 
 /**
- * Set match mode (all/any)
+ * Draw the match mode (all/any)
  */
-function setMatchMode(mode) {
+function drawMatchMode(mode) {
     const hiddenInput = document.getElementById('tag-match-mode');
     const allButton = document.getElementById('match-mode-all');
     const anyButton = document.getElementById('match-mode-any');
@@ -96,6 +121,7 @@ function setMatchMode(mode) {
 
     // Update hidden input
     hiddenInput.value = mode;
+    sayWhatNoTagsMatch();
 
     // Update slider position and button colors
     if (mode === 'all') {
@@ -133,8 +159,6 @@ function setMatchMode(mode) {
             `;
         }
     }
-
-    updateHiddenField();
 }
 
 /**
@@ -189,8 +213,7 @@ function addSelectorTag() {
         return;
     }
 
-    selectorTags.push(tag);
-    renderTags();
+    changeTags([...selectorTags, tag]);
     tagInput.value = '';
     tagInput.focus();
     hideSuggestions();
@@ -202,8 +225,7 @@ function addSelectorTag() {
 function addSelectorTagFromSuggestion(tag) {
     if (selectorTags.includes(tag)) return;
 
-    selectorTags.push(tag);
-    renderTags();
+    changeTags([...selectorTags, tag]);
 
     const tagInput = document.getElementById('selector-tag-input');
     if (tagInput) {
@@ -217,8 +239,7 @@ function addSelectorTagFromSuggestion(tag) {
  * Remove selector tag
  */
 function removeSelectorTag(tag) {
-    selectorTags = selectorTags.filter(t => t !== tag);
-    renderTags();
+    changeTags(selectorTags.filter(t => t !== tag));
 }
 
 /**
@@ -233,54 +254,55 @@ function toggleTagBrowser() {
 }
 
 /**
- * Initialize assignment selector with existing data
+ * Set up the editor a form or a change of mode brought: the stored tags drawn and
+ * left unposted, or a new selector, which is posted as it stands
  */
-function initializeSelector(existingSelector = null, availableTagsList = []) {
-    // Reset state
-    selectorTags = [];
-    availableTags = availableTagsList;
+function setUpEditor(element) {
+    editor = element;
+    const { stored, availableTags: known, showsTags } = JSON.parse(element.dataset.selectorEditor);
+    availableTags = known;
 
-    // Load existing selector tags (a stored selector can hold any shape)
-    if (existingSelector && Array.isArray(existingSelector.tags)) {
-        selectorTags = existingSelector.tags;
-
-        // Set match mode if provided
-        if (existingSelector.match_mode) {
-            setMatchMode(existingSelector.match_mode);
-        }
-    }
-
-    // Setup event listeners for this selector instance
     const tagInput = document.getElementById('selector-tag-input');
-    if (tagInput) {
-        // Remove old listeners by cloning and replacing
-        const newTagInput = tagInput.cloneNode(true);
-        tagInput.parentNode.replaceChild(newTagInput, tagInput);
+    tagInput.addEventListener('input', () => {
+        const value = tagInput.value.trim();
+        if (value.length > 0) {
+            showSuggestions(value);
+        } else {
+            hideSuggestions();
+        }
+    });
+    tagInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            addSelectorTag();
+        } else if (e.key === 'Escape') {
+            hideSuggestions();
+        }
+    });
+    tagInput.addEventListener('blur', hideSuggestions);
 
-        // Add new listeners
-        newTagInput.addEventListener('input', (e) => {
-            const value = e.target.value.trim();
-            if (value.length > 0) {
-                showSuggestions(value);
-            } else {
-                hideSuggestions();
-            }
-        });
-
-        newTagInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                addSelectorTag();
-            } else if (e.key === 'Escape') {
-                hideSuggestions();
-            }
-        });
-
-        newTagInput.addEventListener('blur', hideSuggestions);
-    }
-
-    // Render tags
+    selector = stored ?? {};
+    selectorTags = selector.tags ?? [];
     renderTags();
+    drawMatchMode(selector.match_mode === 'any' ? 'any' : 'all');
+    if (showsTags && !stored) startSelector();
+}
+
+/**
+ * A new selector by tag, posted from the start
+ */
+function startSelector() {
+    selector = {};
+    postSelector({ tags: [], match_mode: 'all' });
+}
+
+/**
+ * Replace a stored selector the tags cannot show by one chosen by tag
+ */
+function replaceSelector() {
+    document.getElementById('selector-kept').remove();
+    document.getElementById('selector-by-tag').classList.remove('hidden');
+    startSelector();
 }
 
 /**
@@ -289,17 +311,24 @@ function initializeSelector(existingSelector = null, availableTagsList = []) {
 export function init() {
     // Event delegation for selector interactions
     document.addEventListener('click', (e) => {
-        const target = e.target.closest('button, div, [data-set-match-mode], [data-toggle-tag-browser], [data-remove-selector-tag], [data-add-selector-tag-from-suggestion]');
+        const target = e.target.closest('button, div, [data-set-match-mode], [data-toggle-selector-tag-browser], [data-remove-selector-tag], [data-add-selector-tag-from-suggestion], [data-replace-selector]');
         if (!target) return;
 
         // Set match mode
         if (target.hasAttribute('data-set-match-mode')) {
             e.preventDefault();
-            setMatchMode(target.dataset.setMatchMode);
+            drawMatchMode(target.dataset.setMatchMode);
+            postSelector({ match_mode: target.dataset.setMatchMode });
+        }
+
+        // Replace a selector the tags cannot show
+        if (target.hasAttribute('data-replace-selector')) {
+            e.preventDefault();
+            replaceSelector();
         }
 
         // Toggle tag browser
-        if (target.hasAttribute('data-toggle-tag-browser')) {
+        if (target.hasAttribute('data-toggle-selector-tag-browser')) {
             e.preventDefault();
             toggleTagBrowser();
         }
@@ -317,25 +346,22 @@ export function init() {
         }
     });
 
-    // Listen for HTMX afterSwap to initialize selector when loaded
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        if (event.detail.target.id === 'assignment-selector-container') {
-            // Assignment selector was loaded, check for initialization data
-            const container = event.detail.target;
-            const selectorDiv = container.querySelector('[data-selector-init]');
+    // The check form as it opens: with its selector, or without one until a mode asks for it
+    onPanelForm('form[data-existing-tags]', (form) => {
+        editor = null;
+        const arrived = form.querySelector('[data-selector-editor]');
+        if (arrived) setUpEditor(arrived);
+    });
 
-            if (selectorDiv) {
-                try {
-                    const initData = JSON.parse(selectorDiv.dataset.selectorInit || '{}');
-                    initializeSelector(initData.existingSelector, initData.availableTags || []);
-                } catch (e) {
-                    console.error('Failed to parse selector init data:', e);
-                    initializeSelector(null, []);
-                }
-            } else {
-                // Initialize with empty state if no data attribute found
-                initializeSelector(null, []);
-            }
+    // Another mode brings the block again, empty: what the form already holds stays
+    document.body.addEventListener('htmx:afterSettle', (event) => {
+        if (event.detail.target.id !== 'assignment-selector-container') return;
+        const arrived = event.detail.target.querySelector('[data-selector-editor]');
+        if (!arrived || arrived === editor) return;
+        if (editor) {
+            arrived.replaceWith(editor);
+        } else {
+            setUpEditor(arrived);
         }
     });
 }

@@ -17,7 +17,7 @@
             <!-- Username -->
             <div>
                 <label class="label text-sm" for="username">Username <span class="text-red-400">*</span></label>
-                {{ input(name="username", placeholder="john_doe", id="username", required=true, class="input font-mono w-full", extra_attrs='pattern="[a-zA-Z0-9_-]+"') }}
+                {{ input(name="username", placeholder="john_doe", id="username", required=true, class="input font-mono w-full", extra_attrs='pattern="(?:[a-zA-Z0-9_]|-)+"') }}
             </div>
 
             <!-- Password -->

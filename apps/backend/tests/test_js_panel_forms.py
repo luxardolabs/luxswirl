@@ -52,6 +52,7 @@ def test_every_panel_form_a_script_sets_up_is_in_a_template() -> None:
     assert {name for name, _ in selectors} == {
         "agents.js",
         "alerts-form.js",
+        "check-assignment-selector.js",
         "check-form.js",
         "import-export.js",
         "jobs.js",
@@ -62,3 +63,22 @@ def test_every_panel_form_a_script_sets_up_is_in_a_template() -> None:
         assert found, f"{name}: {selector}"
         wanted = f'id="{found[1]}"' if found[1] else f"{found[2]}="
         assert wanted in markup, f"{name} sets up {selector}, which no template has"
+
+
+def test_a_panel_form_is_set_up_once_its_swap_has_settled() -> None:
+    """Over an open panel, htmx puts each new element's own class and style back as
+    the swap settles, undoing what was set on it at `htmx:afterSwap`."""
+    scripts = _scripts()
+
+    for name in ("panel-form.js", "check-assignment-selector.js"):
+        listened = re.findall(r"addEventListener\('(htmx:\w+)'", scripts[name])
+        assert listened == ["htmx:afterSettle"], name
+
+
+def test_every_field_s_pattern_is_one_a_browser_reads() -> None:
+    """A browser compiles `pattern` with the `v` flag, under which a bare `-` ending
+    a class is an error, and ignores a pattern it cannot compile."""
+    patterns = re.findall(r'\bpattern="([^"]*)"', _markup())
+
+    assert patterns
+    assert [p for p in patterns if re.search(r"(?<!\\)-\]", p)] == []

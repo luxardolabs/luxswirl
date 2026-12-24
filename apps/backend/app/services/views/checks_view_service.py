@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_config import TYPE_FIELDS
+from app.core.check_placement import names_agents_by
 from app.core.check_target_validator import CheckTargetBlockedError
 from app.core.exceptions import (
     AgentNotFoundException,
@@ -365,8 +366,8 @@ class ChecksViewService:
             "mode_description": mode_description,
             # Standalone render: the form is switching modes, so the selector
             # starts empty rather than seeded from an existing check.
-            "check": None,
-            "selector_tags": "",
+            "stored_selector": None,
+            "selector_names_by": None,
             "available_tags": available_tags,
         }
 
@@ -427,6 +428,8 @@ class ChecksViewService:
             ),
             "mode_title": mode_title,
             "mode_description": mode_description,
+            "stored_selector": check.agent_selector,
+            "selector_names_by": names_agents_by(check.agent_selector),
             "check_type_options": options_for(CheckType),
             **(await ChecksViewService.get_form_defaults(db, check)),
         }
@@ -457,6 +460,8 @@ class ChecksViewService:
             "mode": "clone",
             "mode_title": "Clone Check",
             "mode_description": f"Cloning from: {check.display_name} — All fields editable",
+            "stored_selector": check.agent_selector,
+            "selector_names_by": names_agents_by(check.agent_selector),
             # A name the agent has free, so the form as suggested is taken.
             "suggested_name": await CheckCoreService.free_name(
                 db, check.agent_id, f"{check.display_name}-clone"

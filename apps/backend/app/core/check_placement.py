@@ -1,7 +1,7 @@
 """Where a check says it runs: on its own agent, or on those a selector matches."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from app.core.exceptions import ValidationException
@@ -81,6 +81,17 @@ def selects(selector: object, name: str | None, tags: Sequence[str] | None) -> b
     if selector.get("match_mode") == "any":
         return not held.isdisjoint(wanted)
     return held.issuperset(wanted)
+
+
+def names_agents_by(
+    selector: Mapping[str, Any] | None,
+) -> Literal["names", "tags"] | None:
+    """What a stored selector names agents by, or None when no rule reads it, so
+    that it matches no agent."""
+    named = _read(selector) if selector else None
+    if named is None or named[1] is None:
+        return None
+    return "names" if named[0] == _NAMES else "tags"
 
 
 def writable_selector(selector: dict[str, Any]) -> dict[str, Any]:

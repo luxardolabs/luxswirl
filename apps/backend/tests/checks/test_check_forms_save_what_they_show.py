@@ -109,7 +109,7 @@ class _Form(HTMLParser):
         if tag == "option" and self.select is not None:
             if not self.select[1] or "selected" in a:
                 self.select[1:] = [a.get("value", ""), "picked"]
-        elif not a.get("name"):
+        elif not a.get("name") or "disabled" in a:
             return
         elif tag == "select":
             self.select = [a["name"], ""]

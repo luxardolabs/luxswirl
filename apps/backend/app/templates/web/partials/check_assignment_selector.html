@@ -1,7 +1,7 @@
 {% from 'macros/buttons.html' import segmented_option, text_btn, tag_pill_button %}
 {% from 'macros/form_fields.html' import input %}
 <!-- Assignment selector for replicate/distribute modes -->
-<div class="space-y-4" data-selector-init='{"existingSelector": {% if check and check.agent_selector %}{{ check.agent_selector|tojson }}{% else %}null{% endif %}, "availableTags": {{ available_tags|tojson }}}'>
+<div class="space-y-4">
     <div class="card bg-blue-500/5 border-blue-500/20 p-4">
         <div class="flex items-start gap-3">
             <span class="w-5 h-5 text-blue-400 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
@@ -12,7 +12,30 @@
         </div>
     </div>
 
-    <div>
+    {# The agents this check names. check-assignment-selector.js draws the stored tags
+       here, and keeps this element when the mode changes. A stored selector the tags
+       cannot show is said to be there, and left as it is unless it is replaced. #}
+    {% set shows_tags = not stored_selector or selector_names_by == 'tags' %}
+    <div data-selector-editor='{"stored": {{ stored_selector|tojson if selector_names_by == 'tags' else 'null' }}, "availableTags": {{ available_tags|tojson }}, "showsTags": {{ shows_tags|tojson }}}'>
+    {% if not shows_tags %}
+    <div id="selector-kept" class="card p-4 space-y-3">
+        {% if selector_names_by == 'names' %}
+        <p class="text-sm text-dark-text-secondary">This check runs on agents chosen by name, not by tag. Saving keeps them.</p>
+        <div class="flex flex-wrap gap-2">
+            {% for name in stored_selector.agent_ids %}
+            <span class="px-3 py-1 bg-dark-bg-tertiary text-dark-text-primary rounded-full text-sm font-mono border border-dark-border">{{ name }}</span>
+            {% else %}
+            <span class="text-sm text-dark-text-muted">No agent is named: nothing runs this check.</span>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-sm text-yellow-400">The stored agent selector cannot be read, so it matches no agent. {% if mode == 'clone' %}A clone needs another.{% else %}Saving keeps it as it is.{% endif %}</p>
+        {% endif %}
+        {{ text_btn('', 'Choose agents by tag instead', style='secondary', type='button', extra_attrs='data-replace-selector') }}
+    </div>
+    {% endif %}
+
+    <div id="selector-by-tag"{% if not shows_tags %} class="hidden"{% endif %}>
         <div class="flex items-center justify-between mb-2">
             <label class="label mb-0">Required Tags</label>
 
@@ -34,6 +57,7 @@
         <div id="selector-tags-container" class="flex flex-wrap gap-2 p-3 border border-dark-border rounded-lg bg-dark-bg-primary min-h-[44px] mb-2">
             <!-- Tags will be inserted here -->
         </div>
+        <p id="selector-no-tags" class="hidden text-xs text-yellow-400 mb-2"></p>
 
         <!-- Tag input with suggestions -->
         <div class="flex gap-2 mb-2">
@@ -46,7 +70,7 @@
                 </div>
             </div>
             {% set tag_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/tag.svg" %}</span>{% endset %}
-            {{ text_btn(tag_svg, 'Browse', style='secondary', type='button', extra_attrs='data-toggle-tag-browser title="Browse existing tags"', extra_classes='px-4 whitespace-nowrap') }}
+            {{ text_btn(tag_svg, 'Browse', style='secondary', type='button', extra_attrs='data-toggle-selector-tag-browser title="Browse existing tags"', extra_classes='px-4 whitespace-nowrap') }}
         </div>
 
         <!-- Available tags browser (initially hidden) -->
@@ -88,6 +112,7 @@
         {% endif %}
     </div>
 
-    <!-- Hidden field for backward compatibility with existing JS -->
-    <input type="hidden" name="agent_selector" id="agent-selector-hidden" value="">
+    {# Not posted until it is changed: a check keeps the selector it has. #}
+    <input type="hidden" name="agent_selector" id="agent-selector-hidden" value="" disabled>
+    </div>
 </div>
