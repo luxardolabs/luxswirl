@@ -9,8 +9,8 @@ module only schedules it; the cycle and its SQL live in the core service and
 """
 
 import asyncio
-import contextlib
 
+from app.background._ending import end_worker
 from app.core.config import settings
 from app.services.core.database_maintenance_core_service import (
     DatabaseMaintenanceCoreService,
@@ -79,10 +79,6 @@ async def stop_database_maintenance_task() -> None:
         return
 
     logger.info("Stopping database maintenance task")
-    _maintenance_task.cancel()
-
-    with contextlib.suppress(asyncio.CancelledError):
-        await _maintenance_task
-
+    await end_worker(_maintenance_task, "database_maintenance")
     _maintenance_task = None
     logger.info("Database maintenance task stopped")

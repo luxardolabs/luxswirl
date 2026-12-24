@@ -5,8 +5,8 @@ Periodically removes expired sessions from the database to prevent table bloat.
 """
 
 import asyncio
-import contextlib
 
+from app.background._ending import end_worker
 from app.db import worker_session
 from app.services.core.auth_core_service import AuthCoreService
 from app.shared.logger import get_logger
@@ -82,10 +82,6 @@ async def stop_session_cleanup_task() -> None:
         return
 
     logger.info("Stopping session cleanup task")
-    _cleanup_task.cancel()
-
-    with contextlib.suppress(asyncio.CancelledError):
-        await _cleanup_task
-
+    await end_worker(_cleanup_task, "session_cleanup")
     _cleanup_task = None
     logger.info("Session cleanup task stopped")

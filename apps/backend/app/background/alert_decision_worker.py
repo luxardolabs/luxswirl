@@ -12,12 +12,12 @@ its results queued.
 """
 
 import asyncio
-import contextlib
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.background._ending import end_worker
 from app.db import worker_session
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.shared.logger import get_logger
@@ -97,8 +97,6 @@ async def stop_alert_decision_worker() -> None:
     global _worker_task
     if _worker_task is None:
         return
-    _worker_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await _worker_task
+    await end_worker(_worker_task, "alert_decision")
     _worker_task = None
     logger.info("Alert decision worker stopped")

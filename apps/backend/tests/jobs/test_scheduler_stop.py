@@ -139,3 +139,35 @@ async def test_a_job_that_outlasts_the_stop_keeps_its_lease(
     async with asyncio.timeout(10):
         while await _leased(worker_db):
             await asyncio.sleep(0.05)
+
+
+async def test_a_scheduler_that_does_not_end_does_not_hold_the_stop(
+    worker_db: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its look for due jobs goes on past the cancel, say in a driver's cleanup."""
+    monkeypatch.setattr(scheduler_core_service, "STOP_JOBS_SECONDS", 0.2)
+    looking, release = asyncio.Event(), asyncio.Event()
+
+    async def due(*_: object) -> list[JobConfiguration]:
+        looking.set()
+        while not release.is_set():
+            with contextlib.suppress(asyncio.CancelledError):
+                await release.wait()
+        return []
+
+    monkeypatch.setattr(JobConfigurationCRUD, "get_due_jobs", staticmethod(due))
+    scheduler = SchedulerCoreService()
+    before = asyncio.all_tasks()
+    await scheduler.start()
+    await asyncio.wait_for(looking.wait(), 10)
+    loop = asyncio.all_tasks() - before
+
+    stopping = asyncio.ensure_future(scheduler.stop())
+    done, _ = await asyncio.wait({stopping}, timeout=3)
+    release.set()
+    await stopping
+    for task in loop:
+        task.cancel()
+    await asyncio.gather(*loop, return_exceptions=True)
+
+    assert done

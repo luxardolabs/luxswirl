@@ -7,8 +7,8 @@ and a request never waits on DNS (`app/core/request_helpers.py`).
 """
 
 import asyncio
-import contextlib
 
+from app.background._ending import end_worker
 from app.core.request_helpers import (
     PROXY_HOSTS_REFRESH_SECONDS,
     refresh_trusted_proxy_hosts,
@@ -57,7 +57,5 @@ async def stop_trusted_proxy_refresh_task() -> None:
     if _refresh_task is None:
         return
 
-    _refresh_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await _refresh_task
+    await end_worker(_refresh_task, "trusted_proxy_refresh")
     _refresh_task = None

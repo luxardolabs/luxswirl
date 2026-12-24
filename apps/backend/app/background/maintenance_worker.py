@@ -11,7 +11,6 @@ doesn't sit queued forever.
 """
 
 import asyncio
-import contextlib
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -20,6 +19,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.background._ending import end_worker
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import DatabaseException
 from app.db import worker_session
@@ -242,8 +242,6 @@ async def stop_maintenance_worker() -> None:
     global _worker_task
     if _worker_task is None:
         return
-    _worker_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await _worker_task
+    await end_worker(_worker_task, "maintenance_jobs")
     _worker_task = None
     logger.info("Maintenance worker stopped")

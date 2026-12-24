@@ -7,10 +7,10 @@ lost-results window, from the database.
 """
 
 import asyncio
-import contextlib
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.background._ending import end_worker
 from app.core.clock_lead import FUTURE_REFUSAL_PURGE_BATCH
 from app.core.config import settings
 from app.db import worker_session
@@ -145,10 +145,6 @@ async def stop_job_purge_task() -> None:
         return
 
     logger.info("Stopping job purge task")
-    _purge_task.cancel()
-
-    with contextlib.suppress(asyncio.CancelledError):
-        await _purge_task
-
+    await end_worker(_purge_task, "job_purge")
     _purge_task = None
     logger.info("Job purge task stopped")

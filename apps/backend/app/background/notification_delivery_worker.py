@@ -21,13 +21,13 @@ lapses.
 """
 
 import asyncio
-import contextlib
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.background._ending import end_worker
 from app.core.datetime_utils import utc_now
 from app.db import worker_session
 from app.schemas.notification_delivery_schema import ClaimedDelivery, DeliveryOutcome
@@ -235,8 +235,6 @@ async def stop_notification_delivery_worker() -> None:
     global _worker_task
     if _worker_task is None:
         return
-    _worker_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await _worker_task
+    await end_worker(_worker_task, "notification_delivery")
     _worker_task = None
     logger.info("Notification delivery worker stopped")

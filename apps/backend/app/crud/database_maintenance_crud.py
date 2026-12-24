@@ -131,14 +131,18 @@ _RESET_TIMEOUT = text("RESET statement_timeout")
 
 @asynccontextmanager
 async def _maintenance_connection() -> AsyncIterator[AsyncConnection]:
-    """An AUTOCOMMIT engine connection with no statement timeout, reset on exit."""
+    """An AUTOCOMMIT engine connection with no statement timeout, reset on a clean
+    exit and dropped on any other: a statement cut off leaves a connection that
+    takes no RESET, whose error would stand in for the stop's cancel."""
     async with get_engine().connect() as conn:
         conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
         await conn.execute(_NO_TIMEOUT)
         try:
             yield conn
-        finally:
-            await conn.execute(_RESET_TIMEOUT)
+        except BaseException:
+            await conn.invalidate()
+            raise
+        await conn.execute(_RESET_TIMEOUT)
 
 
 def _require_maintained(table: str) -> None:

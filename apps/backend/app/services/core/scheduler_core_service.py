@@ -6,7 +6,6 @@ database session patterns.
 """
 
 import asyncio
-import contextlib
 import random
 from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime, timedelta
@@ -112,12 +111,11 @@ class SchedulerCoreService:
         """Stop the scheduler: end its running jobs and give their leases back, so
         a job cut off here runs again at the next start."""
         self._running = False
+        runs: set[asyncio.Task[Any]] = set(self._dispatched)
         if self._task:
-            self._task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._task
+            # The loop too: cut off, it dispatches nothing more.
+            runs.add(self._task)
             self._task = None
-        runs = set(self._dispatched)
         if runs:
             for run in runs:
                 run.cancel()

@@ -4,6 +4,7 @@ LuxSwirl Server API - Main application entry point.
 A production-quality SaaS observability monitoring platform for all types of metrics.
 """
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -118,7 +119,7 @@ configure_logging(**logging_options())
 # How long a stop waits for the requests in flight before it cancels them. Docker
 # kills the server ten seconds after it asks it to stop, and the lifespan's own
 # shutdown needs what is left: the scheduler's jobs (STOP_JOBS_SECONDS) and leases,
-# then the workers.
+# then the workers (STOP_WORKER_SECONDS).
 STOP_REQUESTS_SECONDS = 4
 
 # Create module-level logger for middleware (before lifespan)
@@ -258,14 +259,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Stop async scheduler
     await scheduler_service.stop()
 
-    # Stop background tasks
-    await stop_maintenance_worker()
-    await stop_alert_decision_worker()
-    await stop_notification_delivery_worker()
-    await stop_job_purge_task()
-    await stop_session_cleanup_task()
-    await stop_trusted_proxy_refresh_task()
-    await stop_database_maintenance_task()
+    # Stop background tasks, side by side: each is waited for only so long
+    # (STOP_WORKER_SECONDS), and that is what they take together.
+    await asyncio.gather(
+        stop_maintenance_worker(),
+        stop_alert_decision_worker(),
+        stop_notification_delivery_worker(),
+        stop_job_purge_task(),
+        stop_session_cleanup_task(),
+        stop_trusted_proxy_refresh_task(),
+        stop_database_maintenance_task(),
+    )
 
     await close_db()
     logger.info("Database connections closed")
