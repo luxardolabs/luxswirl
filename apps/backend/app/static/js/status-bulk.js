@@ -2,11 +2,20 @@
  * Status page bulk selection and actions (ES6 Module)
  */
 
-// Bulk selection state
+// A filter change swaps the whole body and this module is not run again, so nothing
+// about the list shown is kept here: the page's #status-bulk-config holds the page
+// size, the match count and the "Select all" state, and goes with its page.
+function shownList() {
+    const { total, perPage, selectAll } = document.getElementById('status-bulk-config').dataset;
+    return { total: Number(total), perPage: Number(perPage), selectAll: selectAll === 'true' };
+}
+
 // true once "Select all N checks" is clicked, until a box is ticked or unticked:
 // from then on only the boxes ticked on this page are selected.
-let selectAllMode = false;
-let pageTotal, pageSize;
+function setSelectAll(on) {
+    document.getElementById('status-bulk-config').dataset.selectAll = String(on);
+}
+
 let deleteClickTime = 0; // Double-click tracker for delete
 
 // Toggle selection mode
@@ -30,12 +39,13 @@ function toggleSelectionMode() {
     } else {
         bulkActions?.classList.add('hidden');
         document.getElementById('modify-panel')?.classList.add('hidden');
-        selectAllMode = false;
+        setSelectAll(false);
     }
 }
 
 // Update selection count
 function updateSelectionCount() {
+    const { total, perPage } = shownList();
     const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page)');
     const checked = document.querySelectorAll('.check-select:not(#select-all-page):checked');
     const selectionCount = document.getElementById('selection-count');
@@ -50,9 +60,9 @@ function updateSelectionCount() {
     }
 
     // Show "select all X checks" notice if all visible are checked but there are more pages
-    if (checked.length === checkboxes.length && checked.length > 0 && pageTotal > pageSize) {
+    if (checked.length === checkboxes.length && checked.length > 0 && total > perPage) {
         selectAllNotice.classList.remove('hidden');
-        selectAllLink.textContent = `Select all ${pageTotal} checks`;
+        selectAllLink.textContent = `Select all ${total} checks`;
     } else {
         selectAllNotice.classList.add('hidden');
     }
@@ -72,7 +82,7 @@ function updateSelectionCount() {
 
 // Toggle select all on page
 function toggleSelectAll(checked) {
-    selectAllMode = false;
+    setSelectAll(false);
     const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page)');
     checkboxes.forEach(cb => {
         cb.checked = checked;
@@ -84,12 +94,12 @@ function toggleSelectAll(checked) {
 
 // Select all matching checks (across all pages)
 function selectAllMatching() {
-    selectAllMode = true;
+    setSelectAll(true);
 
     const selectionCount = document.getElementById('selection-count');
     const selectAllNotice = document.getElementById('select-all-notice');
 
-    selectionCount.textContent = `All ${pageTotal} checks selected`;
+    selectionCount.textContent = `All ${shownList().total} checks selected`;
     selectAllNotice.classList.add('hidden');
 
     // Check all visible boxes
@@ -114,13 +124,13 @@ function clearSelection() {
         selectAllCheckbox.checked = false;
         selectAllCheckbox.indeterminate = false;
     }
-    selectAllMode = false;
+    setSelectAll(false);
     updateSelectionCount();
 }
 
 // Get selected check IDs
 function getSelectedIds() {
-    if (selectAllMode) {
+    if (shownList().selectAll) {
         return 'ALL';
     }
     const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page):checked');
@@ -130,7 +140,8 @@ function getSelectedIds() {
 // Perform bulk action (enable, disable, delete)
 function bulkAction(action) {
     const ids = getSelectedIds();
-    const count = selectAllMode ? pageTotal : ids.length;
+    const { total, selectAll } = shownList();
+    const count = selectAll ? total : ids.length;
 
     if (count === 0) {
         return;
@@ -152,12 +163,12 @@ function bulkAction(action) {
     // Populate hidden form and submit via HTMX
     const form = document.getElementById('bulk-action-form');
     document.getElementById('bulk-action-type').value = action;
-    document.getElementById('bulk-select-all').value = selectAllMode ? 'true' : 'false';
+    document.getElementById('bulk-select-all').value = selectAll ? 'true' : 'false';
 
     // Add check IDs if not select-all mode
     const container = document.getElementById('bulk-check-ids-container');
     container.innerHTML = '';
-    if (!selectAllMode) {
+    if (!selectAll) {
         ids.forEach(id => {
             const input = document.createElement('input');
             input.type = 'hidden';
@@ -182,13 +193,19 @@ function toggleModifyPanel() {
 // Bulk modify checks
 function bulkModify() {
     const ids = getSelectedIds();
-    const count = selectAllMode ? pageTotal : ids.length;
+    const { total, selectAll } = shownList();
+    const count = selectAll ? total : ids.length;
 
     if (count === 0) {
         return;
     }
 
     const form = document.getElementById('bulk-modify-form');
+
+    // Say why a value outside its field's limits is not applied.
+    if (!form.reportValidity()) {
+        return;
+    }
 
     // Check if any fields are filled (excluding hidden fields)
     const inputs = form.querySelectorAll('input[type="number"], select');
@@ -202,12 +219,12 @@ function bulkModify() {
     }
 
     // Set select_all hidden field
-    document.getElementById('modify-select-all').value = selectAllMode ? 'true' : 'false';
+    document.getElementById('modify-select-all').value = selectAll ? 'true' : 'false';
 
     // Add check IDs if not select-all mode
     const container = document.getElementById('modify-check-ids-container');
     container.innerHTML = '';
-    if (!selectAllMode) {
+    if (!selectAll) {
         ids.forEach(id => {
             const input = document.createElement('input');
             input.type = 'hidden';
@@ -221,14 +238,24 @@ function bulkModify() {
     htmx.trigger(form, 'submit');
 }
 
-// Initialize module with event delegation
+// Leave selection mode: no boxes shown or ticked, no toolbar, no Modify panel
+function leaveSelectionMode() {
+    if (!document.getElementById('status-bulk-config')) return;
+    document.querySelectorAll('.check-select').forEach(cb => {
+        cb.classList.add('hidden');
+        cb.checked = false;
+    });
+    document.getElementById('bulk-actions')?.classList.add('hidden');
+    document.getElementById('modify-panel')?.classList.add('hidden');
+    document.getElementById('bulk-modify-form')?.reset();
+    setSelectAll(false);
+}
+
+// Every listener is on the document: the elements are swapped with the page.
 export function init() {
-    // Page size + match count come from #status-bulk-config's data-* attributes,
-    // which the template renders (fw.js_in_files: no Jinja inside a <script>).
-    const config = document.getElementById('status-bulk-config');
-    if (!config) return;
-    pageTotal = Number(config.dataset.total);
-    pageSize = Number(config.dataset.perPage);
+    // A release while the page is open loads this module again at its new address.
+    if (window.statusBulkReady) return;
+    window.statusBulkReady = true;
 
     // A click on a row's checkbox selects it; it must not reach the row, whose
     // hx-get opens the check. Capture runs before the row's listener.
@@ -236,59 +263,34 @@ export function init() {
         if (e.target.closest?.('.check-select')) e.stopPropagation();
     }, true);
 
-    // Toggle selection mode button
-    document.getElementById('toggle-selection-mode')?.addEventListener('click', toggleSelectionMode);
-
-    // Select all page checkbox
-    document.getElementById('select-all-page')?.addEventListener('change', (e) => {
-        toggleSelectAll(e.target.checked);
-    });
-
-    // Select all matching link
-    document.getElementById('select-all-link')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        selectAllMatching();
-    });
-
-    // Individual checkbox changes
     document.addEventListener('change', (e) => {
-        if (e.target.classList.contains('check-select') && e.target.id !== 'select-all-page') {
-            selectAllMode = false;
+        if (e.target.id === 'select-all-page') {
+            toggleSelectAll(e.target.checked);
+        } else if (e.target.classList.contains('check-select')) {
+            setSelectAll(false);
             updateSelectionCount();
         }
     });
 
-    // Listen for bulk action completion (HTMX custom event)
-    document.body.addEventListener('bulkActionComplete', () => {
-        // Exit selection mode entirely (hides checkboxes and bulk actions toolbar)
-        const checkboxes = document.querySelectorAll('.check-select');
-        const bulkActions = document.getElementById('bulk-actions');
-        const isSelectionMode = checkboxes[0] && !checkboxes[0].classList.contains('hidden');
+    // Both sent to the body: an action is done, or Back restored a page as it was
+    // left, but without the ticks its boxes had.
+    document.addEventListener('bulkActionComplete', leaveSelectionMode);
+    document.addEventListener('htmx:historyRestore', leaveSelectionMode);
 
-        if (isSelectionMode) {
-            // Hide checkboxes
-            checkboxes.forEach(cb => {
-                cb.classList.add('hidden');
-                cb.checked = false;
-            });
-
-            // Hide bulk actions toolbar
-            bulkActions?.classList.add('hidden');
-
-            // Hide modify panel
-            const modifyPanel = document.getElementById('modify-panel');
-            modifyPanel?.classList.add('hidden');
-            document.getElementById('bulk-modify-form')?.reset();
-
-            // Reset state
-            selectAllMode = false;
-        }
-    });
-
-    // Event delegation for buttons
+    // Event delegation for the buttons and the "Select all N checks" link
     document.addEventListener('click', (e) => {
+        if (e.target.closest('#select-all-link')) {
+            e.preventDefault();
+            selectAllMatching();
+            return;
+        }
+
         const target = e.target.closest('button');
         if (!target) return;
+
+        if (target.id === 'toggle-selection-mode') {
+            toggleSelectionMode();
+        }
 
         // Bulk action buttons
         if (target.hasAttribute('data-bulk-action')) {

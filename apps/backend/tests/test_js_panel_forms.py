@@ -28,6 +28,16 @@ def _markup() -> str:
     return "\n".join(p.read_text() for p in sorted(_TEMPLATES.rglob("*.html")))
 
 
+def test_the_status_page_script_holds_no_element_of_the_page_it_loaded_with() -> None:
+    """A filter change swaps the body and the module is not run again: a listener on
+    an element is gone with it, and a figure read at load is of the old list."""
+    script = _scripts()["status-bulk.js"]
+    assert re.findall(r"getElementById\([^)]*\)\??\.addEventListener", script) == []
+    assert re.findall(r"^(?:let|var) (\w+)", script, re.MULTILINE) == [
+        "deleteClickTime"
+    ]
+
+
 def test_every_swap_target_a_script_waits_for_is_in_a_template() -> None:
     markup = _markup()
     waited = {
