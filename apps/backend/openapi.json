@@ -9702,7 +9702,7 @@
     },
     "/api/v1/admin/agents/{agent_id}": {
       "delete": {
-        "description": "Delete the agent, its checks and their results in the background.\n\nPoll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
+        "description": "Delete the agent, its checks and their results in the background.\n\nA replicate or distribute check it owns goes with it, so it stops on the other\nagents that run it too.\n\nPoll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
         "operationId": "admin_delete_agent_api_v1_admin_agents__agent_id__delete",
         "parameters": [
           {

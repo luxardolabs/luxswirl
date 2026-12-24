@@ -427,6 +427,18 @@ class AgentAssignmentCoreService:
         return hashlib.sha256(f"{stamp}|{ids}".encode()).hexdigest()[:32]
 
     @staticmethod
+    def _placed_on(
+        check: Check, active_agents: Sequence[Agent], now: datetime
+    ) -> list[Agent]:
+        """The agents of `active_agents` that run a check placed by selector: its
+        `runners` for a replicated one, its owner for a distributed one."""
+        pool = AgentAssignmentCoreService.runners(check, active_agents)
+        if check.assignment_mode == AssignmentMode.REPLICATE:
+            return pool
+        owner = AgentAssignmentCoreService.distribute_owner(check, pool, now)
+        return [owner] if owner else []
+
+    @staticmethod
     async def agents_running(db: AsyncSession, check: Check) -> list[UUID]:
         """The agents that currently run `check`, by the rules of
         `get_checks_for_agent`: its own agent for a manual check, its `runners`
@@ -434,11 +446,33 @@ class AgentAssignmentCoreService:
         if check.assignment_mode == AssignmentMode.MANUAL:
             return [check.agent_id]
         active_agents = await AgentCRUD.list_active_unloaded(db)
-        pool = AgentAssignmentCoreService.runners(check, active_agents)
-        if check.assignment_mode == AssignmentMode.REPLICATE:
-            return [agent.id for agent in pool]
-        owner = AgentAssignmentCoreService.distribute_owner(check, pool, utc_now())
-        return [owner.id] if owner else []
+        return [
+            agent.id
+            for agent in AgentAssignmentCoreService._placed_on(
+                check, active_agents, utc_now()
+            )
+        ]
+
+    @staticmethod
+    async def count_owned_run_elsewhere(db: AsyncSession, agent_id: UUID) -> int:
+        """How many of the checks `agent_id` owns another agent runs now, by the
+        rules of `agents_running`: deleting the agent deletes them, so they stop
+        there too. Two reads, whatever the number of checks."""
+        checks = await CheckCRUD.list_placed_owned_by(db, agent_id)
+        if not checks:
+            return 0
+        active_agents = await AgentCRUD.list_active_unloaded(db)
+        now = utc_now()
+        # post-db-filter: who runs a check is worked out in core, from its selector
+        return sum(
+            any(
+                agent.id != agent_id
+                for agent in AgentAssignmentCoreService._placed_on(
+                    check, active_agents, now
+                )
+            )
+            for check in checks
+        )
 
     @staticmethod
     async def assigned_agents_by_check(

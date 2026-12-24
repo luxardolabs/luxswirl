@@ -119,6 +119,9 @@ async def admin_delete_agent(
 ) -> DataResponse[MaintenanceJobResponse]:
     """Delete the agent, its checks and their results in the background.
 
+    A replicate or distribute check it owns goes with it, so it stops on the other
+    agents that run it too.
+
     Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
     return DataResponse(

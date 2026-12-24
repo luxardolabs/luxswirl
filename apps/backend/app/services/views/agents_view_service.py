@@ -33,6 +33,7 @@ from app.schemas.agent_schema import (
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -315,7 +316,8 @@ class AgentsViewService:
     async def build_delete_impact_context(
         db: AsyncSession, request: Request, agent_id: UUID, current_user: AuthedUser
     ) -> dict[str, Any]:
-        """What deleting the agent removes, for its delete confirmation.
+        """What deleting the agent removes, for its delete confirmation, and how
+        many of its checks other agents run now, which stop there too.
 
         An agent still running (last seen within its silence threshold,
         `seen_live`) registers again as pending once deleted, so its
@@ -340,6 +342,9 @@ class AgentsViewService:
             "current_user": current_user,
             "agent_id": agent_id,
             "check_count": agent.check_count,
+            "shared_check_count": (
+                await AgentAssignmentCoreService.count_owned_run_elsewhere(db, agent_id)
+            ),
             "result_count": await CheckResultCoreService.count_deleted_with_agent(
                 db, agent_id
             ),
