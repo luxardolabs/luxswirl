@@ -4,7 +4,8 @@ Every log line goes through `scrub` before it is written: once for the envelope
 (the message and any traceback), once for the caller's fields (`extra=` and the
 bound `log_context`), each as a flat dict. It masks credentials wherever they
 appear: a connection-string password, a Bearer token, `api_key=`/`auth_key=`/
-`password=` pairs and JSON password fields, the values a database error quotes
+`password=` pairs and JSON password fields, a credential LuxSwirl itself issues (by its
+prefix, `own_credential`), the values a database error quotes
 (PostgreSQL's DETAIL, asyncpg's refused argument), and the whole value of any field
 whose NAME says it is secret (`password`, `api_key`, `token`, ...). Keys match
 in any case, and a value is masked whole, up to its delimiter.
@@ -18,6 +19,8 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from typing import Any
+
+from .own_credential import mask_own_credentials
 
 _MASK = "***"
 
@@ -40,8 +43,6 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(rf"(api_key|auth_key|password)(\s*[=:]\s*){_VALUE}", re.IGNORECASE),
         r"\1\2***",
     ),
-    # An agent's recovery secret, wherever it appears (it has its own prefix)
-    (re.compile(r"luxswirl_rs_[\w\-]+"), "luxswirl_rs_***"),
     # A database error quotes what a write bound: PostgreSQL's DETAIL names a
     # duplicated or missing key's values and a failing row's every column, and
     # asyncpg an argument it could not encode. The columns stay; values go.
@@ -66,7 +67,7 @@ def scrub_text(value: str) -> str:
     """`value` with every credential pattern masked."""
     for pattern, replacement in _PATTERNS:
         value = pattern.sub(replacement, value)
-    return value
+    return mask_own_credentials(value)
 
 
 def _scrub_value(value: object) -> object:

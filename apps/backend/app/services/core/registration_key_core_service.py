@@ -10,7 +10,6 @@ from uuid import UUID
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.api_credential import REGISTRATION_KEY_PREFIX
 from app.core.bcrypt_secret import bcrypt_matches
 from app.core.exceptions import NotFoundException, ValidationException
 from app.crud.registration_key_crud import RegistrationKeyCRUD
@@ -21,6 +20,7 @@ from app.schemas.registration_key_schema import (
     RegistrationKeyRevoke,
 )
 from app.shared.logger import get_logger
+from app.shared.own_credential import REGISTRATION_KEY_PREFIX
 
 logger = get_logger("luxswirl.services.registration_key")
 

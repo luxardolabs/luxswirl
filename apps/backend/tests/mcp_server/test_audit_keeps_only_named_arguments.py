@@ -152,7 +152,7 @@ WELL_FORMED: dict[str, dict[str, Any]] = {
         "agent_id": "a",
         "display_name": "web",
         "check_type": "http",
-        "target": "https://site.example.test/health",
+        "target": "https://site.example.test",
         "tags": ["prod"],
         "expected_status": 200,
         "agent_selector": {"tags": ["eu"]},

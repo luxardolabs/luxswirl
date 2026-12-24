@@ -6,7 +6,7 @@ a token in this format is never a guess at one.
 
 import secrets
 
-AGENT_KEY_PREFIX = "luxswirl_ak_"
+from app.shared.own_credential import AGENT_KEY_PREFIX
 
 
 def new_agent_key() -> str:

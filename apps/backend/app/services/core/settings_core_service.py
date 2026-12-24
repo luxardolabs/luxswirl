@@ -32,6 +32,7 @@ from app.schemas.setting_schema import (
 )
 from app.services.core.timescale_core_service import TimescaleCoreService
 from app.shared.logger import get_logger
+from app.shared.own_credential import METRICS_TOKEN_PREFIX
 
 logger = get_logger("luxswirl.services.settings")
 
@@ -801,8 +802,7 @@ class SettingsCoreService:
             New bearer token (plaintext, shown once)
         """
 
-        # Generate token with luxswirl_metrics_ prefix
-        new_token = f"luxswirl_metrics_{secrets.token_hex(24)}"
+        new_token = f"{METRICS_TOKEN_PREFIX}{secrets.token_hex(24)}"
 
         # Update the setting
         await SettingsCoreService.update_setting(db, "metrics.bearer_token", new_token)

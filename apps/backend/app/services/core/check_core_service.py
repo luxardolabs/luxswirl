@@ -718,7 +718,7 @@ class CheckCoreService:
             extra={
                 "check_name": check.display_name,
                 "check_id": str(check.id),
-                "config_updates": config_updates,
+                "config_fields": sorted(config_updates),
             },
         )
 
@@ -731,14 +731,6 @@ class CheckCoreService:
             )
             # Force SQLAlchemy to detect the JSONB change
             attributes.flag_modified(check, "check_config")
-            logger.info(
-                "Final check_config",
-                extra={
-                    "check_name": check.display_name,
-                    "check_id": str(check.id),
-                    "check_config": check.check_config,
-                },
-            )
 
         judged_after = judging(check, update_data)
         if judged_after != judged_before:

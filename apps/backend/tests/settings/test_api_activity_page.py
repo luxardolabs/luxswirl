@@ -218,7 +218,7 @@ async def test_the_call_detail_shows_the_masked_arguments(
         response = await client.get(f"{PAGE}/mcp/{seeded['bob_ok']}")
     assert response.status_code == 200, response.text[:400]
     assert "create_check" in response.text
-    assert "postgresql://***@db:5432/x" in response.text
+    assert "postgresql://db:5432" in response.text
     assert "s3cretpw" not in response.text
 
 

@@ -30,10 +30,11 @@ from app.schemas.api_token_schema import (
 )
 from app.schemas.auth_schema import CurrentUserDTO
 from app.shared.logger import get_logger
+from app.shared.own_credential import API_TOKEN_PREFIX
 
 logger = get_logger("luxswirl.services.api_tokens")
 
-TOKEN_PREFIX = "lsw_"
+TOKEN_PREFIX = API_TOKEN_PREFIX
 TOKEN_BYTES = 32
 # What the token list shows of each token: the prefix and 8 more characters.
 DISPLAY_LENGTH = 12

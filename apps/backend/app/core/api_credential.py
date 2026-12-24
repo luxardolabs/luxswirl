@@ -6,8 +6,7 @@ expired token get one answer, and a registration key is named as one by its pref
 whether or not such a key exists.
 """
 
-# How every registration key begins (`RegistrationKeyCoreService.generate_key`).
-REGISTRATION_KEY_PREFIX = "luxswirl_rk_"
+from app.shared.own_credential import REGISTRATION_KEY_PREFIX
 
 _MADE_IN = "Create an API token in My Account > API Tokens"
 

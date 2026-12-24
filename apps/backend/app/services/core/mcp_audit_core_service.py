@@ -1,8 +1,9 @@
 """
 MCP audit core service - the log of every tool call an AI agent makes over /mcp.
 
-Arguments are kept with every credential masked (a check's target or connection
-string carries them), each string cut to a length, and a synthetic script, and whatever the
+Arguments are kept with every credential masked, an address (a check's target,
+connection string or nameserver) by its scheme, host and port alone and any other URL by
+its scheme and host, each string cut to a length, and a synthetic script, and whatever the
 tool's input schema does not name, by its size alone, since the log is for seeing what an agent did, not for replaying it. Rows older
 than the retention are pruned by the job purge task.
 """
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.credential_mask import (
     KeyNames,
     mask_credentials,
+    mask_url_paths,
     names_a_secret,
 )
 from app.core.datetime_utils import utc_now
@@ -71,11 +73,6 @@ _MASKING = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcp-audit-mask"
 # The one key of the arguments an interrupted call's row keeps (`log_interrupted_call`).
 INTERRUPTED_KEY = "arguments_not_kept"
 
-# A credential LuxSwirl itself issues, known by its prefix wherever it sits: an API token,
-# and a registration, agent or metrics key or a recovery secret.
-_OWN_CREDENTIAL = re.compile(
-    r"(?<![A-Za-z0-9])(?:lsw_|luxswirl_(?:ak|metrics|rk|rs)_)[\w-]{16,}+"
-)
 # The settings whose value is no secret, so a change to one is kept as it was made.
 _PLAIN_SETTINGS = frozenset(entry["key"] for entry in DEFAULT_SETTINGS) - GENERATED_KEYS
 # The arguments that say where a check connects.
@@ -111,10 +108,6 @@ def _sets_a_plain_setting(arguments: dict[str, Any]) -> bool:
     return isinstance(setting, str) and setting in _PLAIN_SETTINGS
 
 
-def _credentials_masked(text: str) -> str:
-    return mask_credentials(_OWN_CREDENTIAL.sub("***", text))
-
-
 def audited_arguments(
     arguments: dict[str, Any], input_schema: Schema
 ) -> dict[str, Any]:
@@ -141,16 +134,17 @@ def _whole_tokens(text: str, limit: int) -> str:
 
 
 def _kept(text: str) -> str:
-    """`text` as a row keeps it: storable, masked, at most `ARGUMENT_LENGTH`, saying how
+    """`text` as a row keeps it: storable, masked, each URL in it cut to its scheme and
+    host (a path can be a token no pattern knows), at most `ARGUMENT_LENGTH`, saying how
     long it was."""
     storable = storable_text(text)
     if len(storable) <= ARGUMENT_LENGTH + _NOTE_ROOM and _CUT_NOTE.search(
         storable[-64:]
     ):
-        return _credentials_masked(storable)
+        return mask_url_paths(storable)
     if len(storable) > MASKED_LENGTH:
         return f"<{len(storable)} characters>"
-    return _cut(_credentials_masked(storable), len(storable))
+    return _cut(mask_url_paths(storable), len(storable))
 
 
 def _cut(masked: str, sent: int) -> str:
@@ -176,16 +170,13 @@ def _kept_document(text: str) -> str:
     return _cut(shown, len(text))
 
 
-def _kept_address(name: str, text: str) -> str:
-    """A check's address as a row keeps it: a connection string by its host and port
-    alone, and any other whose host cannot be read with certainty (a password holding
-    `/`, `?` or `#` splits its URL early, past what `mask_credentials` reads) likewise."""
+def _kept_address(text: str) -> str:
+    """A check's address as a row keeps it: where it points alone (`target_origin`),
+    since a path can be a token no credential pattern knows."""
     if len(text) > MASKED_LENGTH or _SCRIPT_SIZE.fullmatch(text):
         return _kept(text)  # its size alone
     origin = target_origin(storable_text(text))
-    if name == "connection_string" or HIDDEN in origin:
-        return _kept(origin)
-    return _kept(text)
+    return _cut(mask_credentials(origin), len(text))
 
 
 def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object:
@@ -220,7 +211,7 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
         if hidden and value:
             return HIDDEN
         if name in _ADDRESSES:
-            return _kept_address(name, value)
+            return _kept_address(value)
         if value.lstrip()[:1] in ("{", "["):
             return _kept_document(value)
         return _kept(value)

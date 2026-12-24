@@ -6,7 +6,8 @@ ODBC pair, or a webhook's path. `mask_credentials` hides them where the reader m
 read the rest: an editor's pages, an alert notification, free text (an error, a
 query, an audit row). The stored value, and what the agent runs, are unchanged.
 
-It works from a list of the forms a credential takes, so a form not on the list is
+A credential LuxSwirl itself issues is known by its prefix (`own_credential`). For the
+rest it works from a list of the forms a credential takes, so a form not on the list is
 shown, as is a credential in an ordinary path segment, which cannot be told from a word.
 So a target shown to a reader who does not hold it (a viewer, the unauthenticated
 `/metrics`) does not go through this list: `target_origin.py` cuts it to its scheme,
@@ -20,6 +21,8 @@ keeps a frame per character.
 
 import re
 from typing import overload
+
+from app.shared.own_credential import mask_own_credentials
 
 _MASK = "***"
 _MAX_DEPTH = 64
@@ -117,6 +120,10 @@ def _named(value: str) -> tuple[str, bool]:
     ), odbc
 
 
+@overload
+def mask_url_paths(text: str) -> str: ...
+@overload
+def mask_url_paths(text: None) -> None: ...
 def mask_url_paths(text: str | None) -> str | None:
     """`text` with each URL in it cut to its scheme and host (`https://ha.lan/...`),
     and any credential masked.
@@ -139,6 +146,7 @@ def mask_credentials(value: str | None) -> str | None:
     """`value` with every credential it carries replaced by `***`."""
     if not value:
         return value
+    value = mask_own_credentials(value)
     if not _MAY_HOLD_A_CREDENTIAL.search(value):
         return value
     masked, odbc = _named(value)

@@ -47,6 +47,7 @@ from app.services.core.job_core_service import JobCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
+from app.shared.own_credential import RECOVERY_SECRET_PREFIX
 
 logger = get_logger("luxswirl.services.agent")
 
@@ -505,7 +506,7 @@ class AgentCoreService:
             Created agent with pending status, and its plaintext recovery
             secret (returned once; not stored)
         """
-        recovery_secret = f"luxswirl_rs_{secrets.token_hex(32)}"
+        recovery_secret = f"{RECOVERY_SECRET_PREFIX}{secrets.token_hex(32)}"
         agent = Agent(
             agent_name=None,  # Will be set during approval
             hostname=hostname,

@@ -352,13 +352,13 @@ def test_the_audit_masks_a_key() -> None:
     stored = masked_arguments({url: 1, "extra": {url: 1}})
 
     assert SECRET not in str(stored)
-    assert list(stored) == ["https://***@h/", "extra"]
+    assert list(stored) == ["https://***@h/...", "extra"]
 
 
 def test_the_audit_keeps_keys_that_mask_alike_apart() -> None:
     stored = masked_arguments({"x://a:1@h": 1, "x://a:2@h": 2})
 
-    assert sorted(stored) == ["x://***@h", "x://***@h (2)"]
+    assert sorted(stored) == ["x://***@h/...", "x://***@h/... (2)"]
 
 
 def test_the_audit_masks_after_a_nul_is_stripped() -> None:
@@ -430,10 +430,10 @@ def test_a_long_string_with_no_space_is_kept_by_its_size(form: str) -> None:
 
 
 def test_the_size_note_survives_the_read() -> None:
-    once = masked_arguments({"target": "word " * 2000})
+    once = masked_arguments({"description": "word " * 2000})
 
     assert masked_arguments(once) == once
-    assert "<10000 characters>" in str(once["target"])
+    assert "<10000 characters>" in str(once["description"])
 
 
 @pytest.mark.integration

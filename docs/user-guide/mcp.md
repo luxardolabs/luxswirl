@@ -139,7 +139,7 @@ A call with no accepted token gets `401` with a `WWW-Authenticate: Bearer` chall
 
 ## Audit log
 
-Every call is recorded, whether it succeeded, failed or was refused: the tool, the user and token, the arguments with every credential masked, keys included (a string over 4 KiB cut with its length noted, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
+Every call is recorded, whether it succeeded, failed or was refused: the tool, the user and token, the arguments with every credential masked, keys included (a check's address by its scheme, host and port alone and any other URL by its scheme and host, a string over 4 KiB cut with its length noted, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
 
 | Where                                                  | Who        | What it shows                                                                                                                                                                         |
 | ------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
