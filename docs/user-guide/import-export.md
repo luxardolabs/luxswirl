@@ -4,7 +4,7 @@ Import/Export backs up, restores, migrates, and templates check configurations u
 
 **Access:** **Agents** page → an agent's **Import / Export** button (between Edit and View Checks on the agent card). Requires an **admin** account.
 
-**Exported:** each check's whole configuration — name, type, target, where it runs (its assignment mode and agent selector), interval, timeout, retries and their interval, notification resend, enabled status, description, tags, every type's own settings (HTTP method and SSL verification, JSON path, DNS record type and nameserver, database connection string and query, synthetic script), and what the check depends on. An export imported onto another agent recreates its checks as they were.
+**Exported:** each check's whole configuration — name, type, target, where it runs (its assignment mode and agent selector), interval, timeout, retries and their interval, notification resend, enabled status, description, tags, every type's own settings (HTTP method and SSL verification, JSON path, DNS record type and nameserver, database connection string and query, synthetic script), and what the check depends on. An export imported onto another agent recreates its checks as they were. A check that holds a value today's limits refuses (a tag longer than 100 characters, stored by an older version) is exported as it is; the import refuses that entry and names it.
 
 **Not exported:** historical check results and metrics, alert configurations, agent metadata (hostname, API keys, approval status), and notification providers.
 
@@ -133,7 +133,7 @@ Pick a mode, **drag and drop** a `.json` file onto the drop zone (or click it to
 | **Merge** (default) | Created    | **Skipped**, left unchanged         |
 | **Replace**         | Created    | **Updated** to the file's values    |
 
-Replace changes a setting the entry names. An optional setting it leaves out (an export made before the setting was exported, or a hand-written entry) keeps the check's current value.
+Replace changes the settings the entry names, and only those: one it leaves out (an export made before the setting was exported, or a hand-written entry) keeps the check's current value. The defaults in the table above are a new check's. `interval` and `uses_agent_interval` say one thing, how often the check runs, so an entry changes it when it names an `interval` or sets `uses_agent_interval` to `true`.
 
 ```
 Existing: api_health, database_ping        Import file: api_health, web_homepage, dns_check
@@ -147,7 +147,7 @@ Matching is by **exact, case-sensitive** `name` — `api_health` and `API_Health
 
 ### Import errors
 
-Import validates JSON syntax, the required fields (`name`, `check_type`, `target`), the check type, and field types. It does **not** test target reachability, credential validity, or whether intervals/timeouts make sense — so test imported checks (ideally on a staging agent) before relying on them.
+Import validates JSON syntax, the required fields (`name`, `check_type`, `target`), the check type, field types, and each setting's range (an interval of 1 to 86,400 seconds, a timeout of 1 to 300, 0 to 10 retries). It does **not** test target reachability or credential validity — so test imported checks (ideally on a staging agent) before relying on them.
 
 | Error                                 | Cause                                         | Fix                                                                       |
 | ------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------- |

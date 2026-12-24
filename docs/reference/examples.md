@@ -39,7 +39,7 @@ There are two surfaces with slightly different key names:
 | `interval_seconds`  | int      | all             | 1–86400                                                                                   |
 | `timeout_seconds`   | int      | all             | 1–300, default 10                                                                         |
 | `enabled`           | bool     | all             | Default true                                                                              |
-| `retry_attempts`    | int      | all             | 0–10                                                                                      |
+| `retry_attempts`    | int      | all             | 0–10; left out, the setting `check.default_retry_attempts` (2)                            |
 | `tags`              | string[] | all             | Optional                                                                                  |
 | `http_method`       | string   | http, json      | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE`, `CONNECT` (any case) |
 | `verify_ssl`        | bool     | http, json      |                                                                                           |

@@ -358,6 +358,13 @@ class CheckCoreService:
                     agent_id=agent_id,
                 )
 
+        # Left out, the setting says; a check that is to retry none says 0.
+        retry_attempts = data.retry_attempts
+        if retry_attempts is None:
+            retry_attempts = await SettingsCoreService.get_setting(
+                db, "check.default_retry_attempts", 2
+            )
+
         # One check of a name on each agent; the unique index refuses one taken
         # meanwhile (add_check).
         await CheckCoreService._require_name_free(db, agent.id, data.display_name)
@@ -371,7 +378,7 @@ class CheckCoreService:
             interval_seconds=data.interval_seconds,
             timeout_seconds=data.timeout_seconds,
             enabled=data.enabled,
-            retry_attempts=data.retry_attempts,
+            retry_attempts=retry_attempts,
             retry_interval_seconds=data.retry_interval_seconds,
             resend_notification_after=data.resend_notification_after,
             tags=data.tags,
@@ -570,7 +577,9 @@ class CheckCoreService:
             ),
             query=override_fields.get("query", source.query),
             # Common fields
-            retry_attempts=override_fields.get("retry_attempts", source.retry_attempts),
+            # None stored, or cleared, is none run.
+            retry_attempts=override_fields.get("retry_attempts", source.retry_attempts)
+            or 0,
             retry_interval_seconds=override_fields.get(
                 "retry_interval_seconds", source.retry_interval_seconds
             ),
@@ -1441,6 +1450,8 @@ class CheckCoreService:
         try:
             CheckType(parsed.scheme)
         except ValueError:
+            if names_host_and_port(url):
+                return "http", f"https://{url}", urlparse(f"https://{url}")
             # What reads as a scheme can be a user (`user:pw@db`), and the error quotes it.
             raise ValueError("The URL's scheme is no check type") from None
         return parsed.scheme, url, parsed  # tcp, etc.
@@ -1450,8 +1461,6 @@ class CheckCoreService:
         """The name a bulk-imported check gets when none is given."""
         return bulk_display_name(parsed)
 
-            if names_host_and_port(url):
-                return "http", f"https://{url}", urlparse(f"https://{url}")
     @staticmethod
     async def create_check_with_alerts(
         db: AsyncSession,

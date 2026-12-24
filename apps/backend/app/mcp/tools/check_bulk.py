@@ -150,8 +150,9 @@ TOOLS: list[Tool] = [
             "agent or another LuxSwirl server. It carries the checks' credentials "
             "(connection strings, URLs with passwords), so it is an admin's. The "
             "result is whole, not paged, and about 400 bytes a check: about 40 KB for "
-            "110 checks. A setting a check does not have is left out, which imports as "
-            "null does; include_nulls returns them too, as the admin API does."
+            "110 checks. A setting a check does not have is left out where it imports as "
+            "null does (all but depends_on, tags and description); include_nulls "
+            "returns every one, as the admin API does."
         ),
         inputSchema={
             "type": "object",
@@ -278,14 +279,16 @@ async def handle_bulk_delete_checks(arguments: dict[str, Any]) -> list[TextConte
 
 def _without_nulls(document: CheckExportDocument) -> dict[str, Any]:
     """`document` without its checks' null settings, which an import reads as it reads
-    their absence. `depends_on` stays: an import that replaces a check leaves its parent
-    alone when the entry says nothing, and unlinks it on a null."""
+    their absence. `depends_on`, `tags` and `description` stay: an import that replaces
+    a check leaves each alone when the entry says nothing, and clears it on a null."""
     whole = document.model_dump(mode="json", exclude={"checks"})
     checks = []
     for check in document.checks:
         entry = check.model_dump(mode="json", exclude_none=True)
         if "depends_on_check_id" not in entry:
             entry["depends_on"] = check.depends_on
+        entry["tags"] = check.tags
+        entry["description"] = check.description
         checks.append(entry)
     return {**whole, "checks": checks}
 

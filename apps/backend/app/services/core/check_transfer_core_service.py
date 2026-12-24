@@ -14,9 +14,10 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 from uuid import UUID, uuid5
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.error_summary import error_summary
+from app.core.error_summary import error_summary, validation_summary
 from app.core.exceptions import (
     AgentNotFoundException,
     CheckBusyException,
@@ -28,11 +29,14 @@ from app.crud.check_crud import CheckCRUD
 from app.models.enum_model import AssignmentMode, ImportMode, MaintenanceJobKind
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
-    CheckCreate,
     CheckInDB,
     CheckUpdate,
 )
-from app.schemas.import_export_schema import CheckExport, CheckExportDocument
+from app.schemas.import_export_schema import (
+    CheckExport,
+    CheckExportDocument,
+    CheckExportEntry,
+)
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_core_service import AlertCoreService
@@ -64,7 +68,7 @@ def _or(value: int | None, default: int) -> int:
     return default if value is None else value
 
 
-def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
+def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExportEntry:
     """One check as the export carries it; `names` are its agent's checks by id.
 
     A parent on the same agent is named, so an import onto another agent
@@ -77,7 +81,7 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
     selector = check.agent_selector
     manual = check.assignment_mode == AssignmentMode.MANUAL
     mode = check.assignment_mode if manual or selector else None
-    return CheckExport(
+    return CheckExportEntry(
         name=check.display_name,
         check_type=check.check_type,
         target=check.target,
@@ -86,7 +90,8 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
         assignment_mode=mode,
         agent_selector=None if mode in (None, AssignmentMode.MANUAL) else selector,
         timeout=_or(check.timeout_seconds, 5),
-        retry_attempts=_or(check.retry_attempts, 2),
+        # None stored is none run: the agent reads it as 0.
+        retry_attempts=_or(check.retry_attempts, 0),
         enabled=check.enabled,
         description=check.description,
         http_method=check.http_method,
@@ -108,6 +113,31 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExport:
         depends_on=parent_name,
         depends_on_check_id=parent if parent_name is None else None,
     )
+
+
+# How many of an import's refused entries its refusal names.
+_REFUSED_NAMED = 5
+
+
+def _require_makeable(checks: Sequence[CheckExport]) -> None:
+    """Refuse an import with an entry no check can be made of.
+
+    Raises:
+        ValidationException: It names the entries by number and name, and what
+            of each is refused.
+    """
+    refused: list[str] = []
+    for number, check in enumerate(checks, start=1):
+        try:
+            check.as_create()
+        except ValidationError as e:
+            refused.append(f'Entry {number} ("{check.name}"): {validation_summary(e)}')
+    if refused:
+        more = len(refused) - _REFUSED_NAMED
+        raise ValidationException(
+            "; ".join(refused[:_REFUSED_NAMED])
+            + (f"; and {more} more" if more > 0 else "")
+        )
 
 
 def _as_uuid(value: object) -> UUID | None:
@@ -197,7 +227,14 @@ class CheckTransferCoreService:
         mode: ImportMode,
         checks: list[CheckExport],
     ) -> MaintenanceJobResponse:
-        """Queue an import of checks already held to the export's form."""
+        """Queue an import of checks already held to the export's form.
+
+        Raises:
+            AgentNotFoundException: If there is no such agent
+            ValidationException: If a setting of an entry is outside what a check
+                takes; it names each such entry, and nothing is queued
+        """
+        _require_makeable(checks)
         return await CheckTransferCoreService.enqueue_import(
             db,
             owner_id,
@@ -297,8 +334,8 @@ class CheckTransferCoreService:
         Each entry is validated on its own: one that is not a valid check (an
         unknown type or method from an older export) is an error for that check,
         never a refusal of the whole import. `overwrite` replaces an existing
-        check of the same name, changing only the optional settings the entry
-        names; otherwise it is skipped. `actor_is_admin` is the caller's
+        check of the same name, changing only the settings the entry names;
+        otherwise it is skipped. `actor_is_admin` is the caller's
         authority, as for a single create: a synthetic check is refused unless
         it is True.
 
@@ -472,7 +509,7 @@ class CheckTransferCoreService:
             await CheckCoreService.update_check(
                 db,
                 existing_id,
-                CheckUpdate.model_validate(check_data.settings()),
+                CheckUpdate.model_validate(check_data.settings(named_only=True)),
                 actor_is_admin=actor_is_admin,
                 skip_config_update=True,
                 guarded=False,
@@ -482,9 +519,7 @@ class CheckTransferCoreService:
         made = await CheckCoreService.create_check(
             db,
             agent_id,
-            CheckCreate.model_validate(
-                {"display_name": check_data.name, **check_data.settings()}
-            ),
+            check_data.as_create(),
             skip_config_update=True,
             actor_is_admin=actor_is_admin,
         )

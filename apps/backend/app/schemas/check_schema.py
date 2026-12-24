@@ -26,6 +26,8 @@ from app.models.enum_model import (
 )
 from app.schemas.agent_schema import AgentOption
 from app.schemas.base_schema import (
+    MAX_TAG_LENGTH,
+    MAX_TAGS,
     BaseSchema,
     DisplayName,
     EncryptedText,
@@ -57,13 +59,13 @@ AcceptedStatusesField = Annotated[
 ]
 
 
-class OneStatusRule(BaseSchema):
-    """A check is judged by one status or by a list of them, never both."""
 # The agents a replicate or distribute check runs on, as a write sets it. A stored one
 # is read as it is (`CheckInDB`): the matcher reads any shape.
 AgentSelector = Annotated[StorableJson, AfterValidator(writable_selector)]
 
 
+class OneStatusRule(BaseSchema):
+    """A check is judged by one status or by a list of them, never both."""
 
     @model_validator(mode="after")
     def _one_status_rule(self) -> Self:
@@ -85,32 +87,53 @@ PORT_DESCRIPTION = (
 )
 
 
-class CheckBase(BaseSchema):
-    """Base schema for Check with common fields."""
+# A stored check's text as it is read: any value, since a row stored before a limit
+# existed must still be served. API v1 documents the limits a check is written with, and
+# they stay documented: what every write since then stores holds to them.
+StoredName = Annotated[
+    str, WithJsonSchema({"type": "string", "minLength": 1, "maxLength": 255})
+]
+StoredTarget = Annotated[
+    str, WithJsonSchema({"type": "string", "minLength": 1, "maxLength": 512})
+]
+StoredDescription = Annotated[
+    str, WithJsonSchema({"type": "string", "maxLength": 1000})
+]
+StoredTags = Annotated[
+    list[str],
+    WithJsonSchema(
+        {
+            "type": "array",
+            "maxItems": MAX_TAGS,
+            "items": {"type": "string", "maxLength": MAX_TAG_LENGTH},
+        }
+    ),
+]
 
-    display_name: StorableText = Field(
-        ..., min_length=1, max_length=255, description="Display name of the check"
-    )
+
+class CheckBase(BaseSchema):
+    """What every check has. It reads stored rows too, so it holds no limit: one
+    belongs to the input (`CheckCreate`), or a row stored before it could not be read."""
+
+    display_name: StoredName = Field(..., description="Display name of the check")
     # CheckType IS the validation — bad value is a 422, no hand-maintained list.
     check_type: CheckType = Field(..., description="Type of check")
-    target: StorableText = Field(
-        ..., min_length=1, max_length=512, description="Check target"
-    )
-    description: StorableText | None = Field(
-        None, max_length=1000, description="Check description"
-    )
+    target: StoredTarget = Field(..., description="Check target")
+    description: StoredDescription | None = Field(None, description="Check description")
 
 
 class CheckCreate(CheckBase, OneStatusRule):
     """Schema for creating a new check."""
 
-    # Held here, not on CheckBase, which also reads stored rows.
     display_name: DisplayName = Field(
         ..., min_length=1, max_length=255, description="Display name of the check"
     )
     # What is written must fit the encrypted column; a stored row is read as it is.
     target: EncryptedText = Field(
         ..., min_length=1, max_length=512, description="Check target"
+    )
+    description: StorableText | None = Field(
+        None, max_length=1000, description="Check description"
     )
 
     interval_seconds: int | None = Field(
@@ -126,7 +149,8 @@ class CheckCreate(CheckBase, OneStatusRule):
         None,
         ge=0,
         le=10,
-        description="Number of retry attempts for a single check execution before marking as failed",
+        description="Retries after a failed attempt; left out, the setting "
+        "check.default_retry_attempts",
     )
     retry_interval_seconds: int = Field(
         DEFAULT_RETRY_INTERVAL_SECONDS,
@@ -403,7 +427,11 @@ class BulkCheckCreateRequest(OneStatusRule):
         description="Resend notification if down X times consecutively (NULL = disabled)",
     )
     retry_attempts: int | None = Field(
-        None, ge=0, le=10, description="Retries after a failed attempt"
+        None,
+        ge=0,
+        le=10,
+        description="Retries after a failed attempt; left out, the setting "
+        "check.default_retry_attempts",
     )
     retry_interval_seconds: int | None = Field(
         None, ge=1, le=300, description="Seconds between retries (unset: the default)"

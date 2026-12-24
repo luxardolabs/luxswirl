@@ -1010,7 +1010,7 @@
                 "type": "null"
               }
             ],
-            "description": "Retries after a failed attempt",
+            "description": "Retries after a failed attempt; left out, the setting check.default_retry_attempts",
             "title": "Retry Attempts"
           },
           "retry_interval_seconds": {
@@ -1846,7 +1846,7 @@
                 "type": "null"
               }
             ],
-            "description": "Number of retry attempts for a single check execution before marking as failed",
+            "description": "Retries after a failed attempt; left out, the setting check.default_retry_attempts",
             "title": "Retry Attempts"
           },
           "retry_interval_seconds": {
@@ -5812,7 +5812,7 @@
       },
       "CheckExport": {
         "additionalProperties": false,
-        "description": "Check export format.\n\nA field it does not name is refused, so an entry carrying a setting the\nimport cannot take is that entry's error, never a check made without it.",
+        "description": "Check import format: an entry of the export, held to what an import takes.\n\nA field it does not name is refused, so an entry carrying a setting the\nimport cannot take is that entry's error, never a check made without it.",
         "properties": {
           "accepted_statuses": {
             "anyOf": [
@@ -6150,7 +6150,7 @@
           },
           "checks": {
             "items": {
-              "$ref": "#/components/schemas/CheckExport"
+              "$ref": "#/components/schemas/CheckExportEntry"
             },
             "title": "Checks",
             "type": "array"
@@ -6168,6 +6168,332 @@
           "checks"
         ],
         "title": "CheckExportDocument",
+        "type": "object"
+      },
+      "CheckExportEntry": {
+        "description": "A check as an export carries it: whatever is stored, held to no limit, so\none value stored before a limit existed never stops an agent's export. The\nimport holds it to `CheckExport`, and refuses such an entry by name.",
+        "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Statuses"
+          },
+          "agent_selector": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agents a replicate or distribute check reaches",
+            "title": "Agent Selector"
+          },
+          "assignment_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the check runs: manual (on the agent imported onto), replicate or distribute (on the agents its selector reaches)"
+          },
+          "check_type": {
+            "$ref": "#/components/schemas/CheckType"
+          },
+          "connection_string": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Database connection string (mysql, postgres)",
+            "title": "Connection String"
+          },
+          "depends_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the check, on the agent imported onto, this one depends on",
+            "title": "Depends On"
+          },
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id of another agent's check this one depends on",
+            "title": "Depends On Check Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "enabled": {
+            "description": "Whether check is enabled",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "expect_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Expected DNS answer",
+            "title": "Expect Value"
+          },
+          "expected_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Status"
+          },
+          "expected_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Value"
+          },
+          "http_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HttpMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "interval": {
+            "description": "Interval in seconds",
+            "title": "Interval",
+            "type": "integer"
+          },
+          "json_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Json Path"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nameserver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "DNS nameserver",
+            "title": "Nameserver"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A dns check's nameserver port, or a tcp check's port, which is stored in its target (host:port, an IPv6 address as [addr]:port). Refused for any other type",
+            "title": "Port"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SQL query (mysql, postgres)",
+            "title": "Query"
+          },
+          "record_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DnsRecordType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resend_notification_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Failures before a notification is sent again",
+            "title": "Resend Notification After"
+          },
+          "retry_attempts": {
+            "description": "Number of retry attempts",
+            "title": "Retry Attempts",
+            "type": "integer"
+          },
+          "retry_interval_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds between retries",
+            "title": "Retry Interval Seconds"
+          },
+          "script_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Synthetic script",
+            "title": "Script Code"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "timeout": {
+            "description": "Timeout in seconds",
+            "title": "Timeout",
+            "type": "integer"
+          },
+          "uses_agent_interval": {
+            "description": "The check runs at its agent's interval; `interval` is then not the check's own",
+            "title": "Uses Agent Interval",
+            "type": "boolean"
+          },
+          "verify_ssl": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Verify SSL certificates (http, json)",
+            "title": "Verify Ssl"
+          }
+        },
+        "required": [
+          "name",
+          "check_type",
+          "target",
+          "interval",
+          "uses_agent_interval",
+          "timeout",
+          "retry_attempts",
+          "enabled",
+          "description",
+          "http_method",
+          "expected_status",
+          "accepted_statuses",
+          "json_path",
+          "expected_value",
+          "tags",
+          "retry_interval_seconds",
+          "resend_notification_after",
+          "verify_ssl",
+          "record_type",
+          "nameserver",
+          "port",
+          "expect_value",
+          "connection_string",
+          "query",
+          "script_code",
+          "assignment_mode",
+          "agent_selector",
+          "depends_on",
+          "depends_on_check_id"
+        ],
+        "title": "CheckExportEntry",
         "type": "object"
       },
       "CheckFailureKind": {

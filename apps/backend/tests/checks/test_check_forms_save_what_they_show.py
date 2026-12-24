@@ -355,6 +355,18 @@ async def test_a_check_that_never_set_ssl_verification_keeps_it_on(
 
 
 @ACTIONS
+async def test_a_check_with_no_retries_set_still_runs_none(
+    db: AsyncSession, web: AsyncClient, agent_id: UUID, action: str
+) -> None:
+    """A stored null runs none, so the form shows 0, not the default for a new one."""
+    check = await _stored(db, agent_id, "http")
+    check.retry_attempts = None
+    await db.flush()
+    saved = await _saved(db, web, check, action)
+    assert saved.retry_attempts == 0
+
+
+@ACTIONS
 async def test_a_changed_type_is_saved_with_its_settings(
     db: AsyncSession, web: AsyncClient, agent_id: UUID, action: str
 ) -> None:

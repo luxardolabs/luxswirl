@@ -10,8 +10,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models.enum_model import AssignmentMode, CheckType
-from app.schemas.base_schema import EncryptedText, StorableJson, StorableText, TagList
+from app.models.enum_model import AssignmentMode, CheckType, DnsRecordType, HttpMethod
+from app.schemas.base_schema import EncryptedText, StorableText, TagList
 from app.schemas.check_schema import (
     PORT_DESCRIPTION,
     AcceptedStatusesField,
@@ -19,6 +19,8 @@ from app.schemas.check_schema import (
     CheckCreate,
     DnsRecordTypeField,
     HttpMethodField,
+    StoredDescription,
+    StoredTags,
 )
 
 # The settings an entry may leave out, kept as they are when it does: an export
@@ -42,8 +44,18 @@ OPTIONAL_SETTINGS = (
 )
 
 
+# The other settings, by the name an entry gives each and the check's own name for it.
+_NAMED_SETTINGS = {
+    "timeout": "timeout_seconds",
+    "retry_attempts": "retry_attempts",
+    "enabled": "enabled",
+    "description": "description",
+    "tags": "tags",
+}
+
+
 class CheckExport(BaseModel):
-    """Check export format.
+    """Check import format: an entry of the export, held to what an import takes.
 
     A field it does not name is refused, so an entry carrying a setting the
     import cannot take is that entry's error, never a check made without it.
@@ -136,23 +148,28 @@ class CheckExport(BaseModel):
         """Whether the entry says what its check depends on (nothing included)."""
         return bool({"depends_on", "depends_on_check_id"} & self.model_fields_set)
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self, *, named_only: bool = False) -> dict[str, Any]:
         """The check's settings, by their create and update names.
 
         An optional setting the entry leaves out or sends as null is not in it.
         A check that uses its agent's interval has none of its own. A placement
-        is whole: a mode with its selector.
+        is whole: a mode with its selector. With `named_only` (an update), any
+        other setting the entry leaves out is not in it either, so the check
+        keeps its own; without, it is there with its default.
         """
+        named = self.model_fields_set if named_only else type(self).model_fields.keys()
         settings: dict[str, Any] = {
             "check_type": self.check_type,
             "target": self.target,
-            "interval_seconds": None if self.uses_agent_interval else self.interval,
-            "timeout_seconds": self.timeout,
-            "retry_attempts": self.retry_attempts,
-            "enabled": self.enabled,
-            "description": self.description,
-            "tags": self.tags,
         }
+        # The two say one thing: how often the check runs.
+        if self.uses_agent_interval:
+            settings["interval_seconds"] = None
+        elif "interval" in named:
+            settings["interval_seconds"] = self.interval
+        for field, name in _NAMED_SETTINGS.items():
+            if field in named:
+                settings[name] = getattr(self, field)
         if self.assignment_mode is not None:
             settings["assignment_mode"] = self.assignment_mode
             settings["agent_selector"] = self.agent_selector
@@ -162,6 +179,68 @@ class CheckExport(BaseModel):
                 settings[name] = value
         return settings
 
+    def as_create(self) -> CheckCreate:
+        """The new check the entry asks for.
+
+        Raises:
+            ValidationError: A setting is outside what a check takes.
+        """
+        return CheckCreate.model_validate(
+            {"display_name": self.name, **self.settings()}
+        )
+
+
+class CheckExportEntry(BaseModel):
+    """A check as an export carries it: whatever is stored, held to no limit, so
+    one value stored before a limit existed never stops an agent's export. The
+    import holds it to `CheckExport`, and refuses such an entry by name."""
+
+    name: str
+    check_type: CheckType
+    target: str
+    interval: int = Field(description="Interval in seconds")
+    uses_agent_interval: bool = Field(
+        description="The check runs at its agent's interval; `interval` is then not "
+        "the check's own",
+    )
+    timeout: int = Field(description="Timeout in seconds")
+    retry_attempts: int = Field(description="Number of retry attempts")
+    enabled: bool = Field(description="Whether check is enabled")
+    description: StoredDescription | None
+    http_method: HttpMethod | None
+    expected_status: int | None
+    accepted_statuses: list[str] | None
+    json_path: str | None
+    expected_value: str | None
+    tags: StoredTags | None
+    retry_interval_seconds: int | None = Field(description="Seconds between retries")
+    resend_notification_after: int | None = Field(
+        description="Failures before a notification is sent again"
+    )
+    verify_ssl: bool | None = Field(description="Verify SSL certificates (http, json)")
+    record_type: DnsRecordType | None
+    nameserver: str | None = Field(description="DNS nameserver")
+    port: int | None = Field(description=PORT_DESCRIPTION)
+    expect_value: str | None = Field(description="Expected DNS answer")
+    connection_string: str | None = Field(
+        description="Database connection string (mysql, postgres)"
+    )
+    query: str | None = Field(description="SQL query (mysql, postgres)")
+    script_code: str | None = Field(description="Synthetic script")
+    assignment_mode: AssignmentMode | None = Field(
+        description="Where the check runs: manual (on the agent imported onto), "
+        "replicate or distribute (on the agents its selector reaches)",
+    )
+    agent_selector: dict[str, Any] | None = Field(
+        description="The agents a replicate or distribute check reaches"
+    )
+    depends_on: str | None = Field(
+        description="Name of the check, on the agent imported onto, this one depends on",
+    )
+    depends_on_check_id: UUID | None = Field(
+        description="Id of another agent's check this one depends on"
+    )
+
 
 class CheckExportDocument(BaseModel):
     """An agent's checks, exported: the document an import takes back."""
@@ -170,4 +249,4 @@ class CheckExportDocument(BaseModel):
     agent_name: str | None
     agent_hostname: str | None
     total_checks: int
-    checks: list[CheckExport]
+    checks: list[CheckExportEntry]

@@ -783,7 +783,8 @@ async def test_a_check_is_whole_unless_fields_are_named(db: AsyncSession) -> Non
 async def test_an_export_without_nulls_imports_as_the_whole_one(
     db: AsyncSession,
 ) -> None:
-    """Over a check that has a parent: a null `depends_on` unlinks it, so it stays."""
+    """Over a check that has a parent, tags and a description: a null clears each, so
+    those nulls stay."""
     token = await _token(db, "admin", ["*"])
     source = (await _agent(db)).id
     await _checks(db, source, 1, display_name="web", target="new.test")
@@ -798,7 +799,8 @@ async def test_an_export_without_nulls_imports_as_the_whole_one(
         for nulls in (False, True)
     }
     assert set(exports[True][0]) == set(CheckExport.model_fields)
-    assert None not in {v for k, v in exports[False][0].items() if k != "depends_on"}
+    nulls_kept = {k for k, v in exports[False][0].items() if v is None}
+    assert nulls_kept == {"depends_on", "tags", "description"}
     assert len(json.dumps(exports[False])) < len(json.dumps(exports[True])) * 0.6
 
     results = []

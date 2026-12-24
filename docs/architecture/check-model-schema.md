@@ -42,7 +42,7 @@ Inherited from `UUIDBaseModel` (`UUIDPrimaryKeyMixin` + `TimestampMixin`).
 
 | Column                      | Type    | Nullable | Default              | Purpose                                                                                                      |
 | --------------------------- | ------- | -------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `retry_attempts`            | INTEGER | NULL     | `2` (server default) | Number of retry attempts for a single execution before the check is marked failed.                           |
+| `retry_attempts`            | INTEGER | NULL     | `2` (server default) | Retries of a failed execution before it counts as failed. A create fills it; NULL (cleared) runs none.       |
 | `retry_interval_seconds`    | INTEGER | NOT NULL | `30`                 | Delay between retries, in seconds (heartbeat retry interval).                                                |
 | `resend_notification_after` | INTEGER | NULL     | —                    | Resend a down notification after the check has been down this many consecutive times. NULL disables resends. |
 
