@@ -39,6 +39,15 @@ from app.schemas.pagination_schema import build_pagination
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_log_core_service import NotificationLogCoreService
 
+# Where a provider connects: a secret kept from the stored config goes only there.
+_DESTINATION = ("post_url", "hostname", "port", "security")
+
+
+def _checks_certificate(settings: dict[str, Any]) -> bool:
+    return bool(settings.get("verify_ssl", True)) and not settings.get(
+        "ignore_tls_error", False
+    )
+
 
 class AdminNotificationCoreService:
     """Notification providers and the log of notification attempts."""
@@ -105,19 +114,54 @@ class AdminNotificationCoreService:
     @staticmethod
     def _reveal(
         data: NotificationProviderCreate | NotificationProviderUpdate,
+        provider_type: str | None,
         stored: dict[str, Any],
     ) -> None:
-        """Put the stored secrets back where `data` sends them hidden."""
+        """Put the stored secrets back where `data` sends them hidden.
+
+        Raises:
+            ValidationException: A hidden value has none stored to stand for, or
+                the config would send a kept one to another place, or by a
+                connection that checks no certificate where it was checked.
+        """
         try:
-            data.config = with_stored_secrets(data.config or {}, stored)
+            whole, kept = with_stored_secrets(data.config or {}, stored)
         except ValueError as e:
             raise ValidationException(str(e)) from e
+        if kept:
+            before = AdminNotificationCoreService._settings(provider_type, stored)
+            after = AdminNotificationCoreService._settings(provider_type, whole)
+            if any(before.get(f) != after.get(f) for f in _DESTINATION) or (
+                _checks_certificate(before) and not _checks_certificate(after)
+            ):
+                raise ValidationException(
+                    f"{', '.join(kept)} must be sent in full when "
+                    f"{', '.join(_DESTINATION)} change or certificate checks are "
+                    "turned off"
+                )
+        data.config = whole
+
+    @staticmethod
+    def _settings(provider_type: str | None, config: dict[str, Any]) -> dict[str, Any]:
+        """Every setting as a send reads it, a default where none is given."""
+        schema: dict[str, dict[str, Any]] = next(
+            (
+                info["schema"]
+                for info in NotificationCoreService.get_available_provider_types()
+                if info["type"] == provider_type
+            ),
+            {},
+        )
+        read = NotificationCoreService.readable_config(schema, config)
+        return {
+            name: read.get(name, field.get("default")) for name, field in schema.items()
+        }
 
     @staticmethod
     async def create_provider(
         db: AsyncSession, role: UserRole, data: AdminProviderCreate
     ) -> AdminProvider:
-        AdminNotificationCoreService._reveal(data, {})
+        AdminNotificationCoreService._reveal(data, data.provider_type, {})
         provider = await NotificationCoreService.create_provider(db, data)
         return AdminNotificationCoreService._provider(provider, role)
 
@@ -130,7 +174,9 @@ class AdminNotificationCoreService:
     ) -> AdminProvider:
         if data.config is not None:
             stored = await NotificationCoreService.get_provider(db, provider_id)
-            AdminNotificationCoreService._reveal(data, stored.config)
+            AdminNotificationCoreService._reveal(
+                data, stored.provider_type, stored.config
+            )
         provider = await NotificationCoreService.update_provider(db, provider_id, data)
         return AdminNotificationCoreService._provider(provider, role)
 

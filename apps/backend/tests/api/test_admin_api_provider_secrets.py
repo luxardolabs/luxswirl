@@ -157,7 +157,6 @@ def test_a_secret_left_out_is_dropped_and_a_new_one_taken() -> None:
     sent = {**shown_provider_config(EMAIL), "password": "another"}
     del sent["username"]
 
-    assert with_stored_secrets(sent, EMAIL) == {
-        **{key: value for key, value in EMAIL.items() if key != "username"},
-        "password": "another",
-    }
+    whole = {**EMAIL, "password": "another"}
+    del whole["username"]
+    assert with_stored_secrets(sent, EMAIL) == (whole, [])

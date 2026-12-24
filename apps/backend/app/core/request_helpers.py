@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import re
 from functools import lru_cache
-from ipaddress import ip_address, ip_network
+from ipaddress import IPv6Address, ip_address, ip_network
 from typing import TYPE_CHECKING
 
 from app.core.config import settings
@@ -150,8 +150,14 @@ def _hop_address(hop: str) -> str | None:
 
 def client_address(request: Request) -> str | None:
     """The client's IP address in canonical form, or None when it has none (a
-    unix socket, a test client)."""
-    return _hop_address(client_ip_from_request(request))
+    unix socket, a test client). An IPv4 one a dual-stack proxy wrote as IPv6
+    (`::ffff:203.0.113.9`) is the IPv4 one."""
+    named = _hop_address(client_ip_from_request(request))
+    if named is None:
+        return None
+    address = ip_address(named)
+    mapped = address.ipv4_mapped if isinstance(address, IPv6Address) else None
+    return str(mapped or address)
 
 
 def client_ip_from_request(request: Request) -> str:

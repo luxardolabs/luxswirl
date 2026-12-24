@@ -13,6 +13,7 @@ This module has been refactored to use a modular architecture with focused compo
 
 import asyncio
 import contextlib
+import ipaddress
 import platform
 import signal as signals
 import time
@@ -47,6 +48,21 @@ from app.shared.logger import get_logger
 _LOOP_WAIT = 0.5
 # How often it looks whether a stop asked for has finished.
 _STOP_WAIT = 0.05
+
+
+def _configured_address(value: object) -> str | None:
+    """The configured address, or None: the server then records the one it sees.
+    One that is no address is left out, since the server refuses a heartbeat
+    that names it."""
+    if value is None or not str(value).strip():
+        return None
+    try:
+        return str(ipaddress.ip_address(str(value).strip()))
+    except ValueError:
+        get_logger("luxswirl.agent").warning(
+            "The configured ip_address is no IP address: not reported"
+        )
+        return None
 
 
 class LuxSwirlAgent:
@@ -161,8 +177,7 @@ class LuxSwirlAgent:
 
         # Collect system info once
         self.hostname: str = platform.node()
-        # Only when configured: the server records the address it sees otherwise.
-        self.ip_address: str | None = config.get("ip_address")
+        self.ip_address: str | None = _configured_address(config.get("ip_address"))
 
         # Get process handle for metrics
         self.process = psutil.Process()

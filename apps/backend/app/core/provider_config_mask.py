@@ -64,16 +64,13 @@ def audited_provider_config(config: object) -> object:
 def _audited_field(key: object, value: object) -> object:
     if key in URL_FIELDS:
         return endpoint_origin(value)
+    if key == "hostname" and isinstance(value, str) and set(value) & set("@/"):
+        return HIDDEN  # a URL where a name belongs, its userinfo perhaps in it
     if value is None or (
         key in SHOWN_FIELDS and isinstance(value, str | int | float | bool)
     ):
         return value
     return HIDDEN
-
-
-# The fields that say where a provider connects. A secret kept from the stored
-# config goes only where it went before.
-DESTINATION_FIELDS = ("post_url", "hostname", "port", "security")
 
 
 def shown_provider_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -86,42 +83,39 @@ def _shown_field(key: str, value: object) -> object:
     if key in URL_FIELDS and value is not None:
         origin = endpoint_origin(value)
         if origin == HIDDEN or value in (origin, f"{origin}/"):
-            return origin
+            return value if origin != HIDDEN else HIDDEN
         return f"{origin}/{HIDDEN}"
     return _audited_field(key, value)
 
 
-def with_stored_secrets(sent: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+def with_stored_secrets(
+    sent: dict[str, Any], stored: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
     """`sent` with each value an answer had hidden put back from `stored`, so a
-    config read, edited and sent back keeps its secrets.
+    config read, edited and sent back keeps its secrets; and the fields kept so.
 
     Raises:
-        ValueError: A hidden value has none stored to stand for, or the config
-            would send a kept one somewhere else.
+        ValueError: A hidden value has none stored to stand for.
     """
     shown = shown_provider_config(stored)
-    kept = {
-        key
-        for key, value in sent.items()
-        if _is_hidden(value) and value == shown.get(key)
-    }
-    whole = {key: stored[key] if key in kept else value for key, value in sent.items()}
-    for key, value in whole.items():
-        if key not in kept and _is_hidden(value):
+    whole = dict(sent)
+    kept = []
+    for key, value in sent.items():
+        if not _is_hidden(key, value):
+            continue
+        if key not in shown or value != shown[key]:
             raise ValueError(f"{key} is hidden here: send its real value")
-    if kept and any(
-        str(whole.get(field)) != str(stored.get(field)) for field in DESTINATION_FIELDS
-    ):
-        raise ValueError(
-            f"{', '.join(sorted(kept))} must be sent in full when "
-            f"{', '.join(DESTINATION_FIELDS)} change"
-        )
-    return whole
+        whole[key] = stored[key]
+        kept.append(key)
+    return whole, sorted(kept)
 
 
-def _is_hidden(value: object) -> bool:
-    if isinstance(value, dict):
-        return any(_is_hidden(item) for item in value.values())
+def _is_hidden(key: str, value: object) -> bool:
+    if key in HEADER_FIELDS:
+        # An object, or one as text, with a value left hidden.
+        if isinstance(value, dict):
+            return HIDDEN in value.values()
+        return isinstance(value, str) and (value == HIDDEN or f'"{HIDDEN}"' in value)
     return isinstance(value, str) and (
         value == HIDDEN or ("://" in value and value.endswith(f"/{HIDDEN}"))
     )

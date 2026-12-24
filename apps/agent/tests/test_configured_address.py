@@ -8,7 +8,12 @@ from app.agent.core import LuxSwirlAgent
 
 
 @pytest.mark.parametrize(
-    ("extra", "reported"), [({"ip_address": "10.0.0.7"}, "10.0.0.7"), ({}, None)]
+    ("extra", "reported"),
+    [
+        ({"ip_address": "10.0.0.7"}, "10.0.0.7"),
+        ({"ip_address": "eth0"}, None),
+        ({}, None),
+    ],
 )
 def test_the_configured_address_is_reported(
     extra: dict[str, str], reported: str | None
