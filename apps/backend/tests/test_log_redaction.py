@@ -48,6 +48,7 @@ def test_scrub_text_masks_every_credential_shape(raw: str, leaked: str) -> None:
             "postgresql://monitor:***@db:5432/app",
         ),
         ("mysql://root:a@b@c@host/db", "mysql://root:***@host/db"),
+        ("mysql://bob@srv:hun/ter2@host/db", "mysql://bob@srv:***@host/db"),
         # A key=value secret is masked up to its delimiter, not its first symbol.
         ("password=p@ss!w0rd done", "password=*** done"),
         ("Password=Hunter2!x;Host=db", "Password=***;Host=db"),

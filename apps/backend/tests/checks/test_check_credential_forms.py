@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
+from app.core.check_target_validator import validate_check_target
 from app.core.config import settings
 from app.core.credential_mask import mask_credentials, mask_mapping, mask_url_paths
 from app.core.rate_limit import limiter
@@ -107,9 +108,73 @@ def test_the_mask_hides_the_form(target: str) -> None:
     assert mask_credentials(masked) == masked, "masking twice changes nothing"
 
 
+# A password that ends the host early for whoever reads the URL by the book: every
+# order of a `/` and an `@`, in the password and in the user name.
+SPLIT_PASSWORDS = [
+    f"root:hu/{SECRET}",
+    f"root:hu@n/{SECRET}",
+    f"root:hu/n@{SECRET}",
+    f"root:/hu@{SECRET}",
+    f"root:hu@/{SECRET}",
+    f"root:hu@/@/{SECRET}",
+    f"root:{SECRET}@n/x",
+    f"root:{SECRET}/n@x",
+    f"bob@srv:hu/{SECRET}",
+    f"bob@srv:hu@n/{SECRET}",
+    f"root:hu?{SECRET}@n/x",
+    f'root:hu"n/{SECRET}',
+]
+
+
+@pytest.mark.parametrize("host", ["db.test:3306", "192.0.2.9"])
+@pytest.mark.parametrize("scheme", ["mysql", "https"])
+@pytest.mark.parametrize("userinfo", SPLIT_PASSWORDS)
+def test_a_password_holding_a_slash_and_an_at_is_hidden_whole(
+    userinfo: str, scheme: str, host: str
+) -> None:
+    target = f"{scheme}://{userinfo}@{host}/app"
+    validate_check_target(target, database=scheme == "mysql")
+
+    shown = f"{scheme}://***@{host}/app"
+    assert mask_credentials(target) == shown
+    for text in ("refused {} now", "'{}': no answer", '{{"u":"{}","m":"a@b.test"}}'):
+        assert mask_credentials(text.format(target)) == text.format(shown)
+
+
+@pytest.mark.parametrize(
+    "userinfo",
+    [
+        f"root:123/{SECRET}",
+        f"bob@srv:123/{SECRET}",
+        f"root:1/@{SECRET}",
+        f"root:hu {SECRET}/n",
+        f"root:hu://{SECRET}@n",
+        f'root:hu",{SECRET}/n',
+    ],
+)
+def test_a_database_target_hides_whatever_its_password_holds(userinfo: str) -> None:
+    target = f"mysql://{userinfo}@db.test/app"
+    validate_check_target(target, database=True)
+
+    assert mask_credentials(target) == "mysql://***@db.test/app"
+
+
 @pytest.mark.parametrize(
     "value",
     [
+        '{"url":"http://a.example:8080","path":"/x","owner":"ops@example.com"}',
+        '{"home":"https://example.com","docs":"/x","mail":"ops@example.com"}',
+        '{"home":"https://example.com","mail":"ops@example.com"}',
+        "{'home':'http://a.example:8080','mail':'ops@example.com'}",
+        '["http://a.example","ops@example.com"]',
+        '"{\\"url\\":\\"http://a.example:8080\\",\\"mail\\":\\"ops@example.com\\"}"',
+        '{"error":"GET http://a.example","mail":"ops@example.com"}',
+        "GET https://example.com refused, ask ops@example.com",
+        "GET https://example.com:8443 refused, ask ops@example.com",
+        "GET https://example.com: refused, ask ops@example.com",
+        '<a href="http://a.example">ops@example.com</a>',
+        "mysql://db.test:3306/app?user=me@corp",
+        "https://user.example.com/u/a@b",
         "https://api.example.com/x?monkey=1&keyword=2&region=eu",
         "https://api.example.com/x?bypass=1&design=2&author=3",
         "https://api.example.com/ping?compass=north",
@@ -175,6 +240,10 @@ def test_what_is_no_credential_is_shown_whole(value: str) -> None:
         (f"Server=db;Pwd={{{SECRET}}};Initial Catalog=app", "Initial Catalog=app"),
         (f"Server=db;Pwd={SECRET};Initial Catalog=app", "Initial Catalog=app"),
         (f"Pwd={SECRET};Data Source=db", "Data Source=db"),
+        (
+            f"https://bob:{SECRET}@a.example.com/notify?email=ops@example.com",
+            "@a.example.com/notify?email=ops@example.com",
+        ),
     ],
 )
 def test_the_text_around_a_credential_stays(value: str, kept: str) -> None:
@@ -289,9 +358,9 @@ def test_masking_twice_changes_nothing(value: str) -> None:
 def test_keys_that_mask_alike_are_numbered_in_linear_time() -> None:
     keys = {f"password={number}": 1 for number in range(20_000)}
 
-    started = time.perf_counter()
+    started = time.process_time()
     masked = mask_mapping(dict(keys))
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started
 
     assert elapsed < 2.0, elapsed
     assert len(masked) == 20_000
@@ -300,9 +369,9 @@ def test_keys_that_mask_alike_are_numbered_in_linear_time() -> None:
 def test_a_document_of_short_strings_costs_little_to_mask() -> None:
     document = {"items": ["a"] * (2 * MIB)}
 
-    started = time.perf_counter()
+    started = time.process_time()
     mask_mapping(document)
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started
 
     assert elapsed < 2.0, elapsed
 
@@ -351,6 +420,11 @@ QUARTER = MIB // 4
         "cookie:" * (QUARTER // 2),
         "https://a:1/" * (QUARTER // 3),
         "https://a:1/@" * (QUARTER // 3),
+        "mysql://a:1/@" * (QUARTER // 3),
+        "://a:b@" * (QUARTER // 2) + "/",
+        "x " + '://a:"' * QUARTER + " @",
+        "x " + "://a:?" * QUARTER + " @",
+        "x://a:" + "?b@" * QUARTER,
         "x-password" * (QUARTER // 3) + ":",
         "passw " * (QUARTER // 2),
         "pwd={}}" * (QUARTER // 2),
@@ -364,9 +438,9 @@ QUARTER = MIB // 4
 def test_masking_a_mib_is_linear_in_time(hostile: str) -> None:
     """An MCP argument can reach 4 MiB, and this runs on the event loop. A quadratic
     pattern takes minutes at this size; a linear one a fraction of a second, under load."""
-    started = time.perf_counter()
+    started = time.process_time()
     mask_url_paths(hostile)
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started
 
     assert elapsed < 3.0, elapsed
 

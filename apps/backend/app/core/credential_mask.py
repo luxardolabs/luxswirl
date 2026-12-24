@@ -26,12 +26,49 @@ from app.shared.own_credential import mask_own_credentials
 
 _MASK = "***"
 _MAX_DEPTH = 64
-# A URL's userinfo: everything between the scheme and the last `@` of the authority.
-_USERINFO = re.compile(r"(?<=://)[^/?#]*@")
-# A userinfo whose password holds a `/`, `?` or `#`: what follows the first `:` is no
-# port, so it is a password, up to the `@`.
-_SPLIT_USERINFO = re.compile(
-    r"(?<=://)[^:/?#@\s\[]*+:(?!\d{1,5}(?:[/?#,\s]|\Z))(?:(?!://)[^@\s])*+@"
+# A URL's userinfo. A password can hold any character, and one that holds a `/`, `?`
+# or `#` ends the host early for whoever reads the URL by the book, so the userinfo is
+# told by its first `:`: what follows it is a port, or it is a password, up to the last
+# `@` there is before a query's `name=`. An address in a path (`https://host/a@b`,
+# `https://host:8443/x?email=a@b`) is no userinfo. One masked already is left alone.
+_MASKED = r"\*\*\*@"
+_QUERY_MARK = r"[?#](?![\w.%\[\]-]*+=)"
+_DATABASE = r"(?i:mysql|mariadb|postgres(?:ql)?)(?:\+\w++)?+://"
+_DATABASE_PORT = r"\d{1,5}[/?#,]"
+
+# In a value that starts with a URL (a target, a connection string) every character
+# may be the password's own: a space, a quote, another `://`.
+_TARGET = re.compile(r"[A-Za-z0-9+.-]++://")
+_TARGET_REST = rf"(?:(?:[^@?#]++|{_QUERY_MARK})*+@)"
+_TARGET_USER = rf"(?!{_MASKED})[^:/?#\s\[]*+:"
+_TARGET_USERINFO = re.compile(
+    rf"\A([A-Za-z0-9+.-]++://)(?:{_TARGET_USER}(?!\d{{1,5}}(?:[/?#,\s]|\Z)|\s)"
+    rf"[^@]*+@{_TARGET_REST}*+|[^/?#]*@)"
+)
+# A password that starts as a port does is one only in a database's URL, whose path
+# holds no `@`: in any other it cannot be told from a port and a path.
+_TARGET_NUMERIC = re.compile(
+    rf"\A({_DATABASE}){_TARGET_USER}(?={_DATABASE_PORT}){_TARGET_REST}++"
+)
+
+# In other text (an error, a document) a URL ends at a space, at the next URL, or at the
+# quote that closes the string it is in, told from a password's own quote by what follows
+# it. A password may still hold a space when no `/`, `?` or `#` comes before its `@`.
+_AFTER_A_STRING = r"(?=[\s,:;)}\]>\\]|\Z)"
+_OWN_QUOTE = rf"[\"'](?!{_AFTER_A_STRING})"
+_TEXT_CHAR = rf":(?!//)|{_OWN_QUOTE}"
+_TEXT_REST = rf"(?:(?:[^@?#\s\"':]++|{_TEXT_CHAR}|{_QUERY_MARK})*+@)"
+_TEXT_USER = rf"(?!{_MASKED})(?:[^:/?#\s\[\"']++|{_OWN_QUOTE})*+:"
+_TEXT_PORT = rf"\d{{1,5}}(?:[/?#,\s)}}\]>\\]|[\"']{_AFTER_A_STRING}|\Z)"
+_TEXT_USERINFO = re.compile(
+    rf"(?<=://)(?:{_TEXT_USER}(?!{_TEXT_PORT}|\s)"
+    rf"(?:[^@\s\"':]++|{_TEXT_CHAR})*+@{_TEXT_REST}*+"
+    rf"|(?:[^:/?#\"']++|{_OWN_QUOTE})*+:(?!{_TEXT_PORT}|\s)"
+    rf"(?:(?:[^/?#@\"']++|{_OWN_QUOTE})*+@)++"
+    rf"|(?:(?:[^/?#@\s\"']++|{_OWN_QUOTE})*+@)++)"
+)
+_TEXT_NUMERIC = re.compile(
+    rf"({_DATABASE}){_TEXT_USER}(?={_DATABASE_PORT}){_TEXT_REST}++"
 )
 # An HTTP library's refusal of such a URL quotes the password's start as its port.
 _REFUSED_PORT = re.compile(
@@ -120,10 +157,21 @@ _MAY_HOLD_A_CREDENTIAL = re.compile(r"[=/@]")
 _URL = re.compile(r"(?i)(?<![a-z0-9+.-])([a-z0-9+.-]+://[^/\s'\"<>?#]+)[^\s'\"<>]*")
 
 
+def _without_userinfo(value: str) -> str:
+    """`value` with every URL's userinfo masked."""
+    if "://" not in value or "@" not in value:
+        return value
+    if _TARGET.match(value):
+        value = _TARGET_NUMERIC.sub(rf"\1{_MASK}@", value)
+        value = _TARGET_USERINFO.sub(rf"\1{_MASK}@", value)
+    value = _TEXT_NUMERIC.sub(rf"\1{_MASK}@", value)
+    return _TEXT_USERINFO.sub(f"{_MASK}@", value)
+
+
 def _named(value: str) -> tuple[str, bool]:
     """`value` with its userinfo and the values of the narrow keys masked, and whether
     it is an ODBC string, read before they are, since a value can hold its only `;`."""
-    masked = _SPLIT_USERINFO.sub(f"{_MASK}@", _USERINFO.sub(f"{_MASK}@", value))
+    masked = _without_userinfo(value)
     odbc = ";" in masked and "://" not in masked
     return (_NAMED_ODBC_PAIR if odbc else _NAMED_PAIR).sub(
         rf"\1\2{_MASK}", masked

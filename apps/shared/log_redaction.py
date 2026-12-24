@@ -33,6 +33,11 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # runs from the first `:` to the LAST @ before the host (a password may
     # contain `:` or `@`), so the match is greedy up to whitespace or a quote.
     (re.compile(r"://([^:/@\s]*):[^\s\"]*@"), r"://\1:***@"),
+    # ... or the user name may hold an `@`: then what follows the `:` may be a port.
+    (
+        re.compile(r"://([^:/@\s]*+@[^:/\s]*+):(?!\d{1,5}(?:[/?#,\s\"']|\Z))[^\s\"]*@"),
+        r"://\1:***@",
+    ),
     # JSON / Python-literal password fields, any case
     (re.compile(r'"(password)"\s*:\s*"[^"]*"', re.IGNORECASE), r'"\1":"***"'),
     (re.compile(r"'(password)'\s*:\s*'[^']*'", re.IGNORECASE), r"'\1':'***'"),
