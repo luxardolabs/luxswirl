@@ -551,8 +551,9 @@ class CheckDetailViewService:
         # Group results by minute
         minute_buckets: defaultdict[int, list[RecentCheckResult]] = defaultdict(list)
         for recent in status_bar_results:
-            minutes_ago = int((now - recent.timestamp).total_seconds() / 60)
-            if 0 <= minutes_ago < 30:
+            # One stamped ahead of now is in the current minute.
+            minutes_ago = max(0, int((now - recent.timestamp).total_seconds() / 60))
+            if minutes_ago < 30:
                 minute_buckets[minutes_ago].append(recent)
 
         # Create 30 bars (most recent first)

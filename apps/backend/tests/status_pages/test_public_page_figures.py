@@ -193,6 +193,57 @@ async def test_an_agent_that_always_fails_shows_in_the_bars(
     assert "✓ Up" not in body
 
 
+def _drawn(body: str) -> list[tuple[str, str]]:
+    """Each bar that holds a result: how long ago, and up or down."""
+    return re.findall(r'title="(\d+)m ago - (✓ Up|✗ Down)', body)
+
+
+@pytest.mark.parametrize("minutes", [30, 120])
+async def test_a_failure_stamped_ahead_is_drawn_in_the_current_bar(
+    visitor: AsyncClient, db: AsyncSession, minutes: int
+) -> None:
+    agent = await _agent(db)
+    check = await _check(db, agent, None)
+    # The start of the next five-minute bar, or a minute into it: at most 300 s
+    # ahead, which a report may be.
+    now = utc_now()
+    ahead = 300 - now.timestamp() % 300
+    await _ran(db, check, agent.id, True, ago=0)
+    await _ran(db, check, agent.id, False, ago=-(ahead if ahead > 45 else ahead + 45))
+    page = await _page(db, [_alone(check)])
+
+    url = f"/status/{page.slug}/partial?time_range={minutes}"
+    body = (await visitor.get(url)).text
+
+    assert "Service Outage" in body
+    assert _drawn(body) == [("0", "✗ Down")]
+
+
+@pytest.mark.parametrize("minutes", [30, 120])
+async def test_a_slow_clocks_results_are_drawn_when_they_ran(
+    visitor: AsyncClient, db: AsyncSession, minutes: int
+) -> None:
+    """Forty minutes slow: each result is drawn forty minutes after its stamp,
+    but one stamped before the clock fell behind stays where it is."""
+    slow = await _agent(db, clock_behind_seconds=2400)
+    right = await _agent(db)
+    late, on_time = await _check(db, slow, None), await _check(db, right, None)
+    await _ran(db, late, slow.id, False, ago=2400 + 5)
+    await _ran(db, late, slow.id, True, ago=20 * 60)
+    await _ran(db, on_time, right.id, False, ago=2400 + 5)
+    page = await _page(db, [_alone(late)])
+    other = await _page(db, [_alone(on_time)])
+
+    query = f"partial?time_range={minutes}"
+    body = (await visitor.get(f"/status/{page.slug}/{query}")).text
+    control = (await visitor.get(f"/status/{other.slug}/{query}")).text
+
+    drawn = _drawn(body)
+    assert ("0", "✗ Down") in drawn or ("5", "✗ Down") in drawn
+    assert [int(ago) // 5 in (3, 4) for ago, how in drawn if how == "✓ Up"] == [True]
+    assert ("0", "✗ Down") not in _drawn(control)
+
+
 def _groups(html: str) -> list[tuple[str, bool]]:
     """Each group's element id, and whether it is drawn open."""
     return [

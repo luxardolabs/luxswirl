@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 import pytest
 import pytest_asyncio
 from app.core.config import settings
+from app.core.exceptions import ValidationException
 from app.core.rate_limit import limiter
 from app.main import app
 from app.models.agent_model import Agent
@@ -342,6 +343,58 @@ async def test_the_web_editor_edits_a_page_past_the_cap_down(
     assert removed.status_code == 200, removed.text[:300]
     assert refused.status_code == 422, refused.text[:300]
     assert len(reordered.items) == FILTER_GROUPS + 1
+
+
+async def test_a_listed_group_past_the_cap_is_written_back_and_never_grown(
+    db: AsyncSession, client: AsyncClient, agent: Agent
+) -> None:
+    checks = [make_check(agent_id=agent.id) for _ in range(GROUP_CHECKS + 2)]
+    db.add_all(checks)
+    await db.flush()
+    ids = [str(c.id) for c in checks]
+    over = {"type": "group", "name": "Big", "checks": ids[:-1]}
+    small: dict[str, Any] = {"type": "group", "name": "Small", "checks": []}
+    editor = await _token(db)
+    page_id = (await _stored_page(db, [over, small])).id
+    url = f"{PAGES}/{page_id}/items"
+
+    async def put(*items: dict[str, Any]) -> Any:
+        return await client.put(url, json={"items": items}, headers=editor)
+
+    as_stored = await put(over, small)
+    grown = await put({**over, "checks": ids}, small)
+    second = await put(over, {**small, "checks": ids[:-1]})
+    new = await client.post(
+        PAGES, json={"name": "x", "slug": _slug(), "items": [over]}, headers=editor
+    )
+
+    assert as_stored.status_code == 200, as_stored.text[:300]
+    for refused in (grown, second):
+        assert refused.status_code == 422, refused.text[:300]
+        assert f"at most {GROUP_CHECKS} checks" in refused.text
+    assert new.status_code == 422, new.text[:300]
+
+    moved = await StatusPageCoreService.reorder_all_items(
+        db,
+        page_id,
+        [
+            {"type": "group", "oldIndex": 1, "checks": []},
+            {"type": "group", "oldIndex": 0, "checks": over["checks"]},
+        ],
+    )
+    assert [i["name"] for i in moved.items] == ["Small", "Big"]
+    with pytest.raises(ValidationException, match=f"at most {GROUP_CHECKS} checks"):
+        await StatusPageCoreService.reorder_all_items(
+            db,
+            page_id,
+            [
+                {"type": "group", "oldIndex": 0, "checks": []},
+                {"type": "group", "oldIndex": 1, "checks": ids},
+            ],
+        )
+
+    down = await put({**over, "checks": ids[:5]}, small)
+    assert down.status_code == 200, down.text[:300]
 
 
 # ---- the render's cost stops growing at the cap ----------------------------

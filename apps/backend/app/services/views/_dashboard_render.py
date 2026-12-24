@@ -16,7 +16,11 @@ from app.core.datetime_utils import utc_now
 from app.core.percent import shown_percent
 from app.core.sparkline import sparkline_path
 from app.models.enum_model import CheckHealthStatus
-from app.schemas.admin_status_page_schema import MAX_FILTER_GROUPS, MAX_GROUP_CHECKS
+from app.schemas.admin_status_page_schema import (
+    MAX_FILTER_GROUPS,
+    MAX_GROUP_CHECKS,
+    MAX_JUDGED_CHECKS,
+)
 from app.schemas.check_result_schema import (
     CheckUptime,
     RecentCheckResult,
@@ -73,16 +77,17 @@ def health_counts(checks: list[DashboardCheck]) -> Counter[CheckHealthStatus]:
     return Counter(check.latest_status for check in checks)
 
 
-def overall_health(up: int, down: int) -> str:
+def overall_health(up: int, down: int, *, left_out: bool = False) -> str:
     """A page's or group's verdict from its checks with a current result.
 
     `unknown` when none has one, `operational` when none of them is down,
-    `outage` when all of them are down, `degraded` in between.
+    `outage` when all of them are down, `degraded` in between. One that leaves
+    checks out (`left_out`) is `no_known_issues`, never `operational`.
     """
     if up + down == 0:
         return "unknown"
     if down == 0:
-        return "operational"
+        return "no_known_issues" if left_out else "operational"
     if up == 0:
         return "outage"
     return "degraded"
@@ -106,13 +111,14 @@ def minute_bars(
 ) -> list[dict[str, Any]]:
     """One check's bars, one a minute for `minutes` back from `now`, newest first.
 
-    A result belongs to the nearest minute. A bar fails when any of its results
+    A result belongs to the nearest minute, one stamped ahead of `now` to the
+    current one. A bar fails when any of its results
     failed, one agent's among several included, and shows the HTTP status of a
     failed one; a minute with no result is unknown.
     """
     by_minute: dict[int, list[StatusBarResult | RecentCheckResult]] = {}
     for result in results:
-        minute = round((now - result.timestamp).total_seconds() / 60)
+        minute = max(0, round((now - result.timestamp).total_seconds() / 60))
         by_minute.setdefault(minute, []).append(result)
     bars: list[dict[str, Any]] = []
     for minute in range(minutes):
@@ -337,31 +343,86 @@ class DashboardRender:
 
     @staticmethod
     async def get_checks_matching_filter(
-        db: AsyncSession, filter: dict[str, Any], searched: SearchText | None = None
+        db: AsyncSession,
+        filter: dict[str, Any],
+        searched: SearchText | None = None,
+        judged: dict[UUID, CheckHealthStatus] | None = None,
     ) -> FilterGroupMatch:
         """
         The checks a filter group shows: at most MAX_GROUP_CHECKS, cut by the
-        query's LIMIT, and how many more match.
+        query's LIMIT, and how many more match. A group cut there shows the checks
+        that are down first, so none is left out while one that is not is shown.
 
         Args:
             db: Database session
             filter: Filter configuration dict with agent_id, check_type, tags, search
             searched: What a search matches, when the caller has read it
+            judged: The health read so far past the cuts of the page's groups,
+                which this adds to: at most MAX_JUDGED_CHECKS checks in all
 
         Returns:
-            The shown dashboard rows, status included, and the count left out
+            The shown dashboard rows, status included, and what is left out
         """
+        agent_id = filter.get("agent_id")
+        check_type = filter.get("check_type")
+        tags = filter.get("tags") or None
+        search = filter.get("search")
         status_rows, total = await StatusViewService.get_all_checks_status(
             db=db,
-            agent_id=filter.get("agent_id"),
-            check_type=filter.get("check_type"),
-            tags=filter.get("tags") or None,
-            search=filter.get("search"),
+            agent_id=agent_id,
+            check_type=check_type,
+            tags=tags,
+            search=search,
             searched=searched,
             limit=MAX_GROUP_CHECKS,
         )
-        checks = [row.to_dashboard_check() for row in status_rows]
-        return FilterGroupMatch(checks=checks, more=max(0, total - len(checks)))
+        rows = {row.check_id: row.to_dashboard_check() for row in status_rows}
+        if total <= len(rows):
+            return FilterGroupMatch(checks=list(rows.values()))
+
+        judged = {} if judged is None else judged
+        matching = await CheckResultCoreService.filtered_check_ids(
+            db,
+            agent_id=agent_id,
+            check_type=check_type,
+            tags=tags,
+            search=search,
+            searched=searched,
+        )
+        unread = [i for i in matching if i not in rows and i not in judged]
+        unread = unread[: MAX_JUDGED_CHECKS - len(judged)]
+        current = (
+            await CheckResultCoreService.get_current_results_batch(db, unread)
+            if unread
+            else {}
+        )
+        for check_id in unread:
+            result = current.get(check_id)
+            judged[check_id] = (
+                CheckHealthStatus.UNKNOWN
+                if result is None
+                else CheckHealthStatus.UP
+                if result.success
+                else CheckHealthStatus.DOWN
+            )
+        known = judged | {check.id: check.latest_status for check in rows.values()}
+        down_first = sorted(
+            matching, key=lambda i: known.get(i) != CheckHealthStatus.DOWN
+        )[:MAX_GROUP_CHECKS]
+        rows |= await DashboardRender.get_check_details_map(
+            db, [check_id for check_id in down_first if check_id not in rows]
+        )
+        checks = [rows[check_id] for check_id in down_first if check_id in rows]
+        shown = {check.id for check in checks}
+        return FilterGroupMatch(
+            checks=checks,
+            more=len(matching) - len(checks),
+            hidden={
+                check_id: known[check_id]
+                for check_id in matching
+                if check_id in known and check_id not in shown
+            },
+        )
 
     @staticmethod
     async def match_filter_groups(
@@ -374,6 +435,7 @@ class DashboardRender:
         all the groups that search them.
         """
         matches: dict[int, FilterGroupMatch] = {}
+        judged: dict[UUID, CheckHealthStatus] = {}
         searches = sum(
             1 for i in items if i.get("type") == "group" and _filter_of(i).get("search")
         )
@@ -391,7 +453,7 @@ class DashboardRender:
             # so there is no single predicate to batch them into without
             # de-multiplexing the rows back per group.
             matches[idx] = await DashboardRender.get_checks_matching_filter(
-                db, _filter_of(item), searched
+                db, _filter_of(item), searched, judged
             )
         return matches
 
@@ -507,7 +569,6 @@ class DashboardRender:
 
         bucket_minutes = DashboardRender._get_bucket_size(minutes)
         num_bars = minutes // bucket_minutes
-        now = utc_now()
 
         if bucket_minutes == 1:
             all_results = await CheckResultCoreService.get_results_for_status_bars_bulk(
@@ -516,6 +577,7 @@ class DashboardRender:
             results_by_check: dict[UUID, list[StatusBarResult]] = {}
             for result in all_results:
                 results_by_check.setdefault(result.check_id, []).append(result)
+            now = utc_now()
             return {
                 check_id: minute_bars(results_by_check.get(check_id, []), now, minutes)
                 for check_id in check_ids
@@ -528,6 +590,10 @@ class DashboardRender:
             minutes=minutes + bucket_minutes,
             bucket_minutes=bucket_minutes,
         )
+
+        # Read after the buckets, so none starts later than it and each bar has
+        # its own.
+        now = utc_now()
 
         # Group by check_id, index by bucket offset
         buckets_by_check: dict[UUID, dict[int, Any]] = {}
@@ -805,7 +871,10 @@ class DashboardRender:
 
                 # The group header shows its counts; the card renders them
                 # rather than filtering the list itself.
-                group_counts = health_counts(group_checks)
+                # Those it leaves out count too, as far as their health was read.
+                group_counts = health_counts(group_checks) + Counter(
+                    match.hidden.values()
+                )
                 rendered_items.append(
                     {
                         "type": "group",
@@ -815,13 +884,14 @@ class DashboardRender:
                         ),
                         "collapsed": item.get("collapsed") is True,
                         "checks": group_checks,
-                        "total": len(group_checks),
+                        "total": len(group_checks) + match.more,
                         "up": group_counts[CheckHealthStatus.UP],
                         "down": group_counts[CheckHealthStatus.DOWN],
                         "unknown": group_counts[CheckHealthStatus.UNKNOWN],
                         "status": overall_health(
                             group_counts[CheckHealthStatus.UP],
                             group_counts[CheckHealthStatus.DOWN],
+                            left_out=match.left_out,
                         ),
                         "sort_by": sort_by,
                         "sort_direction": sort_direction,
@@ -837,15 +907,21 @@ class DashboardRender:
 
         # Overall stats, each check counted once however many items show it. A check with no current result (none yet, disabled,
         # silent) is unknown: it is counted on its own and left out of the
-        # up/down ratio, since nothing says it is failing.
-        shown = list(check_map.values())
-        total_checks = len(shown)
-        counts = health_counts(shown)
+        # up/down ratio, since nothing says it is failing. A check a cut group
+        # leaves out counts as its health was read.
+        health = {
+            check_id: status
+            for _, _, match in items_with_checks
+            for check_id, status in match.hidden.items()
+        } | {check.id: check.latest_status for check in check_map.values()}
+        left_out = any(match.left_out for _, _, match in items_with_checks)
+        total_checks = len(health)
+        counts = Counter(health.values())
         checks_up = counts[CheckHealthStatus.UP]
         checks_down = counts[CheckHealthStatus.DOWN]
         checks_unknown = counts[CheckHealthStatus.UNKNOWN]
         known = checks_up + checks_down
-        overall_status = overall_health(checks_up, checks_down)
+        overall_status = overall_health(checks_up, checks_down, left_out=left_out)
         overall_uptime = shown_percent(checks_up / known * 100, 1) if known else None
 
         bucket_size = DashboardRender._get_bucket_size(time_range_minutes)
@@ -860,6 +936,7 @@ class DashboardRender:
             "checks_up": checks_up,
             "checks_down": checks_down,
             "checks_unknown": checks_unknown,
+            "left_out": left_out,
             "rendered_items": rendered_items,
             "time_range_minutes": time_range_minutes,
             "time_range_label": DashboardRender.format_time_range_label(

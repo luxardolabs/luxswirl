@@ -654,6 +654,8 @@ class CheckResultCoreService:
         status: str | None = None,
         tags: list[str] | None = None,
         search: str | None = None,
+        *,
+        searched: SearchText | None = None,
     ) -> list[UUID]:
         """The id of every check `get_checks_with_agents_filtered` counts."""
         return await CheckResultCRUD.filtered_check_ids(
@@ -663,6 +665,7 @@ class CheckResultCoreService:
             status=status,
             tags=tags,
             search=search,
+            searched=searched,
             placement=(
                 await AgentAssignmentCoreService.placement(db)
                 if status in set(CheckHealthStatus)

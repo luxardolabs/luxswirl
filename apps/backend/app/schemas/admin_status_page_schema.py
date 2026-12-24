@@ -28,8 +28,11 @@ from app.schemas.status_page_schema import StatusBarMinutes
 # What bounds a render: the named checks are read in one statement, but each
 # filter group resolves its own checks (a count and one page of rows, cut at
 # MAX_GROUP_CHECKS by the query's LIMIT, then their latest results, 24 h stats
-# and dependents), so a render runs a fixed set of statements per filter group
-# and resolves only the page's first MAX_FILTER_GROUPS of them. Every check a
+# and dependents; for a group cut there, the ids and health of all it matches,
+# and the rows of those down past the cut), so a render runs a fixed set of
+# statements per filter group and resolves only the page's first
+# MAX_FILTER_GROUPS of them. The health past the cuts is read for at most
+# MAX_JUDGED_CHECKS checks a render, whatever its groups match. Every check a
 # render resolves is then bound once in the IN list of the bulk uptime and bar
 # reads, so MAX_PAGE_CHECKS + MAX_FILTER_GROUPS * MAX_GROUP_CHECKS (20,000) stays
 # under the 32,767 parameters PostgreSQL takes in one statement.
@@ -37,6 +40,7 @@ MAX_ITEMS = 500
 MAX_GROUP_CHECKS = 1000
 MAX_PAGE_CHECKS = 10_000
 MAX_FILTER_GROUPS = 10
+MAX_JUDGED_CHECKS = 5000
 
 # A slug is a URL path segment: letters, digits, hyphens and underscores.
 SLUG_PATTERN = r"^[A-Za-z0-9_-]+$"
@@ -95,7 +99,13 @@ class GroupItem(BaseModel):
     collapsed: bool = Field(False, description="Drawn closed until a visitor opens it")
     sort_by: SortBy = "manual"
     sort_direction: SortDirection = "asc"
-    checks: list[UUID] | None = Field(None, max_length=MAX_GROUP_CHECKS)
+    checks: list[UUID] | None = Field(
+        None,
+        description=(
+            f"At most {MAX_GROUP_CHECKS}; a group stored with more keeps what it "
+            "lists, never more"
+        ),
+    )
     filter: GroupFilter | None = None
 
     @model_validator(mode="after")
@@ -126,6 +136,12 @@ def repeated_check_items(items: list[StatusPageItem]) -> list[UUID]:
 
 
 def _within_page_cap(items: list[StatusPageItem]) -> list[StatusPageItem]:
+    if any(
+        len(item.checks or ()) > MAX_GROUP_CHECKS
+        for item in items
+        if isinstance(item, GroupItem)
+    ):
+        raise ValueError(f"A group lists at most {MAX_GROUP_CHECKS} checks")
     if len(named_check_ids(items)) > MAX_PAGE_CHECKS:
         raise ValueError(f"A page names at most {MAX_PAGE_CHECKS} checks")
     filter_groups = sum(
@@ -159,7 +175,7 @@ class EditorReorderItem(BaseModel):
     type: Literal["group", "check"]
     old_index: int | None = Field(None, ge=0, alias="oldIndex")
     new_index: int | None = Field(None, ge=0, alias="newIndex")
-    checks: list[UUID] | None = Field(None, max_length=MAX_GROUP_CHECKS)
+    checks: list[UUID] | None = None
     # Echoed back as the page stores it; read only for a new check item.
     check_id: PlainText | None = Field(None, max_length=64, alias="checkId")
 

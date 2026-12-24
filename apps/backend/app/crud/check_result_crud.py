@@ -12,10 +12,13 @@ from sqlalchemy import (
     DateTime,
     Float,
     Integer,
+    Numeric,
     Row,
     Select,
+    Subquery,
     and_,
     any_,
+    case,
     cast,
     column,
     desc,
@@ -26,8 +29,9 @@ from sqlalchemy import (
     table,
     text,
     true,
+    union_all,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,6 +71,60 @@ def _in_use() -> ColumnElement[bool]:
         Check.assignment_mode != AssignmentMode.MANUAL,
         Agent.approval_status != AgentApprovalStatus.ARCHIVED,
     )
+
+
+def _drawn_results(check_ids: list[UUID], minutes: int) -> Subquery:
+    """The checks' results of the last `minutes`, each as a status bar reads it,
+    with `timestamp` when it ran by the server's clock.
+
+    A slow clock stamps its results old: each of its agent's is moved on by the
+    agent's recorded lag (`clock_behind_seconds`), those stamped before the window
+    among them. One the lag would move past now was stamped before the clock fell
+    behind, and stays where it is.
+    """
+    now = literal(utc_now(), DateTime(timezone=True))
+    cutoff = now - timedelta(minutes=minutes)
+    # The recorded lag is true to within this margin.
+    latest = now + CLOCK_LAG_MARGIN
+    lag = func.make_interval(0, 0, 0, 0, 0, 0, Agent.clock_behind_seconds)
+    # One array, not one parameter an id: a statement takes 32,767.
+    of_checks = CheckResult.check_id == any_(
+        cast(check_ids, ARRAY(PG_UUID(as_uuid=True)))
+    )
+    stamped = CheckResult.timestamp
+    read = (CheckResult.success, CheckResult.latency_ms, CheckResult.http_status_code)
+    in_window = (
+        select(
+            CheckResult.check_id,
+            case((stamped + lag <= latest, stamped + lag), else_=stamped).label(
+                "timestamp"
+            ),
+            *read,
+        )
+        .join(Agent, Agent.id == CheckResult.agent_id)
+        .where(of_checks, stamped >= cutoff)
+    )
+    # Read agent by agent (the OFFSET keeps it a probe of its own): only an agent
+    # with a slow clock is read past the window, and only as far as its lag.
+    earlier = (
+        select(CheckResult.check_id, (stamped + lag).label("timestamp"), *read)
+        .where(
+            CheckResult.agent_id == Agent.id,
+            of_checks,
+            stamped >= cutoff - lag,
+            stamped < func.least(cutoff, latest - lag),
+        )
+        .offset(0)
+        .correlate(Agent)
+        .lateral("earlier")
+    )
+    return union_all(
+        in_window,
+        select(*earlier.c)
+        .select_from(Agent)
+        .join(earlier, true())
+        .where(Agent.clock_behind_seconds > 0),
+    ).subquery("drawn")
 
 
 # A row of labelled aggregates (count/sum/avg/percentile over results): SQLAlchemy
@@ -398,6 +456,7 @@ class CheckResultCRUD:
         tags: list[str] | None = None,
         search: str | None = None,
         *,
+        searched: SearchText | None = None,
         placement: Placement | None = None,
     ) -> list[UUID]:
         """The id of every check `get_checks_with_agents_filtered` counts, unpaged
@@ -410,6 +469,7 @@ class CheckResultCRUD:
             status,
             tags,
             search,
+            searched=searched,
             placement=placement,
         )
         result = await db.execute(
@@ -664,29 +724,21 @@ class CheckResultCRUD:
     @staticmethod
     async def get_minute_bars_results(
         db: AsyncSession, check_ids: list[UUID], minutes: int = 15
-    ) -> list[CheckResult]:
+    ) -> list[AggregateRow]:
         """
-        Get all results from last N minutes for multiple checks.
+        Get all results from last N minutes for multiple checks, as `_drawn_results`
+        dates them.
 
         Returns:
-            List of CheckResult objects
+            (check_id, timestamp, success, latency_ms, http_status_code) rows,
+            newest first
         """
         if not check_ids:
             return []
 
-        cutoff = utc_now() - timedelta(minutes=minutes)
-        query = (
-            select(CheckResult)
-            .where(
-                and_(
-                    CheckResult.check_id.in_(check_ids),
-                    CheckResult.timestamp >= cutoff,
-                )
-            )
-            .order_by(CheckResult.timestamp.desc())
-        )
-        result = await db.execute(query)
-        return list(result.scalars().all())
+        drawn = _drawn_results(check_ids, minutes)
+        result = await db.execute(select(drawn).order_by(desc(drawn.c.timestamp)))
+        return list(result.all())
 
     @staticmethod
     async def get_status_summary_data(
@@ -1223,7 +1275,8 @@ class CheckResultCRUD:
         """
         Get results for status bars for multiple checks.
 
-        Selects only what a status bar reads, not the full row and its metrics.
+        Selects only what a status bar reads, not the full row and its metrics,
+        each dated as `_drawn_results` dates it.
 
         Returns:
             (check_id, timestamp, success, latency_ms, http_status_code) rows,
@@ -1232,24 +1285,10 @@ class CheckResultCRUD:
         if not check_ids:
             return []
 
-        cutoff = utc_now() - timedelta(minutes=minutes)
-        query = (
-            select(
-                CheckResult.check_id,
-                CheckResult.timestamp,
-                CheckResult.success,
-                CheckResult.latency_ms,
-                CheckResult.http_status_code,
-            )
-            .where(
-                and_(
-                    CheckResult.check_id.in_(check_ids),
-                    CheckResult.timestamp >= cutoff,
-                )
-            )
-            .order_by(CheckResult.check_id, desc(CheckResult.timestamp))
+        drawn = _drawn_results(check_ids, minutes)
+        result = await db.execute(
+            select(drawn).order_by(drawn.c.check_id, desc(drawn.c.timestamp))
         )
-        result = await db.execute(query)
         return [
             (check_id, timestamp, success, latency_ms, http_status_code)
             for check_id, timestamp, success, latency_ms, http_status_code in result
@@ -1264,39 +1303,48 @@ class CheckResultCRUD:
     ) -> list[AggregateRow]:
         """
         Get aggregated status bar data bucketed by time interval.
-        Aggregates in SQL for performance on larger time ranges.
+        Aggregates in SQL for performance on larger time ranges. Each result is
+        dated as `_drawn_results` dates it, and one stamped ahead of now is in the
+        current bucket.
 
         Returns:
             List of rows with (check_id, bucket_start, success_count, fail_count,
-            avg_latency, any_http_status) ordered by check_id, bucket_start desc
+            avg_latency, http_status_code) ordered by check_id, bucket_start desc
         """
         if not check_ids:
             return []
 
-        cutoff = utc_now() - timedelta(minutes=minutes)
-        bucket_interval = timedelta(minutes=bucket_minutes)
-
-        query = text("""
-            SELECT
-                check_id,
-                time_bucket(:interval, timestamp) AS bucket_start,
-                COUNT(*) FILTER (WHERE success = true) AS success_count,
-                COUNT(*) FILTER (WHERE success = false) AS fail_count,
-                ROUND(AVG(latency_ms)::numeric, 1) AS avg_latency,
-                (array_agg(http_status_code ORDER BY timestamp DESC))[1] AS http_status_code
-            FROM check_results
-            WHERE check_id = ANY(:check_ids)
-              AND timestamp >= :cutoff
-            GROUP BY check_id, bucket_start
-            ORDER BY check_id, bucket_start DESC
-        """)
-
+        drawn = _drawn_results(check_ids, minutes)
+        rows = (
+            select(
+                drawn.c.check_id,
+                func.time_bucket(
+                    timedelta(minutes=bucket_minutes),
+                    func.least(
+                        drawn.c.timestamp, literal(utc_now(), DateTime(timezone=True))
+                    ),
+                ).label("bucket_start"),
+                drawn.c.timestamp,
+                drawn.c.success,
+                drawn.c.latency_ms,
+                drawn.c.http_status_code,
+            )
+        ).subquery("bucketed")
         result = await db.execute(
-            query,
-            {
-                "interval": bucket_interval,
-                "check_ids": [str(cid) for cid in check_ids],
-                "cutoff": cutoff,
-            },
+            select(
+                rows.c.check_id,
+                rows.c.bucket_start,
+                func.count().filter(rows.c.success.is_(True)).label("success_count"),
+                func.count().filter(rows.c.success.is_(False)).label("fail_count"),
+                func.round(cast(func.avg(rows.c.latency_ms), Numeric), 1).label(
+                    "avg_latency"
+                ),
+                func.array_agg(
+                    aggregate_order_by(rows.c.http_status_code, desc(rows.c.timestamp)),
+                    type_=ARRAY(Integer),
+                )[1].label("http_status_code"),
+            )
+            .group_by(rows.c.check_id, rows.c.bucket_start)
+            .order_by(rows.c.check_id, desc(rows.c.bucket_start))
         )
         return list(result.all())

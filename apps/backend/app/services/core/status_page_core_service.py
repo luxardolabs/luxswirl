@@ -25,6 +25,7 @@ from app.crud.status_page_crud import StatusPageCRUD
 from app.models.status_page_model import StatusPage
 from app.schemas.admin_status_page_schema import (
     MAX_FILTER_GROUPS,
+    MAX_GROUP_CHECKS,
     MAX_ITEMS,
     MAX_PAGE_CHECKS,
     EditorReorder,
@@ -80,6 +81,12 @@ def _filter_group_cap(stored: list[dict[str, Any]]) -> int:
     """The most filter groups a change may leave the page: the cap, or what it
     already holds past it."""
     return max(MAX_FILTER_GROUPS, _filter_groups(stored))
+
+
+def _oversized_groups(items: list[dict[str, Any]]) -> list[int]:
+    """How many checks each group past MAX_GROUP_CHECKS lists, most first."""
+    listed = (len(i.get("checks") or []) for i in items if i.get("type") == "group")
+    return sorted((n for n in listed if n > MAX_GROUP_CHECKS), reverse=True)
 
 
 def _room_for_one_more(items: list[dict[str, Any]], *, filter_group: bool) -> None:
@@ -595,6 +602,26 @@ class StatusPageCoreService:
             raise ValidationException(
                 f"A page holds at most {_filter_group_cap(stored)} filter groups"
             )
+        StatusPageCoreService.require_groups_within_cap(items, stored)
+
+    @staticmethod
+    def require_groups_within_cap(
+        items: list[dict[str, Any]], stored: list[dict[str, Any]]
+    ) -> None:
+        """Refuse a group that lists more checks than one may; a page stored
+        with groups past the cap keeps as many, none longer.
+
+        Raises:
+            ValidationException: If more groups are past the cap than the page
+                stores, or one is longer
+        """
+        over, held = _oversized_groups(items), _oversized_groups(stored)
+        if len(over) > len(held) or any(
+            new > old for new, old in zip(over, held, strict=False)
+        ):
+            raise ValidationException(
+                f"A group lists at most {MAX_GROUP_CHECKS} checks"
+            )
 
     @staticmethod
     def require_checks_once(
@@ -699,6 +726,7 @@ class StatusPageCoreService:
         )
 
         StatusPageCoreService.require_checks_once(new_items, status_page.items)
+        StatusPageCoreService.require_groups_within_cap(new_items, status_page.items)
         named = _named_check_ids(new_items)
         if len(named) > _check_cap(status_page.items):
             raise ValidationException(

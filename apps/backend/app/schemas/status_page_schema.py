@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, Field, field_validator
 
+from app.models.enum_model import CheckHealthStatus
 from app.schemas.base_schema import (
     BaseSchema,
     NoteText,
@@ -181,13 +182,20 @@ class FilterGroupMatch:
 
     - `checks`: the checks it shows, at most MAX_GROUP_CHECKS;
     - `more`: how many more match than it shows;
+    - `hidden`: the health of those it does not show, as far as it was read;
     - `resolved`: False for a group past the page's first MAX_FILTER_GROUPS
       filter groups (a page stored before the cap), which is not read at all.
     """
 
     checks: list[DashboardCheck] = field(default_factory=list)
     more: int = 0
+    hidden: dict[UUID, CheckHealthStatus] = field(default_factory=dict)
     resolved: bool = True
+
+    @property
+    def left_out(self) -> bool:
+        """Whether any check it matches, or may match, is not shown."""
+        return self.more > 0 or not self.resolved
 
 
 @dataclass(frozen=True)

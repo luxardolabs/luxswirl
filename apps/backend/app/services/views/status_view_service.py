@@ -268,8 +268,9 @@ class StatusViewService:
             ] = defaultdict(lambda: defaultdict(list))
 
             for result in all_bars_results:
-                minutes_ago = int((now - result.timestamp).total_seconds() / 60)
-                if 0 <= minutes_ago < 15:
+                # One stamped ahead of now is in the current minute.
+                minutes_ago = max(0, int((now - result.timestamp).total_seconds() / 60))
+                if minutes_ago < 15:
                     check_minute_buckets[result.check_id][minutes_ago].append(
                         (result.success, result.latency_ms)
                     )
