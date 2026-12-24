@@ -663,6 +663,11 @@ class SettingsCoreService:
         not yet exist and never overwrites an operator-changed value. Called
         once at startup; replaces _init_default_settings + the ensure_*_defaults.
         """
+        # What a new install starts with where the environment decides it, and what
+        # a reset returns to on any.
+        from_environment = {
+            "database.retention_days": settings.server.first_retention_days
+        }
         existing = await SettingCRUD.existing_keys(db)
         for entry in DEFAULT_SETTINGS:
             if entry["key"] in existing:
@@ -671,12 +676,24 @@ class SettingsCoreService:
                 db=db,
                 key=entry["key"],
                 category=entry["category"],
-                value=entry["value"],
+                value=from_environment.get(entry["key"], entry["value"]),
                 display_name=entry["display_name"],
                 description=entry.get("description"),
                 validation=entry.get("validation"),
                 subcategory=entry.get("subcategory"),
             )
+        for key, configured in from_environment.items():
+            setting = await _current(db, key)
+            # The default alone: a start never changes the value an install has.
+            if (
+                setting is not None
+                and _stored_scalar(setting.default_value) != configured
+            ):
+                setting.default_value = {
+                    "value": configured,
+                    "type": value_type_of(configured),
+                }
+                await SettingCRUD.save_setting(db, setting)
         logger.info("Default settings ensured", extra={"count": len(DEFAULT_SETTINGS)})
 
     @staticmethod

@@ -37,7 +37,7 @@ Typical savings: check results 80–90%, agent metrics 85–95% (e.g. 1 GB uncom
 
 ### Retention
 
-A retention policy automatically deletes data older than a set duration, operating at the chunk level (drops entire chunks), on a schedule (typically daily). It prevents unbounded growth. Duration is configured in Settings → Defaults → Database Settings; the default for `check_results` is 90 days (range 1–3650 days, i.e. up to 10 years).
+A retention policy automatically deletes data older than a set duration, operating at the chunk level (drops entire chunks), on a schedule (typically daily). It prevents unbounded growth. Duration is configured in Settings → Defaults → Database Settings; the default for `check_results` is 90 days (range 7–3650 days, i.e. up to 10 years).
 
 ```
 Hypertable: check_results   Retain: 90 days
@@ -155,7 +155,7 @@ ______________________________________________________________________
 
 ## Retention policies
 
-The **Active Retention Policies** section shows each hypertable and its retention (e.g. `check_results` → 90 days, `agent_metrics` → 30 days).
+The **Active Retention Policies** section shows each hypertable and its retention (e.g. `check_results` → 90 days, `agent_metrics` → 30 days). It is what TimescaleDB applies; if `check_results` shows other days than the **Check Results Retention** setting, save the setting to make the policy follow it.
 
 **How retention runs** (on schedule, typically daily ~3 AM):
 
@@ -171,7 +171,7 @@ Retention: 90 days   Today: 2025-11-11
 
 **Configuring** (Settings → Defaults → Database Settings):
 
-- **Check Results Retention Days** — default 90, range 1–3650.
+- **Check Results Retention Days** — default 90, range 7–3650.
 - **Notification Logs Retention Days** — default 90, range 0–3650; 0 keeps every log.
 - **Artifacts Retention Days** — default 30, range 1–365.
 

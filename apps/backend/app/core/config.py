@@ -11,7 +11,10 @@ from urllib.parse import urlsplit
 from cryptography.fernet import Fernet
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import make_url
+from sqlalchemy.exc import ArgumentError
 
+from app.core.default_settings import MAX_RETENTION_DAYS, MIN_RETENTION_DAYS
 from app.core.rate_limit_format import check_rate_limit
 from app.core.trusted_host import AllowedHosts
 
@@ -32,9 +35,36 @@ class DatabaseSettings(BaseSettings):
         default=True, description="Verify connections before use"
     )
 
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, v: str) -> str:
+        """Refuse an address that does not parse, or whose password holds an
+        unescaped `@` and so reads as part of the host: a connection would fail
+        quoting it. The refusal is raised at import, before the log redactor runs,
+        so it quotes nothing of the address."""
+        try:
+            address = make_url(v)
+        except ArgumentError, ValueError:
+            readable = False
+        else:
+            # `p@ss` puts `ss@db` in the host, and `p@s/s` puts `s@db:5432/name`
+            # in the database's name.
+            database = address.database or ""
+            readable = "@" not in (address.host or "") and not (
+                "@" in database and "/" in database
+            )
+        if not readable:
+            raise ValueError(
+                "DATABASE__URL is not a database address "
+                "(postgresql+asyncpg://user:password@host:5432/name). A password's "
+                "special characters are percent-encoded: @ is %40, : is %3A, / is %2F"
+            )
+        return v
+
     model_config = SettingsConfigDict(
         env_prefix="DATABASE_",
         extra="ignore",  # Ignore extra fields
+        hide_input_in_errors=True,  # The address carries the password
     )
 
 
@@ -97,8 +127,11 @@ class ServerSettings(BaseSettings):
     default_retention_days: int = Field(
         default=90,
         ge=1,
-        le=3650,
-        description="Default data retention in days",
+        le=MAX_RETENTION_DAYS,
+        description=(
+            "Days a new install keeps check results: what the TimescaleDB policy and "
+            "the database.retention_days setting start at, and what a reset returns to"
+        ),
     )
 
     # Agent communication intervals (global defaults)
@@ -147,6 +180,12 @@ class ServerSettings(BaseSettings):
         env_prefix="SERVER_",
         extra="ignore",  # Ignore extra fields
     )
+
+    @property
+    def first_retention_days(self) -> int:
+        """The days a new install keeps check results: `default_retention_days`, or
+        the fewest the setting takes when it asks for fewer."""
+        return max(self.default_retention_days, MIN_RETENTION_DAYS)
 
     @property
     def cors_origin_hosts(self) -> list[str]:

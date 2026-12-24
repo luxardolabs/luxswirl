@@ -46,6 +46,7 @@ from app.background.notification_delivery_worker import (
 from app.cli import bootstrap_on_startup
 from app.core.agent_refusals import AgentRefusalMarkMiddleware
 from app.core.config import settings
+from app.core.default_settings import MIN_RETENTION_DAYS
 from app.core.display_settings import update_display_settings
 from app.core.exceptions import LuxSwirlException, value_error_message
 from app.core.form_charset import require_utf8_form_body
@@ -175,6 +176,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # transaction: it commits the defaults on a clean exit, rolls back on error.
     async with worker_session() as db:
         # Ensure default settings exist
+    if settings.server.default_retention_days < MIN_RETENTION_DAYS:
+        logger.warning(
+            "SERVER__DEFAULT_RETENTION_DAYS is below the fewest days check results "
+            "are kept: a new install starts with that minimum",
+            extra={"minimum_days": MIN_RETENTION_DAYS},
+        )
         await SettingsCoreService.ensure_default_settings(db)
         logger.info("Default settings initialized")
 

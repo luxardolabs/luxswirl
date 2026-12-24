@@ -145,7 +145,7 @@ Two small tables hold the results awaiting their alert decisions (migration 022)
 
 ## TimescaleDB Features
 
-All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`). It is skipped gracefully if the `timescaledb` extension is absent (plain PostgreSQL still works).
+All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`). It is skipped gracefully if the `timescaledb` extension is absent (plain PostgreSQL still works). Each step runs in a savepoint of its own: one the database refuses (TimescaleDB's Apache edition has no compression, retention policies or continuous aggregates) is logged as `TimescaleDB setup step failed` and left out, and the others stay.
 
 ### Hypertables
 
@@ -184,7 +184,7 @@ Three continuous aggregates roll up `check_results` at increasing granularity.
 
 | Table                | Retention                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| check_results        | **90 days** (default, from `settings.server.default_retention_days`)                                                                                                                                                                                                                                                                                                                                           |
+| check_results        | **90 days** (`database.retention_days`; a new install starts at `SERVER__DEFAULT_RETENTION_DAYS`)                                                                                                                                                                                                                                                                                                              |
 | agent_metrics        | 30 days                                                                                                                                                                                                                                                                                                                                                                                                        |
 | notification_logs    | **90 days** by `sent_at` (`database.notification_logs_retention_days`; 0 keeps all), deleted by the `cleanup_notification_logs` scheduler job, not a TimescaleDB policy; the newest row of a live outage, threshold or silence alert for a check or agent that still exists is kept, with the rows of the other providers decided with it, so an outage longer than the retention still ends with its recovery |
 | check_artifacts      | **30 days** (`database.artifacts_retention_days`)                                                                                                                                                                                                                                                                                                                                                              |
@@ -310,4 +310,4 @@ Pick `check_results_5min`, `check_results_hourly`, or `check_results_daily` base
 
 ### Retention
 
-The 90-day default retention on `check_results` keeps the database manageable while the hourly/daily aggregates preserve long-term trends for 1–5 years. Adjust via the `database.*_retention_days` settings (seeded into the `settings` table by `init_db`).
+The 90-day default retention on `check_results` keeps the database manageable while the hourly/daily aggregates preserve long-term trends for 1–5 years. Adjust via the `database.*_retention_days` settings (seeded into the `settings` table at the first start).

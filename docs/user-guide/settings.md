@@ -321,7 +321,7 @@ New checks inherit these; existing checks are unchanged and users can override p
 
 **Category:** `database` — retention and compression.
 
-- **Check Results Retention (days)** (`database.retention_days`, int) — Default **90**, range 7–3650.
+- **Check Results Retention (days)** (`database.retention_days`, int) — Default **90**, or `SERVER__DEFAULT_RETENTION_DAYS` where it is set; range 7–3650.
 - **Compress After (days)** (`database.compress_after_days`, int) — Default **7**, range 1–365.
 - **Artifacts Retention (days)** (`database.artifacts_retention_days`, int) — Default **30**, range 1–365. Applied by the daily **Cleanup Old Check Artifacts** job.
 - **Notification Logs Retention (days)** (`database.notification_logs_retention_days`, int) — Default **90**, range 0–3650; 0 keeps all. Applied by the daily **Cleanup Old Notification Logs** job.

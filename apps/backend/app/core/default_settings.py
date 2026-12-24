@@ -21,6 +21,10 @@ This is pure data — no logic lives here.
 
 from typing import Any
 
+# The days check results may be kept (`database.retention_days`).
+MIN_RETENTION_DAYS = 7
+MAX_RETENTION_DAYS = 3650
+
 DEFAULT_SETTINGS: list[dict[str, Any]] = [
     # ------------------------------------------------------------------
     # check  (source: app/db/database.py)
@@ -235,7 +239,7 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "type": "int",
         "display_name": "Check Results Retention (days)",
         "description": "Keep check results for this many days before deletion. Older data is automatically removed.",
-        "validation": {"min": 7, "max": 3650},
+        "validation": {"min": MIN_RETENTION_DAYS, "max": MAX_RETENTION_DAYS},
     },
     {
         "key": "database.compress_after_days",

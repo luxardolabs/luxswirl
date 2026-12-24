@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -143,6 +143,304 @@ async def init_db() -> None:
     await init_timescale(get_engine())
 
 
+def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
+    """The TimescaleDB setup, in order: what the log says of each step, and its
+    statement. Each is safe to run again, as every start does.
+
+    Args:
+        keep: How long check results are kept where no policy says so yet.
+    """
+    return (
+        # Convert check_results to hypertable if not already
+        (
+            "Created TimescaleDB hypertable for check_results",
+            text(
+                """
+                SELECT create_hypertable(
+                    'check_results',
+                    'timestamp',
+                    if_not_exists => TRUE,
+                    chunk_time_interval => INTERVAL '1 day'
+                )
+                """
+            ),
+        ),
+        # Convert agent_metrics to hypertable
+        (
+            "Created TimescaleDB hypertable for agent_metrics",
+            text(
+                """
+                SELECT create_hypertable(
+                    'agent_metrics',
+                    'timestamp',
+                    if_not_exists => TRUE,
+                    chunk_time_interval => INTERVAL '1 day'
+                )
+                """
+            ),
+        ),
+        # Add retention policy for agent_metrics (30 days)
+        (
+            "Added retention policy for agent_metrics: 30 days",
+            text(
+                """
+                SELECT add_retention_policy('agent_metrics',
+                    INTERVAL '30 days',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # notification_logs is a plain table (audit log, not metrics) —
+        # retention via the cleanup_notification_logs DELETE job.
+        # Convert check_artifacts to hypertable
+        # Note: No FK to check_results - both are hypertables with matching retention
+        (
+            "Created TimescaleDB hypertable for check_artifacts",
+            text(
+                """
+                SELECT create_hypertable(
+                    'check_artifacts',
+                    'created_at',
+                    if_not_exists => TRUE,
+                    chunk_time_interval => INTERVAL '1 day'
+                )
+                """
+            ),
+        ),
+        # Enable compression on check_artifacts
+        (
+            "Enabled compression on check_artifacts hypertable",
+            text(
+                """
+                ALTER TABLE check_artifacts SET (
+                    timescaledb.compress,
+                    timescaledb.compress_segmentby = 'check_id',
+                    timescaledb.compress_orderby = 'created_at DESC'
+                )
+                """
+            ),
+        ),
+        # Add compression policy for check_artifacts (7 days)
+        (
+            "Added compression policy for check_artifacts: 7 days",
+            text(
+                """
+                SELECT add_compression_policy('check_artifacts',
+                    INTERVAL '7 days',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # Add retention policy for check_artifacts (30 days)
+        (
+            "Added retention policy for check_artifacts: 30 days",
+            text(
+                """
+                SELECT add_retention_policy('check_artifacts',
+                    INTERVAL '30 days',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # Create continuous aggregates for 5-minute rollups
+        (
+            "Created continuous aggregate: check_results_5min",
+            text(
+                """
+                CREATE MATERIALIZED VIEW IF NOT EXISTS check_results_5min
+                WITH (timescaledb.continuous) AS
+                SELECT
+                    time_bucket('5 minutes', timestamp) AS bucket,
+                    agent_id,
+                    check_id,
+                    COUNT(*) as total_checks,
+                    SUM(CASE WHEN success THEN 1 ELSE 0 END) as successful_checks,
+                    AVG(latency_ms) as avg_latency_ms,
+                    MIN(latency_ms) as min_latency_ms,
+                    MAX(latency_ms) as max_latency_ms,
+                    PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY latency_ms) as p50_latency_ms,
+                    PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms) as p95_latency_ms,
+                    PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY latency_ms) as p99_latency_ms
+                FROM check_results
+                GROUP BY bucket, agent_id, check_id
+                WITH NO DATA
+                """
+            ),
+        ),
+        # Add refresh policy for 5-minute aggregates
+        (
+            "Added refresh policy for check_results_5min",
+            text(
+                """
+                SELECT add_continuous_aggregate_policy('check_results_5min',
+                    start_offset => INTERVAL '1 hour',
+                    end_offset => INTERVAL '5 minutes',
+                    schedule_interval => INTERVAL '5 minutes',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # Create hourly continuous aggregate
+        (
+            "Created continuous aggregate: check_results_hourly",
+            text(
+                """
+                CREATE MATERIALIZED VIEW IF NOT EXISTS check_results_hourly
+                WITH (timescaledb.continuous) AS
+                SELECT
+                    check_id,
+                    time_bucket('1 hour', timestamp) AS bucket,
+                    COUNT(*) as check_count,
+                    AVG(latency_ms) as avg_latency,
+                    MIN(latency_ms) as min_latency,
+                    MAX(latency_ms) as max_latency,
+                    SUM(CASE WHEN success THEN 1 ELSE 0 END)::float / COUNT(*) * 100 as success_rate,
+                    MAX(timestamp) as last_check_time
+                FROM check_results
+                GROUP BY check_id, bucket
+                WITH NO DATA
+                """
+            ),
+        ),
+        # Add refresh policy for hourly aggregates
+        (
+            "Added refresh policy for check_results_hourly",
+            text(
+                """
+                SELECT add_continuous_aggregate_policy('check_results_hourly',
+                    start_offset => INTERVAL '7 days',
+                    end_offset => INTERVAL '1 hour',
+                    schedule_interval => INTERVAL '1 hour',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # Create daily continuous aggregate
+        (
+            "Created continuous aggregate: check_results_daily",
+            text(
+                """
+                CREATE MATERIALIZED VIEW IF NOT EXISTS check_results_daily
+                WITH (timescaledb.continuous) AS
+                SELECT
+                    check_id,
+                    time_bucket('1 day', timestamp) AS bucket,
+                    COUNT(*) as check_count,
+                    SUM(CASE WHEN success THEN 1 ELSE 0 END)::float / COUNT(*) * 100 as uptime_percent,
+                    AVG(latency_ms) as avg_latency,
+                    MIN(latency_ms) as min_latency,
+                    MAX(latency_ms) as max_latency,
+                    SUM(CASE WHEN NOT success THEN 1 ELSE 0 END) as failure_count,
+                    MAX(timestamp) as last_check_time
+                FROM check_results
+                GROUP BY check_id, bucket
+                WITH NO DATA
+                """
+            ),
+        ),
+        # Add refresh policy for daily aggregates
+        (
+            "Added refresh policy for check_results_daily",
+            text(
+                """
+                SELECT add_continuous_aggregate_policy('check_results_daily',
+                    start_offset => INTERVAL '30 days',
+                    end_offset => INTERVAL '1 day',
+                    schedule_interval => INTERVAL '1 day',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # Enable compression on check_results hypertable
+        # Compression provides 80-90% space savings using columnar storage
+        # Segmented by check_id for efficient querying of single checks
+        # Ordered by timestamp DESC for optimal time-series queries
+        (
+            "Enabled compression on check_results hypertable",
+            text(
+                """
+                ALTER TABLE check_results SET (
+                    timescaledb.compress,
+                    timescaledb.compress_segmentby = 'check_id',
+                    timescaledb.compress_orderby = 'timestamp DESC'
+                )
+                """
+            ),
+        ),
+        # Add compression policy (compress chunks older than 7 days)
+        #
+        # IMPORTANT: Compressed chunks are READ-ONLY!
+        # Once compressed, you cannot INSERT, UPDATE, or DELETE data.
+        # Attempts to insert into compressed chunks will fail with:
+        #   ERROR: cannot insert into compressed chunk
+        #
+        # The 7-day delay exists to allow:
+        #   1. Late-arriving data from offline agents (stored reports replay)
+        #   2. Agent backlog processing when reconnecting after downtime
+        #   3. Manual data corrections/updates if needed
+        #   4. Avoid decompression overhead (seconds per chunk, but wastes space until re-compressed)
+        #
+        # Trade-off: Recent data (0-7 days) stays uncompressed and writable,
+        # older data (7+ days) gets compressed for 80-90% space savings.
+        #
+        # If agent is offline > 7 days: Late data is rejected with error.
+        # See DATABASE.md for monitoring recommendations and manual decompression procedure.
+        (
+            "Added compression policy: compress after 7 days",
+            text(
+                """
+                SELECT add_compression_policy('check_results',
+                    INTERVAL '7 days',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # Add retention policy for check_results (90 days default)
+        (
+            "Added retention policy for check_results",
+            text(
+                """
+                SELECT add_retention_policy('check_results',
+                    CAST(:keep AS interval),
+                    if_not_exists => TRUE
+                )
+                """
+            ).bindparams(keep=keep),
+        ),
+        # Add retention policy for hourly aggregates (365 days)
+        (
+            "Added retention policy for check_results_hourly: 365 days",
+            text(
+                """
+                SELECT add_retention_policy('check_results_hourly',
+                    INTERVAL '365 days',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+        # Add retention policy for daily aggregates (1825 days / 5 years)
+        (
+            "Added retention policy for check_results_daily: 1825 days (5 years)",
+            text(
+                """
+                SELECT add_retention_policy('check_results_daily',
+                    INTERVAL '1825 days',
+                    if_not_exists => TRUE
+                )
+                """
+            ),
+        ),
+    )
+
+
 async def init_timescale(engine: AsyncEngine) -> None:
     """The TimescaleDB runtime state, against a GIVEN engine.
 
@@ -171,324 +469,25 @@ async def init_timescale(engine: AsyncEngine) -> None:
         if has_timescale:
             logger.info("TimescaleDB extension detected")
 
-            # Convert check_results to hypertable if not already
-            try:
-                await conn.execute(
-                    text(
-                        """
-                        SELECT create_hypertable(
-                            'check_results',
-                            'timestamp',
-                            if_not_exists => TRUE,
-                            chunk_time_interval => INTERVAL '1 day'
-                        )
-                        """
+            keep = timedelta(days=settings.server.first_retention_days)
+            for done, statement in _timescale_steps(keep):
+                # Its own savepoint: a refused step undoes itself alone, never the
+                # steps already logged as done.
+                try:
+                    async with conn.begin_nested():
+                        await conn.execute(statement)
+                # swallowed-exceptions: boot-time setup is best-effort. A table that
+                # already held rows, or a TimescaleDB licence without compression,
+                # retention or continuous aggregates, leaves that step out and the
+                # app runs without it.
+                except Exception:
+                    logger.warning(
+                        "TimescaleDB setup step failed",
+                        exc_info=True,
+                        extra={"step": done},
                     )
-                )
-                logger.info("Created TimescaleDB hypertable for check_results")
-
-                # Convert agent_metrics to hypertable
-                await conn.execute(
-                    text(
-                        """
-                        SELECT create_hypertable(
-                            'agent_metrics',
-                            'timestamp',
-                            if_not_exists => TRUE,
-                            chunk_time_interval => INTERVAL '1 day'
-                        )
-                        """
-                    )
-                )
-                logger.info("Created TimescaleDB hypertable for agent_metrics")
-
-                # Add retention policy for agent_metrics (30 days)
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_retention_policy('agent_metrics',
-                            INTERVAL '30 days',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added retention policy for agent_metrics: 30 days")
-
-                # notification_logs is a plain table (audit log, not metrics) —
-                # retention via the cleanup_notification_logs DELETE job.
-
-                # Convert check_artifacts to hypertable
-                # Note: No FK to check_results - both are hypertables with matching retention
-                await conn.execute(
-                    text(
-                        """
-                        SELECT create_hypertable(
-                            'check_artifacts',
-                            'created_at',
-                            if_not_exists => TRUE,
-                            chunk_time_interval => INTERVAL '1 day'
-                        )
-                        """
-                    )
-                )
-                logger.info("Created TimescaleDB hypertable for check_artifacts")
-
-                # Enable compression on check_artifacts
-                await conn.execute(
-                    text(
-                        """
-                        ALTER TABLE check_artifacts SET (
-                            timescaledb.compress,
-                            timescaledb.compress_segmentby = 'check_id',
-                            timescaledb.compress_orderby = 'created_at DESC'
-                        )
-                        """
-                    )
-                )
-                logger.info("Enabled compression on check_artifacts hypertable")
-
-                # Add compression policy for check_artifacts (7 days)
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_compression_policy('check_artifacts',
-                            INTERVAL '7 days',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added compression policy for check_artifacts: 7 days")
-
-                # Add retention policy for check_artifacts (30 days)
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_retention_policy('check_artifacts',
-                            INTERVAL '30 days',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added retention policy for check_artifacts: 30 days")
-
-                # Create continuous aggregates for 5-minute rollups
-                await conn.execute(
-                    text(
-                        """
-                        CREATE MATERIALIZED VIEW IF NOT EXISTS check_results_5min
-                        WITH (timescaledb.continuous) AS
-                        SELECT
-                            time_bucket('5 minutes', timestamp) AS bucket,
-                            agent_id,
-                            check_id,
-                            COUNT(*) as total_checks,
-                            SUM(CASE WHEN success THEN 1 ELSE 0 END) as successful_checks,
-                            AVG(latency_ms) as avg_latency_ms,
-                            MIN(latency_ms) as min_latency_ms,
-                            MAX(latency_ms) as max_latency_ms,
-                            PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY latency_ms) as p50_latency_ms,
-                            PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms) as p95_latency_ms,
-                            PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY latency_ms) as p99_latency_ms
-                        FROM check_results
-                        GROUP BY bucket, agent_id, check_id
-                        WITH NO DATA
-                        """
-                    )
-                )
-                logger.info("Created continuous aggregate: check_results_5min")
-
-                # Add refresh policy for 5-minute aggregates
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_continuous_aggregate_policy('check_results_5min',
-                            start_offset => INTERVAL '1 hour',
-                            end_offset => INTERVAL '5 minutes',
-                            schedule_interval => INTERVAL '5 minutes',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added refresh policy for check_results_5min")
-
-                # Create hourly continuous aggregate
-                await conn.execute(
-                    text(
-                        """
-                        CREATE MATERIALIZED VIEW IF NOT EXISTS check_results_hourly
-                        WITH (timescaledb.continuous) AS
-                        SELECT
-                            check_id,
-                            time_bucket('1 hour', timestamp) AS bucket,
-                            COUNT(*) as check_count,
-                            AVG(latency_ms) as avg_latency,
-                            MIN(latency_ms) as min_latency,
-                            MAX(latency_ms) as max_latency,
-                            SUM(CASE WHEN success THEN 1 ELSE 0 END)::float / COUNT(*) * 100 as success_rate,
-                            MAX(timestamp) as last_check_time
-                        FROM check_results
-                        GROUP BY check_id, bucket
-                        WITH NO DATA
-                        """
-                    )
-                )
-                logger.info("Created continuous aggregate: check_results_hourly")
-
-                # Add refresh policy for hourly aggregates
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_continuous_aggregate_policy('check_results_hourly',
-                            start_offset => INTERVAL '7 days',
-                            end_offset => INTERVAL '1 hour',
-                            schedule_interval => INTERVAL '1 hour',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added refresh policy for check_results_hourly")
-
-                # Create daily continuous aggregate
-                await conn.execute(
-                    text(
-                        """
-                        CREATE MATERIALIZED VIEW IF NOT EXISTS check_results_daily
-                        WITH (timescaledb.continuous) AS
-                        SELECT
-                            check_id,
-                            time_bucket('1 day', timestamp) AS bucket,
-                            COUNT(*) as check_count,
-                            SUM(CASE WHEN success THEN 1 ELSE 0 END)::float / COUNT(*) * 100 as uptime_percent,
-                            AVG(latency_ms) as avg_latency,
-                            MIN(latency_ms) as min_latency,
-                            MAX(latency_ms) as max_latency,
-                            SUM(CASE WHEN NOT success THEN 1 ELSE 0 END) as failure_count,
-                            MAX(timestamp) as last_check_time
-                        FROM check_results
-                        GROUP BY check_id, bucket
-                        WITH NO DATA
-                        """
-                    )
-                )
-                logger.info("Created continuous aggregate: check_results_daily")
-
-                # Add refresh policy for daily aggregates
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_continuous_aggregate_policy('check_results_daily',
-                            start_offset => INTERVAL '30 days',
-                            end_offset => INTERVAL '1 day',
-                            schedule_interval => INTERVAL '1 day',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added refresh policy for check_results_daily")
-
-                # Enable compression on check_results hypertable
-                # Compression provides 80-90% space savings using columnar storage
-                # Segmented by check_id for efficient querying of single checks
-                # Ordered by timestamp DESC for optimal time-series queries
-                await conn.execute(
-                    text(
-                        """
-                        ALTER TABLE check_results SET (
-                            timescaledb.compress,
-                            timescaledb.compress_segmentby = 'check_id',
-                            timescaledb.compress_orderby = 'timestamp DESC'
-                        )
-                        """
-                    )
-                )
-                logger.info("Enabled compression on check_results hypertable")
-
-                # Add compression policy (compress chunks older than 7 days)
-                #
-                # IMPORTANT: Compressed chunks are READ-ONLY!
-                # Once compressed, you cannot INSERT, UPDATE, or DELETE data.
-                # Attempts to insert into compressed chunks will fail with:
-                #   ERROR: cannot insert into compressed chunk
-                #
-                # The 7-day delay exists to allow:
-                #   1. Late-arriving data from offline agents (stored reports replay)
-                #   2. Agent backlog processing when reconnecting after downtime
-                #   3. Manual data corrections/updates if needed
-                #   4. Avoid decompression overhead (seconds per chunk, but wastes space until re-compressed)
-                #
-                # Trade-off: Recent data (0-7 days) stays uncompressed and writable,
-                # older data (7+ days) gets compressed for 80-90% space savings.
-                #
-                # If agent is offline > 7 days: Late data is rejected with error.
-                # See DATABASE.md for monitoring recommendations and manual decompression procedure.
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_compression_policy('check_results',
-                            INTERVAL '7 days',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added compression policy: compress after 7 days")
-
-                # Add retention policy for check_results (90 days default)
-                retention_days = settings.server.default_retention_days
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_retention_policy('check_results',
-                            CAST(:keep AS interval),
-                            if_not_exists => TRUE
-                        )
-                        """
-                    ),
-                    {"keep": timedelta(days=retention_days)},
-                )
-                logger.info(
-                    "Added retention policy for check_results",
-                    extra={"retention_days": retention_days},
-                )
-
-                # Add retention policy for hourly aggregates (365 days)
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_retention_policy('check_results_hourly',
-                            INTERVAL '365 days',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info("Added retention policy for check_results_hourly: 365 days")
-
-                # Add retention policy for daily aggregates (1825 days / 5 years)
-                await conn.execute(
-                    text(
-                        """
-                        SELECT add_retention_policy('check_results_daily',
-                            INTERVAL '1825 days',
-                            if_not_exists => TRUE
-                        )
-                        """
-                    )
-                )
-                logger.info(
-                    "Added retention policy for check_results_daily: 1825 days (5 years)"
-                )
-
-            # swallowed-exceptions: boot-time policy setup is best-effort —
-            # the app runs on plain PostgreSQL without these policies.
-            except Exception:
-                logger.warning("TimescaleDB setup partially failed", exc_info=True)
+                else:
+                    logger.info(done)
         else:
             logger.warning("TimescaleDB extension not found - using regular PostgreSQL")
 
