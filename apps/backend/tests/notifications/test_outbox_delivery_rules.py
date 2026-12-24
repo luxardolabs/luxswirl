@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import time
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -116,13 +115,15 @@ async def _checks_on(worker_db: Any, alert_id: UUID, n: int) -> list[UUID]:
 
 async def _healthy_beside_dead(
     worker_db: Any, monkeypatch: pytest.MonkeyPatch, dead_count: int
-) -> tuple[int, float]:
+) -> None:
     """30 checks down, one alert, a healthy provider and `dead_count`
-    blackholes (each attempt waits out its timeout): how many of the healthy
-    provider's 30 were sent, and how long the last took."""
+    blackholes, none of whose attempts ends until the healthy provider's 30
+    are sent: one of the 30 held behind any of them would never be. The limit
+    is only how long a worker that holds one is waited for."""
     good_url = "https://good.example.test/hook"
     dead_urls = [f"https://dead{n}.example.test/hook" for n in range(dead_count)]
-    hook = WebhookHooks(slow=set(dead_urls), delay=2.0)
+    healthy_sent = asyncio.Event()
+    hook = WebhookHooks(slow=set(dead_urls), until=healthy_sent)
     hook.install(monkeypatch)
     dead = [make_notification_provider(config={"post_url": u}) for u in dead_urls]
     good = make_notification_provider(config={"post_url": good_url})
@@ -131,32 +132,31 @@ async def _healthy_beside_dead(
     for n, check_id in enumerate(await _checks_on(worker_db, alert_id, 30)):
         await queue_for(worker_db, alert_id, providers, f"c{n}", check_id)
 
-    started = time.monotonic()
-    await deliver_committed()
-
-    good_times = [at for url, _, at in hook.sent if url == good_url]
-    return len(good_times), max(good_times) - started
+    delivering = asyncio.create_task(deliver_committed())
+    try:
+        async with asyncio.timeout(60):
+            while len(hook.to(good_url)) < 30:
+                await asyncio.sleep(0.01)
+    finally:
+        healthy_sent.set()
+        await delivering
+    assert len(hook.to(good_url)) == 30
 
 
 async def test_a_healthy_provider_is_not_held_behind_a_dead_one(
     worker_db: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The healthy provider's 30 are delivered at once, not one batch per
-    dead timeout."""
-    count, took = await _healthy_beside_dead(worker_db, monkeypatch, 1)
-    assert count == 30
-    assert took < 1.5, f"the healthy provider's 30 took {took:.1f}s"
+    """The healthy provider's 30 are delivered while the dead one's attempts
+    are still out, not one batch per dead timeout."""
+    await _healthy_beside_dead(worker_db, monkeypatch, 1)
 
 
 async def test_two_dead_providers_do_not_hold_a_healthy_third(
     worker_db: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two blackholes with a backlog each, enough to fill every slot
-    between them: slots are claimed in turn across providers, so the
-    healthy third's 30 still go out at once."""
-    count, took = await _healthy_beside_dead(worker_db, monkeypatch, 2)
-    assert count == 30
-    assert took < 1.5, f"the healthy provider's 30 took {took:.1f}s"
+    between them: the healthy third's 30 still go out."""
+    await _healthy_beside_dead(worker_db, monkeypatch, 2)
 
 
 async def test_one_unreadable_payload_does_not_stop_every_other_delivery(

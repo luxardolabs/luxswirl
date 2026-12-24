@@ -34,10 +34,16 @@ def notification_context(name: str) -> NotificationContext:
 
 class WebhookHooks:
     """Records each send per provider url, with when it was made; a url in
-    `slow` waits `delay` seconds and then fails, as a blackholed endpoint
-    does."""
+    `slow` waits `delay` seconds, or for `until`, and then fails, as a
+    blackholed endpoint does."""
 
-    def __init__(self, slow: set[str] | None = None, delay: float = 0.0) -> None:
+    def __init__(
+        self,
+        slow: set[str] | None = None,
+        delay: float = 0.0,
+        until: asyncio.Event | None = None,
+    ) -> None:
+        self.until = until
         self.slow = slow or set()
         self.delay = delay
         self.sent: list[tuple[str, str, float]] = []
@@ -50,7 +56,7 @@ class WebhookHooks:
             url = self.config["post_url"]
             hook.entered.set()
             if url in hook.slow:
-                await asyncio.sleep(hook.delay)
+                await (hook.until.wait() if hook.until else asyncio.sleep(hook.delay))
                 raise TimeoutError("endpoint did not answer")
             hook.sent.append((url, context.check_name, time.monotonic()))
             return True
