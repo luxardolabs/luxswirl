@@ -35,18 +35,6 @@ class SettingCRUD:
         return result.scalar_one_or_none()
 
     @staticmethod
-    async def existing_keys(db: AsyncSession) -> set[str]:
-        """Every setting key currently stored, in one round-trip.
-
-        Seeding asks "does this key exist?" once per default; asking the
-        database that separately each time costs one query per default at
-        every startup.
-        """
-        # unbounded-reads: the settings catalogue (one row per default)
-        result = await db.execute(select(Setting.key))
-        return set(result.scalars())
-
-    @staticmethod
     async def list_all(db: AsyncSession) -> Sequence[Setting]:
         # unbounded-reads: the settings catalogue (one row per default)
         result = await db.execute(select(Setting).order_by(Setting.key))

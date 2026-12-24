@@ -13,7 +13,7 @@ ______________________________________________________________________
 
 ## A. Runtime Settings (database-backed, editable in the UI)
 
-All runtime settings are stored in the database and editable at **Settings → System Defaults**. Changes take effect immediately. The tables below are generated directly from `DEFAULT_SETTINGS` in `app/core/default_settings.py` — every key, default, type, and validation rule below matches that source exactly.
+All runtime settings are stored in the database and editable at **Settings → System Defaults**. Changes take effect immediately. The tables below are generated directly from `DEFAULT_SETTINGS` in `app/core/default_settings.py` — every key, default, type, and validation rule below matches that source exactly. Each start gives a stored setting the default, type and validation of the release that starts, and never changes its value: a value a new rule would refuse stays until it is changed.
 
 The eight categories are: `check`, `alert`, `system`, `job`, `database`, `security`, `general`, `metrics`.
 

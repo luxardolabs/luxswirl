@@ -173,28 +173,15 @@ class TestAlertIdsForChecks:
         assert await AlertCRUD.list_alert_ids_for_checks(db, []) == {}
 
 
-class TestExistingSettingKeys:
-    async def test_returns_every_stored_key(self, db: AsyncSession):
-        await SettingsCoreService.create_setting(
-            db, key="batched.a", category="system", value=1, display_name="A"
-        )
-        await SettingsCoreService.create_setting(
-            db, key="batched.b", category="system", value=2, display_name="B"
-        )
-
-        keys = await SettingCRUD.existing_keys(db)
-
-        assert {"batched.a", "batched.b"} <= keys
-        assert "batched.never-created" not in keys
-
+class TestSeedingSettings:
     async def test_seeding_twice_creates_nothing_the_second_time(
         self, db: AsyncSession
     ):
-        """ensure_default_settings reads the key set once and must stay
-        idempotent — the whole point of the read it replaced."""
+        """ensure_default_settings reads the stored settings once and must stay
+        idempotent."""
         await SettingsCoreService.ensure_default_settings(db)
-        after_first = await SettingCRUD.existing_keys(db)
+        after_first = {row.key for row in await SettingCRUD.list_all(db)}
 
         await SettingsCoreService.ensure_default_settings(db)
 
-        assert await SettingCRUD.existing_keys(db) == after_first
+        assert {row.key for row in await SettingCRUD.list_all(db)} == after_first

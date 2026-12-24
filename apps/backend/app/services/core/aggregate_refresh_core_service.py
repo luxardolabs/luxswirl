@@ -160,7 +160,7 @@ class AggregateRefreshCoreService:
             policy = await TimescaleCRUD.get_refresh_policy(db, aggregate)
             if policy is None or (policy.start_offset, policy.end_offset) == window:
                 continue
-            await TimescaleCRUD.set_refresh_window(db, policy.job_id, *window)
+            await TimescaleCRUD.set_refresh_window(db, policy.number, *window)
             logger.info(
                 "Changed how far back an aggregate's refresh looks",
                 extra={

@@ -145,6 +145,7 @@ async def _set(maker, key: str, value: int) -> None:
 async def _start(maker) -> None:
     """What a server's start does with the retention settings."""
     async with maker() as s:
+        await SettingsCoreService.ensure_default_settings(s)
         await SettingsCoreService.apply_retention_settings(s)
         await s.commit()
 
@@ -400,7 +401,7 @@ async def test_ninety_day_uptime_is_right_on_an_install_set_below_it(
     assert (await _history(seeded, check_id))[HOURLY] == {45: 1, 44: 1, 5: 1}
     assert await _uptime(seeded, check_id) == (3, 2)
     async with seeded() as s:
-        assert await SettingsCoreService.get_setting(s, HOURLY_DAYS) == 90
+        assert await SettingsCoreService.get_setting(s, HOURLY_DAYS) == 30, "kept"
         policy = await TimescaleCRUD.get_retention_in_force(s, HOURLY)
         assert policy is not None
         assert policy.now - policy.cutoff == timedelta(days=90)

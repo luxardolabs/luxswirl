@@ -674,17 +674,23 @@ class SettingsCoreService:
         """
         Seed all default settings from the single source of truth
         (app/core/default_settings.py). Idempotent: inserts any key that does
-        not yet exist and never overwrites an operator-changed value. Called
-        once at startup; replaces _init_default_settings + the ensure_*_defaults.
+        not yet exist, and gives one that does the rule, type and default the
+        code has now, never another value: one its rule no longer takes stays,
+        and reads as it did. Called once at startup.
         """
         # What a new install starts with where the environment decides it, and what
         # a reset returns to on any.
         from_environment = {
             "database.retention_days": settings.server.first_retention_days
         }
-        existing = await SettingCRUD.existing_keys(db)
+        stored = {row.key: row for row in await SettingCRUD.list_all(db)}
         for entry in DEFAULT_SETTINGS:
-            if entry["key"] in existing:
+            setting = stored.get(entry["key"])
+            if setting is not None:
+                default = from_environment.get(entry["key"], entry["value"])
+                await SettingsCoreService._refresh_from_code(
+                    db, setting, {**entry, "value": default}
+                )
                 continue
             await SettingsCoreService.create_setting(
                 db=db,
@@ -696,55 +702,61 @@ class SettingsCoreService:
                 validation=entry.get("validation"),
                 subcategory=entry.get("subcategory"),
             )
-        for key, configured in from_environment.items():
-            setting = await _current(db, key)
-            # The default alone: a start never changes the value an install has.
-            if (
-                setting is not None
-                and _stored_scalar(setting.default_value) != configured
-            ):
-                setting.default_value = {
-                    "value": configured,
-                    "type": value_type_of(configured),
-                }
-                await SettingCRUD.save_setting(db, setting)
         logger.info("Default settings ensured", extra={"count": len(DEFAULT_SETTINGS)})
+
+    @staticmethod
+    async def _refresh_from_code(
+        db: AsyncSession, setting: Setting, entry: dict[str, Any]
+    ) -> None:
+        """Give a stored setting the rule, type and default of its `entry` in the
+        code; its value stays. A rate limit's default is the environment's
+        (`load_rate_limits`)."""
+        tagged = {"value": _stored_scalar(setting.value), "type": entry["type"]}
+        default = {"value": entry["value"], "type": entry["type"]}
+        if setting.key in _RATE_LIMIT_KEYS:
+            default = setting.default_value
+        held = (setting.validation, setting.value, setting.default_value)
+        if held == (entry["validation"], tagged, default):
+            return
+        setting.validation = entry["validation"]
+        setting.value = tagged
+        setting.default_value = default
+        await SettingCRUD.save_setting(db, setting)
+        logger.info(
+            "Refreshed a setting's rule, type and default",
+            extra={"setting_key": setting.key},
+        )
 
     @staticmethod
     async def apply_retention_settings(db: AsyncSession) -> None:
         """Bring an existing database's retention to its settings, at startup.
 
         The artifacts' policy was once a fixed 30 days whatever the setting said:
-        it is made the setting's. An hourly retention stored below the uptime
-        window is raised to it, with its policy and its rule. The aggregates'
-        refresh policies are fitted to the results' retention. Idempotent, and
-        safe from several server processes at once.
+        it is made the setting's. The hourly aggregates are kept for the uptime
+        window at least, whatever an install stored when less was allowed. The
+        aggregates' refresh policies are fitted to the results' retention.
+        Idempotent, and safe from several server processes at once.
         """
         if not await TimescaleCRUD.has_timescaledb(db):
             return
         await AggregateRefreshCoreService.fit(db)
-        hourly = await _current(db, HOURLY_DAYS)
-        if hourly is not None:
-            rule = {**(hourly.validation or {}), "min": UPTIME_DAYS}
-            if hourly.validation != rule:
-                hourly.validation = rule
-                hourly = await SettingCRUD.save_setting(db, hourly)
-            days = _stored_scalar(hourly.value)
-            if isinstance(days, int) and days < UPTIME_DAYS:
-                await SettingsCoreService.set_setting(db, HOURLY_DAYS, UPTIME_DAYS)
-                logger.warning(
-                    "Raised the hourly aggregates' retention to the uptime window",
-                    extra={"was_days": days, "days": UPTIME_DAYS},
-                )
-        artifact_days = await SettingsCoreService.get_setting(db, ARTIFACT_DAYS, 30)
-        relation, _ = _POLICIES[ARTIFACT_DAYS]
+        await SettingsCoreService._hold_retention(
+            db,
+            ARTIFACT_DAYS,
+            await SettingsCoreService.get_setting(db, ARTIFACT_DAYS, 30),
+        )
+        hourly_days = await SettingsCoreService.get_setting(db, HOURLY_DAYS, 365)
+        if hourly_days < UPTIME_DAYS:
+            await SettingsCoreService._hold_retention(db, HOURLY_DAYS, UPTIME_DAYS)
+
+    @staticmethod
+    async def _hold_retention(db: AsyncSession, key: str, days: int) -> None:
+        """Make the retention policy the setting `key` governs `days` long, if it
+        is not."""
+        relation, _ = _POLICIES[key]
         in_force = await TimescaleCRUD.get_retention_in_force(db, relation)
-        if in_force is None or in_force.now - in_force.cutoff != timedelta(
-            days=artifact_days
-        ):
-            await TimescaleCoreService.update_retention_policy(
-                db, relation, artifact_days
-            )
+        if in_force is None or in_force.now - in_force.cutoff != timedelta(days=days):
+            await TimescaleCoreService.update_retention_policy(db, relation, days)
 
     @staticmethod
     async def load_rate_limits(db: AsyncSession) -> None:

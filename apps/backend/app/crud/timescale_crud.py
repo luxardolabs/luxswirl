@@ -10,7 +10,7 @@ the statement text.
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
-from sqlalchemy import cast, func, literal, select, text
+from sqlalchemy import Interval, cast, func, literal, null, select, text
 from sqlalchemy.dialects.postgresql import REGCLASS
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import Cast
@@ -32,10 +32,10 @@ class RetentionInForce(NamedTuple):
 
 
 class RefreshPolicy(NamedTuple):
-    """A continuous aggregate's refresh policy: it covers `start_offset` ago to
+    """A continuous aggregate's refresh policy, by its TimescaleDB job number: it covers `start_offset` ago to
     `end_offset` ago at each run."""
 
-    job_id: int
+    number: int
     start_offset: timedelta | None
     end_offset: timedelta | None
 
@@ -71,17 +71,17 @@ class TimescaleCRUD:
         db: AsyncSession, hypertable_name: str, retention_days: int, wait: timedelta
     ) -> None:
         """`add_retention_policy`, with the policy's first run `wait` from now."""
+        default_schedule = cast(null(), Interval)
         await db.execute(
-            text(
-                "SELECT add_retention_policy(CAST(:relation AS regclass), "
-                "CAST(:keep AS interval), if_not_exists => TRUE, "
-                "initial_start => now() + CAST(:wait AS interval))"
-            ),
-            {
-                "relation": hypertable_name,
-                "keep": timedelta(days=retention_days),
-                "wait": wait,
-            },
+            select(
+                func.add_retention_policy(
+                    _relation(hypertable_name),
+                    timedelta(days=retention_days),
+                    True,
+                    default_schedule,
+                    func.now() + wait,
+                )
+            )
         )
 
     @staticmethod
@@ -151,9 +151,9 @@ class TimescaleCRUD:
 
     @staticmethod
     async def set_refresh_window(
-        db: AsyncSession, job_id: int, start_offset: timedelta, end_offset: timedelta
+        db: AsyncSession, number: int, start_offset: timedelta, end_offset: timedelta
     ) -> None:
-        """Change what a refresh policy covers; its schedule stays."""
+        """Change what refresh policy `number` covers; its schedule stays."""
         await db.execute(
             text(
                 """
@@ -165,10 +165,10 @@ class TimescaleCRUD:
                     )
                 )
                 FROM timescaledb_information.jobs
-                WHERE job_id = :job_id
+                WHERE job_id = :number
                 """
             ),
-            {"job_id": job_id, "start_offset": start_offset, "end_offset": end_offset},
+            {"number": number, "start_offset": start_offset, "end_offset": end_offset},
         )
 
     @staticmethod
@@ -231,12 +231,11 @@ class TimescaleCRUD:
         db: AsyncSession, since: datetime, until: datetime
     ) -> tuple[datetime, datetime] | None:
         """The oldest and newest result from `since` to before `until`, or None."""
-        stamp = CheckResult.timestamp
         row = (
             await db.execute(
-                select(func.min(stamp), func.max(stamp)).where(
-                    stamp >= since, stamp < until
-                )
+                select(
+                    func.min(CheckResult.timestamp), func.max(CheckResult.timestamp)
+                ).where(CheckResult.timestamp >= since, CheckResult.timestamp < until)
             )
         ).one()
         return None if row[0] is None else (row[0], row[1])
