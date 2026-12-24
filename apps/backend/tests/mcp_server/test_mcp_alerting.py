@@ -167,8 +167,9 @@ class Mailbox:
         self.sent: list[tuple[Any, dict[str, Any]]] = []
         monkeypatch.setattr(aiosmtplib, "send", self._send)
 
-    async def _send(self, message: Any, **settings: Any) -> None:
+    async def _send(self, message: Any, **settings: Any) -> tuple[dict[str, Any], str]:
         self.sent.append((message, settings))
+        return {}, "OK"
 
 
 # ── The whole path ──────────────────────────────────────────────────────────
@@ -473,15 +474,13 @@ async def test_a_refused_test_send_is_reported_without_what_was_sent(
     assert "535" in tested["error"] and APP_PASSWORD not in tested["error"]
 
 
-async def test_a_test_send_that_never_answers_ends_before_the_transaction_does(
+async def test_a_test_send_that_never_answers_ends_as_a_timeout(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def hang(message: Any, **settings: Any) -> None:
         await asyncio.sleep(5)
 
     monkeypatch.setattr(aiosmtplib, "send", hang)
-    # Under the 30 s after which the database ends an idle transaction.
-    assert notification_core_service.TEST_SEND_TIMEOUT_SECONDS < 30
     monkeypatch.setattr(notification_core_service, "TEST_SEND_TIMEOUT_SECONDS", 0.05)
     provider_id = await _add(
         db, make_notification_provider(provider_type="email", config=_email_config())

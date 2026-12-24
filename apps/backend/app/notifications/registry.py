@@ -126,11 +126,11 @@ class NotificationRegistry:
         network: NetworkProtection | None = None,
     ) -> BaseNotificationProvider:
         """
-        Create a provider instance from configuration.
+        Create a provider instance from a saved provider's configuration.
 
         Args:
             provider_type: The provider type
-            config: Provider configuration
+            config: Provider configuration, as stored
             network: The SSRF settings its connections are held to
 
         Returns:
@@ -146,7 +146,7 @@ class NotificationRegistry:
                 f"Unknown provider type: {provider_type}. Available: {available}"
             )
 
-        return provider_class(config, network)
+        return provider_class(config, network, stored=True)
 
     @classmethod
     def is_registered(cls, provider_type: str) -> bool:

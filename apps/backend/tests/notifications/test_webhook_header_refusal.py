@@ -165,7 +165,6 @@ async def test_web_form_refuses_a_bad_value(db: AsyncSession) -> None:
     db.add(admin)
     await db.flush()
     _, token = await AuthCoreService().create_session(db, admin.id)
-    config = {"post_url": URL, "additional_headers": {"X-Token": f"{SECRET}\n"}}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="https://test"
     ) as c:
@@ -175,7 +174,8 @@ async def test_web_form_refuses_a_bad_value(db: AsyncSession) -> None:
             data={
                 "provider_type": "webhook",
                 "friendly_name": "form hook",
-                "config_json": json.dumps(config),
+                "config_post_url": URL,
+                "config_additional_headers": json.dumps({"X-Token": f"{SECRET}\n"}),
             },
         )
     assert resp.status_code == 422, resp.text

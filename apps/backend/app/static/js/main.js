@@ -16,7 +16,6 @@ import { init as initDatabaseHealth } from '/static/js/database-health.js';
 import { init as initSettings } from '/static/js/settings.js';
 import { init as initRegistrationKeys } from '/static/js/registration-keys.js';
 import { init as initAgents } from '/static/js/agents.js';
-import { init as initNotifications } from '/static/js/notifications.js';
 import { init as initImportExport } from '/static/js/import-export.js';
 import { init as initJobs } from '/static/js/jobs.js';
 import { init as initStatusPages } from '/static/js/status-pages.js';
@@ -34,7 +33,6 @@ function initAll() {
     initSettings();
     initRegistrationKeys();
     initAgents();
-    initNotifications();
     initImportExport();
     initJobs();
     initStatusPages();

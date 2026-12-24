@@ -3,6 +3,7 @@ Notification service - business logic for notification provider operations.
 """
 
 import asyncio
+import contextlib
 import errno
 import os
 import ssl
@@ -29,7 +30,9 @@ from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.models.enum_model import NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
+from app.notifications.config_fields import ConfigFieldError, read_config
 from app.notifications.providers.base import NotificationContext
+from app.notifications.providers.email import RecipientsRefusedError
 from app.notifications.registry import NotificationRegistry
 from app.schemas.notification_delivery_schema import DeliveryOutcome
 from app.schemas.notification_provider_schema import (
@@ -62,6 +65,15 @@ def notification_from_payload(payload: dict[str, Any]) -> NotificationContext:
     """The notification a `notification_logs.payload` holds."""
     return _CONTEXT.validate_python(payload)
 
+
+# The failures the app names itself, in words that quote nothing sent or received,
+# and that another attempt would repeat.
+_REFUSALS = (
+    CheckTargetBlockedError,
+    HeaderRefusedError,
+    ConfigFieldError,
+    RecipientsRefusedError,
+)
 
 # The standard phrase per status: the endpoint's own reason text is its to
 # choose, and can quote the request.
@@ -188,10 +200,13 @@ class NotificationCoreService:
     @staticmethod
     async def _validate_config(
         db: AsyncSession, provider_type: str | None, config: dict[str, Any]
-    ) -> None:
+    ) -> dict[str, Any]:
         """Hold a provider's configuration to its type's rules and its URLs to the SSRF
         settings, as a send would: the cloud-metadata range always, private networks
         when `security.block_private_networks` is on. The lookups run in a thread.
+
+        Returns:
+            The configuration to store, each field as its type.
 
         Raises:
             ValidationException: The type is unknown or the configuration is refused.
@@ -215,6 +230,7 @@ class NotificationCoreService:
             raise ValidationException(
                 f"Invalid provider configuration: {str(e)}"
             ) from e
+        return instance.config
 
     @staticmethod
     async def create_provider(
@@ -241,7 +257,7 @@ class NotificationCoreService:
                 f"Invalid provider type: {data.provider_type}. Available: {available}"
             )
 
-        await NotificationCoreService._validate_config(
+        config = await NotificationCoreService._validate_config(
             db, data.provider_type, data.config
         )
 
@@ -249,7 +265,7 @@ class NotificationCoreService:
         provider = NotificationProvider(
             provider_type=data.provider_type,
             friendly_name=data.friendly_name,
-            config=data.config,
+            config=config,
             is_enabled=data.is_enabled,
             is_default_enabled=data.is_default_enabled,
             rate_limit_count=data.rate_limit_count,
@@ -297,11 +313,9 @@ class NotificationCoreService:
             provider.friendly_name = data.friendly_name
 
         if data.config is not None:
-            await NotificationCoreService._validate_config(
+            provider.config = await NotificationCoreService._validate_config(
                 db, provider.provider_type, data.config
             )
-
-            provider.config = data.config
 
         if data.is_enabled is not None:
             provider.is_enabled = data.is_enabled
@@ -504,17 +518,19 @@ class NotificationCoreService:
         Built from typed fields alone, never from an error's text: that text
         quotes what was sent or received (the request URL, whose path or query
         can be the endpoint's credential, a header value, an SMTP AUTH line a
-        server echoed back) and any user may read the notification log. Two
-        refusals the app writes keep their text: the SSRF refusal
+        server echoed back) and any user may read the notification log. The
+        refusals the app writes keep their text (`_REFUSALS`): the SSRF refusal
         (`check_target_validator`), which names only the resolved address and
-        the blocked range, and a header HTTP cannot send (`http_header`),
-        which names only a valid header name.
+        the blocked range, a header HTTP cannot send (`http_header`), which
+        names only a valid header name, a config field that cannot be read,
+        which names only the field, and the recipients a mail server refused,
+        told by their number and its code.
         """
         if isinstance(error, httpx.HTTPStatusError):
             code = error.response.status_code
             phrase = _HTTP_PHRASES.get(code)
             return f"HTTP {code} {phrase}" if phrase else f"HTTP {code}"
-        if isinstance(error, CheckTargetBlockedError | HeaderRefusedError):
+        if isinstance(error, _REFUSALS):
             return f"{type(error).__name__}: {error}"
         summary = type(error).__name__
         if isinstance(error, aiosmtplib.SMTPResponseException) and error.code > 0:
@@ -542,8 +558,10 @@ class NotificationCoreService:
         `network`, cut off after `timeout_seconds`: its outcome, never raised.
 
         A refusal the provider's settings make certain to repeat (the SSRF
-        refusal, a header HTTP cannot send, an HTTP 4xx other than 408 and
-        429) is not worth another attempt; any other failure may be.
+        refusal, a header HTTP cannot send, a field that cannot be read, an
+        HTTP 4xx other than 408 and 429) is not worth another attempt, nor is
+        one whose mail server refused some of the recipients, since the others
+        have it; any other failure may be.
         """
         try:
             provider_instance = NotificationRegistry.create_provider(
@@ -576,7 +594,7 @@ class NotificationCoreService:
     @staticmethod
     def _worth_retrying(error: Exception) -> bool:
         """Whether a failed attempt may succeed when tried again."""
-        if isinstance(error, CheckTargetBlockedError | HeaderRefusedError):
+        if isinstance(error, _REFUSALS):
             return False
         if isinstance(error, httpx.HTTPStatusError):
             code = error.response.status_code
@@ -630,6 +648,18 @@ class NotificationCoreService:
             )
 
         return False, None
+
+    @staticmethod
+    def readable_config(
+        schema: dict[str, dict[str, Any]], config: dict[str, Any]
+    ) -> dict[str, Any]:
+        """A stored provider's config as a send reads it, field by field, without
+        the ones that cannot be read."""
+        shown: dict[str, Any] = {}
+        for name, value in config.items():
+            with contextlib.suppress(ConfigFieldError):
+                shown |= read_config(schema, {name: value}, stored=True)
+        return shown
 
     @staticmethod
     def get_available_provider_types() -> list[dict[str, Any]]:

@@ -5,8 +5,12 @@ Base Notification Provider - Abstract class for all notification providers.
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, ClassVar
+from urllib.parse import urlsplit
 from uuid import UUID
 
+import httpx
+
+from app.notifications.config_fields import ConfigFieldError, read_config
 from app.schemas.setting_schema import NetworkProtection
 
 # A provider built without the stored settings: the cloud-metadata range blocked,
@@ -21,19 +25,25 @@ MAX_PROVIDER_URL_LENGTH = 2048
 
 
 def provider_url(config: dict[str, Any], field: str) -> str:
-    """`config[field]` as a URL a provider can store: text of at most
-    MAX_PROVIDER_URL_LENGTH characters. The error never quotes the value.
+    """`config[field]` as a URL a provider can send to: http or https, at most
+    MAX_PROVIDER_URL_LENGTH characters, and one the client can read. The error
+    never quotes the value: its path can be the endpoint's credential.
 
     Raises:
-        ValueError: The value is not text, or is longer.
+        ConfigFieldError: The value is no such URL.
     """
-    url = config[field]
-    if not isinstance(url, str):
-        raise ValueError(f"{field} must be text")
+    url: str = config[field]
     if len(url) > MAX_PROVIDER_URL_LENGTH:
-        raise ValueError(
+        raise ConfigFieldError(
             f"{field} must be at most {MAX_PROVIDER_URL_LENGTH} characters"
         )
+    if not url.startswith(("http://", "https://")):
+        raise ConfigFieldError(f"{field} must start with http:// or https://")
+    try:
+        _ = urlsplit(url).port
+        httpx.URL(url)
+    except ValueError, httpx.InvalidURL:
+        raise ConfigFieldError(f"{field} is not a valid URL") from None
     return url
 
 
@@ -92,20 +102,26 @@ class BaseNotificationProvider(ABC):
     provider_type: ClassVar[str] = ""
 
     def __init__(
-        self, config: dict[str, Any], network: NetworkProtection | None = None
+        self,
+        config: dict[str, Any],
+        network: NetworkProtection | None = None,
+        *,
+        stored: bool = False,
     ):
         """
         Initialize the notification provider with configuration.
 
         Args:
-            config: Provider-specific configuration dictionary
+            config: Provider-specific configuration dictionary, read by the
+                types of `get_config_schema` (`read_config`)
             network: The SSRF settings its connections are held to
+            stored: The configuration is a saved provider's, not one to save
 
         Raises:
             ValueError: If configuration is invalid
         """
-        self.validate_config(config)
-        self.config = config
+        self.config = read_config(self.get_config_schema(), config, stored=stored)
+        self.validate_config(self.config)
         self.network = network or DEFAULT_NETWORK
 
     def network_targets(self) -> list[str]:
@@ -116,10 +132,10 @@ class BaseNotificationProvider(ABC):
     @abstractmethod
     def validate_config(self, config: dict[str, Any]) -> None:
         """
-        Validate the provider configuration.
+        Validate the provider configuration, past each field's own type.
 
         Args:
-            config: Configuration dictionary to validate
+            config: Configuration dictionary to validate, its fields typed
 
         Raises:
             ValueError: If configuration is invalid
@@ -147,7 +163,10 @@ class BaseNotificationProvider(ABC):
         Get the configuration schema for this provider.
 
         Returns a schema describing all configuration fields needed for this
-        provider. Used for dynamic form generation in the UI.
+        provider. Used for dynamic form generation in the UI, and to read
+        each field as its type (`app.notifications.config_fields`). An
+        `integer` has a `min` and a `max`; a text field marked `single_line`
+        takes no line break, nor does an `email` one.
 
         Returns:
             Dictionary describing configuration fields
@@ -164,6 +183,8 @@ class BaseNotificationProvider(ABC):
                     "type": "integer",
                     "label": "Port",
                     "default": 587,
+                    "min": 1,
+                    "max": 65535,
                     "required": True
                 }
             }

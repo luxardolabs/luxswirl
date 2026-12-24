@@ -12,6 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from app.core.check_target_validator import blocked_target_error
 from app.core.credential_mask import mask_url_paths
 from app.core.http_header import sendable_headers
+from app.notifications.config_fields import require_fields
 from app.notifications.providers._vetted_http import vetted_transport
 from app.notifications.providers.base import (
     BaseNotificationProvider,
@@ -45,30 +46,15 @@ class WebhookNotificationProvider(BaseNotificationProvider):
         - request_body_preset: "json" or "form" (default: "json")
         - additional_headers: Dict of extra headers to send, each name an
           HTTP token and each value printable ASCII (`sendable_headers`)
-        - timeout: Request timeout in seconds (default: 10)
+        - timeout: Request timeout in seconds, 1 to 60 (default: 10)
         - verify_ssl: Whether to verify SSL certificates (default: True)
         """
-        required_fields = ["post_url"]
-        for field in required_fields:
-            if field not in config:
-                raise ValueError(f"Webhook provider missing required field: {field}")
-
-        # Validate URL format (basic check)
-        url = provider_url(config, "post_url")
-        if not url.startswith(("http://", "https://")):
-            # The value is not quoted: its path can be the endpoint's credential.
-            raise ValueError("post_url must start with http:// or https://")
+        require_fields(config, "post_url")
+        provider_url(config, "post_url")
 
         # SSRF protection is judged where the stored settings are: on save
         # (`network_targets`, off the event loop) and on every connection
         # (`vetted_transport`). Nothing here resolves the name.
-
-        # Validate request body preset
-        preset = config.get("request_body_preset", "json")
-        if preset not in ["json", "form"]:
-            raise ValueError(
-                f"Invalid request_body_preset: {preset}. Must be 'json' or 'form'"
-            )
 
         if "additional_headers" in config:
             sendable_headers("additional_headers", config["additional_headers"])
@@ -115,14 +101,17 @@ class WebhookNotificationProvider(BaseNotificationProvider):
         # Send request, on an address the SSRF settings allow (DNS rebinding included)
         transport = vetted_transport(verify=verify_ssl, network=self.network)
         try:
-            async with httpx.AsyncClient(
-                transport=transport, timeout=timeout
-            ) as client:
-                if preset == "json":
-                    response = await client.post(url, json=payload, headers=headers)
-                else:  # form
-                    response = await client.post(url, data=payload, headers=headers)
-
+            # Its status is the answer: the body, of any size, is not read.
+            async with (
+                httpx.AsyncClient(transport=transport, timeout=timeout) as client,
+                client.stream(
+                    "POST",
+                    url,
+                    headers=headers,
+                    json=payload if preset == "json" else None,
+                    data=payload if preset == "form" else None,
+                ) as response,
+            ):
                 response.raise_for_status()
         except SsrfBlockedError as e:
             raise blocked_target_error(e) from e
@@ -222,7 +211,9 @@ class WebhookNotificationProvider(BaseNotificationProvider):
                 "label": "Timeout (seconds)",
                 "required": False,
                 "default": 10,
-                "help_text": "Request timeout in seconds",
+                "min": 1,
+                "max": 60,
+                "help_text": "Request timeout in seconds (1-60)",
             },
             "verify_ssl": {
                 "type": "boolean",

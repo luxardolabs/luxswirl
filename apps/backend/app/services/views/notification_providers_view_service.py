@@ -2,7 +2,7 @@
 Notification providers view service — context building for the
 notification-provider admin UI.
 
-Encapsulates: form context assembly, JSON config parsing, toggle
+Encapsulates: form context assembly, reading the config the form posts, toggle
 fetch-then-update, and the common error-context helper used by all
 endpoints.
 """
@@ -29,15 +29,30 @@ from app.web.hx_responses import hx_empty_with_toast
 logger = get_logger("luxswirl.web.services.notification_providers")
 
 
-def _parse_config_json(raw: str | None) -> dict[str, Any]:
-    """Parse the form's config_json field; raise ValueError with a friendly message."""
-    try:
-        parsed = json.loads(str(raw))
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Invalid JSON in configuration: {e}") from e
-    if not isinstance(parsed, dict):
-        raise ValueError("Configuration must be a JSON object, not a list or scalar")
-    return parsed
+def _config_schema(
+    available_types: list[dict[str, Any]], provider_type: str | None
+) -> dict[str, dict[str, Any]]:
+    """The config fields of a provider type; none for an unknown one."""
+    for info in available_types:
+        if info.get("type") == provider_type:
+            schema: dict[str, dict[str, Any]] = info.get("schema", {})
+            return schema
+    return {}
+
+
+def _posted_config(provider_type: str | None, form: dict[str, Any]) -> dict[str, Any]:
+    """The config the form posts: each field the type declares, as the text it was
+    typed as (the provider reads it as its type), and a box as whether it is
+    ticked, since a browser posts nothing for one that is not."""
+    schema = _config_schema(
+        NotificationCoreService.get_available_provider_types(), provider_type
+    )
+    return {
+        name: form.get(f"config_{name}") == "true"
+        if field["type"] == "boolean"
+        else form.get(f"config_{name}")
+        for name, field in schema.items()
+    }
 
 
 def build_provider_config_fields(
@@ -61,20 +76,17 @@ def build_provider_config_fields(
         One descriptor per field, with its resolved value / checked state /
         options. Empty when no type is selected or the type is unknown.
     """
-    if not selected_type:
-        return []
-
-    info = next(
-        (t for t in available_types if t.get("type") == selected_type),
-        None,
+    declared = _config_schema(available_types, selected_type)
+    # As a send reads it, so the form shows what is in force; what it cannot read
+    # of a required field is left blank to be filled in.
+    config = (
+        NotificationCoreService.readable_config(declared, provider.config)
+        if provider
+        else {}
     )
-    if not info:
-        return []
-
-    config = (provider.config or {}) if provider else {}
 
     fields = []
-    for name, schema in info.get("schema", {}).items():
+    for name, schema in declared.items():
         stored = config.get(name)
         has_stored = name in config
         default = schema.get("default", "")
@@ -98,6 +110,8 @@ def build_provider_config_fields(
                 "required": bool(schema.get("required")),
                 "placeholder": schema.get("placeholder") or "",
                 "help_text": schema.get("help_text"),
+                "min": schema.get("min"),
+                "max": schema.get("max"),
                 "value": value,
                 "checked": bool(stored) if has_stored else bool(default),
                 "options": [
@@ -174,7 +188,7 @@ class NotificationProvidersViewService:
         provider_data = NotificationProviderCreate(
             provider_type=form.get("provider_type", ""),
             friendly_name=form.get("friendly_name", ""),
-            config=_parse_config_json(form.get("config_json", "")),
+            config=_posted_config(form.get("provider_type"), form),
             is_enabled=form.get("is_enabled") == "true",
             is_default_enabled=form.get("is_default_enabled") == "true",
         )
@@ -196,12 +210,19 @@ class NotificationProvidersViewService:
 
         The form posts the name back as it is: one left unchanged is not sent,
         so a provider stored with a name the input now refuses is still edited.
+        A setting the form does not show (one set over the API) is kept.
         """
         stored = await NotificationCoreService.get_provider(db, provider_id)
         name = str(form.get("friendly_name", ""))
+        posted = _posted_config(stored.provider_type, form)
+        declared = _config_schema(
+            NotificationCoreService.get_available_provider_types(),
+            stored.provider_type,
+        )
+        not_shown = {k: v for k, v in stored.config.items() if k not in declared}
         update_data = NotificationProviderUpdate(
             friendly_name=None if name.strip() == stored.friendly_name else name,
-            config=_parse_config_json(form.get("config_json", "")),
+            config=not_shown | posted,
             is_enabled=form.get("is_enabled") == "true",
             is_default_enabled=form.get("is_default_enabled") == "true",
         )

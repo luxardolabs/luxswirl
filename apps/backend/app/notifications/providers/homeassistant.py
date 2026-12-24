@@ -11,6 +11,7 @@ from fastapi.encoders import jsonable_encoder
 
 from app.core.check_target_validator import blocked_target_error
 from app.core.credential_mask import mask_url_paths
+from app.notifications.config_fields import require_fields
 from app.notifications.providers._vetted_http import vetted_transport
 from app.notifications.providers.base import (
     BaseNotificationProvider,
@@ -41,23 +42,13 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
         - post_url: Home Assistant webhook URL
 
         Optional fields:
-        - timeout: Request timeout in seconds (default: 10)
+        - timeout: Request timeout in seconds, 1 to 60 (default: 10)
         - verify_ssl: Whether to verify SSL certificates (default: True)
         """
-        required_fields = ["post_url"]
-        for field in required_fields:
-            if field not in config:
-                raise ValueError(
-                    f"Home Assistant provider missing required field: {field}"
-                )
-
-        # Validate URL format
-        url = provider_url(config, "post_url")
+        require_fields(config, "post_url")
         # The SSRF settings judge it as a webhook's: on save (`network_targets`)
         # and on every connection (`vetted_transport`).
-        if not url.startswith(("http://", "https://")):
-            # The value is not quoted: its path is the webhook's credential.
-            raise ValueError("post_url must start with http:// or https://")
+        url = provider_url(config, "post_url")
 
         # Validate it looks like a Home Assistant webhook
         if "/api/webhook/" not in url:
@@ -96,17 +87,19 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
         # Send to Home Assistant, on an address the SSRF settings allow
         transport = vetted_transport(verify=verify_ssl, network=self.network)
         try:
-            async with httpx.AsyncClient(
-                transport=transport, timeout=timeout
-            ) as client:
-                response = await client.post(
+            # Its status is the answer: the body, of any size, is not read.
+            async with (
+                httpx.AsyncClient(transport=transport, timeout=timeout) as client,
+                client.stream(
+                    "POST",
                     url,
                     json=payload,
                     headers={
                         "Content-Type": "application/json",
                         "User-Agent": "LuxSwirl-Monitor/1.0",
                     },
-                )
+                ) as response,
+            ):
                 response.raise_for_status()
         except SsrfBlockedError as e:
             raise blocked_target_error(e) from e
@@ -195,7 +188,9 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
                 "label": "Timeout (seconds)",
                 "required": False,
                 "default": 10,
-                "help_text": "Request timeout in seconds",
+                "min": 1,
+                "max": 60,
+                "help_text": "Request timeout in seconds (1-60)",
             },
             "verify_ssl": {
                 "type": "boolean",

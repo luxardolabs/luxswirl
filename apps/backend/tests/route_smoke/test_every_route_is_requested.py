@@ -65,7 +65,7 @@ FORM_BODY = {
     "trigger_type": "status_change",
     "provider_type": "webhook",
     "friendly_name": "route-smoke",
-    "config_json": "{}",
+    "config_post_url": "http://127.0.0.1/route-smoke",
     "slug": "route-smoke-2",
     "timeout": "10",
     "job_type": "network_scan",

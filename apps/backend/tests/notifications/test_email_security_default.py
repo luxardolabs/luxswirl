@@ -38,8 +38,9 @@ async def test_only_none_sends_unencrypted(
 ) -> None:
     used: dict[str, Any] = {}
 
-    async def send(message: Any, **settings: Any) -> None:
+    async def send(message: Any, **settings: Any) -> tuple[dict[str, Any], str]:
         used.update(settings)
+        return {}, "OK"
 
     monkeypatch.setattr(aiosmtplib, "send", send)
     provider = EmailNotificationProvider({**CONFIG, **said})

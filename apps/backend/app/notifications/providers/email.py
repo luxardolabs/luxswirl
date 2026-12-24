@@ -6,10 +6,12 @@ import logging
 import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import getaddresses
 from typing import Any
 
 import aiosmtplib
 
+from app.notifications.config_fields import ConfigFieldError, require_fields
 from app.notifications.email_templates import render_email
 from app.notifications.providers.base import (
     BaseNotificationProvider,
@@ -19,6 +21,17 @@ from app.notifications.providers.base import (
 # What a config that names no security gets: its password never crosses the network
 # unencrypted unless `none` is said.
 DEFAULT_SECURITY = "starttls"
+
+_RECIPIENT_HEADERS = ("To", "Cc", "Bcc")
+
+
+class RecipientsRefusedError(Exception):
+    """The mail server refused some of a message's recipients and took it for the
+    others. Its message is the app's own: how many, and the first refusal's
+    code, never an address or the server's text."""
+
+    def __init__(self, *, refused: int, recipients: int, code: int) -> None:
+        super().__init__(f"{refused} of {recipients} recipients refused (SMTP {code})")
 
 
 class EmailNotificationProvider(BaseNotificationProvider):
@@ -54,31 +67,12 @@ class EmailNotificationProvider(BaseNotificationProvider):
         - ignore_tls_error: Ignore TLS certificate errors
         - custom_subject: Custom subject template
         """
-        required_fields = ["hostname", "port", "from_email", "to_email"]
-        for field in required_fields:
-            if field not in config:
-                raise ValueError(f"Email provider missing required field: {field}")
-
-        # Validate port
-        try:
-            port = int(config["port"])
-            if port < 1 or port > 65535:
-                raise ValueError("Port must be between 1 and 65535")
-        except ValueError, TypeError:
-            raise ValueError(f"Invalid port: {config.get('port')}") from None
+        require_fields(config, "hostname", "port", "from_email", "to_email")
 
         # Validate email addresses (basic validation)
         for email_field in ["from_email", "to_email"]:
-            email = config.get(email_field, "")
-            if not email or "@" not in email:
-                raise ValueError(f"Invalid email address in {email_field}: {email}")
-
-        # Validate security type
-        security = config.get("security", DEFAULT_SECURITY)
-        if security not in ["none", "starttls", "ssl"]:
-            raise ValueError(
-                f"Invalid security type: {security}. Must be 'none', 'starttls', or 'ssl'"
-            )
+            if "@" not in config[email_field]:
+                raise ConfigFieldError(f"{email_field} must be an email address")
 
     async def send(self, context: NotificationContext) -> bool:
         """
@@ -152,7 +146,11 @@ class EmailNotificationProvider(BaseNotificationProvider):
             or self.config.get("custom_subject")
             or self.get_default_subject_template()
         )
-        msg["Subject"] = self.format_subject(context, subject_template)
+        # A header is one line: a break in the text put in it (an error's, a
+        # target's) becomes a space.
+        msg["Subject"] = " ".join(
+            self.format_subject(context, subject_template).split()
+        )
 
         # Body - plain text
         text_template = (
@@ -219,10 +217,12 @@ class EmailNotificationProvider(BaseNotificationProvider):
             msg: MIME message to send
 
         Raises:
+            RecipientsRefusedError: The server took the message for some of its
+                recipients and refused it for others.
             Exception: If SMTP send fails
         """
         hostname = self.config["hostname"]
-        port = int(self.config["port"])
+        port = self.config["port"]
         security = self.config.get("security", DEFAULT_SECURITY)
         ignore_tls = self.config.get("ignore_tls_error", False)
         username = self.config.get("username")
@@ -271,7 +271,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             "Attempting SMTP connection",
             extra={"smtp_hostname": hostname, "smtp_port": port},
         )
-        await aiosmtplib.send(
+        refused, _ = await aiosmtplib.send(
             msg,
             hostname=hostname,
             port=port,
@@ -282,6 +282,13 @@ class EmailNotificationProvider(BaseNotificationProvider):
             tls_context=tls_context,
             timeout=timeout,
         )
+        if refused:
+            named = getaddresses([str(msg[h]) for h in _RECIPIENT_HEADERS if msg[h]])
+            raise RecipientsRefusedError(
+                refused=len(refused),
+                recipients=len({address for _, address in named if address}),
+                code=next(iter(refused.values()))[0],
+            )
         self.logger.debug("SMTP send completed successfully")
 
     @classmethod
@@ -291,6 +298,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             "hostname": {
                 "type": "string",
                 "label": "Hostname",
+                "single_line": True,
                 "required": True,
                 "placeholder": "smtp.gmail.com",
                 "help_text": "Either enter the hostname of the server you want to connect to or localhost if you intend to use a locally configured mail transfer agent",
@@ -300,6 +308,8 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 "label": "Port",
                 "required": True,
                 "default": 587,
+                "min": 1,
+                "max": 65535,
                 "placeholder": "587",
             },
             "security": {
@@ -354,6 +364,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             "custom_subject": {
                 "type": "string",
                 "label": "Custom Subject",
+                "single_line": True,
                 "required": False,
                 "placeholder": "[{{STATUS}}] {{NAME}} - {{HOSTNAME_OR_URL}}",
                 "help_text": "Leave blank for default. Variables: {{NAME}}, {{HOSTNAME_OR_URL}}, {{STATUS}}, {{LATENCY}}, {{AGENT}}, {{TIMESTAMP}}",
@@ -363,8 +374,10 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 "label": "Timeout (seconds)",
                 "required": False,
                 "default": 30,
+                "min": 1,
+                "max": 300,
                 "placeholder": "30",
-                "help_text": "SMTP connection timeout in seconds",
+                "help_text": "SMTP connection timeout in seconds (1-300)",
             },
         }
 

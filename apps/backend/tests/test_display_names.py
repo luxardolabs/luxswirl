@@ -15,7 +15,6 @@ carries it as stored, and an import that overwrites it by name is not refused.
 
 from __future__ import annotations
 
-import json
 import unicodedata
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -550,7 +549,7 @@ async def test_the_alert_and_provider_forms_refuse_a_bad_name(
     provider_form = {
         "provider_type": "webhook",
         "friendly_name": bad,
-        "config_json": json.dumps({"post_url": HOOK}),
+        "config_post_url": HOOK,
     }
 
     responses = {
@@ -678,7 +677,8 @@ async def test_a_provider_with_a_bad_stored_name_is_still_edited(
         f"/notification-providers/{provider.id}/update",
         data={
             "friendly_name": STORED_BAD,
-            "config_json": json.dumps({"post_url": HOOK}),
+            "config_post_url": HOOK,
+            "config_verify_ssl": "true",
             "is_enabled": "true",
         },
     )
@@ -693,6 +693,6 @@ async def test_a_provider_with_a_bad_stored_name_is_still_edited(
     await db.refresh(provider)
     assert (provider.friendly_name, provider.config, provider.rate_limit_count) == (
         STORED_BAD,
-        {"post_url": HOOK},
+        {"post_url": HOOK, "verify_ssl": True},
         9,
     )

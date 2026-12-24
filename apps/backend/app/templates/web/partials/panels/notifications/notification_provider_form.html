@@ -54,7 +54,8 @@
 
                     {% if field.type == 'integer' %}
                         {{ input(name=field.input_name, type='number', class='input',
-                                 value=field.value, required=field.required) }}
+                                 value=field.value, required=field.required,
+                                 min=field.min, max=field.max) }}
 
                     {% elif field.type == 'boolean' %}
                         <label class="flex items-center gap-2 cursor-pointer">
