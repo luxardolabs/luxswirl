@@ -53,23 +53,25 @@ async def test_a_refused_nameserver_is_not_quoted_in_the_error(
     assert TOKEN not in result["error"], result["error"]
 
 
-async def test_an_error_that_quotes_the_nameserver_leaves_it_out(
-    monkeypatch,
+@pytest.mark.parametrize("scheme", ["https", "HTTPS"])
+async def test_a_dns_over_https_nameserver_says_it_is_not_supported(
+    monkeypatch, scheme: str
 ) -> None:
-    nameserver = f"https://doh.example.net/{TOKEN}/dns-query"
+    """One stored by an older server still loads, and its run says at once what is
+    wrong: this image cannot ask one, and asking would end as a timeout."""
 
-    async def refuse(self, *args, **kwargs):
-        raise dns_mod.dns.exception.DNSException(f"{nameserver} answered badly")
+    async def never(*args, **kwargs):
+        raise AssertionError("asked for a name, or a query, that can come to nothing")
 
-    monkeypatch.setattr(dns_mod, "target_allowed", _allowed)
-    monkeypatch.setattr(dns_mod.dns.asyncresolver.Resolver, "resolve", refuse)
+    monkeypatch.setattr(dns_mod, "target_allowed", never)
+    monkeypatch.setattr(dns_mod.dns.asyncresolver.Resolver, "resolve", never)
     check = DNSCheck(
         {
             "check_id": str(uuid4()),
             "name": "doh",
             "check_type": "dns",
             "target": "example.test",
-            "nameserver": nameserver,
+            "nameserver": f"{scheme}://doh.example.net/{TOKEN}/dns-query",
             "record_type": "A",
             "retries": 1,
         }
@@ -78,5 +80,6 @@ async def test_an_error_that_quotes_the_nameserver_leaves_it_out(
     result = await check.run()
 
     assert result["success"] is False
+    assert "DNS over HTTPS" in result["error"], result["error"]
+    assert result["error_kind"] == "invalid_config", result
     assert TOKEN not in result["error"], result["error"]
-    assert "answered badly" in result["error"]

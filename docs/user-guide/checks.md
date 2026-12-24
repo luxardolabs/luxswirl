@@ -180,7 +180,7 @@ Validate DNS resolution and record values. **Use for:** DNS-server availability,
 
 - **Target** (required): the domain to query (e.g. `example.com`, `_dmarc.example.com`).
 - **Record Type** (required): A, AAAA, CNAME, MX, TXT, NS, PTR, SOA, SRV, CAA.
-- **Nameserver** (optional, default `1.1.1.1`): the DNS server to query (`1.1.1.1` Cloudflare, `8.8.8.8` Google, or a custom server). **Port** (optional, default 53).
+- **Nameserver** (optional, default `1.1.1.1`): the IP address of the DNS server to query (`1.1.1.1` Cloudflare, `8.8.8.8` Google, or your own). A name, or a DNS-over-HTTPS or DNS-over-TLS URL, is refused: agents ask over plain DNS only. A check stored with one is still edited, and fails with an error that says so until it is given an address. **Port** (optional, default 53).
 - **Expect Value** (optional): at least one returned record must contain this text, in any case (e.g. A record `93.184.216.34`, TXT `v=spf1 include:_spf.example.com ~all`).
 - **Timeout** (required, default 5s), **Retries** (required, default 2).
 

@@ -134,7 +134,7 @@ In a change, and in what a clone changes, a setting left out is kept and an opti
 
 `interval_seconds` left out, or `null`, gives the check no interval of its own: it runs every 60 seconds, and reads `null`. A create that leaves `retry_attempts` out, or sends it as `null`, takes the setting `check.default_retry_attempts` (2 unless changed); send `0` for a check that never retries. A change that clears it gives none.
 
-A TCP check's `target` is stored as `host:port` (an IPv6 address as `[addr]:port`). A `port` sent with a target that has none is stored in it, and a `port` changed alone takes the place of the one the stored target holds. A TCP check with no port, or a request whose `target` and `port` name different ones, is a `422`. A DNS check's `port` is its nameserver's; on any other type `port` is a `422`, since its port belongs in the URL or the connection string.
+A TCP check's `target` is stored as `host:port` (an IPv6 address as `[addr]:port`). A `port` sent with a target that has none is stored in it, and a `port` changed alone takes the place of the one the stored target holds. A TCP check with no port, or a request whose `target` and `port` name different ones, is a `422`. A DNS check's `nameserver` is an IP address (a name or a URL, DNS over HTTPS among them, is a `422`), and its `port` is the nameserver's; on any other type `port` is a `422`, since its port belongs in the URL or the connection string.
 
 A `replicate` or `distribute` check names the agents it runs on in `agent_selector`: `{"tags": [...]}` for the agents with every tag (with `"match_mode": "any"`, in any case, with one of them), or `{"agent_ids": [...]}` for the agents of those names. One that names none, or names them by anything but a list of strings, is a `422`.
 

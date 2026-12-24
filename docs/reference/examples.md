@@ -355,7 +355,7 @@ ______________________________________________________________________
 
 ## DNS Checks
 
-DNS checks require `record_type`. The expected record value uses the field **`expect_value`** (not `expected_value`). `nameserver` defaults to `1.1.1.1` and `port` defaults to `53`.
+DNS checks require `record_type`. The expected record value uses the field **`expect_value`** (not `expected_value`). `nameserver` is the IP address of a DNS server and defaults to `1.1.1.1`, and `port` defaults to `53`.
 
 ### A Record Validation
 

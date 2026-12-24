@@ -4,11 +4,15 @@ DNS Check Module - Implements DNS query health checks.
 
 from collections.abc import Iterable
 from typing import Any
-from urllib.parse import urlsplit
 
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
+from app.shared.dns_nameserver import (
+    DOH_NOT_SUPPORTED,
+    NOT_AN_ADDRESS,
+    is_dns_over_https,
+)
 from app.shared.logger import get_logger
 
 try:
@@ -22,19 +26,6 @@ except ImportError:
     DNS_AVAILABLE = False
 
 logger = get_logger("luxswirl.agent.checks.dns")
-
-
-def _nameserver_host(nameserver: str) -> str:
-    """`nameserver` without what follows its host: a URL's scheme and host, or
-    `"the nameserver"` when it has none."""
-    try:
-        parts = urlsplit(nameserver if "//" in nameserver else f"//{nameserver}")
-        host = parts.hostname
-    except ValueError:
-        return "the nameserver"
-    if not host:
-        return "the nameserver"
-    return f"{parts.scheme}://{host}" if parts.scheme else host
 
 
 class DNSCheck(BaseCheck):
@@ -107,6 +98,16 @@ class DNSCheck(BaseCheck):
             "port": port,
         }
 
+        # One stored before the server refused it: nothing is looked up or asked.
+        if isinstance(nameserver, str) and is_dns_over_https(nameserver):
+            return self._result(
+                domain,
+                record_type,
+                additional_data,
+                error=DOH_NOT_SUPPORTED,
+                error_type=CheckFailureKind.INVALID_CONFIG,
+            )
+
         # SSRF: the nameserver is the host the agent actually connects to — block
         # one that resolves into a blocked range.
         await target_allowed(nameserver)
@@ -123,10 +124,9 @@ class DNSCheck(BaseCheck):
                 try:
                     resolver.nameservers = [nameserver]
                 except ValueError:
-                    # A nameserver given as a name rather than an address. The
-                    # resolver's message quotes the nameserver whole, and a
-                    # DNS-over-HTTPS one's path can be its access token.
-                    error = "Invalid nameserver: not an IP address or an https URL"
+                    # Not an address. The resolver's message quotes the
+                    # nameserver whole, and a URL's path can be an access token.
+                    error = NOT_AN_ADDRESS
                     error_type = CheckFailureKind.INVALID_CONFIG
                     continue
                 resolver.port = port
@@ -216,19 +216,28 @@ class DNSCheck(BaseCheck):
                 error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue
 
-        # The server shows a result's error to every signed-in user, and a
-        # DNS-over-HTTPS nameserver's path can be its access token: an error
-        # that quotes the nameserver names it without the path. A bare address
-        # (an IPv6 one has colons, never a slash or an @) is quoted as it is.
-        if (
-            error
-            and isinstance(nameserver, str)
-            and ("/" in nameserver or "@" in nameserver)
-            and nameserver in error
-        ):
-            error = error.replace(nameserver, _nameserver_host(nameserver))
+        return self._result(
+            domain,
+            record_type,
+            additional_data,
+            success=success,
+            latency_ms=latency_ms,
+            error=error,
+            error_type=error_type,
+        )
 
-        # Create the result with DNS data in metrics
+    def _result(
+        self,
+        domain: str,
+        record_type: str,
+        details: dict[str, Any],
+        *,
+        success: bool = False,
+        latency_ms: float | None = None,
+        error: str | None = None,
+        error_type: CheckFailureKind | None = None,
+    ) -> dict[str, Any]:
+        """The run's result, with what the query was and found in its metrics."""
         return self.create_result(
             success=success,
             latency_ms=latency_ms,
@@ -238,7 +247,7 @@ class DNSCheck(BaseCheck):
                 "dns": {
                     "target_domain": domain,
                     "record_type": record_type,
-                    **additional_data,  # nameserver, port, record_count, records
+                    **details,  # nameserver, port, record_count, records
                 }
             },
         )
