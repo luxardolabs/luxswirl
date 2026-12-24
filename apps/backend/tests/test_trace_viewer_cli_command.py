@@ -147,3 +147,15 @@ def test_the_button_copies_the_servers_command() -> None:
 
     assert "config.dataset.cliCommand" in source
     assert "show-trace" not in source
+
+
+def test_the_trace_site_is_given_no_way_back_to_this_page() -> None:
+    """The new tab is cut from this page before it goes to the other site."""
+    script = _TRACE_VIEWER_JS.read_text()
+
+    opened = script.index("window.open('about:blank', '_blank')")
+    cut = script.index("opened.opener = null;")
+    sent = script.index("opened.location.replace('https://trace.playwright.dev')")
+
+    assert opened < cut < sent
+    assert script.count("window.open(") == 1

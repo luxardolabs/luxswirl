@@ -16,13 +16,17 @@ function openTraceViewer(btn) {
     btn.disabled = true;
     btn.innerHTML = '<span class="inline-block animate-spin mr-2">⏳</span> Loading trace…';
 
-    const opened = window.open('https://trace.playwright.dev', '_blank');
+    // Opened blank, cut from this page, then sent on: that site gets no
+    // window.opener. `noopener` would answer null, as a blocked pop-up does.
+    const opened = window.open('about:blank', '_blank');
     if (!opened) {
         // Pop-up blocked — leave the download button as the way through.
         btn.disabled = false;
         btn.innerHTML = '❌ Pop-up blocked — use Download Trace instead';
         return;
     }
+    opened.opener = null;
+    opened.location.replace('https://trace.playwright.dev');
 
     btn.innerHTML = '✓ Opened in new tab';
     btn.classList.remove('btn-primary');
