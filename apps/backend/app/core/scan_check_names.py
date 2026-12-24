@@ -67,9 +67,11 @@ def expected_check_names(host: dict[str, Any]) -> list[str]:
         host: A discovered host, with `ip`, optional `hostname` and `open_ports`.
 
     Returns:
-        The ping check plus one per open port.
+        The ping check plus one per open port; none for a host with no address.
     """
     target = host.get("hostname") or host["ip"]
+    if not target:
+        return []
     return [
         check_name("ping", target),
         *(

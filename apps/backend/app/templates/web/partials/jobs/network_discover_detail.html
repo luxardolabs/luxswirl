@@ -103,8 +103,8 @@
         ]) %}
                 {% for iface in discover_interfaces %}
                 <tr>
-                    <td class="font-mono text-sm text-dark-text-primary">{{ iface.name }}</td>
-                    <td class="font-mono text-sm text-dark-text-secondary">{{ iface.ip }}</td>
+                    <td class="font-mono text-sm text-dark-text-primary">{{ iface.name or '-' }}</td>
+                    <td class="font-mono text-sm text-dark-text-secondary">{{ iface.ip or '-' }}</td>
                     <td class="font-mono text-sm text-dark-text-secondary">{{ iface.cidr or '-' }}</td>
                     <td class="font-mono text-sm text-dark-text-secondary">{{ iface.get('gateway') or '-' }}</td>
                     <td>

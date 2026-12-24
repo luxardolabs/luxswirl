@@ -67,9 +67,9 @@ def build_discover_view(request: Request, job: JobInDB) -> dict[str, Any]:
     interface's suggested_scan. Each link is a prefilled create-form href; the
     prefill payload is query state, so it is encoded here rather than
     concatenated in the template. Each interface comes back with its own
-    `scan_url` (None when it suggests no scan).
+    `scan_url` (None when it suggests no scan). A job of any other type has none.
     """
-    result = job.result or {}
+    result = (job.result or {}) if job.job_type == JobType.NETWORK_DISCOVER else {}
     base = request.url_for("jobs.new").path
 
     def form_url(subnet: str | None) -> str | None:
@@ -91,7 +91,11 @@ def build_discover_view(request: Request, job: JobInDB) -> dict[str, Any]:
     return {
         "inferred_scan_url": form_url(result.get("inferred_network")),
         "discover_interfaces": [
-            {**iface, "scan_url": form_url(iface.get("suggested_scan"))}
+            {
+                **dict.fromkeys(("name", "ip", "cidr")),
+                **iface,
+                "scan_url": form_url(iface.get("suggested_scan")),
+            }
             for iface in result.get("interfaces") or []
         ],
     }

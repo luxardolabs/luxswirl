@@ -24,6 +24,7 @@ from app.core.exceptions import (
     JobNotFoundException,
     ValidationException,
 )
+from app.core.job_result import read_result
 from app.crud.job_crud import JobCRUD
 from app.models.enum_model import (
     SERVER_RUNNER,
@@ -219,15 +220,20 @@ class JobCoreService:
         A network_scan result is enriched here rather than in the view: the
         view used to write the enriched payload back onto the ORM row, which
         both put business logic above the seam and risked flushing a display
-        transform into the database.
+        transform into the database. Any other result is read as its type's
+        (`read_result`): an older row holds whatever its agent sent.
         """
         job = await JobCoreService.get_job(db, job_id)
         if job is None:
             return None
 
         detail = JobDetail.model_validate(job)
-        if detail.job_type == JobType.NETWORK_SCAN and detail.result:
-            detail.result = NetworkScanCoreService.enrich_result(detail.result)
+        if detail.result:
+            detail.result = (
+                NetworkScanCoreService.enrich_result(detail.result)
+                if detail.job_type == JobType.NETWORK_SCAN
+                else read_result(detail.job_type, detail.result)
+            )
         return detail
 
     @staticmethod

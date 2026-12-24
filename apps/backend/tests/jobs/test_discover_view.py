@@ -36,6 +36,7 @@ def _subnet(url: str | None) -> str | None:
 
 def test_links_for_the_network_and_each_scannable_interface() -> None:
     job = SimpleNamespace(
+        job_type="network_discover",
         runner_token="agent-1",
         result={
             "inferred_network": "10.0.0.0/24",
@@ -61,7 +62,8 @@ def test_links_for_the_network_and_each_scannable_interface() -> None:
 
 def test_an_empty_result_offers_nothing() -> None:
     view = build_discover_view(
-        _Request(), SimpleNamespace(runner_token="", result=None)
+        _Request(),
+        SimpleNamespace(job_type="network_discover", runner_token="", result=None),
     )
 
     assert view == {"inferred_scan_url": None, "discover_interfaces": []}
@@ -71,6 +73,7 @@ def test_a_large_network_opens_a_form_whose_scan_is_accepted() -> None:
     """A /18 at the defaults could outlast a scan's time, and the form would be
     refused: the link carries params that fit."""
     job = SimpleNamespace(
+        job_type="network_discover",
         runner_token="agent-1",
         result={"inferred_network": "10.0.64.0/18", "interfaces": []},
     )

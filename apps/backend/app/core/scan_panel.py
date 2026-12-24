@@ -47,23 +47,15 @@ _SCAN_PANEL_KEYS = (
     "scan_duration_seconds",
     "summary",
 )
-# The figures the panel does arithmetic on or formats, of a scan and of a chunk.
-_SCAN_FIGURES = ("hosts_responding", "hosts_scanned", "scan_duration_seconds")
+# The figures the panel formats and does arithmetic on, of a chunk.
 _CHUNK_FIGURES = ("duration_seconds", "hosts_found", "hosts_scanned")
 # A scan's categories, of which it reports only those its ports asked about.
 _SCAN_CATEGORIES = (*PORT_CATEGORIES, OTHER)
 
 
-def _figure(value: object) -> int | float:
-    """`value` when it is a number, else 0: the agent writes the result, and a
-    figure that is text would break the whole panel."""
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return value
-    return 0
-
-
 def panel_result(job_type: str, result: dict[str, Any] | None) -> dict[str, Any]:
-    """`result` with every key its job type's panel reads, None where it has none."""
+    """`result`, as `read_result` gives it, with every key its job type's panel reads,
+    None where it has none."""
     result = result or {}
     if job_type == "network_discover":
         return {**dict.fromkeys(_DISCOVER_PANEL_KEYS), **result}
@@ -72,7 +64,6 @@ def panel_result(job_type: str, result: dict[str, Any] | None) -> dict[str, Any]
         return {
             **dict.fromkeys(_SCAN_PANEL_KEYS),
             **result,
-            **{key: _figure(result.get(key)) for key in _SCAN_FIGURES},
             "categorized_hosts": {
                 **{category: [] for category in _SCAN_CATEGORIES},
                 **categorized,
@@ -106,7 +97,9 @@ def quick_checks(
     Each carries its category (`kind`), port, the check's name and whether the
     agent already has it, the button's title, and the values it posts.
     """
-    target = str(host.get("hostname") or host["ip"])
+    target = host.get("hostname") or host["ip"]
+    if not target:
+        return []  # the scan gave no address to check
     buttons: list[dict[str, Any]] = []
     for port in host.get("open_ports") or []:
         kind = port_category(port)
@@ -148,7 +141,8 @@ def build_scan_view(
     """Shape an enriched network-scan result for the detail panel.
 
     Args:
-        result: The enriched scan result, or None for a job with no result yet.
+        result: The enriched scan result (`NetworkScanCoreService.enrich_result`),
+            or None for a job with no result yet.
         existing_checks: Display names of the agent's current checks.
 
     Returns:
@@ -169,16 +163,19 @@ def build_scan_view(
         result.get("discovered_hosts") or [], key=lambda h: str(h.get("ip") or "")
     )
     for host in hosts:
-        host["all_checks_exist"] = all(
-            name in existing_checks for name in expected_check_names(host)
+        expected = expected_check_names(host)
+        host["all_checks_exist"] = bool(expected) and existing_checks.issuperset(
+            expected
         )
         host["quick_checks"] = quick_checks(host, existing_checks)
 
     monitored = sum(1 for host in hosts if host["all_checks_exist"])
 
-    chunks = result.get("chunk_metrics") or []
+    chunks = [
+        {"subnet": None, **dict.fromkeys(_CHUNK_FIGURES, 0), **chunk}
+        for chunk in result.get("chunk_metrics") or []
+    ]
     for chunk in chunks:
-        chunk.update({key: _figure(chunk.get(key)) for key in _CHUNK_FIGURES})
         chunk["found_pct"] = _pct(chunk["hosts_found"], chunk["hosts_scanned"])
 
     return {
@@ -186,8 +183,7 @@ def build_scan_view(
         "scan_new_count": len(hosts) - monitored,
         "scan_monitored_count": monitored,
         "scan_response_pct": _pct(
-            _figure(result.get("hosts_responding")),
-            _figure(result.get("hosts_scanned")),
+            result.get("hosts_responding") or 0, result.get("hosts_scanned") or 0
         ),
         "scan_chunks_with_findings": [c for c in chunks if c["hosts_found"] > 0],
         "scan_chunks_without_findings": [c for c in chunks if c["hosts_found"] <= 0],

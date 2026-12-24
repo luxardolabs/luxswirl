@@ -215,16 +215,16 @@
         {% for host in scan_hosts %}
         <div class="flex items-center justify-between p-2 bg-dark-bg-tertiary rounded border border-dark-border hover:border-dark-border-hover transition-colors host-row"
              data-host-status="{{ 'monitored' if host.all_checks_exist else 'new' }}"
-             data-ip="{{ host.ip }}"
+             data-ip="{{ host.ip or '' }}"
              data-hostname="{{ host.hostname or '' }}"
         >
             <!-- Host Info -->
             <div class="flex items-center gap-3 flex-1 min-w-0">
                 <span class="text-xs font-mono text-dark-text-primary truncate">
                     {% if host.hostname %}
-                        {{ host.hostname }} <span class="text-dark-text-muted">({{ host.ip }})</span>
+                        {{ host.hostname }} <span class="text-dark-text-muted">({{ host.ip or 'no address' }})</span>
                     {% else %}
-                        {{ host.ip }}
+                        {{ host.ip or 'No address' }}
                     {% endif %}
                 </span>
             </div>
@@ -284,7 +284,7 @@
             ]) %}
                     {% for chunk in scan_chunks_with_findings %}
                     <tr>
-                        <td class="font-mono">{{ chunk.subnet }}</td>
+                        <td class="font-mono">{{ chunk.subnet or '-' }}</td>
                         <td class="text-right font-mono">{{ "%.2f"|format(chunk.duration_seconds) }}s</td>
                         <td class="text-right">{{ chunk.hosts_scanned }}</td>
                         <td class="text-right text-green-400 font-medium">{{ chunk.hosts_found }}</td>
@@ -314,7 +314,7 @@
             ]) %}
                     {% for chunk in scan_chunks_without_findings %}
                     <tr>
-                        <td class="font-mono">{{ chunk.subnet }}</td>
+                        <td class="font-mono">{{ chunk.subnet or '-' }}</td>
                         <td class="text-right font-mono">{{ "%.2f"|format(chunk.duration_seconds) }}s</td>
                         <td class="text-right">{{ chunk.hosts_scanned }}</td>
                         <td class="text-right text-dark-text-muted">0</td>
@@ -344,7 +344,7 @@
             ]) %}
                     {% for host in result.discovered_hosts %}
                     <tr>
-                        <td class="font-mono">{{ host.ip }}</td>
+                        <td class="font-mono">{{ host.ip or '-' }}</td>
                         <td class="font-mono text-xs text-dark-text-muted">{{ host.hostname or '-' }}</td>
                         <td>
                             {% if host.get('responds_to_ping') %}

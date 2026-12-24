@@ -10,6 +10,7 @@ from sqlalchemy import JSON, DateTime, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.datetime_utils import utc_now
+from app.core.job_result import figure
 from app.models.base_model import Base, TimestampMixin, str_enum
 from app.models.enum_model import SERVER_RUNNER, JobStatus, JobType
 
@@ -178,8 +179,8 @@ class Job(Base, TimestampMixin):
         # agent writes the result, so anything else falls back to the timestamps.
         if isinstance(self.result, dict):
             for key in ("scan_duration_seconds", "duration_seconds", "duration"):
-                value = self.result.get(key)
-                if isinstance(value, int | float) and not isinstance(value, bool):
+                value = figure(self.result.get(key))
+                if value is not None:
                     return float(value)
 
         # Fallback to timestamp calculation

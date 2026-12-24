@@ -10,6 +10,8 @@ Handles server-side business logic for network_discover jobs:
 import ipaddress
 from typing import Any
 
+from app.core.job_result import read_result
+from app.models.enum_model import JobType
 from app.shared.jobs.network_discover import suggest_scan
 from app.shared.logger import get_logger
 
@@ -25,9 +27,9 @@ class NetworkDiscoverCoreService:
     @staticmethod
     def result_counts(result: dict[str, Any]) -> dict[str, Any]:
         """A discovery in short: how many interfaces, and the network it suggests."""
-        interfaces = result.get("interfaces")
+        result = read_result(JobType.NETWORK_DISCOVER, result)
         return {
-            "interfaces_found": len(interfaces) if isinstance(interfaces, list) else 0,
+            "interfaces_found": len(result.get("interfaces", [])),
             "suggested_scan": result.get("suggested_scan"),
             "suggested_scan_guessed": result.get("suggested_scan_guessed"),
         }
@@ -50,6 +52,7 @@ class NetworkDiscoverCoreService:
         Returns:
             Enriched result dictionary with suggestions and warnings
         """
+        result = read_result(JobType.NETWORK_DISCOVER, result)
         enriched = result.copy()
 
         # Get gateway information from raw agent data
@@ -93,14 +96,13 @@ class NetworkDiscoverCoreService:
                     exc_info=True,
                 )
 
-        reported = [i for i in interfaces or [] if isinstance(i, dict)]
-        for iface in reported:
+        for iface in interfaces:
             NetworkDiscoverCoreService._suggest_for_interface(iface)
 
         # Strategy 1: a gateway found beyond Docker. Its network is an interface's when
         # the agent has one there (and so its netmask), else a guess.
         if real_gateway:
-            known = NetworkDiscoverCoreService._interface_of(real_gateway, reported)
+            known = NetworkDiscoverCoreService._interface_of(real_gateway, interfaces)
             suggestion = (
                 {key: known[key] for key in _SUGGESTION_KEYS}
                 if known

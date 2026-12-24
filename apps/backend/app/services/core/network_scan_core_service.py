@@ -8,24 +8,15 @@ Handles server-side business logic for network_scan jobs:
 - Creating follow-up recommendations
 """
 
-import ipaddress
-import re
 from typing import Any
 
+from app.core.job_result import port_numbers, read_result, scan_hosts
 from app.core.scan_check_names import OTHER, PORT_CATEGORIES, port_category
+from app.models.enum_model import JobType
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.jobs.network_scan")
 
-
-# One DNS label: letters, digits, hyphens and (as reverse DNS on Windows
-# networks returns them) underscores, 1-63 long, never starting or ending with
-# a hyphen. Nothing a URL reads as userinfo, port, path or query can pass.
-_LABEL = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?")
-_MAX_HOSTNAME = 253
-_PORT_RANGES = re.compile(
-    r"[0-9]{1,5}(?:-[0-9]{1,5})?(?:, [0-9]{1,5}(?:-[0-9]{1,5})?)*"
-)
 
 # The keys `enrich_result` derives. An agent's result that names one is never
 # read: the server builds each from the hosts `scan_hosts` validated.
@@ -40,50 +31,6 @@ _DERIVED_KEYS = frozenset(
         "port_aware_recommendations",
     }
 )
-
-
-def _ip(value: object) -> str | None:
-    """`value` if it is an IP address, as Python writes it; nothing otherwise."""
-    if not isinstance(value, str):
-        return None
-    try:
-        return str(ipaddress.ip_address(value))
-    except ValueError:
-        return None
-
-
-def _hostname(value: object) -> str | None:
-    """`value` if it is a DNS hostname; nothing otherwise."""
-    if not isinstance(value, str) or not 0 < len(value) <= _MAX_HOSTNAME:
-        return None
-    if all(_LABEL.fullmatch(label) for label in value.split(".")):
-        return value
-    return None
-
-
-def _port_numbers(value: object) -> list[int]:
-    """The port numbers in `value`, if it is a list; nothing otherwise."""
-    if not isinstance(value, list):
-        return []
-    return [
-        p
-        for p in value
-        if isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= 65535
-    ]
-
-
-def _not_tried(value: object) -> str | None:
-    """`value` if it names ports in words, as `22, 8000-8100`; nothing otherwise."""
-    return value if isinstance(value, str) and _PORT_RANGES.fullmatch(value) else None
-
-
-def _figure(value: object) -> int:
-    """`value` if it is a count; 0 otherwise, as for a scan that sent none."""
-    return (
-        value
-        if isinstance(value, int) and not isinstance(value, bool) and value > 0
-        else 0
-    )
 
 
 def _categorize(hosts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -103,34 +50,9 @@ class NetworkScanCoreService:
 
     @staticmethod
     def scan_hosts(result: dict[str, Any]) -> list[dict[str, Any]]:
-        """The scan's hosts, each a mapping whose `ip` is an IP address or
-        None, `hostname` a DNS hostname or None, `open_ports` port numbers, and
-        `ports_not_tried`, where it has one, ports in words or None.
-
-        The agent writes the result, and a check made from a host connects to
-        its hostname, else its ip: an entry that is not a mapping is dropped,
-        an `ip` or `hostname` that is not one is None (a hostname such as
-        "10.1.2.3@10.9.9.9" would make a URL that connects to another host),
-        and a port that is not a number is left out.
-        """
-        hosts = result.get("discovered_hosts")
-        if not isinstance(hosts, list):
-            return []
-        return [
-            {
-                **host,
-                "ip": _ip(host.get("ip")),
-                "hostname": _hostname(host.get("hostname")),
-                "open_ports": _port_numbers(host.get("open_ports")),
-                **(
-                    {"ports_not_tried": _not_tried(host["ports_not_tried"])}
-                    if "ports_not_tried" in host
-                    else {}
-                ),
-            }
-            for host in hosts
-            if isinstance(host, dict)
-        ]
+        """The hosts of `result` as a check can be made from them
+        (`app.core.job_result.scan_hosts`)."""
+        return scan_hosts(result.get("discovered_hosts"))
 
     @staticmethod
     def category_counts(hosts: list[dict[str, Any]]) -> dict[str, int]:
@@ -145,9 +67,10 @@ class NetworkScanCoreService:
         result: dict[str, Any], hosts: list[dict[str, Any]]
     ) -> dict[str, int]:
         """What a scan that ran out of time did not look at: addresses never asked,
-        and found hosts some of whose ports were never tried."""
+        and found hosts some of whose ports were never tried. `result` as
+        `read_result` gives it."""
         return {
-            "hosts_not_tried": _figure(result.get("hosts_not_tried")),
+            "hosts_not_tried": result.get("hosts_not_tried", 0),
             "hosts_with_ports_not_tried": sum(
                 1 for host in hosts if host.get("ports_not_tried")
             ),
@@ -158,6 +81,7 @@ class NetworkScanCoreService:
         """A scan's result in figures alone: the addresses scanned, the hosts found,
         how many of each there was no time to look at whole, and how many are in each
         category."""
+        result = read_result(JobType.NETWORK_SCAN, result)
         hosts = NetworkScanCoreService.scan_hosts(result)
         return {
             "hosts_scanned": result.get("hosts_scanned"),
@@ -170,6 +94,7 @@ class NetworkScanCoreService:
     def one_listing(result: dict[str, Any]) -> dict[str, Any]:
         """A scan's result with its hosts listed once, each naming its categories: what
         `enrich_result` groups them by, without the copies."""
+        result = read_result(JobType.NETWORK_SCAN, result)
         hosts = NetworkScanCoreService.scan_hosts(result)
         return {
             **{k: v for k, v in result.items() if k not in _DERIVED_KEYS},
@@ -208,6 +133,7 @@ class NetworkScanCoreService:
         The agent writes the result: every key derived here (`_DERIVED_KEYS`) is the
         server's own, built from the validated hosts, never the agent's copy.
         """
+        result = read_result(JobType.NETWORK_SCAN, result)
         enriched = {k: v for k, v in result.items() if k not in _DERIVED_KEYS}
         hosts = NetworkScanCoreService.scan_hosts(result)
         enriched["discovered_hosts"] = hosts
@@ -220,12 +146,9 @@ class NetworkScanCoreService:
 
         # A category none of whose ports the scan asked about, and which no host is
         # in, is left out.
-        scan_params = result.get("scan_params")
+        scan_params = result.get("scan_params", {})
         scanned = {
-            port_category(port)
-            for port in _port_numbers(
-                scan_params.get("ports") if isinstance(scan_params, dict) else None
-            )
+            port_category(port) for port in port_numbers(scan_params.get("ports"))
         }
         enriched["categorized_hosts"] = {
             category: members
