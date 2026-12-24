@@ -6,6 +6,7 @@ calling core auth service and formatting responses for templates.
 """
 
 from typing import Any
+from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 from fastapi import Request, status
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import value_error_message
+from app.core.safe_redirect import safe_redirect_target
 from app.schemas.auth_schema import AuthedUser, ChangePasswordRequest, CurrentUserDTO
 from app.services.core.admin_bootstrap_core_service import DEVICE_COOKIE_NAME
 from app.services.core.auth_core_service import AuthCoreService
@@ -29,6 +31,17 @@ class WebAuthViewService:
 
     def __init__(self) -> None:
         self.auth_service = AuthCoreService()
+
+    @staticmethod
+    def landing_page(request: Request, redirect: str | None) -> str:
+        """Where a sign-in lands: the requested page when it is on this site, else
+        home (resolved by name). Never the sign-out, which a link to the login
+        page could otherwise name to end every session it starts."""
+        home: str = request.app.url_path_for("home.redirect")
+        target = safe_redirect_target(redirect, default=home)
+        # As the router reads it: decoded once, a trailing slash redirected away.
+        path = unquote(urlsplit(target).path).rstrip("/")
+        return home if path == request.app.url_path_for("auth.logout") else target
 
     async def authenticate_user(
         self,
