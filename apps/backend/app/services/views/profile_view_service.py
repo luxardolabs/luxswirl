@@ -14,7 +14,11 @@ from fastapi import Request
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundException, value_error_message
+from app.core.exceptions import (
+    ApiTokenLimitException,
+    NotFoundException,
+    value_error_message,
+)
 from app.models.enum_model import ApiTokenAccess
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.auth_schema import AuthedUser
@@ -104,9 +108,14 @@ class ProfileViewService:
                 current_user,
                 error="A token needs a name of at most 100 characters, and an expiry of 1 to 3650 days or never",
             )
-        token, plaintext = await ApiTokenCoreService.create_token(
-            db, current_user.id, data
-        )
+        try:
+            token, plaintext = await ApiTokenCoreService.create_token(
+                db, current_user.id, data
+            )
+        except ApiTokenLimitException as e:
+            return await ProfileViewService.api_tokens_context(
+                db, request, current_user, error=e.message
+            )
         return await ProfileViewService.api_tokens_context(
             db, request, current_user, created_token=plaintext, created_name=token.name
         )

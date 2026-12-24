@@ -10,6 +10,8 @@ The admin API lets scripts and tools manage LuxSwirl over HTTP, under `/api/v1/a
 | Copy   | Shown once, right after creating it                        | Only a hash is stored. A lost token cannot be recovered; revoke it and create another.         |
 | Revoke | **My Account** → **API Tokens** → **Revoke** (click twice) | Takes effect on the next request.                                                              |
 
+You can have at most 25 live tokens, counting neither revoked nor expired ones. At the limit the form refuses another until you revoke one; if you already have more than 25, they all keep working.
+
 The token list shows each token's name, its first characters (`lsw_` and 8 more), its access, when it was created and last used, and when it expires.
 
 A token stops working when any of these is true:

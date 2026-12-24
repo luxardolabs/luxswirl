@@ -159,6 +159,13 @@ class LastActiveAdminException(LuxSwirlException):
     error_code = "LAST_ACTIVE_ADMIN"
 
 
+class ApiTokenLimitException(LuxSwirlException):
+    """Raised when a user already holds as many live API tokens as one may."""
+
+    status_code = 409
+    error_code = "API_TOKEN_LIMIT"
+
+
 class DuplicateResourceException(LuxSwirlException):
     """Raised when attempting to create a duplicate resource."""
 

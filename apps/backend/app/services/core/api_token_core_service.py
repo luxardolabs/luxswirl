@@ -17,7 +17,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import ApiTokenLimitException, NotFoundException
 from app.crud.api_token_crud import ApiTokenCRUD
 from app.crud.user_crud import UserCRUD
 from app.models.api_token_model import ApiToken
@@ -38,6 +38,9 @@ TOKEN_PREFIX = API_TOKEN_PREFIX
 TOKEN_BYTES = 32
 # What the token list shows of each token: the prefix and 8 more characters.
 DISPLAY_LENGTH = 12
+# How many live tokens (unrevoked, unexpired) one user may hold: each has a
+# request budget of its own, so a user's tokens must not multiply without end.
+MAX_LIVE_TOKENS = 25
 
 # The scopes each of the web form's access choices grants.
 ACCESS_SCOPES: dict[ApiTokenAccess, list[str]] = {
@@ -58,7 +61,18 @@ class ApiTokenCoreService:
     async def create_token(
         db: AsyncSession, user_id: UUID, data: ApiTokenCreate
     ) -> tuple[ApiTokenResponse, str]:
-        """A new token for `user_id`, and its plaintext, which is never stored."""
+        """A new token for `user_id`, and its plaintext, which is never stored.
+
+        Raises:
+            ApiTokenLimitException: the user holds `MAX_LIVE_TOKENS` live tokens
+        """
+        await ApiTokenCRUD.hold_creates(db, user_id)
+        live = await ApiTokenCRUD.count_live_for_user(db, user_id, utc_now())
+        if live >= MAX_LIVE_TOKENS:
+            raise ApiTokenLimitException(
+                f"You have {live} live API tokens and a user can have at most"
+                f" {MAX_LIVE_TOKENS}: revoke one to make another"
+            )
         plaintext = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
         token = ApiToken(
             user_id=user_id,

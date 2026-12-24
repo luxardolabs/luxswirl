@@ -5,10 +5,15 @@ API token CRUD - database queries for users' admin-API tokens.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.api_token_model import ApiToken
+
+# The first key of the two-key advisory lock that keeps one user's token creates
+# one at a time (the second is the user id's hashtext); any constant no other
+# lock class uses works.
+_API_TOKEN_LOCK_CLASS = 1_826_301_564
 
 
 class ApiTokenCRUD:
@@ -45,6 +50,17 @@ class ApiTokenCRUD:
         )
         return len(result.all())
 
+    @staticmethod
+    async def hold_creates(db: AsyncSession, user_id: UUID) -> None:
+        """Keep `user_id`'s token creates one at a time until the transaction ends."""
+        await db.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    _API_TOKEN_LOCK_CLASS, func.hashtext(str(user_id))
+                )
+            )
+        )
+
     # ── Reads ─────────────────────────────────────────────────────────────────
 
     @staticmethod
@@ -57,6 +73,19 @@ class ApiTokenCRUD:
     @staticmethod
     async def get_by_id(db: AsyncSession, token_id: UUID) -> ApiToken | None:
         return await db.get(ApiToken, token_id)
+
+    @staticmethod
+    async def count_live_for_user(
+        db: AsyncSession, user_id: UUID, now: datetime
+    ) -> int:
+        """How many of a user's tokens are neither revoked nor expired at `now`."""
+        result = await db.execute(
+            select(func.count(ApiToken.id))
+            .where(ApiToken.user_id == user_id)
+            .where(ApiToken.revoked_at.is_(None))
+            .where(or_(ApiToken.expires_at.is_(None), ApiToken.expires_at > now))
+        )
+        return result.scalar_one()
 
     @staticmethod
     async def list_unrevoked_for_user(
