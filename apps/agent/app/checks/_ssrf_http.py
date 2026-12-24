@@ -189,11 +189,10 @@ def _reads_as_text(charset: str) -> bool:
     codecs that are no charset: `zlib` and `bz2` would unpack the body, past every
     limit here, and the two that spell host names take the square of its length."""
     try:
-        b"a".decode(charset)
-    except UnicodeError:
-        # A charset a lone letter does not fill (UTF-16).
-        pass
-    except LookupError:
+        # As the body is decoded: a letter that fills no character (UTF-16) is
+        # replaced, and a codec that refuses all text (`undefined`) raises still.
+        b"a".decode(charset, errors="replace")
+    except UnicodeError, LookupError:
         return False
     return codecs.lookup(charset).name not in _HOST_NAME_CODECS
 

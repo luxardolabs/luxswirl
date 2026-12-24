@@ -3,7 +3,6 @@ HTTP Check Module - Implements HTTP/HTTPS health checks.
 """
 
 import asyncio
-import re
 import socket
 import ssl
 import time
@@ -18,6 +17,8 @@ from cryptography.utils import CryptographyDeprecationWarning
 
 from app.agent.http_client import check_client
 from app.checks._accepted_status import accepted_statuses
+from app.checks._answer_process import answer
+from app.checks._answer_query import TextQuestion, Verdict
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._request_error import request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
@@ -83,7 +84,6 @@ class HTTPCheck(BaseCheck):
         # Additional validation options
         validate_options = {
             "accepted": accepted_statuses(cfg),
-            "content_regex": cfg.get("content_regex"),
             "header_checks": cfg.get("header_checks", {}),
             "max_response_time": cfg.get("max_response_time"),
         }
@@ -189,9 +189,21 @@ class HTTPCheck(BaseCheck):
             "response_size": len(http_response.content),
         }
 
+        content_regex = cfg.get("content_regex")
+        searched: Verdict | None = None
+        if content_regex:
+            searched = await answer(
+                http_response.content,
+                TextQuestion(
+                    pattern=content_regex,
+                    encoding=http_response.encoding or "utf-8",
+                    seconds=deadline - time.monotonic(),
+                ),
+            )
+
         # Validate response
         validation_result = self._validate_response(
-            http_response, validate_options, latency
+            http_response, validate_options, latency, searched
         )
 
         # Get SSL certificate info for HTTPS targets, in what is left of the run's
@@ -214,7 +226,11 @@ class HTTPCheck(BaseCheck):
         )
 
     def _validate_response(
-        self, response: httpx.Response, options: dict[str, Any], latency: float
+        self,
+        response: httpx.Response,
+        options: dict[str, Any],
+        latency: float,
+        searched: Verdict | None,
     ) -> dict[str, Any]:
         """Validate the HTTP response against the expected criteria.
 
@@ -222,6 +238,7 @@ class HTTPCheck(BaseCheck):
             response: The HTTP response object
             options: Validation options dictionary
             latency: The response latency in milliseconds
+            searched: The verdict on the content regex; None when there is none
 
         Returns:
             A dictionary with success status, and on a failure its error message
@@ -243,13 +260,10 @@ class HTTPCheck(BaseCheck):
             errors.append(f"Response time {latency}ms > maximum {max_time}ms")
             kinds.append(CheckFailureKind.SLOW_RESPONSE)
 
-        # Check for content regex if specified
-        content_regex = options.get("content_regex")
-        if content_regex:
-            content = response.text
-            if not re.search(content_regex, content):
-                errors.append(f"Content does not match regex: {content_regex}")
-                kinds.append(CheckFailureKind.CONTENT_MISMATCH)
+        # What the search for the content regex, if one is set, found
+        if searched and searched.failure:
+            errors.append(searched.error or "Content does not match regex")
+            kinds.append(CheckFailureKind(searched.failure))
 
         # Check for required headers
         header_checks = options.get("header_checks", {})

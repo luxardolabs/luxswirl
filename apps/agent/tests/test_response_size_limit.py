@@ -257,7 +257,9 @@ async def test_a_json_query_ends_at_the_checks_timeout() -> None:
     assert "Evaluation timeout" in result["error"]
 
 
-@pytest.mark.parametrize("charset", ["zlib", "bz2", "punycode", "idna", "rot13"])
+@pytest.mark.parametrize(
+    "charset", ["zlib", "bz2", "punycode", "idna", "rot13", "undefined"]
+)
 async def test_a_charset_that_is_none_is_read_as_utf_8(charset: str) -> None:
     """Python's codec of that name would unpack the body, or take the square of its
     length."""

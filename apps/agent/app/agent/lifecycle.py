@@ -15,6 +15,7 @@ import signal as signals
 from typing import TYPE_CHECKING, Any
 
 from app.agent.http_client import aclose_all
+from app.checks import _answer_process
 from app.shared.logger import get_logger
 
 if TYPE_CHECKING:
@@ -173,6 +174,9 @@ class LifecycleManager:
 
             # Close the process-lifetime HTTP clients (server + check-target pools)
             await aclose_all()
+
+            # End the processes kept for reading answers
+            await _answer_process.aclose_all()
 
         # swallowed-exceptions: shutdown drain — a failure here must still let the remaining stop steps run
         except Exception:

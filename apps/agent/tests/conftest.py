@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 from app.agent import http_client
 from app.agent import registration as registration_module
-from app.checks import _lookups
+from app.checks import _answer_process, _lookups
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +34,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
 @pytest_asyncio.fixture
 async def closing() -> AsyncIterator[None]:
-    """Close the agent's shared HTTP clients after the test."""
+    """Close the agent's shared HTTP clients and answer processes after the test."""
     yield
     await http_client.aclose_all()
+    await _answer_process.aclose_all()
