@@ -19,14 +19,16 @@ from app.checks.http import HTTPCheck
 pytestmark = pytest.mark.unit
 
 
-def _transform(server_check: dict[str, Any]) -> dict[str, Any]:
+def _transform(
+    server_check: dict[str, Any], check_type: str = "http"
+) -> dict[str, Any]:
     manager = CheckManager(
         config={},
         cache_file=Path("/nonexistent"),
         credentials=None,
         on_orphaned_agent=None,
     )
-    return manager._transform_check_config(server_check, "http", "c1")
+    return manager._transform_check_config(server_check, check_type, "c1")
 
 
 def _server_check(**fields: Any) -> dict[str, Any]:
@@ -72,3 +74,13 @@ def test_a_check_with_no_retry_settings_is_tried_once() -> None:
 
 def test_a_check_with_no_stored_timeout_gets_the_default() -> None:
     assert _transform(_server_check(timeout_seconds=None))["timeout"] == 5
+
+
+@pytest.mark.parametrize("check_type", ["http", "json"])
+@pytest.mark.parametrize("verify", [True, False, None])
+def test_the_certificate_setting_reaches_the_check(
+    check_type: str, verify: bool | None
+) -> None:
+    config = _transform(_server_check(verify_ssl=verify), check_type)
+
+    assert config.get("verify_ssl") is verify

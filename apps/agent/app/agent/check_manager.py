@@ -573,8 +573,8 @@ class CheckManager:
                 str(check_cfg.get("target") or "")
             )
 
-        # For HTTP checks, pass verify_ssl setting (defaults to True if not specified)
-        if check_type == "http":
+        # Both make HTTPS requests; the certificate is verified when it is not given.
+        if check_type in ("http", "json"):
             verify_ssl = check_cfg.get("verify_ssl")
             if verify_ssl is not None:
                 agent_check_cfg["verify_ssl"] = verify_ssl
