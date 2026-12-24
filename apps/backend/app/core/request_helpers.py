@@ -21,6 +21,7 @@ bucket, which is safe, not open.
 from __future__ import annotations
 
 import asyncio
+import re
 from functools import lru_cache
 from ipaddress import ip_address, ip_network
 from typing import TYPE_CHECKING
@@ -40,6 +41,11 @@ logger = get_logger("luxswirl.core.request_helpers")
 PROXY_HOSTS_REFRESH_SECONDS = 30.0
 
 _proxy_host_ips: frozenset[str] = frozenset()
+
+# A forwarded hop that carries a port, as some proxies append it: `ip:port`, and
+# `[v6]` or `[v6]:port`.
+_V4_WITH_PORT = re.compile(r"([0-9.]+):[0-9]{1,5}")
+_V6_IN_BRACKETS = re.compile(r"\[([^\[\]]*:[^\[\]]*)\](?::[0-9]{1,5})?")
 
 
 @lru_cache(maxsize=1)
@@ -121,6 +127,27 @@ def _is_trusted_proxy(ip_str: str) -> bool:
     return any(ip in n for n in _parsed_trusted_networks())
 
 
+def _forwarded_values(request: Request, name: str) -> list[str]:
+    """Every value of a list header, in order: a proxy may add a line of its own
+    after the client's, and the lines are then one list (RFC 9110 section 5.3)."""
+    return [
+        value.strip()
+        for line in request.headers.getlist(name)
+        for value in line.split(",")
+    ]
+
+
+def _hop_address(hop: str) -> str | None:
+    """The address a forwarded hop names, its port and zone dropped, or None when
+    it names none (`unknown`, an obfuscated name, an empty value)."""
+    match = _V4_WITH_PORT.fullmatch(hop) or _V6_IN_BRACKETS.fullmatch(hop)
+    address = match.group(1) if match else hop
+    try:
+        return str(ip_address(address.partition("%")[0]))
+    except ValueError:
+        return None
+
+
 def client_ip_from_request(request: Request) -> str:
     """Return the real client IP, honoring X-Forwarded-For only from trusted proxies.
 
@@ -128,10 +155,12 @@ def client_ip_from_request(request: Request) -> str:
     1. Read direct TCP peer (request.client.host).
     2. If the peer is NOT a trusted proxy, return it directly — any
        X-Forwarded-For header is ignored (could be attacker-supplied).
-    3. If the peer IS trusted, walk the X-Forwarded-For chain right-to-left
-       (closest proxy first) and return the first hop that is NOT a trusted
-       proxy — that's the original client.
-    4. If the entire chain is trusted (or empty), fall back to the direct peer.
+    3. If the peer IS trusted, walk the X-Forwarded-For chain, every line of it,
+       right-to-left (closest proxy first) and return the first hop that is NOT
+       a trusted proxy — that's the original client.
+    4. A hop that names no address ends the walk at the last address known good:
+       what stands left of it was written further out, by the client at worst.
+    5. If the entire chain is trusted (or empty), fall back to the direct peer.
     """
     direct = request.client.host if request.client else "unknown"
     if direct == "unknown":
@@ -141,23 +170,15 @@ def client_ip_from_request(request: Request) -> str:
         # Not behind a trusted proxy — ignore XFF entirely.
         return direct
 
-    xff = request.headers.get("x-forwarded-for", "")
-    if not xff:
-        return direct
-
+    known_good = direct
     # Walk right-to-left: the rightmost hop was added by the closest proxy.
-    hops = [h.strip() for h in xff.split(",") if h.strip()]
-    for hop in reversed(hops):
-        try:
-            ip = ip_address(hop)
-        # swallowed-exceptions: a hop that is not an address was written by the
-        # client, not a trusted proxy (a proxy appends the peer it saw), so it
-        # is no client address to return; logging it on every request would let
-        # any client write the log.
-        except ValueError:
-            continue
-        if not _is_trusted_proxy(str(ip)):
-            return str(ip)
+    for hop in reversed(_forwarded_values(request, "x-forwarded-for")):
+        address = _hop_address(hop)
+        if address is None:
+            return known_good
+        if not _is_trusted_proxy(address):
+            return address
+        known_good = address
 
     # Whole chain is trusted (e.g., internal traffic) — return direct peer.
     return direct
@@ -167,13 +188,14 @@ def site_url_from_request(request: Request) -> str:
     """`scheme://host[:port]` as the client reached this server.
 
     The scheme is the one a trusted proxy names in X-Forwarded-Proto (it ends TLS,
-    so the app itself sees http), else the request's own. The host is the Host
+    so the app itself sees http), the last value when there are several, since
+    any before it may be the client's; else the request's own. The host is the Host
     header's, which the trusted-host middleware has already judged.
     """
     scheme = request.url.scheme
     direct = request.client.host if request.client else ""
     if _is_trusted_proxy(direct):
-        forwarded = request.headers.get("x-forwarded-proto", "").strip().lower()
-        if forwarded in ("http", "https"):
-            scheme = forwarded
+        forwarded = _forwarded_values(request, "x-forwarded-proto")
+        if forwarded and forwarded[-1].lower() in ("http", "https"):
+            scheme = forwarded[-1].lower()
     return f"{scheme}://{request.url.netloc}"

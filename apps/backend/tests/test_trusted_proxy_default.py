@@ -20,6 +20,7 @@ from app.core.request_helpers import (
     refresh_trusted_proxy_hosts,
     reset_trusted_networks_cache,
 )
+from starlette.datastructures import Headers
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +29,7 @@ PRIVATE_PEERS = ["10.0.0.5", "172.18.0.7", "192.168.1.20"]
 
 def _request(peer: str, xff: str) -> SimpleNamespace:
     return SimpleNamespace(
-        client=SimpleNamespace(host=peer), headers={"x-forwarded-for": xff}
+        client=SimpleNamespace(host=peer), headers=Headers({"x-forwarded-for": xff})
     )
 
 
