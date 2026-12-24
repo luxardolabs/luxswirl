@@ -45,9 +45,11 @@ def selects(
     read whatever its shape: one no rule reads matches nothing.
     """
     named = _read(selector) if selector else None
-    if not selector or named is None or named[1] is None:
+    if not selector or named is None:
         return False
     key, wanted = named
+    if wanted is None:
+        return False
     if key == _NAMES:
         return name in wanted
     if not tags:
