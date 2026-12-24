@@ -219,11 +219,6 @@ class Job(Base, TimestampMixin):
         """The runner as a UI/URL token: the agent UUID string, or SERVER_RUNNER."""
         return str(self.agent_id) if self.agent_id else SERVER_RUNNER
 
-    def assign(self) -> None:
-        """Mark job as assigned to agent."""
-        self.status = JobStatus.ASSIGNED
-        self.assigned_at = utc_now()
-
     def set_expiration(self, retention_days: int = 7) -> None:
         """Set expiration timestamp based on retention policy."""
         self.expires_at = utc_now() + timedelta(days=retention_days)

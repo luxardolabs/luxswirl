@@ -124,11 +124,13 @@ pending → assigned → running → completed
 | `failed`    | Errored; error message available      | Delete         |
 | `cancelled` | Cancelled: its result is not kept     | Delete         |
 
-**Auto-purge:** every job gets an `expires_at` 7 days from creation. A background task deletes expired jobs of any status, **including their results** (jobs are not archived). Delete a job manually to clean it up sooner.
+**Auto-purge:** every job gets an `expires_at` 7 days from creation. A background task deletes finished jobs past it, **including their results** (jobs are not archived). Delete a job manually to clean it up sooner.
 
 **Cancelling:** a job the agent has not started never runs: the agent asks the server as it starts each job, and runs it only when the server answers that it is running. A job already running on the agent runs to its end; only its result is dropped.
 
 **While the server is away:** the agent asks again to start a job, and sends a finished job's result again, for about four minutes past the first attempt (longer when each attempt times out), then gives up. A job it could not start does not run; a result it could not deliver is lost, as it is when the agent stops meanwhile.
+
+**A job the agent never reports on:** an hourly cleanup (`SERVER__JOB_PURGE_INTERVAL_HOURS`) fails a job still `running` 30 minutes past its type's job timeout, and one still `assigned` when its agent has neither started nor finished a job for that long after the longest job timeout. Its error is `No result: the agent did not report one in time`. The job stays `failed`: a result the agent sends after that is not stored, as for any finished job.
 
 **No auto-retry:** a failed job stays failed — create a new one to retry. Failed jobs may still carry partial results.
 
@@ -151,7 +153,7 @@ Click any row to open it. The panel shows:
 - **Metadata:** full Job ID, type, agent, priority, created-at, and created-by.
 - **Timing:** assigned-at, started-at, completed-at, duration, and expires-at.
 - **Parameters** and **Results**, as formatted JSON. Running jobs show a spinner; failed jobs show the error.
-- **Actions:** Cancel, Delete, Copy Results, and — for a completed `network_scan` — **Create Checks from Results**, which offers a button per kind of check (ping, web, SSH, database, and TCP for every other open port) and one per open port of each host. Checks are made only from a completed `network_scan`, at most 10,000 per request (a larger request makes none), and a check whose name the agent already has is skipped, even when two requests run at once. A host's reported hostname is used only if it is a valid DNS name, and its IP only if it is an IP address; a check targets the hostname, else the IP.
+- **Actions:** Cancel, Delete, Copy Results, and — for a completed `network_scan` — **Create Checks from Results**, which offers a button per kind of check (ping, web, SSH, database, and TCP for every other open port) and one per open port of each host. Checks are made only from a completed `network_scan`, at most 10,000 per request (a larger request makes none), and a check whose name the agent already has is skipped, even when two requests run at once. A host's reported hostname is used only if it is a valid DNS name, and its IP only if it is an IP address; a check targets the hostname, else the IP. A host no check can be made for (its address is one the network protection settings block, or its name makes a check name over 255 characters) is refused and named, and the others' checks are made. A check's name is the host's with each dot written as an underscore, so hosts that share a name, or whose names differ only there (`db.1` and `db_1`), get one check: the first host's, the rest counted as skipped.
 
 ______________________________________________________________________
 
@@ -190,8 +192,8 @@ ______________________________________________________________________
 | Symptom                                                         | Likely cause                                                             | Fix                                                                                                                              |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | Stuck in `pending`                                              | Agent offline or not pulling jobs                                        | Confirm the agent is online; check its logs; reload it; wait ~60s for the next pull                                              |
-| Stuck in `assigned`                                             | Agent received it but is busy, or could not reach the server to start it | Check agent resource use and its log; wait, or cancel and create it again                                                        |
-| Stuck in `running`                                              | Long-running scan                                                        | Large scans can take 10+ min; check agent logs; if the agent stopped or could not deliver the result, cancel and create it again |
+| Stuck in `assigned`                                             | Agent received it but is busy, or could not reach the server to start it | Check agent resource use and its log; wait, or cancel and create it again. One the agent lost is failed later by the cleanup |
+| Stuck in `running`                                              | Long-running scan                                                        | A scan ends within 10 min; check agent logs; cancel it, or the hourly cleanup fails it once it is overdue |
 | `failed` with timeout                                           | Exceeded the job timeout                                                 | Smaller subnet, higher `max_concurrent`, or split into multiple jobs                                                             |
 | Scan finds no hosts                                             | Wrong subnet, firewall, or network unreachable from the agent            | Verify the CIDR; `docker exec luxswirl_agent ping <host>`; run `network_discover` first; allow ICMP from the agent               |
 | Incomplete results                                              | `timeout` too low or hosts slow                                          | Raise `timeout` (15–20s); lower `max_concurrent`                                                                                 |

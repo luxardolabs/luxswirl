@@ -1,7 +1,7 @@
 """
 Job purge background task.
 
-Periodically removes expired jobs, MCP tool calls and admin API calls past the
+Periodically fails the jobs an agent never reported on, and removes expired jobs, MCP tool calls and admin API calls past the
 audit retention, and the ids of results refused as stamped ahead past the
 lost-results window, from the database.
 """
@@ -70,9 +70,15 @@ async def purge_expired_future_refusals() -> int:
 
 
 async def purge_pass() -> None:
-    """One whole purge pass: the jobs and audit purge in one transaction, then
-    the refused ids in batches of their own. A failure in one is logged and
-    the other still runs."""
+    """One whole purge pass: the overdue jobs failed, the jobs and audit purge in
+    one transaction, then the refused ids in batches of their own. A failure in
+    one is logged and the others still run."""
+    try:
+        async with worker_session() as db:
+            await JobCoreService.fail_overdue_jobs(db)
+    # swallowed-exceptions: daemon pass — logged, retried at the next interval.
+    except Exception:
+        logger.exception("Error failing overdue jobs")
     try:
         async with worker_session() as db:
             await purge_expired_once(db)

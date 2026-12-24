@@ -2,14 +2,25 @@
 Job CRUD - database queries for job operations.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, cast, delete, desc, func, select, update
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    cast,
+    delete,
+    desc,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.datetime_utils import utc_now
 from app.models.agent_model import Agent
@@ -17,6 +28,7 @@ from app.models.enum_model import (
     UNADMITTED_AGENT_STATUSES,
     AgentApprovalStatus,
     JobStatus,
+    JobType,
 )
 from app.models.job_model import Job
 
@@ -25,6 +37,10 @@ _FINISHED = (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED)
 # The error a job left open is failed with when its agent is held out or gone:
 # a held agent runs none of its jobs and reports nothing more.
 HELD_OUT_JOB_ERROR = "Not run: the agent was held out"
+
+# The error a job is failed with when its agent, still admitted, never told how it
+# ended: it stopped with the job in hand, or could not send the result.
+UNREPORTED_JOB_ERROR = "No result: the agent did not report one in time"
 
 
 class JobCRUD:
@@ -201,17 +217,92 @@ class JobCRUD:
         return result.scalars().all(), total
 
     @staticmethod
-    async def get_pending_for_agent(
+    async def assign_pending(
         db: AsyncSession, agent_id: UUID, limit: int
     ) -> Sequence[Job]:
-        """Jobs in 'pending' status for an agent, ordered by priority."""
-        result = await db.execute(
-            select(Job)
-            .where(and_(Job.agent_id == agent_id, Job.status == "pending"))
+        """Assign the agent's first `limit` pending jobs, by priority and then
+        age, in one statement; the assigned rows in that order.
+
+        A job another transaction holds (being cancelled or deleted) is left
+        out, never waited for: the caller holds the agent's row (a heartbeat),
+        and one whose change is rolled back goes with the next dispatch.
+        """
+        due = (
+            select(Job.id)
+            .where(Job.agent_id == agent_id, Job.status == JobStatus.PENDING)
             .order_by(Job.priority.desc(), Job.created_at.asc())
             .limit(limit)
+            .with_for_update(skip_locked=True)
+            .cte("due")
         )
-        return result.scalars().all()
+        assigned = await db.scalars(
+            update(Job)
+            .where(Job.id.in_(select(due.c.id)))
+            .values(status=JobStatus.ASSIGNED, assigned_at=utc_now())
+            .returning(Job)
+            .execution_options(populate_existing=True, synchronize_session=False)
+        )
+        return sorted(assigned.all(), key=lambda job: (-job.priority, job.created_at))
+
+    @staticmethod
+    async def fail_overdue(
+        db: AsyncSession, bounds: Mapping[JobType, timedelta]
+    ) -> int:
+        """Fail, with `UNREPORTED_JOB_ERROR`, each job handed to an agent that no
+        run could still be going on for; how many.
+
+        A running job is overdue once it started longer ago than its type's
+        bound. An assigned one waits behind the agent's others for as long as
+        they take, so it is overdue once it was assigned longer ago than the
+        longest bound and its agent has neither started nor finished a job since.
+
+        A row another transaction holds (a result being stored, a cancel) is
+        skipped, never waited for: the next cleanup judges it again.
+        """
+        now = utc_now()
+        longest = now - max(bounds.values())
+        other = aliased(Job)
+        at_work = (
+            select(other.id)
+            .where(
+                other.agent_id == Job.agent_id,
+                or_(other.started_at >= longest, other.completed_at >= longest),
+            )
+            .exists()
+        )
+        started = func.coalesce(Job.started_at, Job.assigned_at, Job.created_at)
+        overdue = (
+            select(Job.id)
+            .where(
+                or_(
+                    *(
+                        and_(
+                            Job.status == JobStatus.RUNNING,
+                            Job.job_type == job_type,
+                            started < now - bound,
+                        )
+                        for job_type, bound in bounds.items()
+                    ),
+                    and_(
+                        Job.status == JobStatus.ASSIGNED,
+                        func.coalesce(Job.assigned_at, Job.created_at) < longest,
+                        ~at_work,
+                    ),
+                )
+            )
+            .with_for_update(skip_locked=True)
+            .cte("overdue")
+        )
+        failed = await db.execute(
+            update(Job)
+            .where(Job.id.in_(select(overdue.c.id)))
+            .values(
+                status=JobStatus.FAILED, error=UNREPORTED_JOB_ERROR, completed_at=now
+            )
+            .returning(Job.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len(failed.all())
 
     @staticmethod
     async def delete_expired_terminal(db: AsyncSession) -> int:

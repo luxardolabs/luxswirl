@@ -10,6 +10,7 @@ Handles:
 """
 
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -57,6 +58,10 @@ JOB_CLASSES: dict[JobType, type[BaseJob]] = {
     JobType.NETWORK_SCAN: NetworkScanJob,
     JobType.NETWORK_DISCOVER: NetworkDiscoverJob,
 }
+
+# How long past its longest run a job may still be reported on: time for the agent to
+# pick it up, stop it, and send its result again across a server's restart.
+REPORT_MARGIN = timedelta(minutes=30)
 
 
 class JobCoreService:
@@ -282,8 +287,9 @@ class JobCoreService:
         """
         Get pending jobs for an agent (for heartbeat response).
 
-        Jobs are returned in priority order (highest first).
-        Only jobs in 'pending' status are returned.
+        The highest priority first, oldest first within one. Each is assigned
+        in the statement that finds it pending (`JobCRUD.assign_pending`), so a
+        cancel or a delete landing meanwhile holds.
 
         Args:
             db: Database session
@@ -291,20 +297,15 @@ class JobCoreService:
             limit: Maximum jobs to return (defaults to config value)
 
         Returns:
-            List of pending jobs
+            The jobs, now assigned
         """
         bound = (
             limit
             if limit is not None
             else settings.server.job_max_dispatch_per_heartbeat
         )
-        jobs = await JobCRUD.get_pending_for_agent(db, agent_id, bound)
-
-        # Mark jobs as assigned
+        jobs = await JobCRUD.assign_pending(db, agent_id, bound)
         if jobs:
-            for job in jobs:
-                job.assign()
-
             logger.info(
                 "Dispatched jobs to agent",
                 # post-db-filter: log field: every job listed was just assigned
@@ -455,6 +456,27 @@ class JobCoreService:
         await JobCRUD.delete_job(db, job)
 
         logger.info("Job deleted", extra={"job_id": str(job_id)})
+
+    @staticmethod
+    async def fail_overdue_jobs(db: AsyncSession) -> int:
+        """Fail the jobs an agent was handed and can no longer be working on
+        (`JobCRUD.fail_overdue`): past the longest a job of the type runs, plus
+        `REPORT_MARGIN`; how many. A result sent after that changes nothing, as
+        for any finished job."""
+        failed = await JobCRUD.fail_overdue(
+            db,
+            {
+                job_type: timedelta(seconds=job_class.default_timeout_seconds)
+                + REPORT_MARGIN
+                for job_type, job_class in JOB_CLASSES.items()
+            },
+        )
+        if failed:
+            logger.warning(
+                "Failed jobs whose agent never reported a result",
+                extra={"job_count": failed},
+            )
+        return failed
 
     @staticmethod
     async def purge_expired_jobs(db: AsyncSession) -> int:
