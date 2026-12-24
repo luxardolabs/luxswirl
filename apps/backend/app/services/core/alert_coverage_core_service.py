@@ -67,7 +67,7 @@ class AlertCoverageCoreService:
     def matches(filters: CheckFilters | None, check: _Filterable) -> bool:
         """Whether the check matches every filter given. An empty one is not
         given: a check of any agent, of any type, of any name (`*` and `?` are
-        wildcards), and with every tag named."""
+        wildcards), with every tag named and none of the excluded ones."""
         if filters is None:
             return True
         if filters.agent_ids and check.agent_id not in filters.agent_ids:
@@ -79,7 +79,10 @@ class AlertCoverageCoreService:
             for pattern in filters.check_names
         ):
             return False
-        return set(filters.tags or ()) <= set(check.tags or ())
+        tags = set(check.tags or ())
+        return set(filters.tags or ()) <= tags and tags.isdisjoint(
+            filters.exclude_tags or ()
+        )
 
     @staticmethod
     async def alerts_on_check(

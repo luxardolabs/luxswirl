@@ -47,6 +47,9 @@ class CheckFilters(BaseModel):
     tags: list[StorableText] | None = Field(
         None, max_length=100, description="Checks that have all of these tags"
     )
+    exclude_tags: list[StorableText] | None = Field(
+        None, max_length=100, description="Leave out checks that have any of these tags"
+    )
 
     @property
     def summary(self) -> str:
@@ -54,6 +57,8 @@ class CheckFilters(BaseModel):
         given = []
         if self.tags:
             given.append(f"every tag of {', '.join(self.tags)}")
+        if self.exclude_tags:
+            given.append(f"no tag of {', '.join(self.exclude_tags)}")
         if self.check_types:
             given.append(f"type {' or '.join(self.check_types)}")
         if self.check_names:

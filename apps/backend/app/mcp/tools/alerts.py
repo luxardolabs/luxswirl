@@ -135,7 +135,8 @@ TOOLS: list[Tool] = [
             "alert is enough: is_global true, trigger_type status_change, "
             'trigger_config {"on_status": ["error"], "consecutive_failures": 3}. '
             "Narrow a global alert with trigger_config.check_filters (agent_ids, "
-            "check_types, check_names, tags), or send is_global false and check_ids. "
+            "check_types, check_names, tags; exclude_tags leaves checks out), or send "
+            "is_global false and check_ids. "
             "A check already down when the alert is made is told of at its next "
             "failed result. The other triggers: "
             "threshold (latency), ssl_cert_expiry, no_data (a check stopped "
