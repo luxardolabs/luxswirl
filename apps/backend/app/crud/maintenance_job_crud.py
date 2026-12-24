@@ -13,6 +13,12 @@ from app.core.datetime_utils import utc_now
 from app.models.enum_model import MaintenanceJobStatus
 from app.models.maintenance_job_model import MaintenanceJob
 
+# What a job reads whose outcome was never recorded.
+INTERRUPTED_ERROR = (
+    "Interrupted: the server stopped or lost its database before the outcome was "
+    "recorded. It may have finished; check what it changed before sending it again"
+)
+
 
 class MaintenanceJobCRUD:
     @staticmethod
@@ -193,15 +199,17 @@ class MaintenanceJobCRUD:
     async def mark_interrupted_on_restart(db: AsyncSession) -> int:
         """Mark any rows left in 'running' state as failed.
 
-        Called at worker startup. The previous process was killed mid-cascade;
-        we can't recover partial state safely, so the user has to re-run.
+        Called while no job runs: at worker startup (the previous process was
+        killed mid-cascade), and once the database answers again after a job's
+        outcome could not be written. What it did is unknown, so it is not run
+        again.
         """
         result = await db.execute(
             update(MaintenanceJob)
             .where(MaintenanceJob.status == MaintenanceJobStatus.RUNNING.value)
             .values(
                 status=MaintenanceJobStatus.FAILED.value,
-                error="Interrupted by process restart",
+                error=INTERRUPTED_ERROR,
                 completed_at=utc_now(),
             )
         )

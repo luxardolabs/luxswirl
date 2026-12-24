@@ -182,10 +182,21 @@ async def _maintenance_worker_loop() -> None:
     """Main worker loop. Runs until cancelled."""
     logger.info("Maintenance worker started")
     last_cleanup_at: list[datetime] = []
+    unsettled = False
 
     while True:
         try:
-            if not await process_next_job():
+            if unsettled:
+                # The last pass broke off (the database gone as it wrote a job's
+                # outcome), so a job may still read as running, and nothing runs
+                # it. Before the next claim, while this process runs none.
+                async with worker_session() as db:
+                    await MaintenanceJobCoreService.mark_interrupted_on_restart(db)
+                unsettled = False
+            unsettled = True
+            claimed = await process_next_job()
+            unsettled = False
+            if not claimed:
                 await _periodic_cleanup_if_due(last_cleanup_at)
                 await asyncio.sleep(_POLL_IDLE_SECONDS)
 
