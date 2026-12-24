@@ -183,7 +183,7 @@ ______________________________________________________________________
 
 **Workaround**:
 
-- Use webhooks for Slack/Discord (manual webhook configuration)
+- Use a webhook to a relay that posts in the service's own shape (Slack and Discord refuse LuxSwirl's payload as it is)
 - Use email → email-to-SMS gateways
 - Use webhooks → Zapier → any service
 

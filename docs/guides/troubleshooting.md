@@ -1170,7 +1170,7 @@ ______________________________________________________________________
 # Test webhook manually
 curl -X POST -H "Content-Type: application/json" \
   -d '{"test": "message"}' \
-  https://hooks.slack.com/services/YOUR/WEBHOOK/URL
+  https://hooks.example.com/luxswirl
 ```
 
 **Solutions**:
@@ -1182,20 +1182,9 @@ Verify URL is correct
 Test in Postman or curl first
 ```
 
-#### 2. Missing Content-Type header
+#### 2. Webhook expects a specific format
 
-```
-Add to notification provider config:
-Headers: Content-Type: application/json
-```
-
-#### 3. Webhook expects specific format
-
-```
-Customize payload template to match
-Example for Slack:
-{"text": "Alert: {{check_name}} is {{status}}"}
-```
+The payload is fixed: a service that takes only its own message shape (Slack wants `text`, Discord `content`) answers it with an HTTP 400. Point the provider at a relay that posts on in that shape: see [Notifications](../user-guide/notifications.md#webhook-http-post).
 
 ______________________________________________________________________
 

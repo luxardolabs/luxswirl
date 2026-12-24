@@ -245,15 +245,15 @@ Use TLS: Yes
 
 ### Webhook Notifications
 
-**Use case**: Send alerts to Slack, Discord, or custom endpoint
+**Use case**: Send alerts to a custom endpoint or an automation tool
 
 ```
-Provider Name: Slack Webhook
-Webhook URL: https://hooks.slack.com/services/YOUR/WEBHOOK/URL
-Method: POST
-Headers: Content-Type: application/json
-Body Template: (use default JSON payload)
+Friendly Name: Incident Webhook
+Post URL: https://hooks.example.com/luxswirl
+Request Body: Preset - application/json
 ```
+
+The payload is LuxSwirl's own JSON. Slack and Discord take only theirs, so they need a relay between: see [Notifications](../user-guide/notifications.md#webhook-http-post).
 
 ______________________________________________________________________
 

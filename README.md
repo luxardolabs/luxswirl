@@ -89,7 +89,7 @@ Every result is stored as time-series data with native compression, configurable
 
 ### Notifications
 
-Email (SMTP), generic webhooks, and Home Assistant out of the box. Webhooks bridge to anything that accepts an HTTP POST — Slack, Discord, or a custom endpoint.
+Email (SMTP), generic webhooks, and Home Assistant out of the box. Webhooks post LuxSwirl's own JSON to any endpoint that takes it: a custom service, an automation tool, or a relay to Slack or Discord.
 
 ### Public status pages
 

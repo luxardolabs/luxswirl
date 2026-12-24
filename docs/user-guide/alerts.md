@@ -120,7 +120,7 @@ Scope is **immutable** after creation.
 | Cons       | Can generate more notifications; less granular                      | Must update when adding checks; risk of forgetting to assign |
 
 ```
-Global:   "Any Service Down"      · Status Change, 3 failures · Email, Slack
+Global:   "Any Service Down"      · Status Change, 3 failures · Email, Webhook
           → every check triggers it after 3 consecutive failures
 
 Specific: "Customer Portal Down"  · Status Change, 1 failure  · PagerDuty, Email
@@ -257,7 +257,7 @@ When an alert fires it sends:
 - **Alert:** name, description, recovery flag.
 - **Custom templates:** custom subject/message if configured.
 
-Formatting is per provider (email HTML, Slack rich, webhook JSON, SMS plain text). Example email:
+Formatting is per provider (email HTML with a plain-text fallback, webhook and Home Assistant JSON). Example email:
 
 ```
 Subject: [Alert] Production API is error
@@ -286,7 +286,7 @@ ______________________________________________________________________
 
 ### Set up basic alerting
 
-1. Settings → Notifications → create at least one provider (Email, Slack, Webhook…).
+1. Settings → Notifications → create at least one provider (Email, Webhook, Home Assistant).
 1. Alerts → **New Alert**: Name "Any Service Down", Trigger Status Change, Consecutive Failures 3, Scope Global, select your provider(s), Resend Interval 60, Max Resends blank, Notify on Recovery checked → **Create**.
 1. → You're notified when any check fails 3× in a row, with hourly reminders while it stays down.
 
@@ -306,8 +306,8 @@ ______________________________________________________________________
 ### Performance-degradation monitoring
 
 1. Identify performance-sensitive checks.
-1. Create a Specific alert: Latency Threshold, Operator `>`, Threshold 1000ms, scope = customer-facing APIs, provider Slack #engineering-alerts, Resend 30m.
-1. → Slack alert when those APIs respond slower than 1s, with 30-minute reminders.
+1. Create a Specific alert: Latency Threshold, Operator `>`, Threshold 1000ms, scope = customer-facing APIs, provider = the engineering team's email, Resend 30m.
+1. → An email when those APIs respond slower than 1s, with 30-minute reminders.
 
 ### Maintenance-window silencing
 
@@ -317,7 +317,7 @@ ______________________________________________________________________
 ### Team-specific alerting
 
 1. Tag checks by team (`team-platform`, `team-data`, …).
-1. Create a provider per team (team email, team Slack).
+1. Create a provider per team (a team address, a team webhook).
 1. Create a Specific alert per team scoped to its tagged checks → each team only receives its own alerts.
 
 ______________________________________________________________________
