@@ -89,6 +89,7 @@ async def _heartbeat_disabled_meanwhile(
                 agent_id=agent.id,
                 params={"subnet": "10.0.0.0/30"},
             ),
+            created_by="tests",
         )
         await s.commit()
     async with worker_db() as hb:

@@ -26,6 +26,7 @@ async def _create(db: AsyncSession, subnet: str):
         JobCreate(
             job_type=JobType.NETWORK_SCAN, agent_id=agent.id, params={"subnet": subnet}
         ),
+        created_by="tests",
     )
 
 

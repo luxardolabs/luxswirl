@@ -48,6 +48,7 @@ async def _scan_job(db, result: dict):
             agent_id=(await _agent(db)).id,
             params={"subnet": "192.168.1.0/24"},
         ),
+        created_by="tests",
     )
     job.result = result
     job.status = JobStatus.COMPLETED

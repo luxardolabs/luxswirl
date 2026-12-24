@@ -24,7 +24,9 @@ svc = RegistrationKeyCoreService
 
 async def _create(maker, name: str):
     async with maker() as s:
-        key, plaintext = await svc.create_key(s, RegistrationKeyCreate(name=name))
+        key, plaintext = await svc.create_key(
+            s, RegistrationKeyCreate(name=name), created_by="tests"
+        )
         await s.commit()
         return key.id, plaintext
 
@@ -40,7 +42,9 @@ async def test_an_unrevoked_key_authenticates(worker_db) -> None:
 async def test_a_key_revoked_before_the_call_is_refused(worker_db) -> None:
     key_id, plaintext = await _create(worker_db, "ctl2")
     async with worker_db() as s:
-        await svc.revoke_key(s, key_id, RegistrationKeyRevoke(reason="leak"))
+        await svc.revoke_key(
+            s, key_id, RegistrationKeyRevoke(reason="leak"), revoked_by="tests"
+        )
         await s.commit()
     async with worker_db() as s:
         assert await svc.verify_key_and_update_usage(s, plaintext) is None
@@ -56,7 +60,9 @@ async def test_key_revoked_during_verification_is_refused(
         rows = await original(db)
         # An admin revokes the key on another connection while bcrypt runs.
         async with worker_db() as other:
-            await svc.revoke_key(other, key_id, RegistrationKeyRevoke(reason="leak"))
+            await svc.revoke_key(
+                other, key_id, RegistrationKeyRevoke(reason="leak"), revoked_by="tests"
+            )
             await other.commit()
         return rows
 

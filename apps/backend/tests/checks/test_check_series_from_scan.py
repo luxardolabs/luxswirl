@@ -48,6 +48,7 @@ async def _setup(db: AsyncSession, *, placed: bool):
             agent_id=scanner.id,
             params={"subnet": "10.9.0.0/24"},
         ),
+        created_by="tests",
     )
     job.result = HOSTS
     job.status = JobStatus.COMPLETED

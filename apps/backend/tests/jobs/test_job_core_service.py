@@ -72,7 +72,7 @@ class TestJobLifecycle:
         return TestJobLifecycle._data(agent_id=agent.id, **over)
 
     async def test_create_agent_job_is_pending(self, db: AsyncSession):
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         assert job.status == "pending"
         assert job.expires_at is not None
 
@@ -82,7 +82,9 @@ class TestJobLifecycle:
     ):
         # No server runner executes these: such a job would sit pending forever.
         with pytest.raises(ValidationException, match="agent"):
-            await svc.create_job(db, self._data(job_type=job_type, agent_id=None))
+            await svc.create_job(
+                db, self._data(job_type=job_type, agent_id=None), created_by="tests"
+            )
 
     async def test_a_scan_is_stored_with_its_params_as_validated(
         self, db: AsyncSession
@@ -90,7 +92,7 @@ class TestJobLifecycle:
         data = await self._on_agent(
             db, params={"subnet": "10.0.0.0/24", "ports": [22, 22]}
         )
-        job = await svc.create_job(db, data)
+        job = await svc.create_job(db, data, created_by="tests")
         assert job.params == {
             "subnet": "10.0.0.0/24",
             "timeout": 10,
@@ -106,7 +108,7 @@ class TestJobLifecycle:
             db, job_type=job_type, params={"subnet": "10.0.0.0/24", "port": [22]}
         )
         with pytest.raises(ValidationException, match="port: Extra inputs"):
-            await svc.create_job(db, data)
+            await svc.create_job(db, data, created_by="tests")
 
     @pytest.mark.parametrize(
         "params",
@@ -123,7 +125,7 @@ class TestJobLifecycle:
     ):
         data = await self._on_agent(db, params=params)
         with pytest.raises(ValidationException, match="params"):
-            await svc.create_job(db, data)
+            await svc.create_job(db, data, created_by="tests")
 
     async def test_deleting_an_unknown_job_is_not_found(self, db: AsyncSession):
         with pytest.raises(JobNotFoundException):
@@ -133,22 +135,24 @@ class TestJobLifecycle:
         agent = make_agent()
         db.add(agent)
         await db.flush()
-        job = await svc.create_job(db, self._data(agent_id=agent.id))
+        job = await svc.create_job(
+            db, self._data(agent_id=agent.id), created_by="tests"
+        )
         assert job.agent_id == agent.id
 
     async def test_create_job_with_unknown_agent_raises(self, db: AsyncSession):
         with pytest.raises(AgentNotFoundException):
-            await svc.create_job(db, self._data(agent_id=uuid4()))
+            await svc.create_job(db, self._data(agent_id=uuid4()), created_by="tests")
 
     async def test_status_running_sets_started_at(self, db: AsyncSession):
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         await svc.update_job_status(db, job.id, "assigned")  # dispatched
         updated = await svc.update_job_status(db, job.id, "running")
         assert updated.status == "running"
         assert updated.started_at is not None
 
     async def test_status_completed_sets_completed_at(self, db: AsyncSession):
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         updated = await svc.update_job_status(db, job.id, "completed")
         assert updated.completed_at is not None
 
@@ -156,7 +160,7 @@ class TestJobLifecycle:
         assert await svc.update_job_status(db, uuid4(), "running") is None
 
     async def test_submit_completed_stores_result_data(self, db: AsyncSession):
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         out = await svc.submit_job_result(
             db,
             job.id,
@@ -173,7 +177,7 @@ class TestJobLifecycle:
         ]
 
     async def test_submit_failed_result(self, db: AsyncSession):
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         out = await svc.submit_job_result(
             db, job.id, JobResultSubmit(status="failed", error="boom")
         )
@@ -186,14 +190,14 @@ class TestJobLifecycle:
         assert out is None
 
     async def test_cancel_pending_job(self, db: AsyncSession):
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         out = await svc.cancel_job(db, job.id)
         assert out is not None
         assert out.status == "cancelled"
 
     async def test_a_running_job_can_be_cancelled(self, db: AsyncSession):
         # As the jobs page offers: pending, assigned and running jobs can be cancelled
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         await svc.update_job_status(db, job.id, "assigned")  # dispatched
         running = await svc.update_job_status(db, job.id, "running")
         assert running is not None and running.status == "running"
@@ -201,7 +205,7 @@ class TestJobLifecycle:
         assert cancelled is not None and cancelled.status == "cancelled"
 
     async def test_a_finished_job_cannot_be_cancelled(self, db: AsyncSession):
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         await svc.update_job_status(db, job.id, "completed")
         assert await svc.cancel_job(db, job.id) is None
 
@@ -211,7 +215,7 @@ class TestJobLifecycle:
     async def test_late_result_does_not_resurrect_cancelled_job(self, db: AsyncSession):
         # ADVERSARIAL: a job is cancelled, then a (stale) result arrives from the
         # agent that had already picked it up. It must NOT flip back to completed.
-        job = await svc.create_job(db, await self._on_agent(db))
+        job = await svc.create_job(db, await self._on_agent(db), created_by="tests")
         await svc.cancel_job(db, job.id)
         out = await svc.submit_job_result(
             db, job.id, JobResultSubmit(status="completed", result={})
@@ -240,8 +244,12 @@ class TestDispatch:
         self, db: AsyncSession
     ):
         agent = await self._agent(db)
-        await svc.create_job(db, self._data(agent.id, "network_scan"))
-        await svc.create_job(db, self._data(agent.id, "network_discover"))
+        await svc.create_job(
+            db, self._data(agent.id, "network_scan"), created_by="tests"
+        )
+        await svc.create_job(
+            db, self._data(agent.id, "network_discover"), created_by="tests"
+        )
 
         dispatched = await svc.get_jobs_for_dispatch(db, agent.id)
         assert len(dispatched) == 2
@@ -264,7 +272,9 @@ class TestDispatch:
         reads its settings on the session one after another, never together."""
         agent = await self._agent(db)
         for _ in range(3):
-            await svc.create_job(db, self._data(agent.id, "network_scan"))
+            await svc.create_job(
+                db, self._data(agent.id, "network_scan"), created_by="tests"
+            )
         in_flight = 0
         most = 0
 
@@ -285,8 +295,8 @@ class TestDispatch:
     async def test_dispatch_is_per_agent_and_marks_assigned(self, db: AsyncSession):
         a1 = await self._agent(db)
         a2 = await self._agent(db)
-        await svc.create_job(db, self._data(a1.id))
-        await svc.create_job(db, self._data(a2.id))
+        await svc.create_job(db, self._data(a1.id), created_by="tests")
+        await svc.create_job(db, self._data(a2.id), created_by="tests")
 
         # a1 polls → gets ONLY its own job
         first = await svc.get_jobs_for_dispatch(db, a1.id)

@@ -112,7 +112,8 @@ class JobCoreService:
     async def create_job(
         db: AsyncSession,
         data: JobCreate,
-        created_by: str | None = None,
+        *,
+        created_by: str,
     ) -> Job:
         """
         Create a new job.
@@ -120,7 +121,7 @@ class JobCoreService:
         Args:
             db: Database session
             data: Job creation data
-            created_by: User who created the job
+            created_by: Username of who creates the job
 
         Returns:
             Created job

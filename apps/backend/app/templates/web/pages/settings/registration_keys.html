@@ -3,7 +3,6 @@
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/buttons.html' import btn_create, text_btn, delete_icon_button, confirm_action_btn %}
 {%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
-{%- set ICO_TRASH %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
 {% from 'macros/badges.html' import badge %}
 
 {% block content %}
@@ -122,15 +121,12 @@
                     hx_post=key.urls.revoke,
                     after='reload', extra_classes='flex-1', title='Revoke key') }}
                 {% if current_user.role == 'admin' %}
-                {{ delete_icon_button(delete_url=key.urls.delete, target_id='key-' ~ key.id) }}
+                {{ delete_icon_button(delete_url=key.urls.delete, target_id='key-' ~ key.id, title='Revoke key and remove it from this list; its record is kept') }}
                 {% endif %}
             </div>
             {% else %}
             <div class="pt-3 border-t border-dark-border">
-                {{ confirm_action_btn(icon_svg=ICO_TRASH, label='Delete Permanently', color='red',
-                    hx_delete=key.urls.delete,
-                    hx_target='#key-' ~ key.id, hx_swap='outerHTML',
-                    extra_classes='w-full', title='Permanently delete this revoked key') }}
+                <p class="text-xs text-dark-text-muted">No agent can register or recover with this key. Its usage and revocation are kept on record.</p>
             </div>
             {% endif %}
         </div>

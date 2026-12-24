@@ -136,52 +136,28 @@ Registration keys control agent authentication and approval.
 
 ### Registration Keys List
 
-**Table Columns:**
-
-- **Key Name** - Friendly name for identification
-- **Key Value** - Actual registration key (partially masked)
-- **Usage Count** - Number of agents registered with this key
-- **Created** - Creation timestamp
-- **Status** - Active (green) or Revoked (gray)
-- **Actions** - View, Revoke, Delete
+Each active key has a card with its name, notes, creation date, last use and usage count. The key itself is never shown again: only its hash is stored. Add `?is_enabled=false` to the page's address to list revoked keys too, each with when and why it was revoked.
 
 ### Creating a Registration Key
 
 1. Navigate to **Settings → Registration Keys & Metrics**
-1. Click **Create Registration Key**
-1. **Key Name** (required) — friendly identifier, e.g. "Production Agents"
-1. **Key Value** (optional) — leave blank to auto-generate a secure random key; must be unique
+1. Click **New Registration Key**
+1. **Name** (required) — friendly identifier, e.g. "Production Agents"; one line, at most 255 characters
+1. **Description** (optional) — notes, at most 1,000 characters
 1. Click **Create Key**
-1. **Copy the key immediately** — it is shown once, then partially masked
+1. **Copy the key immediately** — it is shown once
+
+The signed-in admin is recorded as who created the key, and as who revoked it.
 
 **Security Note:** Store registration keys securely. Anyone with the key can register agents.
 
-### Viewing a Registration Key
-
-1. Find the key in the list
-1. Click **View** (eye icon) to display the full key in a modal
-1. Use the **Copy** button
-
 ### Revoking a Registration Key
 
-**Effect:** Prevents *new* agents from registering with this key.
+**Effect:** no agent registers, or recovers its own key, with this key again.
 
-**Does NOT affect:** agents already registered or already holding API keys.
+**Does NOT affect:** agents already holding their own API key.
 
-1. Find the key in the list
-1. Click **Revoke**
-1. Status changes to "Revoked"
-
-Un-revoking is not supported — create a new key instead.
-
-### Deleting a Registration Key
-
-**Warning:** Deletion is permanent.
-
-1. Find the key in the list
-1. Click **Delete** and confirm
-
-Agents already registered with the key keep their API keys.
+Click **Revoke** on the key's card and confirm. The trash icon does the same, with the reason "Deleted by admin". A revoked key cannot be used again: create a new one instead. It is kept, not deleted, so its usage and revocation stay on record.
 
 ______________________________________________________________________
 
@@ -538,7 +514,7 @@ ______________________________________________________________________
 
 ### Registration Key Not Working
 
-- **Revoked or deleted** — create a new key.
+- **Revoked** — create a new key.
 - **Typo** — confirm `LUXSWIRL_AUTH_KEY` matches the key from the UI exactly.
 
 ### Account Locked

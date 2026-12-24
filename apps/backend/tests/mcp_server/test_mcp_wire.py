@@ -201,7 +201,7 @@ async def test_a_registration_key_is_named_as_one_whether_or_not_it_exists(
     db: AsyncSession,
 ) -> None:
     _, real = await RegistrationKeyCoreService.create_key(
-        db, RegistrationKeyCreate(name="office")
+        db, RegistrationKeyCreate(name="office"), created_by="tests"
     )
     answers = []
     async with wire_client() as client:

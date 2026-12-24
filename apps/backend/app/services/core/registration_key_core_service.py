@@ -93,7 +93,8 @@ class RegistrationKeyCoreService:
     async def create_key(
         db: AsyncSession,
         data: RegistrationKeyCreate,
-        created_by: str | None = None,
+        *,
+        created_by: str,
     ) -> tuple[RegistrationKeyResponse, str]:
         """
         Create a new registration key.
@@ -101,7 +102,7 @@ class RegistrationKeyCoreService:
         Args:
             db: Database session
             data: Key creation data
-            created_by: Admin user creating the key
+            created_by: Username of the admin creating the key
 
         Returns:
             Tuple of (RegistrationKey model, plaintext key)
@@ -173,7 +174,8 @@ class RegistrationKeyCoreService:
         db: AsyncSession,
         key_id: UUID,
         data: RegistrationKeyRevoke,
-        revoked_by: str | None = None,
+        *,
+        revoked_by: str,
     ) -> RegistrationKeyResponse:
         """
         Revoke a registration key.
@@ -182,7 +184,7 @@ class RegistrationKeyCoreService:
             db: Database session
             key_id: Key UUID
             data: Revocation data (reason)
-            revoked_by: Admin user revoking the key
+            revoked_by: Username of the admin revoking the key
 
         Returns:
             Revoked RegistrationKey model
@@ -214,6 +216,8 @@ class RegistrationKeyCoreService:
     async def delete_key(
         db: AsyncSession,
         key_id: UUID,
+        *,
+        deleted_by: str,
         hard_delete: bool = False,
     ) -> None:
         """
@@ -222,6 +226,8 @@ class RegistrationKeyCoreService:
         Args:
             db: Database session
             key_id: Key UUID
+            deleted_by: Username of the admin deleting the key, recorded as who
+                revoked it
             hard_delete: If True, permanently delete; if False, soft delete (revoke)
 
         Raises:
@@ -246,7 +252,7 @@ class RegistrationKeyCoreService:
         else:
             # Soft delete (revoke)
             await RegistrationKeyCRUD.revoke(
-                db, key_id, revoked_by=None, reason="Deleted by admin"
+                db, key_id, revoked_by=deleted_by, reason="Deleted by admin"
             )
             logger.info(
                 "Soft deleted (revoked) registration key",

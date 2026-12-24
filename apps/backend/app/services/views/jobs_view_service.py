@@ -591,8 +591,11 @@ class JobsViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    async def handle_create_job_form(db: AsyncSession, request: Request) -> str:
-        """Orchestrate POST /jobs/create; return the created job_type.
+    async def handle_create_job_form(
+        db: AsyncSession, request: Request, current_user: AuthedUser
+    ) -> str:
+        """Orchestrate POST /jobs/create as the signed-in user; return the created
+        job_type.
 
         Raises ValueError (→ 400) on bad input (missing/invalid job_type or
         params); any other failure propagates (→ 500). get_db() owns the
@@ -617,7 +620,9 @@ class JobsViewService:
             params=params,
             priority=priority,
         )
-        job = await JobApiCoreService.create_job(db, job_data)
+        job = await JobApiCoreService.create_job(
+            db, job_data, created_by=current_user.username
+        )
         logger.info(
             "Created job via web UI",
             extra={"job_id": str(job.id), "job_type": job_type},

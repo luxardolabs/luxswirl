@@ -9,17 +9,17 @@ from uuid import UUID
 from pydantic import Field
 
 from app.models.enum_model import RegistrationKeyStatus
-from app.schemas.base_schema import BaseSchema, StorableText, TimestampSchema
+from app.schemas.base_schema import BaseSchema, NoteText, PlainText, TimestampSchema
 
 
 class RegistrationKeyCreate(BaseSchema):
     """Schema for creating a new registration key."""
 
-    name: StorableText = Field(
+    name: PlainText = Field(
         ..., min_length=1, max_length=255, description="Name for this key"
     )
-    description: StorableText | None = Field(
-        None, description="Optional notes about this key"
+    description: NoteText | None = Field(
+        None, max_length=1000, description="Optional notes about this key"
     )
 
     model_config = {
@@ -35,7 +35,7 @@ class RegistrationKeyCreate(BaseSchema):
 class RegistrationKeyRevoke(BaseSchema):
     """Schema for revoking a registration key."""
 
-    reason: StorableText | None = Field(
+    reason: NoteText | None = Field(
         None, max_length=500, description="Reason for revocation"
     )
 

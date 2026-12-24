@@ -79,7 +79,7 @@ async def revoke_key(
     reason: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """Revoke a registration key."""
-    await RegistrationKeysViewService.revoke_key(db, key_id, reason)
+    await RegistrationKeysViewService.revoke_key(db, current_user, key_id, reason)
     return HTMLResponse(
         content="", status_code=200, headers={"HX-Trigger": "refreshPage"}
     )
@@ -96,6 +96,6 @@ async def delete_key(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
-    """Delete a registration key (soft delete)."""
-    await RegistrationKeysViewService.delete_key(db, key_id)
-    return hx_empty_with_toast("Registration key deleted")
+    """Take a registration key out of use: revoked, its record kept."""
+    await RegistrationKeysViewService.delete_key(db, current_user, key_id)
+    return hx_empty_with_toast("Registration key revoked; its record is kept")

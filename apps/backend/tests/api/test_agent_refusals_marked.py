@@ -121,6 +121,7 @@ async def test_each_agent_route_marks_a_refusal(
             agent_id=agent_id,
             params={"subnet": "10.0.0.0/30"},
         ),
+        created_by="tests",
     )
     artifact = {
         "agent_id": str(agent_id),

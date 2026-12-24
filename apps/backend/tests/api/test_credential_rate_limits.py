@@ -512,8 +512,8 @@ async def test_another_agent_s_recovery_secret_is_refused(
 async def test_a_recovery_secret_never_rewrites_a_pending_agent_that_holds_a_key(
     client: AsyncClient, db: AsyncSession, registration_key: str
 ) -> None:
-    # An admin can issue a pending agent its key; from then on only that key
-    # updates the agent.
+    # A pending agent that holds a key (one issued by a release that made them
+    # before approval): only that key updates the agent.
     agent_id, secret = await _registered(client, registration_key)
     holder = await AgentCoreService.get_agent_by_id(db, agent_id)
     holder.api_key_hash = "a-key-hash"

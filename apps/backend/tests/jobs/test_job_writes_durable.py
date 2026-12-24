@@ -32,6 +32,7 @@ async def _create(maker) -> UUID:
                 agent_id=agent.id,
                 params={"subnet": "10.0.0.0/30"},
             ),
+            created_by="tests",
         )
         await s.commit()
         return job.id

@@ -25,7 +25,9 @@ svc = RegistrationKeyCoreService
 
 async def _create(maker) -> tuple[UUID, str]:
     async with maker() as s:
-        key, plaintext = await svc.create_key(s, RegistrationKeyCreate(name="lab"))
+        key, plaintext = await svc.create_key(
+            s, RegistrationKeyCreate(name="lab"), created_by="tests"
+        )
         await s.commit()
         return key.id, plaintext
 
@@ -46,7 +48,9 @@ async def test_create_key_is_committed(worker_db) -> None:
 async def test_revoke_key_is_committed(worker_db) -> None:
     key_id, _ = await _create(worker_db)
     async with worker_db() as s:
-        await svc.revoke_key(s, key_id, RegistrationKeyRevoke(reason="leaked"))
+        await svc.revoke_key(
+            s, key_id, RegistrationKeyRevoke(reason="leaked"), revoked_by="tests"
+        )
         await s.commit()
     stored = await _stored(worker_db, key_id)
     assert stored is not None and stored.revoked_at is not None
@@ -57,7 +61,7 @@ async def test_revoke_key_is_committed(worker_db) -> None:
 async def test_delete_key_is_committed(worker_db, hard: bool) -> None:
     key_id, _ = await _create(worker_db)
     async with worker_db() as s:
-        await svc.delete_key(s, key_id, hard_delete=hard)
+        await svc.delete_key(s, key_id, hard_delete=hard, deleted_by="tests")
         await s.commit()
     stored = await _stored(worker_db, key_id)
     if hard:

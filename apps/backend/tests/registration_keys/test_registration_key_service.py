@@ -64,7 +64,9 @@ class TestKeyCrypto:
 class TestVerifyAndUpdateUsage:
     @staticmethod
     async def _make(db, name="k"):
-        return await svc.create_key(db, RegistrationKeyCreate(name=name))
+        return await svc.create_key(
+            db, RegistrationKeyCreate(name=name), created_by="tests"
+        )
 
     async def test_create_key_returns_verifiable_plaintext(self, db: AsyncSession):
         key, plaintext = await self._make(db, "prod")
@@ -92,7 +94,9 @@ class TestVerifyAndUpdateUsage:
 
     async def test_revoked_key_cannot_authenticate(self, db: AsyncSession):
         key, plaintext = await self._make(db, "revoked")
-        await svc.revoke_key(db, key.id, RegistrationKeyRevoke(reason="test"))
+        await svc.revoke_key(
+            db, key.id, RegistrationKeyRevoke(reason="test"), revoked_by="tests"
+        )
         # SECURITY: a revoked key must NOT authenticate, even with the right plaintext.
         assert await svc.verify_key_and_update_usage(db, plaintext) is None
 

@@ -55,7 +55,7 @@ class RegistrationKey(UUIDBaseModel):
     created_by: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        comment="Admin user who created this key (future use)",
+        comment="Admin user who created this key",
     )
 
     last_used_at: Mapped[datetime | None] = mapped_column(
@@ -78,7 +78,7 @@ class RegistrationKey(UUIDBaseModel):
     revoked_by: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        comment="Admin user who revoked this key (future use)",
+        comment="Admin user who revoked this key",
     )
 
     revoked_reason: Mapped[str | None] = mapped_column(

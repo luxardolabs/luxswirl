@@ -167,7 +167,7 @@ async def create_job_web(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Create a new job via web form (toast + close panel + refresh on success)."""
-    job_type = await JobsViewService.handle_create_job_form(db, request)
+    job_type = await JobsViewService.handle_create_job_form(db, request, current_user)
     return hx_empty_with_toast(
         f"Job created successfully: {job_type}",
         kind="success",

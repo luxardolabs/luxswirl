@@ -50,7 +50,9 @@ class RegistrationKeysViewService:
         data = RegistrationKeyCreate(
             name=name, description=description if description else None
         )
-        key, plaintext_key = await RegistrationKeyCoreService.create_key(db, data)
+        key, plaintext_key = await RegistrationKeyCoreService.create_key(
+            db, data, created_by=current_user.username
+        )
         logger.info(
             "Created registration key",
             extra={"key_name": key.name, "key_id": str(key.id)},
@@ -63,10 +65,15 @@ class RegistrationKeysViewService:
         }
 
     @staticmethod
-    async def revoke_key(db: AsyncSession, key_id: UUID, reason: str | None) -> None:
-        """Revoke a key — pure delegation."""
+    async def revoke_key(
+        db: AsyncSession, current_user: AuthedUser, key_id: UUID, reason: str | None
+    ) -> None:
+        """Revoke a key, as the signed-in user."""
         await RegistrationKeyCoreService.revoke_key(
-            db, key_id, RegistrationKeyRevoke(reason=reason)
+            db,
+            key_id,
+            RegistrationKeyRevoke(reason=reason),
+            revoked_by=current_user.username,
         )
         logger.info(
             "Revoked registration key",
@@ -74,9 +81,14 @@ class RegistrationKeysViewService:
         )
 
     @staticmethod
-    async def delete_key(db: AsyncSession, key_id: UUID) -> None:
-        """Soft-delete a key — pure delegation."""
-        await RegistrationKeyCoreService.delete_key(db, key_id, hard_delete=False)
+    async def delete_key(
+        db: AsyncSession, current_user: AuthedUser, key_id: UUID
+    ) -> None:
+        """Take a key out of use, as the signed-in user: it is revoked, and its
+        record kept. One already revoked stays as recorded."""
+        await RegistrationKeyCoreService.delete_key(
+            db, key_id, deleted_by=current_user.username
+        )
         logger.info(
             "Deleted registration key",
             extra={"key_id": str(key_id)},

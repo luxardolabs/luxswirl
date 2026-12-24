@@ -104,6 +104,7 @@ async def _seed(worker_db: Any) -> tuple[UUID, UUID]:
                 agent_id=agent.id,
                 params={"subnet": "10.0.0.0/30"},
             ),
+            created_by="tests",
         )
         await s.commit()
         return agent.id, job.id

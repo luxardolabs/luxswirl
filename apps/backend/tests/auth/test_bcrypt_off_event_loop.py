@@ -182,7 +182,7 @@ async def test_an_agent_registration_key_check_runs_bcrypt_off_the_event_loop(
     """An anonymous registration checks the key against every active key."""
     for n in range(2):
         await RegistrationKeyCoreService.create_key(
-            db, RegistrationKeyCreate(name=f"off-loop-{n}")
+            db, RegistrationKeyCreate(name=f"off-loop-{n}"), created_by="tests"
         )
     found = await _off_loop(
         bcrypt_calls,
@@ -199,7 +199,7 @@ async def test_creating_a_registration_key_runs_bcrypt_off_the_event_loop(
     _, plaintext = await _off_loop(
         bcrypt_calls,
         RegistrationKeyCoreService.create_key(
-            db, RegistrationKeyCreate(name="off-loop-create")
+            db, RegistrationKeyCreate(name="off-loop-create"), created_by="tests"
         ),
     )
     assert plaintext
