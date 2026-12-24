@@ -216,7 +216,7 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "type": "int",
         "display_name": "Network Scan Timeout (seconds)",
         "description": "Timeout per host in network discovery scans",
-        "validation": {"min": 1, "max": 60},
+        "validation": {"min": 1, "max": 30},
     },
     {
         "key": "job.network_scan_max_concurrent",
@@ -226,7 +226,7 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "type": "int",
         "display_name": "Network Scan Max Concurrent",
         "description": "Maximum number of parallel host scans during network discovery",
-        "validation": {"min": 1, "max": 500},
+        "validation": {"min": 10, "max": 500},
     },
     # ------------------------------------------------------------------
     # database  (source: app/db/database.py)

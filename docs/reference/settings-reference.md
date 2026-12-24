@@ -61,8 +61,8 @@ Defaults for background jobs and network discovery scans.
 | --------------------------------- | ------- | ---- | -------------------- | -------------------------------------------------------------- |
 | `job.default_timeout_seconds`     | 300     | int  | 10–3600              | Default timeout for job execution (5 minutes)                  |
 | `job.synthetic_timeout_seconds`   | 600     | int  | 60–1800              | Timeout for synthetic monitoring jobs (10 minutes)             |
-| `job.network_scan_timeout`        | 10      | int  | 1–60                 | Timeout per host in network discovery scans                    |
-| `job.network_scan_max_concurrent` | 100     | int  | 1–500                | Maximum number of parallel host scans during network discovery |
+| `job.network_scan_timeout`        | 10      | int  | 1–30                 | Timeout per host in network discovery scans                    |
+| `job.network_scan_max_concurrent` | 100     | int  | 10–500               | Maximum number of parallel host scans during network discovery |
 
 ### database
 

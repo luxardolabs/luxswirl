@@ -12,6 +12,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request
 from fastapi import status as http_status
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
@@ -99,6 +100,46 @@ def build_discover_view(request: Request, job: JobInDB) -> dict[str, Any]:
             for iface in result.get("interfaces") or []
         ],
     }
+
+
+def read_prefill(job_type: str | None, prefill_params: str | None) -> dict[str, Any]:
+    """The values a link prefills the `job_type` form with, from its JSON object: each
+    param whose value is of the kind the param takes. Any other is left out, and one
+    the job would refuse (a subnet that is none) is kept, for the form to say so.
+    """
+    if not prefill_params or job_type not in {jt.value for jt in JOB_CLASSES}:
+        return {}
+    try:
+        sent = json.loads(prefill_params)
+    except ValueError, RecursionError:
+        sent = None
+    if not isinstance(sent, dict):
+        logger.warning("Ignored a job form's prefill: it is no JSON object")
+        return {}
+    prefill: dict[str, Any] = {}
+    for name, field in JOB_CLASSES[
+        JobType(job_type)
+    ].params_schema.model_fields.items():
+        if name not in sent or field.annotation is None:
+            continue
+        try:
+            prefill[name] = TypeAdapter(field.annotation).validate_python(
+                sent[name], strict=True
+            )
+        except ValidationError:
+            logger.warning(
+                "Ignored a job form's prefilled value: it is of another kind",
+                extra={"param": name},
+            )
+    return prefill
+
+
+def _within(value: int, field: dict[str, Any]) -> int:
+    """`value` held to what a param's schema allows: a setting stored before its own
+    limits matched the param's can be past them."""
+    low: int = field["minimum"]
+    high: int = field["maximum"]
+    return min(max(value, low), high)
 
 
 class JobRow:
@@ -342,9 +383,12 @@ class JobsViewService:
             max_concurrent_setting = await SettingsCoreService.get_setting(
                 db, "job.network_scan_max_concurrent", 100
             )
+            fields = job_types[job_type]["properties"]
             db_settings = {
-                "timeout": timeout_setting,
-                "max_concurrent": max_concurrent_setting,
+                "timeout": _within(timeout_setting, fields["timeout"]),
+                "max_concurrent": _within(
+                    max_concurrent_setting, fields["max_concurrent"]
+                ),
             }
         return {**schema_defaults, **db_settings, **prefill_data}
 
@@ -529,16 +573,7 @@ class JobsViewService:
         """Job-creation side-panel form context."""
         agents = await AgentCoreService.list_agent_options(db)
 
-        prefill_data: dict[str, Any] = {}
-        if prefill_params:
-            try:
-                prefill_data = json.loads(prefill_params)
-            except json.JSONDecodeError:
-                logger.warning(
-                    "Invalid prefill_params JSON",
-                    extra={"prefill_params": prefill_params},
-                )
-
+        prefill_data = read_prefill(job_type, prefill_params)
         job_types = JobsViewService.build_job_types_metadata()
         final_defaults = await JobsViewService.get_merged_form_defaults(
             db, job_type, job_types, prefill_data
