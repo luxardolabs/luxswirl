@@ -28,6 +28,16 @@ _MASK = "***"
 _MAX_DEPTH = 64
 # A URL's userinfo: everything between the scheme and the last `@` of the authority.
 _USERINFO = re.compile(r"(?<=://)[^/?#]*@")
+# A userinfo whose password holds a `/`, `?` or `#`: what follows the first `:` is no
+# port, so it is a password, up to the `@`.
+_SPLIT_USERINFO = re.compile(
+    r"(?<=://)[^:/?#@\s\[]*+:(?!\d{1,5}(?:[/?#,\s]|\Z))(?:(?!://)[^@\s])*+@"
+)
+# An HTTP library's refusal of such a URL quotes the password's start as its port.
+_REFUSED_PORT = re.compile(
+    r"(?i)(\bport could not be cast to integer value as |\binvalid port: )"
+    r"(?:'(?:\\.|[^'\\])*+(?:'|\Z)|\"(?:\\.|[^\"\\])*+(?:\"|\Z))"
+)
 
 _KEY_CHAR = r"[\w.%\[\]-]"
 # Words that name a secret wherever they sit in a key (`clientsecret`, `AUTH_TOKEN`).
@@ -113,7 +123,7 @@ _URL = re.compile(r"(?i)(?<![a-z0-9+.-])([a-z0-9+.-]+://[^/\s'\"<>?#]+)[^\s'\"<>
 def _named(value: str) -> tuple[str, bool]:
     """`value` with its userinfo and the values of the narrow keys masked, and whether
     it is an ODBC string, read before they are, since a value can hold its only `;`."""
-    masked = _USERINFO.sub(f"{_MASK}@", value)
+    masked = _SPLIT_USERINFO.sub(f"{_MASK}@", _USERINFO.sub(f"{_MASK}@", value))
     odbc = ";" in masked and "://" not in masked
     return (_NAMED_ODBC_PAIR if odbc else _NAMED_PAIR).sub(
         rf"\1\2{_MASK}", masked
@@ -147,6 +157,8 @@ def mask_credentials(value: str | None) -> str | None:
     if not value:
         return value
     value = mask_own_credentials(value)
+    if "'" in value or '"' in value:
+        value = _REFUSED_PORT.sub(rf"\1'{_MASK}'", value)
     if not _MAY_HOLD_A_CREDENTIAL.search(value):
         return value
     masked, odbc = _named(value)

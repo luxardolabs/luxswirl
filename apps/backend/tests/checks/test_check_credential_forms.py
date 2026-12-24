@@ -36,6 +36,12 @@ FORMS = {
     "encoded-key": f"https://api.example.com/x?api%2Dkey={SECRET}",
     "sig": f"https://a.blob.example.net/c?sv=2022&sig={SECRET}",
     "amz-signature": f"https://s3.example.com/o?X-Amz-Signature={SECRET}",
+    "slash-in-password": f"https://u:a/{SECRET}@api.example.com/x",
+    "hash-in-password": f"postgresql://u:a#{SECRET}@db.example.com/app",
+    "password-read-as-a-port": (
+        f"Invalid URL: Port could not be cast to integer value as '{SECRET}'"
+    ),
+    "password-named-a-port": f"Invalid port: '{SECRET}'",
     "account-key": (
         "DefaultEndpointsProtocol=https;AccountName=a;"
         f"AccountKey={SECRET};EndpointSuffix=core.windows.net"
@@ -125,6 +131,10 @@ def test_the_mask_hides_the_form(target: str) -> None:
         "mongodb://db/app?authSource=admin&replicaSet=rs0",
         "mongodb://db/app?authMechanism=SCRAM-SHA-256",
         "https://a.example.com/x?session_timeout=30",
+        "https://a.example.com:8443/x?email=ops@example.com",
+        "mongodb://a.example.com:27017,b.example.com:27018/db@x",
+        "http://[2001:db8::1]:8080/a@b",
+        "http://a.example.com/x:y@z",
         "https://a.example.com/x?token_type=bearer",
         "mysql://db/app?auth_plugin=mysql_native_password",
         "registry.example.com:5000/app@sha256:abcdef",
