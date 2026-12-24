@@ -45,7 +45,6 @@ from app.schemas.job_schema import (
 )
 from app.services.core._job_enrichers import enrich_job_result
 from app.services.core.network_scan_core_service import NetworkScanCoreService
-from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.jobs.base import BaseJob
 from app.shared.jobs.network_discover import NetworkDiscoverJob
 from app.shared.jobs.network_scan import NetworkScanJob
@@ -518,41 +517,15 @@ class JobCoreService:
         return deleted_count
 
     @staticmethod
-    async def job_to_dispatch(db: AsyncSession, job: Job) -> JobDispatch:
-        """
-        Convert Job model to JobDispatch schema for heartbeat response.
-
-        Args:
-            db: Database session for fetching settings
-            job: Job model instance
-
-        Returns:
-            JobDispatch schema instance
-        """
-        # Determine timeout based on job type using configurable settings
-        # Note: params["timeout"] is for ping/request timeout, NOT job execution timeout
-        if job.job_type == "network_scan":
-            # Network scans can take a long time for large subnets
-            timeout_seconds = await SettingsCoreService.get_setting(
-                db, "job_network_scan_timeout_seconds", default=600
-            )
-        elif job.job_type == "network_discover":
-            # Discovery is quick
-            timeout_seconds = await SettingsCoreService.get_setting(
-                db, "job_network_discover_timeout_seconds", default=60
-            )
-        else:
-            # Default timeout for all other job types
-            timeout_seconds = await SettingsCoreService.get_setting(
-                db, "job_default_timeout_seconds", default=300
-            )
-
+    def job_to_dispatch(job: Job) -> JobDispatch:
+        """`job` as the heartbeat hands it to its agent, with the longest a job of its
+        type runs (`params["timeout"]` is a ping's or request's own)."""
         return JobDispatch(
             job_id=job.id,
             job_type=job.job_type,
             params=job.params,
             priority=job.priority,
-            timeout_seconds=timeout_seconds,
+            timeout_seconds=JOB_CLASSES[JobType(job.job_type)].default_timeout_seconds,
         )
 
     @staticmethod
@@ -575,11 +548,7 @@ class JobCoreService:
         # Get pending jobs for this agent
         pending_jobs = await JobCoreService.get_pending_jobs_for_agent(db, agent_id)
 
-        # One after another: each reads its settings on `db`, and a session is
-        # never used by two tasks at once.
-        jobs_dispatch = [
-            await JobCoreService.job_to_dispatch(db, job) for job in pending_jobs
-        ]
+        jobs_dispatch = [JobCoreService.job_to_dispatch(job) for job in pending_jobs]
 
         # Convert to dict format for JSON response
         return [job.model_dump() for job in jobs_dispatch]
