@@ -19,6 +19,7 @@ from app.core.exceptions import (
 )
 from app.core.query_params import PerPageFilter, SearchFilter
 from app.db import get_db
+from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.base_schema import StorableText
 from app.services.views.agents_view_service import AgentsViewService
 from app.services.views.maintenance_job_view_service import MaintenanceJobViewService
@@ -52,16 +53,26 @@ async def agents_list_page(
     current_user: CurrentUserWeb,
     active_only: Annotated[bool, Query(description="Show only active agents")] = False,
     archived: Annotated[bool, Query(description="Show only archived agents")] = False,
+    rejected: Annotated[bool, Query(description="Show only rejected agents")] = False,
     search: SearchFilter = None,
     hours: Annotated[
         int, Query(ge=1, le=24, description="Hours of metrics history")
     ] = 4,
-    page: Annotated[int, Query(ge=1, description="Page number")] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE, description="Page number")] = 1,
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Agents list page — paginated."""
     context = await AgentsViewService.build_agents_list_context(
-        db, request, current_user, active_only, search, hours, page, per_page, archived
+        db,
+        request,
+        current_user,
+        active_only,
+        search,
+        hours,
+        page,
+        per_page,
+        archived=archived,
+        rejected=rejected,
     )
     return templates.TemplateResponse(request, "pages/agents.html", context)
 

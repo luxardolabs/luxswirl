@@ -34,7 +34,7 @@ Two distinct keys are involved:
 | **Paused**   | Temporarily suspended      | Continues running but does not execute checks                  |
 | **Disabled** | Stopped until enabled      | Does not execute checks; still listed                          |
 | **Archived** | Out of use, kept           | Does not execute checks; hidden from lists; history kept       |
-| **Rejected** | Denied access              | Cannot communicate with the server                             |
+| **Rejected** | Denied access              | Cannot communicate with the server; hidden from lists          |
 
 ### Online / offline status
 
@@ -54,16 +54,18 @@ ______________________________________________________________________
 
 This section appears at the top of the Agents page whenever one or more agents await approval (it stays pinned at the top). Each pending agent card shows:
 
-- **Agent name** — usually derived from the hostname.
+- **Agent name** — its hostname until it is given a name, or its id when it reports none.
 - **First Seen** — timestamp of the initial registration request.
 - **Hostname** — server hostname, if provided.
 - **IP Address** — source IP of the registration request.
 - **Version** — agent software version (e.g. `1.0.15`).
+- **Tags** — the tags the agent declared for itself. A replicate or distribute check placed by tag runs on every agent holding its tags, so approving the agent starts those checks on it: read them first.
+- **Approving lets it run N checks** — how many enabled checks its name or tags select now; not shown when none does.
 
 **Approval actions:**
 
 - **Approve** (green, one-click, no confirmation) — moves the agent to the active list, generates and sends its unique API key, and the agent begins executing assigned checks.
-- **Reject** (red, two-click confirmation) — marks the agent `rejected`; it cannot re-register without a server restart. The two-click requirement prevents accidental rejection.
+- **Reject** (red, two-click confirmation) — marks the agent `rejected`; it cannot re-register without a server restart. It leaves this section; tick **Rejected** above the agent list to find it, and approve or delete it from its **Edit** panel. The two-click requirement prevents accidental rejection.
 
 **Why manual approval?** It prevents unauthorized agents from joining your monitoring infrastructure, lets you review the agent's source (hostname, IP) before trusting it, and protects against rogue agents flooding the server with fake data.
 
@@ -71,16 +73,17 @@ ______________________________________________________________________
 
 ## Active agents list
 
-Shows all approved agents, paginated, with rich performance metrics. Two controls sit at the top:
+Shows all approved agents, paginated, with rich performance metrics. Four controls sit at the top:
 
 - **Metrics time range** (1 Hour / 4 Hours / 8 Hours / 24 Hours, default 4h) — sets the window for the CPU/Memory/Checks sparklines (not the stats grid).
 - **Active Only** checkbox — when checked, hides offline agents.
+- **Archived** and **Rejected** checkboxes — list the agents of that status alone (of both, with both checked).
 
 ### Card header
 
 - **Status indicator** — pulsing green dot (online) or red dot (offline); a yellow border warns if the agent has been offline longer than the threshold.
 - **Agent name** — links to the agent detail page.
-- **Status badge** — Active, Paused, Disabled or Archived.
+- **Status badge** — Active, Paused, Disabled, Archived or Rejected.
 - **Tags** — agent-level tags (e.g. `production`, `us-east-1`), inherited by all checks on the agent. Tags are admin-managed: the tags an agent declares are kept only while it is pending, as a suggestion for approval; after approval only an admin changes them (**Edit**), and a tag change takes effect on the agent's next check sync. An agent has at most 100 tags, each at most 100 characters and holding no comma (the form sends tags comma-separated, so a tag with a comma is refused wherever an agent's tags are set).
 - **Metadata row** — hostname (monospace), heartbeat interval, and check-sync interval.
 
@@ -92,6 +95,8 @@ Shows all approved agents, paginated, with rich performance metrics. Two control
 | **Edit**            | Opens a panel to edit the agent name, tags, heartbeat interval, check-sync interval, and custom metadata (JSON); no restart required                                                    |
 | **Import / Export** | Bulk check management — export all of this agent's checks as JSON, or import JSON to bulk-create checks (handy for cloning config across agents). See [Import/Export](import-export.md) |
 | **View Checks**     | Navigates to the Dashboard filtered to this agent                                                                                                                                       |
+
+In the **Edit** panel, an empty setting runs at the default shown beside it. Emptying one clears the agent's own value: the heartbeat and check-sync intervals return to the server's default at the next heartbeat, the reporter, performance and log settings to the agent's own default the next time the agent starts. Removing the last tag leaves the agent with none, and it stops running the checks that tag selected. A name, once given, can be changed but not emptied.
 
 A yellow **N dead-lettered** badge next to the approval status means the server refused N report batches as invalid (its own 400 or 422 error, for example a report envelope an older server does not accept). A single result the server cannot store does not do this: it is skipped and the rest of the batch is kept. A 400 from a proxy, or the server's `Invalid host header` answer to a misaddressed agent, is not a refusal either: those batches stay pending and are sent once the address is fixed. A batch larger than a proxy's body limit (413) is sent in smaller parts instead. The agent keeps them in its local `dead_letters` table instead of retrying them, so they never hold up the rest of its backlog. The badge is absent when the count is zero or the agent does not report it.
 

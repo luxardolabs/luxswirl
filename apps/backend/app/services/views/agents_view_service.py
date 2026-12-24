@@ -162,6 +162,7 @@ class AgentsViewService:
         offset: int = 0,
         exclude_pending: bool = False,
         archived: bool = False,
+        rejected: bool = False,
     ) -> tuple[list[AgentData], int]:
         """
         Get agents with their check counts.
@@ -174,7 +175,8 @@ class AgentsViewService:
             limit: Max results per page
             offset: Pagination offset
             exclude_pending: Exclude agents with pending/rejected approval status
-            archived: List only archived agents (otherwise they are left out)
+            archived: List archived agents alone (otherwise they are left out)
+            rejected: List rejected agents alone; with `archived`, both
 
         Returns:
             Tuple of (agent data list, total count)
@@ -188,6 +190,7 @@ class AgentsViewService:
             offset=offset,
             exclude_pending=exclude_pending,
             archived=archived,
+            rejected=rejected,
         )
 
         # One query each for the whole page's check counts and metrics.
@@ -570,9 +573,12 @@ class AgentsViewService:
         hours: int,
         page: int,
         per_page: int | None,
+        *,
         archived: bool = False,
+        rejected: bool = False,
     ) -> dict[str, Any]:
-        """Full /agents page context; the archived agents only, when `archived`."""
+        """Full /agents page context; the archived agents only, when `archived`,
+        and the rejected ones only, when `rejected` (both when both)."""
         if per_page is None:
             per_page = await SettingsCoreService.get_setting(
                 db, "general.default_page_size", 50
@@ -590,6 +596,7 @@ class AgentsViewService:
             offset=offset,
             exclude_pending=True,
             archived=archived,
+            rejected=rejected,
         )
         pagination = build_pagination(
             page=page,
@@ -598,6 +605,7 @@ class AgentsViewService:
             filters={
                 "active_only": active_only,
                 "archived": archived,
+                "rejected": rejected,
                 "search": search,
                 "hours": hours,
             },
@@ -613,6 +621,7 @@ class AgentsViewService:
             ],
             "active_only": active_only,
             "archived": archived,
+            "rejected": rejected,
             "search": search,
             "hours": hours,
             "pagination": pagination,

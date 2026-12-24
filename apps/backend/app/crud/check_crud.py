@@ -685,6 +685,18 @@ class CheckCRUD:
         return [PlacedCheck(*row) for row in result.all()]
 
     @staticmethod
+    async def list_enabled_selectors(db: AsyncSession) -> list[dict[str, Any] | None]:
+        """The selector of each enabled replicate or distribute check."""
+        # unbounded-reads: which checks a pending agent's tags select is worked out in core over every placed check
+        result = await db.execute(
+            select(Check.agent_selector).where(
+                Check.enabled.is_(True),
+                Check.assignment_mode != AssignmentMode.MANUAL,
+            )
+        )
+        return list(result.scalars().all())
+
+    @staticmethod
     async def accepted_statuses_of(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> dict[UUID, list[str]]:

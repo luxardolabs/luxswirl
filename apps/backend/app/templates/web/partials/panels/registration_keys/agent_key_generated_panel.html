@@ -9,7 +9,7 @@
 {%- endset -%}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
-    {{ panel_header('Agent-Specific Key Generated!', subtitle=agent.agent_name ~ ' - Unique key for this agent only', extra_pre=h_pre) }}
+    {{ panel_header('Agent-Specific Key Generated!', subtitle=(agent.agent_name or agent.hostname or agent.id|string) ~ ' - Unique key for this agent only', extra_pre=h_pre) }}
     {% call panel_content() %}
     <div class="space-y-6">
         <!-- Critical Warning -->

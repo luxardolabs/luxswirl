@@ -480,6 +480,30 @@ class AgentAssignmentCoreService:
         )
 
     @staticmethod
+    async def count_checks_selecting(
+        db: AsyncSession, agents: Sequence[Agent]
+    ) -> dict[UUID, int]:
+        """How many enabled replicate and distribute checks select each of
+        `agents` by its name or tags, by agent id: what approving a pending one
+        lets it run (a distribute check when its turn comes). One read however
+        many agents, none for none; a selector many checks share is matched
+        once an agent."""
+        if not agents:
+            return {}
+        selectors: dict[str, tuple[dict[str, Any] | None, int]] = {}
+        for selector in await CheckCRUD.list_enabled_selectors(db):
+            key = json.dumps(selector, sort_keys=True)
+            selectors[key] = (selector, selectors.get(key, (None, 0))[1] + 1)
+        return {
+            agent.id: sum(
+                count
+                for selector, count in selectors.values()
+                if AgentAssignmentCoreService.agent_matches_selector(agent, selector)
+            )
+            for agent in agents
+        }
+
+    @staticmethod
     async def placement(
         db: AsyncSession, check_ids: Collection[UUID] | None = None
     ) -> Placement:

@@ -417,6 +417,7 @@ class AgentCoreService:
         limit: int = 100,
         exclude_pending: bool = False,
         archived: bool = False,
+        rejected: bool = False,
     ) -> tuple[list[AgentResponse], int]:
         """A page of agents in their API shape, and the total that match."""
         agents, total = await AgentCoreService.list_agents(
@@ -427,6 +428,7 @@ class AgentCoreService:
             limit=limit,
             exclude_pending=exclude_pending,
             archived=archived,
+            rejected=rejected,
         )
         return [AgentCoreService.to_response(agent) for agent in agents], total
 
@@ -589,9 +591,11 @@ class AgentCoreService:
         limit: int = 100,
         exclude_pending: bool = False,
         archived: bool = False,
+        rejected: bool = False,
     ) -> tuple[Sequence[Agent], int]:
         """
-        List agents with pagination; archived agents only when `archived`.
+        List agents with pagination; archived agents only when `archived`,
+        rejected ones only when `rejected`, both when both.
 
         Args:
             db: Database session
@@ -601,7 +605,8 @@ class AgentCoreService:
             offset: Pagination offset
             limit: Pagination limit
             exclude_pending: Exclude agents with pending/rejected approval status
-            archived: List only archived agents (otherwise they are left out)
+            archived: List archived agents alone (otherwise they are left out)
+            rejected: List rejected agents alone, whatever `exclude_pending`
 
         Returns:
             Tuple of (agents list, total count)
@@ -613,6 +618,7 @@ class AgentCoreService:
             search=search,
             exclude_pending=exclude_pending,
             archived=archived,
+            rejected=rejected,
             skip=offset,
             limit=limit,
         )
@@ -1362,7 +1368,8 @@ class AgentCoreService:
     @staticmethod
     async def get_pending_agents(db: AsyncSession) -> list[PendingAgent]:
         """
-        Get all agents with pending approval status.
+        Get all agents with pending approval status, each with how many
+        enabled checks its name and tags select: what its approval lets it run.
 
         Args:
             db: Database session
@@ -1370,8 +1377,13 @@ class AgentCoreService:
         Returns:
             List of pending agents
         """
+        agents = await AgentCRUD.list_pending(db)
+        selecting = await AgentAssignmentCoreService.count_checks_selecting(db, agents)
         return [
-            PendingAgent.model_validate(row) for row in await AgentCRUD.list_pending(db)
+            PendingAgent.model_validate(agent).model_copy(
+                update={"selected_checks": selecting[agent.id]}
+            )
+            for agent in agents
         ]
 
     @staticmethod

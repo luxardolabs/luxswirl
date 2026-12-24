@@ -162,6 +162,8 @@ apps/backend/app/
     └── _dashboard_render.py         # Shared helper (underscore-prefixed)
 ```
 
+The agent edit form (`PATCH /agents/{id}`) clears what it posts blank (`tags=` included) and leaves alone what it does not post; FastAPI reads a blank form field as None, so the router tells the two apart by the names in `request.form()`. A pending agent's card shows the tags it declared and how many enabled checks they select (`AgentAssignmentCoreService.count_checks_selecting`); rejected agents are listed by `?rejected=true`, as archived ones by `?archived=true`. Every web list's `page` is capped at `MAX_PAGE`, as the admin API's is.
+
 Routers stay tiny: parse query params, call `await SomeViewService.build_*_context(...)`, hand the dict to `templates.TemplateResponse`. Pagination math, multi-service aggregation, default-from-settings fallback all live in the view service.
 
 Panels are swapped into `#panel-container` (`base.html`); what a panel's form needs set up when it arrives (its stored tags drawn, its fields wired) goes through `onPanelForm` (`static/js/panel-form.js`), which runs at `htmx:afterSettle`: a class or style set at `htmx:afterSwap` on an element whose id the old panel had is put back by htmx. The check form posts an agent selector only once it is changed (`check-assignment-selector.js`).

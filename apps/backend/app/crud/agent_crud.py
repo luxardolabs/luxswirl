@@ -366,23 +366,33 @@ class AgentCRUD:
         search: str | None = None,
         exclude_pending: bool = False,
         archived: bool = False,
+        rejected: bool = False,
         skip: int = 0,
         limit: int = 100,
     ) -> tuple[list[Agent], int]:
         """Paginated list of agents with filters. Returns (agents, total).
 
         Archived agents are left out, unless `archived`, which lists only them.
+        `rejected` lists only the rejected ones; with `archived`, both.
         """
         query = select(Agent).options(selectinload(Agent.checks))
+        only = [
+            status
+            for status, asked in (
+                (AgentApprovalStatus.ARCHIVED, archived),
+                (AgentApprovalStatus.REJECTED, rejected),
+            )
+            if asked
+        ]
         conditions = [
-            Agent.approval_status == AgentApprovalStatus.ARCHIVED
-            if archived
+            Agent.approval_status.in_(only)
+            if only
             else Agent.approval_status != AgentApprovalStatus.ARCHIVED
         ]
         if active_only:
             cutoff_time = utc_now() - timedelta(minutes=active_window_minutes)
             conditions.append(Agent.last_seen >= cutoff_time)
-        if exclude_pending:
+        if exclude_pending and not only:
             conditions.append(Agent.approval_status.not_in(["pending", "rejected"]))
         if search:
             pattern = contains_pattern(search)

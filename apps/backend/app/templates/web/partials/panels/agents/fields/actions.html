@@ -40,6 +40,14 @@
                 <p class="text-xs text-dark-text-muted mt-2">Reason: {{ agent.status_reason }}</p>
                 {% endif %}
             </div>
+            {% elif agent.approval_status == 'rejected' %}
+            <div>
+                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Approve', color='green', hx_post=agent_urls.approve, after='reload', title='Approve agent') }}
+                {% if agent.status_reason %}
+                <p class="text-xs text-dark-text-muted mt-2">Reason: {{ agent.status_reason }}</p>
+                {% endif %}
+                <p class="text-xs text-dark-text-muted mt-2">Rejected: the server refuses it, so it stays out. Approving it lets it connect and run the checks its name or tags select.</p>
+            </div>
             {% elif agent.approval_status == 'archived' %}
             <div>
                 {{ confirm_action_btn(icon_svg=ICO_RESTORE, label='Restore', color='green', hx_post=agent_urls.restore, after='reload', title='Restore agent as disabled') }}

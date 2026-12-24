@@ -11,28 +11,31 @@
 <div id="agents-content">
 
 {% set actions_html %}
-{{ input('search', type='text', value=(search or ''), placeholder='Search agents...', class='input text-sm py-1 px-2 w-48', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='keyup changed delay:500ms', hx_include="[name='hours'], [name='active_only'], [name='archived']") }}
+{{ input('search', type='text', value=(search or ''), placeholder='Search agents...', class='input text-sm py-1 px-2 w-48', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='keyup changed delay:500ms', hx_include="[name='hours'], [name='active_only'], [name='archived'], [name='rejected']") }}
 <label for="agents-hours" class="text-xs text-dark-text-secondary uppercase tracking-wider">Time Range:</label>
-{% call select('hours', id='agents-hours', class='text-sm py-1 px-2 bg-dark-bg-secondary border border-dark-border rounded text-dark-text-primary focus:outline-none focus:ring-2 focus:ring-brand-500', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='active_only'], [name='archived'], [name='search']") %}
+{% call select('hours', id='agents-hours', class='text-sm py-1 px-2 bg-dark-bg-secondary border border-dark-border rounded text-dark-text-primary focus:outline-none focus:ring-2 focus:ring-brand-500', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='active_only'], [name='archived'], [name='rejected'], [name='search']") %}
     <option value="1" {% if hours == 1 %}selected{% endif %}>1 Hour</option>
     <option value="4" {% if hours == 4 %}selected{% endif %}>4 Hours</option>
     <option value="8" {% if hours == 8 %}selected{% endif %}>8 Hours</option>
     <option value="24" {% if hours == 24 %}selected{% endif %}>24 Hours</option>
-    <option value="168" {% if hours == 168 %}selected{% endif %}>7 Days</option>
 {% endcall %}
 <label class="flex items-center gap-2 text-sm text-dark-text-secondary">
-    {{ checkbox('active_only', checked=active_only, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='archived']") }}
+    {{ checkbox('active_only', checked=active_only, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='archived'], [name='rejected']") }}
     Active only
 </label>
 <label class="flex items-center gap-2 text-sm text-dark-text-secondary">
-    {{ checkbox('archived', checked=archived, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='active_only']") }}
+    {{ checkbox('archived', checked=archived, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='active_only'], [name='rejected']") }}
     Archived
+</label>
+<label class="flex items-center gap-2 text-sm text-dark-text-secondary">
+    {{ checkbox('rejected', checked=rejected, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='active_only'], [name='archived']") }}
+    Rejected
 </label>
 {% endset %}
 
 {{ page_header(
     title='Monitoring Agents',
-    description=total|string + (' archived agents' if archived else ' total agents'),
+    description=total|string + (' archived and rejected agents' if archived and rejected else ' archived agents' if archived else ' rejected agents' if rejected else ' total agents'),
     actions=actions_html
 ) }}
 
@@ -51,8 +54,8 @@
             <div class="flex items-center justify-between">
                 <div class="flex-1">
                     <div class="flex items-center gap-3 mb-2">
-                        <h3 class="text-base font-semibold text-dark-text-primary font-mono">
-                            {{ agent.agent_name }}
+                        <h3 class="text-base font-semibold text-dark-text-primary font-mono break-all">
+                            {{ agent.agent_name or agent.hostname or agent.id }}
                         </h3>
                         {{ badge("Pending", "warning") }}
                     </div>
@@ -80,6 +83,22 @@
                         </div>
                         {% endif %}
                     </div>
+                    {# The agent chose these at registration; approval starts the
+                       checks they select. Every one is shown, in a box that
+                       scrolls, so none can hide past a cut. #}
+                    {% if agent.tags %}
+                    <div class="flex items-start gap-2 text-sm mt-2">
+                        <span class="text-dark-text-muted">Tags:</span>
+                        <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto scrollbar-thin">
+                            {% for tag in agent.tags %}
+                            <span class="px-2 py-0.5 bg-brand-500/10 text-brand-400 rounded text-xs font-medium break-all">{{ tag }}</span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if agent.selected_checks %}
+                    <p class="text-sm text-yellow-300 mt-2">Approving lets it run {{ agent.selected_checks }} check{{ 's' if agent.selected_checks != 1 }} that its name or tags select.</p>
+                    {% endif %}
                 </div>
                 <div class="flex items-center gap-2 ml-4">
                     <!-- Approve -->

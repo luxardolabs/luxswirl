@@ -565,6 +565,12 @@ class PendingAgent(BaseSchema):
     hostname: str | None
     ip_address: str | None
     version: str | None
+    # What the agent chose at registration: a check placed by tag runs on it
+    # from its approval.
+    tags: list[str] | None = None
+    selected_checks: int = Field(
+        0, description="Enabled checks its name and tags select, run once approved"
+    )
     first_seen: datetime
 
 

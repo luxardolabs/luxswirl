@@ -26,6 +26,7 @@ def _render() -> str:
         agent_name="edge-01",
         hostname=None,
         ip_address=None,
+        has_api_key=True,
         api_key_created_at=None,
         api_key_last_used=None,
     )

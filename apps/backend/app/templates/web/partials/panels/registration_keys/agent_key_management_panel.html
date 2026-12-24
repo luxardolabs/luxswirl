@@ -14,7 +14,7 @@
             <div class="flex items-center gap-3 mb-3">
                 <span class="w-5 h-5 text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>
                 <div>
-                    <h3 class="font-semibold text-dark-text-primary">{{ agent.agent_name }}</h3>
+                    <h3 class="font-semibold text-dark-text-primary">{{ agent.agent_name or agent.hostname or agent.id }}</h3>
                     <p class="text-xs text-dark-text-muted font-mono">{{ agent.id }}</p>
                 </div>
             </div>
@@ -36,8 +36,13 @@
                 <div class="flex items-center justify-between">
                     <span class="text-sm text-dark-text-muted">Status:</span>
                     <span class="flex items-center gap-2">
+                        {% if agent.has_api_key %}
                         <span class="w-2 h-2 rounded-full bg-status-success"></span>
                         <span class="text-sm font-medium text-green-400">Active</span>
+                        {% else %}
+                        <span class="w-2 h-2 rounded-full bg-dark-text-muted"></span>
+                        <span class="text-sm font-medium text-dark-text-muted">None</span>
+                        {% endif %}
                     </span>
                 </div>
                 {% if agent.api_key_created_at %}
