@@ -165,29 +165,50 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
 
 `error` is null when there is no error message (a recovery), and `alert.detail` is the webhook payload's `detail`.
 
-**Automation example:**
+`status.current` is one of the webhook payload's four words, never `up` or `down`. **Test** posts a check named `Test Check` of type `test`, with `success` true, no agent id, and nothing in the notification log.
+
+**Automation example:** a push for each alert, and a notification in Home Assistant that clears itself when the check recovers. Paste it into `automations.yaml`, or into the editor's YAML mode without the leading `- `.
 
 ```yaml
-- alias: "LuxSwirl Monitor Alert"
-  trigger:
-    - platform: webhook
-      webhook_id: "luxswirl_monitor"        # → Post URL: https://your-ha.com/api/webhook/luxswirl_monitor
-  condition:
-    - condition: template
-      value_template: "{{ trigger.json.data.status.current == 'error' }}"
-  action:
-    - service: notify.mobile_app
+- alias: LuxSwirl alert
+  mode: queued          # one push after another; "single" drops all but the first of a burst
+  max: 50               # how many can wait (Home Assistant's default is 10)
+  triggers:
+    - trigger: webhook
+      webhook_id: luxswirl-CHANGE-ME-long-random-text
+      allowed_methods: [POST]
+      local_only: true  # false only when LuxSwirl reaches Home Assistant from outside its network
+  variables:
+    d: "{{ trigger.json.data }}"
+    state: >-
+      {% if d.status.is_recovery %}🟩 UP
+      {% elif d.status.success %}ℹ️ NOTE
+      {% else %}🟥 {{ {'no_data': 'NO DATA', 'offline': 'OFFLINE'}.get(d.status.current, 'DOWN') }}
+      {% endif %}
+    news: >-
+      {{ [d.alert.detail or '', d.error.message if d.error else '', d.check.target,
+          'via ' ~ d.agent.name if d.agent.name else ''] | select | join(' — ') }}
+  actions:
+    - action: notify.mobile_app_YOUR_PHONE
       data:
-        title: "{{ trigger.json.data.alert.name }}"
-        message: "{{ trigger.json.data.check.name }} is down: {{ trigger.json.data.error.message }}"
-    - service: persistent_notification.create
-      data:
-        title: "LuxSwirl Alert"
-        message: |
-          Check: {{ trigger.json.data.check.name }}
-          Status: {{ trigger.json.data.status.current }}
-          Error: {{ trigger.json.data.error.message }}
+        title: "{{ state }}: {{ d.check.name }}"
+        message: "{{ news }}"
+    - choose:
+        - conditions: "{{ d.status.is_recovery }}"
+          sequence:
+            - action: persistent_notification.dismiss
+              data:
+                notification_id: "luxswirl_{{ d.check.name | slugify }}"
+        - conditions: "{{ not d.status.success }}"
+          sequence:
+            - action: persistent_notification.create
+              data:
+                title: "{{ state }}: {{ d.check.name }}"
+                message: "{{ news }}"
+                notification_id: "luxswirl_{{ d.check.name | slugify }}"
 ```
+
+NOTE is news that is no outage: a certificate near its expiry, or a test send. The Post URL is `https://your-ha.com:8123/api/webhook/` and the `webhook_id`. That id is the only secret: anyone who has it can post here, so make it long and random.
 
 ______________________________________________________________________
 
