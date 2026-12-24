@@ -10,19 +10,16 @@ from typing import Any
 from urllib.parse import ParseResult, urlparse
 from uuid import UUID
 
-from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import attributes
 
 from app.core.check_config import (
-    clone_overrides,
-    cloned_statuses,
     merged_config,
     pack_config,
     take_config_updates,
 )
-from app.core.check_placement import copied_selector, require_selector
+from app.core.check_placement import require_selector
 from app.core.datetime_utils import utc_now
 from app.core.error_summary import error_summary
 from app.core.exceptions import (
@@ -31,7 +28,6 @@ from app.core.exceptions import (
     CheckNameTakenException,
     CheckNotFoundException,
     ValidationException,
-    validation_message,
 )
 from app.core.synthetic_guard import (
     SYNTHETIC,
@@ -66,8 +62,8 @@ from app.services.core._agent_features import judging, require_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create, names_host_and_port
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
+from app.services.core._check_clone_data import clone_data
 from app.services.core._check_endpoints import (
-    clone_endpoint,
     endpoint_state,
     settle_changed_endpoints,
     vetted_create,
@@ -489,16 +485,13 @@ class CheckCoreService:
             raise AgentNotFoundException(str(agent_id))
 
         # 3. Build clone data - merge source with overrides
-        try:
-            clone_data = await CheckCoreService._merge_clone_data(db, source, overrides)
-        except ValidationError as e:
-            raise ValidationException(validation_message(e)) from None
+        data = await clone_data(db, source, overrides)
 
         # 4. Create new check using existing create_check method
         cloned_check = await CheckCoreService.create_check(
             db,
             agent_id,
-            clone_data,
+            data,
             skip_config_update=skip_config_update,
             actor_is_admin=actor_is_admin,
         )
@@ -528,91 +521,6 @@ class CheckCoreService:
         )
 
         return cloned_check
-
-    @staticmethod
-    async def _merge_clone_data(
-        db: AsyncSession,
-        source: Check,
-        overrides: CheckCreate | CheckUpdate | None,
-    ) -> CheckCreate:
-        """The clone's create payload: the source check, with the caller's overrides.
-
-        Only the fields the caller actually SET override the source; a schema
-        default the caller never sent (timeout_seconds=10, enabled=True, ...)
-        must not silently replace the source's value. A null clears an optional one.
-        """
-        override_fields = clone_overrides(overrides)
-
-        # Debug logging for script_code
-        source_script_len = len(source.script_code) if source.script_code else 0
-        override_script = getattr(overrides, "script_code", None) if overrides else None
-        override_script_len = len(override_script) if override_script else 0
-        logger.info(
-            "Clone script_code sizes",
-            extra={
-                "source_script_len": source_script_len,
-                "override_script_len": override_script_len,
-            },
-        )
-
-        # The column is nullable, CheckCreate's field is not: a check stored without
-        # a timeout clones with the configured default rather than failing validation.
-        timeout_seconds: int | None = override_fields.get(
-            "timeout_seconds", source.timeout_seconds
-        )
-        if timeout_seconds is None:
-            defaults = await SettingsCoreService.get_check_defaults(db)
-            timeout_seconds = defaults.timeout_seconds
-
-        target, port = clone_endpoint(source, override_fields)
-        mode = override_fields.get("assignment_mode", source.assignment_mode)
-        # A manual check's selector places it nowhere: its clone is made without it.
-        placed = mode not in (None, AssignmentMode.MANUAL)
-        kept_selector = copied_selector(source.agent_selector) if placed else None
-        return CheckCreate(
-            display_name=override_fields.get("display_name", source.display_name),
-            check_type=override_fields.get("check_type", source.check_type),
-            target=target,
-            description=override_fields.get("description", source.description),
-            interval_seconds=override_fields.get(
-                "interval_seconds", source.interval_seconds
-            ),
-            timeout_seconds=timeout_seconds,
-            **cloned_statuses(source, override_fields),
-            enabled=override_fields.get("enabled", source.enabled),
-            # HTTP/JSON check fields
-            http_method=override_fields.get("http_method", source.http_method),
-            verify_ssl=override_fields.get("verify_ssl", source.verify_ssl),
-            json_path=override_fields.get("json_path", source.json_path),
-            expected_value=override_fields.get("expected_value", source.expected_value),
-            # DNS check fields
-            record_type=override_fields.get("record_type", source.record_type),
-            nameserver=override_fields.get("nameserver", source.nameserver),
-            port=port,
-            expect_value=override_fields.get("expect_value", source.expect_value),
-            # MySQL/Postgres check fields
-            connection_string=override_fields.get(
-                "connection_string", source.connection_string
-            ),
-            query=override_fields.get("query", source.query),
-            # Common fields
-            # None stored, or cleared, is none run.
-            retry_attempts=override_fields.get("retry_attempts", source.retry_attempts)
-            or 0,
-            retry_interval_seconds=override_fields.get(
-                "retry_interval_seconds", source.retry_interval_seconds
-            ),
-            resend_notification_after=override_fields.get(
-                "resend_notification_after", source.resend_notification_after
-            ),
-            tags=override_fields.get("tags", source.tags),
-            assignment_mode=mode,
-            agent_selector=override_fields.get("agent_selector", kept_selector),
-            script_code=override_fields.get("script_code", source.script_code),
-            depends_on_check_id=override_fields.get(
-                "depends_on_check_id", source.depends_on_check_id
-            ),
-        )
 
     @staticmethod
     async def free_name(db: AsyncSession, agent_id: UUID, display_name: str) -> str:
