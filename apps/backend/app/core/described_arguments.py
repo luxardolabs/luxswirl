@@ -7,7 +7,7 @@ audit log shows the slip and never the value.
 """
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 _TYPES: tuple[tuple[str, type | tuple[type, ...]], ...] = (
@@ -17,6 +17,8 @@ _TYPES: tuple[tuple[str, type | tuple[type, ...]], ...] = (
 )
 _SIZE_ALONE = re.compile(r"<not an argument of the tool: \d+ (?:characters|entries)>")
 _OF_ONE = "<not an argument of the tool: a number or flag>"
+# What an argument's name looks like. Anything else in its place is a value.
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,99}")
 
 type Schema = Mapping[str, Any]
 
@@ -26,6 +28,26 @@ def is_size_alone(value: object) -> bool:
     return isinstance(value, str) and (
         value == _OF_ONE or _SIZE_ALONE.fullmatch(value) is not None
     )
+
+
+def shown_name(name: str) -> str:
+    """A name the tool does not have, as a refusal and the audit log show it: whole when
+    it is one, by its length alone when it is a value put in a name's place."""
+    return name if _NAME.fullmatch(name) else f"<a name of {len(name)} characters>"
+
+
+def _by_name(described: Iterable[tuple[str, bool, object]]) -> dict[str, object]:
+    """Each (name, whether the tool has it, value) under its shown name, numbered
+    when an earlier one is shown alike."""
+    kept: dict[str, object] = {}
+    for name, is_named, value in described:
+        shown = first = name if is_named else shown_name(name)
+        count = 1
+        while shown in kept:
+            count += 1
+            shown = f"{first} ({count})"
+        kept[shown] = value
+    return kept
 
 
 def _size_alone(value: object) -> object:
@@ -43,12 +65,12 @@ def described_arguments(arguments: dict[str, Any], schema: Schema) -> dict[str, 
     replaced by its size: one under a name the tool does not have, and one that is no
     form of its argument (a list sent as text, an object where text belongs)."""
     named = _names(schema, schema)
-    return {
-        key: _described(value, named[key], schema)
+    return _by_name(
+        (key, True, _described(value, named[key], schema))
         if key in named
-        else _size_alone(value)
+        else (key, False, _size_alone(value))
         for key, value in arguments.items()
-    }
+    )
 
 
 def _forms(schema: object, root: Schema) -> Iterator[Schema]:
@@ -107,12 +129,12 @@ def _described(value: object, schemas: list[object], root: Schema) -> object:
         for form in forms:
             for name, under in form["properties"].items():
                 named.setdefault(name, []).append(under)
-        return {
-            key: _described(item, named[key], root)
+        return _by_name(
+            (key, True, _described(item, named[key], root))
             if key in named
-            else _size_alone(item)
+            else (str(key), False, _size_alone(item))
             for key, item in value.items()
-        }
+        )
     if isinstance(value, list):
         items = [form["items"] for form in forms if "items" in form]
         if len(items) == len(forms):

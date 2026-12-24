@@ -54,6 +54,7 @@ from starlette.websockets import WebSocketClose
 from app.core import rate_limit
 from app.core.admin_openapi import ADMIN_API_PREFIX
 from app.core.api_credential import bearer_value, refusal
+from app.core.described_arguments import shown_name
 from app.core.exceptions import LuxSwirlException, TokenScopeException
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
 from app.db import worker_session
@@ -104,7 +105,6 @@ _INTERNAL_ERROR = "Error: the tool failed; the server log has the details"
 
 # How many unknown arguments a refusal names, and how much of each name.
 _NAMES_SHOWN = 5
-_NAME_SHOWN = 100
 
 # The largest request body read. One check's settings never come near it, and an import
 # holds about 2,000 checks as exported; a larger one is sent in several calls.
@@ -229,7 +229,7 @@ def _refuse_unknown_arguments(tool_name: str, arguments: dict[str, Any]) -> None
     unknown = [name for name in arguments if name not in known]
     if not unknown:
         return
-    named = ", ".join(repr(name[:_NAME_SHOWN]) for name in unknown[:_NAMES_SHOWN])
+    named = ", ".join(repr(shown_name(name)) for name in unknown[:_NAMES_SHOWN])
     more = len(unknown) - _NAMES_SHOWN
     required = schema.get("required", [])
     takes = [f"{name} (required)" if name in required else name for name in known]

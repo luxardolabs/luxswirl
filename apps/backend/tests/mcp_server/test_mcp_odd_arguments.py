@@ -158,3 +158,25 @@ async def test_a_blank_time_is_no_bound(db: AsyncSession) -> None:
     _, token = await make_mcp_token(db, "viewer", ["*"])
     async with mcp_client(token) as mcp:
         assert (await mcp.call("get_check_results", asked))["total"] == 0
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Authorization: Bearer hunter2hunter2hunter2",
+        '{"name": "db", "password": "hunter2hunter2"}',
+        "see " + "x" * 80 + " postgres://svc:hunter2hunter2@db.example.test/x",
+    ],
+    ids=["header", "document", "address past a cut"],
+)
+async def test_a_value_sent_as_a_name_is_kept_by_its_length_alone(
+    db: AsyncSession, name: str
+) -> None:
+    _, token = await make_mcp_token(db, "viewer", ["*"])
+    async with mcp_client(token) as mcp:
+        said = await mcp.refused("whoami", {name: 1, "resaon": 1})
+
+    assert f"<a name of {len(name)} characters>" in said
+    call = (await db.scalars(select(MCPToolCall))).one()
+    assert "hunter2" not in f"{said} {call.error_message} {call.arguments}"
+    assert "resaon" in call.arguments

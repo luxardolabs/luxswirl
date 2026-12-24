@@ -21,7 +21,7 @@ _LOGIN_LOCK_CLASS = 1_826_301_557
 
 # The first key of the advisory lock every change that could leave one active
 # admin fewer takes (the second is 0: there is one such lock for the server).
-_ADMIN_REMOVAL_LOCK_CLASS = 1_826_301_558
+_ADMIN_REMOVAL_LOCK_CLASS = 1_826_301_571
 
 
 class UserCRUD:
