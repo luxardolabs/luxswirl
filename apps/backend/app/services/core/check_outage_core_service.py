@@ -11,8 +11,15 @@ stopped reporting keeps the check as it last saw it (the silence alerts tell of
 the silence). A check one agent runs is judged by that agent's results.
 """
 
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from uuid import UUID
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
+from app.core.datetime_utils import utc_now
+from app.core.liveness import silent_after
 from app.crud.alert_crud import AlertCRUD
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -24,10 +31,19 @@ class CheckOutageCoreService:
     """Reads a check's state across the agents that run it."""
 
     @staticmethod
-    async def view(db: AsyncSession, check: Check, result: CheckResult) -> CheckView:
+    async def view(
+        db: AsyncSession,
+        check: Check,
+        result: CheckResult,
+        decided: Mapping[UUID, datetime] | None = None,
+    ) -> CheckView:
         """The check at `result`: the latest results, up to it, of the agents
         that run the check now, and of `result`'s own agent (a late batch from
-        an agent the check has since moved off still speaks for itself)."""
+        an agent the check has since moved off still speaks for itself).
+
+        A sibling's results are decided in its own order, so some stamped after
+        `result` can be known already: `decided` is how far each agent's are,
+        and its latest result is read up to there."""
         agents = list(
             dict.fromkeys(
                 [
@@ -51,9 +67,40 @@ class CheckOutageCoreService:
             )
             return CheckView(results=[result], latencies=latencies)
         results = await AlertCRUD.latest_results_by_agent(
-            db, check.id, agents, at_or_before=result.timestamp
+            db, check.id, agents, at_or_before=result.timestamp, decided=decided
         )
         latencies = await AlertCRUD.latest_results_by_agent(
-            db, check.id, agents, at_or_before=result.timestamp, with_latency=True
+            db,
+            check.id,
+            agents,
+            at_or_before=result.timestamp,
+            decided=decided,
+            with_latency=True,
         )
         return CheckView(results=results or [result], latencies=latencies)
+
+    @staticmethod
+    async def parent_down(
+        db: AsyncSession, parent: Check, child_result: CheckResult
+    ) -> bool:
+        """Whether `parent` is down as a dependent's result was measured: it is
+        enabled, and an agent that runs it now has a failing latest result.
+
+        A result older than the parent's silence threshold before the child's
+        says nothing of now: a parent that stopped being run (or has not run
+        since) mutes nobody.
+        """
+        if not parent.enabled:
+            return False
+        behind = timedelta(seconds=child_result.agent.clock_behind_seconds or 0)
+        latest = await AlertCRUD.latest_results_by_agent(
+            db,
+            parent.id,
+            await AgentAssignmentCoreService.agents_running(db, parent),
+            # A fast clock's newest result is stamped a little ahead.
+            at_or_before=utc_now() + RESULT_CLOCK_TOLERANCE,
+            since=child_result.timestamp
+            + behind
+            - silent_after(parent.interval_seconds),
+        )
+        return any(not result.success for result in latest)

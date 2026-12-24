@@ -416,8 +416,7 @@ class CheckResultCoreService:
         # Bulk insert. ON CONFLICT DO NOTHING on the (check_id, timestamp) unique
         # index makes agent retries no-ops at the DB level — no catch, no rollback,
         # get_db() owns the commit. Returns only the rows actually inserted; those
-        # are the ones the metrics are updated for (every kept row is queued for its
-        # alert decisions, below). (TimescaleDB >= 2.11 inserts into compressed
+        # are the ones the metrics are updated for and whose alerts are decided. (TimescaleDB >= 2.11 inserts into compressed
         # chunks transparently, so late data no longer rejects.)
         # The checks the rows reference, then the agent, locked as the insert's
         # own foreign key checks lock them and in the order an agent delete
@@ -493,12 +492,11 @@ class CheckResultCoreService:
 
         # The results' alerts are queued for the alert decision worker, never
         # decided here: the report holds the agent's row and its checks only
-        # for its reads and inserts. A result already stored (the agent sending
-        # again a report the server stored but never answered) is queued too:
-        # its alerts may never have been decided, and the check's decision
-        # cursor drops it if they were.
+        # for its reads and inserts. Those it stored alone: a result already
+        # stored (the agent sending again a report the server stored but never
+        # answered) was queued in the transaction that stored it.
         await AlertDecisionCoreService.queue_report_results(
-            db, [(row["check_id"], row["timestamp"]) for row in kept_rows]
+            db, [(result.check_id, result.timestamp) for result in inserted_results]
         )
 
         # The agent row is written last, so a report holds no write lock on

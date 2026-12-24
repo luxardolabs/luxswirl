@@ -12,7 +12,7 @@ the notification log (`notification_logs`), a notification to send as a
 """
 
 import hashlib
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
+from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import PARENT_DOWN
 from app.models.alert_model import Alert
@@ -72,6 +73,8 @@ class AlertEvaluationCoreService:
     async def evaluate_check_result(
         db: AsyncSession,
         check_result: CheckResult,
+        *,
+        decided: Mapping[UUID, datetime] | None = None,
     ) -> None:
         """
         Evaluate a check result against all applicable alerts.
@@ -81,6 +84,8 @@ class AlertEvaluationCoreService:
         Args:
             db: Database session
             check_result: Check result to evaluate
+            decided: How far each agent's results of the check are decided
+                (`CheckOutageCoreService.view`)
         """
         # Load the check with agent
         await AlertCRUD.load_result_check_and_agent(db, check_result)
@@ -111,7 +116,7 @@ class AlertEvaluationCoreService:
         # status and threshold alerts' state, recovery and clear state are
         # judged by. Read only when such an alert is on the check.
         view = (
-            await CheckOutageCoreService.view(db, check, check_result)
+            await CheckOutageCoreService.view(db, check, check_result, decided)
             if any(alert.trigger_type in VIEW_TRIGGER_TYPES for alert in all_alerts)
             else CheckView.of(check_result)
         )
@@ -156,17 +161,23 @@ class AlertEvaluationCoreService:
         db: AsyncSession, alert: Alert, check: Check, check_result: CheckResult
     ) -> bool:
         """Whether the alert's last notification row for this check came from
-        this result or a later one.
+        this result or a later one of the same agent.
 
-        Such a result says nothing new: evaluated again (its report sent once
-        more) it would repeat a decision, and evaluated after a later result
-        (another agent's report of a replicate check, delayed) it would set the
-        alert back to a state the check has left.
+        Such a result says nothing new: it would repeat a decision, or set the
+        alert back to a state its agent has left. Another agent's stamps say
+        nothing of this one's: its clock may run ahead, or this one's report be
+        late.
         """
         last = await AlertCRUD.get_last_notification_for_dedup(db, alert.id, check.id)
         if last is None or last.check_result_timestamp is None:
             return False
-        return bool(check_result.timestamp <= last.check_result_timestamp)
+        if check_result.timestamp > last.check_result_timestamp:
+            return False
+        told_of = await CheckResultCRUD.list_for_check_at(
+            db, check.id, [last.check_result_timestamp]
+        )
+        # A result retention removed is taken as this agent's.
+        return not told_of or told_of[0].agent_id == check_result.agent_id
 
     @staticmethod
     def _compute_alert_state_key(
@@ -850,20 +861,16 @@ class AlertEvaluationCoreService:
         check: Check,
         check_result: CheckResult,
     ) -> bool:
-        """Suppress when parent is currently down. Fail open if parent has no results yet."""
+        """Suppress while the parent is down (`CheckOutageCoreService.parent_down`)."""
         if check.depends_on_check_id is None:
             return False
-
-        parent_latest = await CheckResultCRUD.get_latest_result_for_check(
-            db, check.depends_on_check_id
-        )
-        if parent_latest is None or parent_latest.success:
+        parent = await CheckCRUD.get_by_id(db, check.depends_on_check_id)
+        if parent is None or not await CheckOutageCoreService.parent_down(
+            db, parent, check_result
+        ):
             return False
 
-        parent_name = (
-            check.parent_check.display_name if check.parent_check else "parent"
-        )
-        reason = f"Suppressed: parent check '{parent_name}' is down"
+        reason = f"Suppressed: parent check '{parent.display_name}' is down"
         # Distinct state key so dedup treats "parent down → parent up" as a transition
         # and the child's real alert state can fire when the parent recovers.
         state_key = AlertEvaluationCoreService._compute_alert_state_key(

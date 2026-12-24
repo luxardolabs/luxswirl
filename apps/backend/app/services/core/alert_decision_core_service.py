@@ -9,12 +9,12 @@ answered as soon as its results are stored. The alert decision worker
 each check with queued results, one short transaction per check: its results
 are decided oldest first (`AlertEvaluationCoreService.evaluate_check_result`),
 each notification decided is written as a `pending` row of
-`notification_logs`, and the check's cursor moves to the newest result taken,
-all committed together. The delivery worker sends the rows.
+`notification_logs`, and the check's cursor moves to the newest result taken of
+an agent that runs it, all committed together. The delivery worker sends the rows.
 """
 
 import zlib
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -23,6 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.crud.alert_decision_crud import AlertDecisionCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
+from app.models.enum_model import AssignmentMode
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.shared.logger import get_logger
@@ -48,9 +52,8 @@ class AlertDecisionCoreService:
 
         A check no alert evaluates queues nothing, and its results are never
         decided: an alert attached to it later decides the results stored
-        after. A result already stored (a report sent again after its answer
-        was lost) is queued again, and is decided only if it is newer than
-        the check's cursor.
+        after. The keys are those the report itself stored: a result stored
+        before (a report sent again after its answer was lost) was queued then.
         """
         alerted = await AlertCoverageCoreService.checks_with_result_alerts(
             db, {check_id for check_id, _ in result_keys}
@@ -73,16 +76,16 @@ class AlertDecisionCoreService:
         transaction is deciding is left queued for the next pass. The check
         is locked FOR KEY SHARE (the order every writer of checks takes), and
         a check deleted meanwhile has nothing left to decide. Each queued
-        result newer than the check's cursor is evaluated in its own
+        result that is not stale (`_undecided`) is evaluated in its own
         savepoint, oldest first, against the decisions committed before it; a
-        result no newer is stale (a newer one was decided first) and is
-        dropped. The queue entries taken are removed and the cursor moved to
-        the newest of them, with the notification rows written.
+        stale one is dropped. The queue entries taken are removed, and no
+        other, and the cursor moved to the newest of them that an agent running
+        the check reported, with the notification rows written.
 
         A check no enabled alert evaluates any longer (its alerts disabled,
         deleted or taken off it since its results were queued) has its whole
-        queue dropped undecided and its cursor moved past it, so its queued
-        rows never outlast the next pass: an alert that evaluates it again
+        queue dropped undecided and its cursor moved, so its queued rows
+        never outlast the next pass: an alert that evaluates it again
         decides the results stored after.
 
         Returns:
@@ -94,21 +97,26 @@ class AlertDecisionCoreService:
             return 0
         if not await CheckCRUD.key_share_existing(db, [check_id]):
             return 0
+        check = await CheckCRUD.get_by_id(db, check_id)
+        if check is None:
+            return 0
+        running = await AgentAssignmentCoreService.agents_running(db, check)
         if not await AlertCoverageCoreService.checks_with_result_alerts(db, {check_id}):
-            return await AlertDecisionCoreService._drop_queue(db, check_id)
+            return await AlertDecisionCoreService._drop_queue(db, check_id, running)
         queued = await AlertDecisionCRUD.queued_for_check(db, check_id, limit)
         if not queued:
             return 0
-        cursor = await AlertDecisionCRUD.get_cursor(db, check_id)
-        fresh = [stamp for stamp in queued if cursor is None or stamp > cursor]
-        results = await CheckResultCRUD.list_for_check_at(db, check_id, fresh)
+        results = await CheckResultCRUD.list_for_check_at(db, check_id, queued)
+        fresh, decided = await AlertDecisionCoreService._undecided(
+            db, check, results, running
+        )
         evaluated = 0
-        for check_result in results:
+        for check_result in fresh:
             # swallowed-exceptions: one result's failed evaluation is logged with its id and rolled back to its savepoint; the check's later results must still be decided, and the queue must move past it
             try:
                 async with db.begin_nested():
                     await AlertEvaluationCoreService.evaluate_check_result(
-                        db, check_result
+                        db, check_result, decided=decided
                     )
                 evaluated += 1
             except Exception:
@@ -116,11 +124,14 @@ class AlertDecisionCoreService:
                     "Error evaluating alerts for check result",
                     extra={"check_result_id": str(check_result.id)},
                 )
-        await AlertDecisionCRUD.advance(db, check_id, max(queued))
-        if len(fresh) < len(queued):
+        await AlertDecisionCRUD.dequeue(db, check_id, queued)
+        of_running = [r.timestamp for r in results if r.agent_id in running]
+        if of_running:
+            await AlertDecisionCRUD.move_cursor(db, check_id, max(of_running))
+        if len(fresh) < len(results):
             logger.info(
-                "Stale results skipped: a newer result of the check was decided first",
-                extra={"check_id": str(check_id), "stale": len(queued) - len(fresh)},
+                "Stale results skipped: a newer one was decided first",
+                extra={"check_id": str(check_id), "stale": len(results) - len(fresh)},
             )
         if evaluated:
             logger.debug(
@@ -130,13 +141,52 @@ class AlertDecisionCoreService:
         return len(queued)
 
     @staticmethod
-    async def _drop_queue(db: AsyncSession, check_id: UUID) -> int:
+    async def _undecided(
+        db: AsyncSession,
+        check: Check,
+        results: Sequence[CheckResult],
+        running: Collection[UUID],
+    ) -> tuple[list[CheckResult], dict[UUID, datetime]]:
+        """The queued results that still say something, and how far each agent
+        judged in its own order has been decided.
+
+        A result is stale once a newer one of the same runs was decided. The
+        agents of a replicate check each run it, so each is judged in its own
+        order, whatever its siblings' stamps say. Any other check is run by one
+        agent at a time: its order is the check's cursor, moved by the agents
+        that run it alone. An agent that does not run it now (a stand-in's last
+        batch, or one of the pool that never ran it) is held to its own order
+        too, and moves nothing.
+        """
+        replicate = check.assignment_mode == AssignmentMode.REPLICATE
+        reporting = {result.agent_id for result in results}
+        decided = await AlertDecisionCRUD.decided_by_agent(
+            db,
+            check.id,
+            reporting | set(running) if replicate else reporting - set(running),
+        )
+        cursor = None if replicate else await AlertDecisionCRUD.get_cursor(db, check.id)
+
+        def stale(result: CheckResult) -> bool:
+            return any(
+                through is not None and result.timestamp <= through
+                for through in (cursor, decided.get(result.agent_id))
+            )
+
+        return [result for result in results if not stale(result)], decided
+
+    @staticmethod
+    async def _drop_queue(
+        db: AsyncSession, check_id: UUID, running: Collection[UUID]
+    ) -> int:
         """Drop every queued result of a check undecided, its cursor moved to
-        the newest; how many were dropped."""
-        newest = await AlertDecisionCRUD.newest_queued(db, check_id)
-        if newest is None:
+        the newest of the agents that run it; how many were dropped."""
+        newest = await AlertDecisionCRUD.newest_queued_of(db, check_id, running)
+        dropped = await AlertDecisionCRUD.clear_queue(db, check_id)
+        if not dropped:
             return 0
-        dropped = await AlertDecisionCRUD.advance(db, check_id, newest)
+        if newest is not None:
+            await AlertDecisionCRUD.move_cursor(db, check_id, newest)
         logger.info(
             "Queued results dropped: no enabled alert evaluates the check",
             extra={"check_id": str(check_id), "dropped": dropped},

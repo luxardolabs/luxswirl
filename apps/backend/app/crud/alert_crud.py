@@ -2,11 +2,12 @@
 Alert CRUD - database queries for alerts, alert mappings, and notification logs.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import (
+    DateTime,
     and_,
     case,
     delete,
@@ -220,22 +221,40 @@ class AlertCRUD:
         agent_ids: Collection[UUID],
         *,
         at_or_before: datetime,
+        decided: Mapping[UUID, datetime] | None = None,
         with_latency: bool = False,
+        since: datetime | None = None,
     ) -> list[CheckResult]:
         """Each of `agent_ids`' newest result for the check up to
-        `at_or_before` (with `with_latency`, its newest that has a latency); an
-        agent that never reported it is left out. One statement, a backward
+        `at_or_before`, or up to its instant in `decided` when that is later
+        (with `with_latency`, its newest that has a latency; with `since`, its
+        newest no older than that by the server's clock, the agent's lag added
+        to its stamps); an agent with none is left out. One statement, a backward
         index probe per agent, however many agents and however long one has
         been silent; the results' relations are not loaded."""
         if not agent_ids:
             return []
+        later = {
+            agent_id: through
+            for agent_id, through in (decided or {}).items()
+            if through > at_or_before
+        }
+        up_to = literal(at_or_before, DateTime(timezone=True))
         conditions = [
             CheckResult.agent_id == Agent.id,
             CheckResult.check_id == check_id,
-            CheckResult.timestamp <= at_or_before,
+            CheckResult.timestamp
+            <= (case(later, value=Agent.id, else_=up_to) if later else up_to),
         ]
         if with_latency:
             conditions.append(CheckResult.latency_ms.is_not(None))
+        if since is not None:
+            behind = func.coalesce(Agent.clock_behind_seconds, 0)
+            conditions.append(
+                CheckResult.timestamp
+                >= literal(since, DateTime(timezone=True))
+                - func.make_interval(0, 0, 0, 0, 0, 0, behind)
+            )
         newest = (
             select(CheckResult)
             .where(*conditions)

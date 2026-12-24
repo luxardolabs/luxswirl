@@ -32,7 +32,6 @@ def _check(parent_id=None, name="child", **kw):
         id=kw.get("id", uuid4()),
         display_name=name,
         depends_on_check_id=parent_id,
-        parent_check=kw.get("parent_check"),
     )
 
 
@@ -53,11 +52,18 @@ def _provider_mapping(provider_id=None):
 
 @pytest.fixture
 def written():
-    """The suppression rows handed to the crud write (the row is the behaviour)."""
-    with patch(
-        "app.services.core.alert_evaluation_core_service.AlertCRUD.add_notification_logs",
-        AsyncMock(),
-    ) as add_logs:
+    """The suppression rows handed to the crud write (the row is the behaviour),
+    for a child whose parent is named "gateway"."""
+    with (
+        patch(
+            "app.services.core.alert_evaluation_core_service.CheckCRUD.get_by_id",
+            AsyncMock(return_value=SimpleNamespace(display_name="gateway")),
+        ),
+        patch(
+            "app.services.core.alert_evaluation_core_service.AlertCRUD.add_notification_logs",
+            AsyncMock(),
+        ) as add_logs,
+    ):
         yield add_logs
 
 
@@ -78,29 +84,13 @@ async def test_suppression_no_parent_returns_false(written):
 
 
 @pytest.mark.asyncio
-async def test_suppression_parent_no_results_fails_open(written):
+async def test_suppression_parent_not_down_returns_false(written):
+    """When a parent is down: tests/alerts/test_parent_outage_rule.py."""
     db = AsyncMock()
-    parent_id = uuid4()
-    check = _check(parent_id=parent_id)
+    check = _check(parent_id=uuid4())
     with patch(
-        "app.services.core.alert_evaluation_core_service.CheckResultCRUD.get_latest_result_for_check",
-        AsyncMock(return_value=None),
-    ):
-        result = await AlertEvaluationCoreService._handle_parent_suppression(
-            db, _alert(), check, _check_result()
-        )
-    assert result is False
-    written.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_suppression_parent_up_returns_false(written):
-    db = AsyncMock()
-    parent_id = uuid4()
-    check = _check(parent_id=parent_id)
-    with patch(
-        "app.services.core.alert_evaluation_core_service.CheckResultCRUD.get_latest_result_for_check",
-        AsyncMock(return_value=SimpleNamespace(success=True)),
+        "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
+        AsyncMock(return_value=False),
     ):
         result = await AlertEvaluationCoreService._handle_parent_suppression(
             db, _alert(), check, _check_result()
@@ -116,16 +106,15 @@ async def test_suppression_parent_down_first_occurrence_writes_log_per_provider(
     """First time leaf enters parent-down: write a suppressed row per active provider."""
     db = AsyncMock()
     parent_id = uuid4()
-    parent = SimpleNamespace(display_name="gateway")
-    check = _check(parent_id=parent_id, parent_check=parent)
+    check = _check(parent_id=parent_id)
     # The live providers' mappings: a deleted provider's is left out by the
     # read itself (tests/notifications/test_soft_deleted_references.py).
     mappings = [_provider_mapping(), _provider_mapping()]
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckResultCRUD.get_latest_result_for_check",
-            AsyncMock(return_value=SimpleNamespace(success=False)),
+            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
+            AsyncMock(return_value=True),
         ),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.list_active_notif_mappings_for_alert",
@@ -154,15 +143,13 @@ async def test_suppression_parent_down_steady_state_dedups(monkeypatch, written)
     """A continuously-parent-down leaf doesn't write a row every tick."""
     db = AsyncMock()
     parent_id = uuid4()
-    check = _check(
-        parent_id=parent_id, parent_check=SimpleNamespace(display_name="gateway")
-    )
+    check = _check(parent_id=parent_id)
     last_row = SimpleNamespace(notification_hash="parent_down")
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckResultCRUD.get_latest_result_for_check",
-            AsyncMock(return_value=SimpleNamespace(success=False)),
+            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
+            AsyncMock(return_value=True),
         ),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
@@ -182,16 +169,14 @@ async def test_suppression_transition_from_other_state_writes_log(written):
     """Leaf was firing on its own (status:down), parent went down → one suppression row."""
     db = AsyncMock()
     parent_id = uuid4()
-    check = _check(
-        parent_id=parent_id, parent_check=SimpleNamespace(display_name="gateway")
-    )
+    check = _check(parent_id=parent_id)
     last_row = SimpleNamespace(notification_hash="status:down")
     mappings = [_provider_mapping()]
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckResultCRUD.get_latest_result_for_check",
-            AsyncMock(return_value=SimpleNamespace(success=False)),
+            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
+            AsyncMock(return_value=True),
         ),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.list_active_notif_mappings_for_alert",

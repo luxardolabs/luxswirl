@@ -3,15 +3,17 @@ Alert decision CRUD - the queue of results awaiting their alert decisions,
 and each check's decision cursor.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select, true
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.agent_model import Agent
 from app.models.alert_decision_model import AlertDecisionCursor, AlertDecisionQueue
+from app.models.check_result_model import CheckResult
 
 # The first key of the two-key advisory locks that keep one check's alert
 # decisions to one transaction at a time (the second is the check's key,
@@ -103,21 +105,61 @@ class AlertDecisionCRUD:
         return list(result.scalars().all())
 
     @staticmethod
-    async def newest_queued(db: AsyncSession, check_id: UUID) -> datetime | None:
-        """The newest queued result timestamp of a check, or None when it has
-        none queued."""
-        result = await db.execute(
-            select(AlertDecisionQueue.result_timestamp)
-            .where(AlertDecisionQueue.check_id == check_id)
-            .order_by(AlertDecisionQueue.result_timestamp.desc())
-            .limit(1)
+    async def newest_queued_of(
+        db: AsyncSession, check_id: UUID, agent_ids: Collection[UUID]
+    ) -> datetime | None:
+        """The newest queued result timestamp of a check among the results of
+        `agent_ids`, or None when they have none queued."""
+        newest: datetime | None = await db.scalar(
+            select(func.max(AlertDecisionQueue.result_timestamp))
+            .join(
+                CheckResult,
+                (CheckResult.check_id == AlertDecisionQueue.check_id)
+                & (CheckResult.timestamp == AlertDecisionQueue.result_timestamp),
+            )
+            .where(
+                AlertDecisionQueue.check_id == check_id,
+                CheckResult.agent_id.in_(list(agent_ids)),
+            )
         )
-        return result.scalar_one_or_none()
+        return newest
+
+    @staticmethod
+    async def decided_by_agent(
+        db: AsyncSession, check_id: UUID, agent_ids: Collection[UUID]
+    ) -> dict[UUID, datetime]:
+        """How far each of `agent_ids` has had its results of the check decided:
+        its newest stored result that is not queued. An agent with none is left
+        out. One statement, a backward index probe per agent past the results
+        it has queued."""
+        if not agent_ids:
+            return {}
+        newest = (
+            select(CheckResult.timestamp)
+            .where(
+                CheckResult.agent_id == Agent.id,
+                CheckResult.check_id == check_id,
+                ~exists().where(
+                    AlertDecisionQueue.check_id == CheckResult.check_id,
+                    AlertDecisionQueue.result_timestamp == CheckResult.timestamp,
+                ),
+            )
+            .order_by(CheckResult.timestamp.desc())
+            .limit(1)
+            .lateral("newest_decided")
+        )
+        result = await db.execute(
+            select(Agent.id, newest.c.timestamp)
+            .select_from(Agent)
+            .join(newest, true())
+            .where(Agent.id.in_(list(agent_ids)))
+        )
+        return dict(result.all())
 
     @staticmethod
     async def get_cursor(db: AsyncSession, check_id: UUID) -> datetime | None:
-        """The timestamp a check's results are decided through, or None when
-        none has been."""
+        """The newest decided result's timestamp among the agents that run the
+        check, or None when none has been decided."""
         result = await db.execute(
             select(AlertDecisionCursor.decided_through).where(
                 AlertDecisionCursor.check_id == check_id
@@ -126,19 +168,31 @@ class AlertDecisionCRUD:
         return result.scalar_one_or_none()
 
     @staticmethod
-    async def advance(db: AsyncSession, check_id: UUID, through: datetime) -> int:
-        """Mark a check's results decided through `through`: its queued
-        results no newer are removed, and its cursor moves to `through`
-        (never back). How many queued results were removed."""
+    async def dequeue(
+        db: AsyncSession, check_id: UUID, timestamps: Collection[datetime]
+    ) -> None:
+        """Remove these results of a check from the queue, and no other: one
+        stored meanwhile, whatever its timestamp, stays queued."""
+        await db.execute(
+            delete(AlertDecisionQueue).where(
+                AlertDecisionQueue.check_id == check_id,
+                AlertDecisionQueue.result_timestamp.in_(list(timestamps)),
+            )
+        )
+
+    @staticmethod
+    async def clear_queue(db: AsyncSession, check_id: UUID) -> int:
+        """Remove every queued result of a check; how many."""
         removed = await db.execute(
             delete(AlertDecisionQueue)
-            .where(
-                AlertDecisionQueue.check_id == check_id,
-                AlertDecisionQueue.result_timestamp <= through,
-            )
+            .where(AlertDecisionQueue.check_id == check_id)
             .returning(AlertDecisionQueue.result_timestamp)
         )
-        count = len(removed.all())
+        return len(removed.all())
+
+    @staticmethod
+    async def move_cursor(db: AsyncSession, check_id: UUID, through: datetime) -> None:
+        """Move a check's cursor to `through`, never back."""
         insert = pg_insert(AlertDecisionCursor).values(
             check_id=check_id, decided_through=through
         )
@@ -153,4 +207,3 @@ class AlertDecisionCRUD:
                 },
             )
         )
-        return count
