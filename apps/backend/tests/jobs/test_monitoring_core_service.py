@@ -47,7 +47,7 @@ class TestCollectDatabaseMetrics:
         self, worker_db, monkeypatch, caplog
     ):
         async def refuse(db):
-            raise RuntimeError("no timescaledb_information")
+            raise RuntimeError("no timescaledb_information\n[SQL: SELECT 1]")
 
         monkeypatch.setattr(MonitoringCRUD, "get_hypertable_chunk_stats", refuse)
 

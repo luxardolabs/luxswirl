@@ -39,6 +39,7 @@ from app.services.core.cleanup_core_service import (
     cleanup_old_sessions,
     cleanup_stale_agents,
 )
+from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.monitoring_core_service import (
     collect_database_metrics,
     collect_operational_metrics,
@@ -57,6 +58,12 @@ _RELEASE_SECONDS = 1.5
 type _Lease = tuple[str, UUID]
 # A run of a job, scheduled or by hand.
 type _Run = asyncio.Task[None] | asyncio.Task[SchedulerRunResult]
+
+
+def _readable(error: Exception) -> str:
+    """Why a run failed, as its record and every answer about it say: never the
+    database statement or a credential. The full error is in the server log."""
+    return MaintenanceJobCoreService.readable_error(str(error)) or type(error).__name__
 
 
 class SchedulerCoreService:
@@ -291,7 +298,7 @@ class SchedulerCoreService:
                         "Job timed out", extra={"job_key": job_key, "error": error}
                     )
                 else:
-                    error = str(e) or type(e).__name__
+                    error = _readable(e)
                     logger.exception(
                         "Job failed",
                         extra={"job_key": job_key, "error_type": type(e).__name__},
@@ -474,7 +481,7 @@ class SchedulerCoreService:
 
     async def toggle_job(self, job_key: str) -> SchedulerJobResponse:
         """
-        Toggle a job's enabled status.
+        Toggle a job's enabled status, as `set_job_enabled` sets it.
 
         Args:
             job_key: Job ID to toggle
@@ -492,6 +499,8 @@ class SchedulerCoreService:
                 raise SchedulerJobNotFoundException(job_key)
 
             job.enabled = not job.enabled
+            if job.enabled:
+                job.next_run_at = self._calculate_next_run(job)
             job = await JobConfigurationCRUD.save_job(db, job)
 
             logger.info(
@@ -643,7 +652,7 @@ class SchedulerCoreService:
                         extra={"job_key": job_key, "error": error},
                     )
                 else:
-                    error = str(e) or type(e).__name__
+                    error = _readable(e)
                     logger.warning(
                         "Manual job run failed",
                         exc_info=True,
@@ -727,9 +736,15 @@ class SchedulerCoreService:
                 raise SchedulerJobNotFoundException(job_key)
 
             executions = await JobExecutionCRUD.get_by_job_key(db, job_key, limit=limit)
-            return SchedulerJobResponse.model_validate(job), [
-                SchedulerExecutionResponse.model_validate(ex) for ex in executions
-            ]
+            runs = [SchedulerExecutionResponse.model_validate(ex) for ex in executions]
+            # A run recorded before errors were cut to what may be read holds the
+            # database's whole text.
+            for run in runs:
+                if run.error_message is not None:
+                    run.error_message = MaintenanceJobCoreService.readable_error(
+                        run.error_message
+                    )
+            return SchedulerJobResponse.model_validate(job), runs
 
 
 # Global instance

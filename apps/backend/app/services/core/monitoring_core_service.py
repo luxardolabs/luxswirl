@@ -17,6 +17,7 @@ from app.crud.monitoring_crud import MonitoringCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.db import worker_session
 from app.models.enum_model import JobStatus, NotificationStatus
+from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.shared.logger import get_logger
 
@@ -82,7 +83,9 @@ async def collect_database_metrics() -> dict[str, Any]:
                 exc_info=True,
                 extra={"error_type": type(e).__name__},
             )
-            metrics["hypertable_chunks_error"] = str(e)
+            metrics["hypertable_chunks_error"] = (
+                MaintenanceJobCoreService.readable_error(str(e)) or type(e).__name__
+            )
 
         # Check results count — TimescaleDB hypertable, must use approximate_row_count()
         # because pg_stat_user_tables always shows 0 for hypertables (data lives in chunks).

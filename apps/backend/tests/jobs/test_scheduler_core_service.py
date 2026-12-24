@@ -349,6 +349,19 @@ class TestToggleAndResetPersist:
 
         assert (await _get_job(worker_db, key)).enabled is False
 
+    async def test_a_job_toggled_on_waits_for_its_next_time(self, worker_db):
+        """Off for a week, its old run time has passed: it is scheduled from now,
+        as `set_job_enabled` schedules it, never run at the next poll."""
+        week_ago = datetime.now(UTC) - timedelta(days=7)
+        key = await _seed_job(worker_db, enabled=False, next_run_at=week_ago)
+
+        await SchedulerCoreService().toggle_job(key)
+
+        job = await _get_job(worker_db, key)
+        assert job.enabled is True
+        assert job.next_run_at is not None
+        assert job.next_run_at > datetime.now(UTC)
+
     async def test_reset_clears_failures_and_reenables(self, worker_db):
         key = await _seed_job(worker_db, enabled=False, retry_count=3, failed_runs=2)
 
@@ -522,3 +535,48 @@ class TestJobHistory:
         job, executions = await SchedulerCoreService().get_job_history(key)
         assert job.job_key == key
         assert len(executions) == 1
+
+
+class TestAFailedRunsErrorIsReadable:
+    """A database error's text holds its statement and what it quotes; a run's
+    record, and every answer about it, holds neither."""
+
+    ERROR = (
+        "(IntegrityError) duplicate key value violates unique constraint\n"
+        "DETAIL:  Key (key)=(hunter2) already exists.\n"
+        "[SQL: INSERT INTO settings (key) VALUES ($1)]"
+    )
+
+    @pytest.mark.parametrize("by_hand", [True, False])
+    async def test_a_run_records_no_statement(self, worker_db, by_hand: bool):
+        lease = uuid4()
+        held = {
+            "lease_token": lease,
+            "lease_expires_at": datetime.now(UTC) + timedelta(minutes=5),
+        }
+        key = await _seed_job(worker_db, **({} if by_hand else held))
+        svc = _svc(raises=RuntimeError(self.ERROR))
+
+        if by_hand:
+            out = await svc.execute_job_synchronously(key)
+            assert "INSERT INTO" not in (out.error or "")
+        else:
+            await svc._execute_job(key, lease)
+
+        (execution,) = await _executions(worker_db, key)
+        assert "duplicate key" in (execution.error_message or "")
+        assert "INSERT INTO" not in (execution.error_message or "")
+        assert "hunter2" not in (execution.error_message or "")
+
+    async def test_a_run_recorded_whole_is_read_without_it(self, worker_db):
+        key = await _seed_job(worker_db)
+        svc = _svc(raises=RuntimeError("x"))
+        await svc.execute_job_synchronously(key)
+        async with worker_db() as s:
+            for row in (await s.execute(select(JobExecution))).scalars():
+                row.error_message = self.ERROR
+            await s.commit()
+
+        _, (run,) = await svc.get_job_history(key)
+
+        assert "INSERT INTO" not in (run.error_message or "")
