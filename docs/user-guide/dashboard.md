@@ -49,6 +49,8 @@ Each row is one check. Columns:
 | **Uptime (24h)** | Success rate over 24h, color-coded                                                                                                                                                 |
 | **Last Check**   | Relative time of the most recent execution                                                                                                                                         |
 
+**Status** of a check several agents run (Replicate) follows the alerts' rule: Down while any agent that runs it now has a failing latest result, Up when every one succeeds. Only the agent running a Distribute check decides it. The latency shown is that result's: the failing one's, or the newest. The summary cards count the enabled checks in the same way.
+
 **Latency** is color-coded for quick assessment and formatted by magnitude (sub-millisecond `0.45ms`, milliseconds `87ms`, seconds `1.23s`; `-` if no recent result):
 
 | Color  | Range                  |

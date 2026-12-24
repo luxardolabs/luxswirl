@@ -112,7 +112,7 @@ The list takes `page` (from 1) and `per_page` (1-200, default 50), and filters `
 
 Every check the API returns carries its health, as the status dashboard shows it:
 
-- `latest_status` is `up` or `down` from its newest result within its silence threshold, and `unknown` when it has none (it never reported, or has gone silent).
+- `latest_status` is `down` while any agent that runs the check now has a failing latest result within its silence threshold, `up` when every one succeeds, and `unknown` when none has a result (it never reported, or has gone silent).
 - `latest_latency_ms` is that result's latency, null when it is `unknown`.
 - `success_rate_24h` is the percentage of the last 24 hours' results that succeeded, null with none.
 

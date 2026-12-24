@@ -42,7 +42,7 @@ Set a **parent** check to suppress this check's alerts while the parent is faili
 
 - **Eligible parents:** any check that does not itself have a parent (single-level only).
 - **Cross-agent:** allowed — the parent can run on a different agent (e.g. a firewall agent pings the gateway, LAN-side agents point their device checks at it).
-- **Behavior:** when the parent's most recent result is failing, notifications for this check are written to the notification log as `suppressed` with the reason "Suppressed: parent check '\<name>' is down" instead of being delivered. They resume automatically when the parent recovers.
+- **Behavior:** while the parent is down, notifications for this check are written to the notification log as `suppressed` with the reason "Suppressed: parent check '\<name>' is down" instead of being delivered. They resume automatically when the parent recovers. A parent is down while any agent that runs it now has a recent failing latest result; one that is disabled or stopped reporting suppresses nothing (see [Alerts → Dependency suppression](alerts.md#dependency-suppression)).
 - **Caveat:** the parent must be monitored well enough to detect its own failure. If the parent's check stays "up" while its real upstream dies, this check still alerts independently.
 
 Two ways to configure dependencies:
