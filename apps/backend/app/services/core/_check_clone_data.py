@@ -42,8 +42,9 @@ def clone_data(
         },
     )
 
-    # A clone is made with a timeout: for a source with none, or one cleared, what an
-    # agent runs such a check at, so the copy runs as the original does.
+    # A clone is made with a timeout: for a source with none, what an agent runs such
+    # a check at, so the copy runs as the original does. A null in `overrides` is not
+    # among `override_fields` (`clone_overrides`): it keeps the source's.
     timeout_seconds = override_fields.get("timeout_seconds", source.timeout_seconds)
     if timeout_seconds is None:
         timeout_seconds = int(UNSET_RUNS_AS["timeout_seconds"])
