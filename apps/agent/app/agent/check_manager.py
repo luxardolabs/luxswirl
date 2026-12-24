@@ -98,6 +98,9 @@ class CheckManager:
         self.admission = admission if admission is not None else Admission()
         # Whether the last load_checks got its checks from the server.
         self.served = False
+        # The checks the server last served, kept so a failed fetch leaves them
+        # running where the cache could not be written.
+        self._last_served: list[dict[str, Any]] | None = None
         self.logger = logger
 
         # Check type registry
@@ -208,6 +211,7 @@ class CheckManager:
         is logged as an error: the checks already stop in memory, and the
         next drop tries the file again.
         """
+        self._last_served = None
         self.config_version = None
         try:
             self.cache_file.unlink(missing_ok=True)
@@ -367,9 +371,9 @@ class CheckManager:
 
         Checks the server serves admit the agent (`Admission`). A temporary
         failure (the server unreachable, an unmarked 4xx or 5xx) runs the
-        cached checks, unless the server holds the agent out. The server's own
-        refusal (`AgentKeptOut`) holds it out: the cache is deleted and none
-        load.
+        checks it last served, else the cached ones, unless the server holds the
+        agent out. The server's own refusal (`AgentKeptOut`) holds it out: the
+        cache is deleted and none load.
 
         Returns:
             List of instantiated check objects
@@ -382,6 +386,7 @@ class CheckManager:
         try:
             server_checks = await self.fetch_checks_from_server()
             check_configs = server_checks
+            self._last_served = server_checks
             # The server serves checks only to an agent it admits.
             self.admission.admit()
             self.served = True
@@ -395,17 +400,26 @@ class CheckManager:
             # The server's own word: nothing runs, now or after a restart,
             # until it admits this agent again.
             self.admission.hold("the server refused its checks fetch")
+            self._last_served = None
             check_configs = []
         except Exception:
             # The server could not be reached, or answered with an error it
             # did not mark: run the cache, unless the server holds this agent
             # out.
             self.logger.warning("Could not fetch from server", exc_info=True)
-            cached_checks, cached_version = (
-                ([], None) if self.admission.held else self.load_checks_cache()
-            )
+            cached_checks: list[dict[str, Any]] = []
+            cached_version: str | None = None
+            kept = None if self.admission.held else self._last_served
+            if kept is None and not self.admission.held:
+                cached_checks, cached_version = self.load_checks_cache()
 
-            if cached_checks:
+            if kept is not None:
+                check_configs = kept
+                self.logger.info(
+                    "Keeping the checks the server last served",
+                    extra={"check_count": len(kept)},
+                )
+            elif cached_checks:
                 check_configs = cached_checks
                 # Restore the cached version so we stay in sync
                 self.config_version = cached_version

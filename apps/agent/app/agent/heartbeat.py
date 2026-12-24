@@ -51,9 +51,15 @@ logger = get_logger("luxswirl.agent.heartbeat")
 
 # Liveness stamp read by the Docker HEALTHCHECK (scripts/healthcheck.py alive). Written only on a
 # heartbeat the server ACCEPTED, so a wedged agent stops stamping and reads unhealthy even
-# though its process is still alive.
+# though its process is still alive. While the loop waits for its next heartbeat it stamps
+# again every STAMP_EVERY_SECONDS: the server can set an interval longer than the HEALTHCHECK allows.
 # A fixed path: the image's HEALTHCHECK names it (apps/agent/Dockerfile).
 HEALTH_FILE = Path("/app/data/agent_health")
+STAMP_EVERY_SECONDS = 60.0
+
+# How long the last heartbeat may take: a stop has Docker's 10 s in all, and the
+# results still held are sent or stored after it.
+SHUTDOWN_HEARTBEAT_SECONDS = 3.0
 
 
 def _stamp_liveness() -> None:
@@ -179,6 +185,7 @@ class HeartbeatSender:
 
         try:
             while not self._stop.is_set():
+                stamped = False
                 try:
                     # Calculate uptime
                     uptime_seconds = int(time.time() - self.metrics["start_time"])
@@ -340,6 +347,7 @@ class HeartbeatSender:
                             elif refused is False:
                                 self.key_refused = False
                                 _stamp_liveness()
+                                stamped = True
                                 # A recovered key the disk refused is saved
                                 # once it can be.
                                 self.credentials.retry_unsaved()
@@ -428,13 +436,7 @@ class HeartbeatSender:
                 except Exception:
                     self.logger.exception("Error sending heartbeat")
 
-                # Wait out heartbeat_interval, or less if stop() is called.
-                # swallowed-exceptions: the timeout IS the interval elapsing (the
-                # normal way round the loop); nothing is skipped.
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(
-                        self._stop.wait(), timeout=self.heartbeat_interval
-                    )
+                await self._wait_for_next(alive=stamped)
 
         except asyncio.CancelledError:
             pass
@@ -443,6 +445,22 @@ class HeartbeatSender:
             self.logger.exception("Unhandled exception in heartbeat sender")
 
         self.logger.info("Heartbeat sender stopped")
+
+    async def _wait_for_next(self, *, alive: bool) -> None:
+        """Wait out heartbeat_interval, or less if stop() is called, keeping the
+        liveness stamp fresh when the last heartbeat was accepted (`alive`)."""
+        until = time.monotonic() + self.heartbeat_interval
+        while (left := until - time.monotonic()) > 0:
+            # swallowed-exceptions: the timeout IS the wait elapsing (the normal
+            # way round the loop); nothing is skipped.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self._stop.wait(), min(left, STAMP_EVERY_SECONDS)
+                )
+            if self._stop.is_set():
+                return
+            if alive and left > STAMP_EVERY_SECONDS:
+                _stamp_liveness()
 
     def _apply_settings(self, response_data: dict[str, Any]) -> None:
         """Apply the settings a heartbeat's answer carries, each where it is used.
@@ -825,7 +843,7 @@ class HeartbeatSender:
                 heartbeat_url,
                 json=heartbeat,
                 headers=self._auth_headers(),
-                timeout=10.0,
+                timeout=SHUTDOWN_HEARTBEAT_SECONDS,
             )
 
             if response.status_code == 200:

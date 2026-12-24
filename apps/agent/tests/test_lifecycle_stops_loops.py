@@ -11,14 +11,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 import pytest_asyncio
-from app.agent import http_client
+from app.agent import heartbeat, http_client
 from app.agent.credentials import AgentCredentials
 from app.agent.heartbeat import HeartbeatSender
 from app.agent.lifecycle import LifecycleManager
@@ -128,3 +130,38 @@ async def test_shutdown_stops_the_heartbeat_loop_and_it_reports_offline_last(
     # the last word as much as the first: the server keeps what it says
     assert len(posted) > 1
     assert all(body["features"] == list(AGENT_FEATURES) for body in posted)
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+async def test_the_liveness_stamp_stays_fresh_through_a_long_interval(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, accepted: bool
+) -> None:
+    """The container healthcheck wants a stamp under 180 s old, and the server can
+    set an interval of 600 s. A heartbeat the server refused keeps nothing fresh."""
+    stamp = tmp_path / "agent_health"
+    monkeypatch.setattr(heartbeat, "HEALTH_FILE", stamp)
+    monkeypatch.setattr(heartbeat, "STAMP_EVERY_SECONDS", 0.1, raising=False)
+    answered = asyncio.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answered.set()
+        return httpx.Response(200 if accepted else 503, json={"data": {}})
+
+    http_client._server_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    )
+    sender = _sender()
+    sender.heartbeat_interval = 600
+    sender.start()
+    task = asyncio.create_task(sender.send_heartbeat())
+    try:
+        await asyncio.wait_for(answered.wait(), 5)
+        await asyncio.sleep(0.05)
+        stamp.touch()
+        os.utime(stamp, (0, 0))
+        await asyncio.sleep(0.5)
+        assert (stamp.stat().st_mtime > 0) is accepted
+    finally:
+        sender.stop()
+        await asyncio.wait({task}, timeout=2)
+        await http_client.aclose_all()

@@ -110,7 +110,8 @@ RUN python -m compileall -q -j 0 $(python -c 'import sysconfig; p = sysconfig.ge
 USER luxswirl
 
 # Liveness = the agent's own work, not a live process: the heartbeat sender touches
-# /app/data/agent_health after every heartbeat the server accepts, and the probe
+# /app/data/agent_health after every heartbeat the server accepts, and every minute
+# until the next one is due, and the probe
 # fails once it is older than 180 s (three heartbeats), so a wedged agent reads unhealthy.
 HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
     CMD ["python", "-I", "-S", "/app/scripts/healthcheck.py", "alive", "/app/data/agent_health", "180"]

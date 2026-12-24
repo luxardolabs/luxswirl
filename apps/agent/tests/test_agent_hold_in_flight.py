@@ -219,3 +219,26 @@ async def test_stop_cancels_the_job_the_worker_is_running() -> None:
     finally:
         _Blocking.release.set()
         await asyncio.sleep(0.05)
+
+
+@pytest.mark.parametrize("hold", [False, True], ids=["admitted", "held"])
+async def test_a_failed_fetch_keeps_the_checks_served_when_no_cache_can_be_written(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    clock: list[float],
+    closing: None,
+    hold: bool,
+) -> None:
+    server = _FlakyChecksServer(uuid4())
+    http_client._server_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(server.handle)
+    )
+    agent = _agent(monkeypatch, tmp_path, server.agent_id)
+    monkeypatch.setattr(agent.check_manager, "save_checks_cache", lambda *_: None)
+    await agent.load_checks()
+    assert _names(agent) == ["db-probe"]
+    if hold:
+        agent.admission.hold("the server answered disabled")
+    server.fail_next_checks = True
+    await agent.load_checks()
+    assert _names(agent) == ([] if hold else ["db-probe"])
