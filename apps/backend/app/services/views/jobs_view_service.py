@@ -297,7 +297,8 @@ class JobsViewService:
         Transform web form data into job params dict based on job schema.
 
         Uses schema introspection on the registered job class to convert
-        form strings to appropriate Python types (int, bool, array, etc.).
+        form strings to appropriate Python types (int, bool, array, etc.). A
+        whole number left blank is left out: the job type's default is its value.
 
         Raises ValueError if job_type is not registered.
         """
@@ -315,7 +316,8 @@ class JobsViewService:
             if field_name in form_data:
                 value = form_data.get(field_name)
                 if field_type == "integer":
-                    params[field_name] = int(value) if value else 0
+                    if value and value.strip():
+                        params[field_name] = int(value)
                 elif field_type == "boolean":
                     params[field_name] = value == "on" or value == "true"
                 elif field_type == "array":
