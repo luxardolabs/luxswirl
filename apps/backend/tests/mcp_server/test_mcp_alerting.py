@@ -663,7 +663,8 @@ async def test_fields_sent_beside_the_id_are_refused_not_ignored(
     message = await _refused(
         await _token(db, "editor"), tool, **{id_name: str(uuid4()), "is_enabled": False}
     )
-    assert "changes is required" in message
+    assert "Unknown argument: 'is_enabled'" in message
+    assert "changes (required)" in message
 
 
 async def test_an_alert_s_providers_and_checks_are_replaced_whole(

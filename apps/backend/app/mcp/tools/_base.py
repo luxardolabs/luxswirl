@@ -12,6 +12,7 @@ from typing import Any
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel
 
+from app.core.query_params import empty_to_none
 from app.mcp.context import get_principal
 from app.mcp.validators import MCPValidationError, validate_int_range
 from app.schemas.admin_page_schema import MAX_PAGE
@@ -43,8 +44,10 @@ def page_args(arguments: dict[str, Any]) -> tuple[int, int]:
 
 
 def choice[E: StrEnum](value: Any, enum: type[E], field_name: str) -> E | None:
-    """One of `enum`'s values, or None when absent; a bad one names the valid ones."""
-    if value in (None, ""):
+    """One of `enum`'s values, or None when absent or blank; a bad one names the
+    valid ones."""
+    value = empty_to_none(value)
+    if value is None:
         return None
     try:
         return enum(value)
@@ -58,8 +61,9 @@ def choice[E: StrEnum](value: Any, enum: type[E], field_name: str) -> E | None:
 def text_arg(value: Any, field_name: str, *, max_length: int) -> str | None:
     """A one-line free-text argument, at most `max_length` characters, with no
     control character (`refuse_search_controls`): the admin route's own bounds
-    (`SearchFilter`, `TagFilter`)."""
-    if value in (None, ""):
+    (`SearchFilter`, `TagFilter`), a blank one being none there too."""
+    value = empty_to_none(value)
+    if value is None:
         return None
     if not isinstance(value, str):
         raise MCPValidationError(f"{field_name} must be a string")

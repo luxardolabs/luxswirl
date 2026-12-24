@@ -16,7 +16,8 @@ Ported from LuxWX's app/mcp/server.py (itself LuxPM's), with these adaptations:
    database error's text carries the statement and its parameters.
 5. The SDK's own input validation is off: the gate runs first on every call, a
    refused call is answered FORBIDDEN before any schema of the tool is disclosed, and
-   every call is audited. The handlers validate their own arguments.
+   every call is audited. An argument the tool's schema does not name is refused here,
+   once for every tool; the handlers validate the rest.
 6. A request body is read whole, up to `MCP_MAX_BODY`, before the transport sees it
    (the SDK reads up to 4 MiB, and the audit masks all of it on one thread), and a
    token has at most `MCP_TOKEN_IN_FLIGHT` requests in flight: one caller's large
@@ -100,6 +101,10 @@ logging.getLogger().addFilter(_NoRequestText())
 # What an agent reads when a tool fails in a way it cannot correct: the error's own
 # text stays in the server log.
 _INTERNAL_ERROR = "Error: the tool failed; the server log has the details"
+
+# How many unknown arguments a refusal names, and how much of each name.
+_NAMES_SHOWN = 5
+_NAME_SHOWN = 100
 
 # The largest request body read. One check's settings never come near it, and an import
 # holds about 2,000 checks as exported; a larger one is sent in several calls.
@@ -191,6 +196,7 @@ async def call_tool(
         handler = HANDLERS.get(name)
         if handler is None:
             raise RuntimeError(f"Tool {name} is registered but has no handler")
+        _refuse_unknown_arguments(name, arguments)
         return await _run(handler, arguments)
     except AuthorizationError as exc:
         success = False
@@ -212,6 +218,26 @@ async def call_tool(
         return _error_result(_INTERNAL_ERROR)
     finally:
         await _audit(tool_name, arguments, success, error_message, denial_code, start)
+
+
+def _refuse_unknown_arguments(tool_name: str, arguments: dict[str, Any]) -> None:
+    """Refuse a call holding an argument its tool's input schema does not name, before
+    the handler runs: a handler reads only the arguments it knows, so one misnamed or
+    misplaced would be dropped, and the call answered as if it had been followed."""
+    schema = _INPUT_SCHEMAS[tool_name]
+    known = schema.get("properties", {})
+    unknown = [name for name in arguments if name not in known]
+    if not unknown:
+        return
+    named = ", ".join(repr(name[:_NAME_SHOWN]) for name in unknown[:_NAMES_SHOWN])
+    more = len(unknown) - _NAMES_SHOWN
+    required = schema.get("required", [])
+    takes = [f"{name} (required)" if name in required else name for name in known]
+    message = (
+        f"Unknown argument: {named}{f' and {more} more' if more > 0 else ''}. "
+        f"{tool_name} takes: {', '.join(takes) or 'no arguments'}"
+    )
+    raise _ToolFailed(f"Error: {message}", message)
 
 
 async def _run(handler: ToolHandler, arguments: dict[str, Any]) -> list[TextContent]:

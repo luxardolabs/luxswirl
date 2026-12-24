@@ -223,16 +223,18 @@ async def test_an_update_that_leaves_out_changes_is_refused(
     db: AsyncSession, tool: str
 ) -> None:
     """Fields sent beside the id change nothing, so the caller is told, never
-    answered as if they had."""
+    answered as if they had; so is one that sent the id alone."""
     (id_name,) = [
         name
         for name in next(t for t in ALL_TOOLS if t.name == tool).inputSchema["required"]
         if name != "changes"
     ]
-    refused = await _refusal(
-        await _token(db, "admin", ["*"]), tool, {id_name: str(uuid4()), "name": "x"}
-    )
-    assert "changes is required" in refused
+    token = await _token(db, "admin", ["*"])
+    beside = await _refusal(token, tool, {id_name: str(uuid4()), "name": "x"})
+    assert "Unknown argument: 'name'" in beside
+    assert "changes (required)" in beside
+    alone = await _refusal(token, tool, {id_name: str(uuid4())})
+    assert "changes is required" in alone
 
 
 # ── Delete and dependents ───────────────────────────────────────────────────

@@ -123,13 +123,12 @@ async def _seed_check(db: AsyncSession, name: str = "orig") -> Check:
     return check
 
 
-# ── 1. Audit evasion / silent rollback: a NUL in an ignored argument ──────────
+# ── 1. Audit evasion: a NUL in an argument the tool does not take ─────────────
 
 
-async def test_read_with_nul_extra_argument_leaves_no_audit_row(
+async def test_a_read_refused_for_an_argument_holding_a_nul_is_audited(
     db: AsyncSession,
 ) -> None:
-    """A read succeeds and returns data, but its audit row is never written."""
     token = await _token(db, "viewer", ["*:read"])
     await _seed_check(db)
     async with wire_client() as client:
@@ -139,17 +138,16 @@ async def test_read_with_nul_extra_argument_leaves_no_audit_row(
             json=_call("list_checks", {"note": "\u0000"}),
         )
     result = _result(response)
-    assert result["isError"] is False, result
-    assert json.loads(result["content"][0]["text"])["total"] >= 1
+    assert result["isError"] is True, result
+    assert "Unknown argument: 'note'" in result["content"][0]["text"]
     rows = await _audit_rows(db, "list_checks")
-    assert rows, "a successful read over /mcp left no audit row"
+    assert rows, "a refused read over /mcp left no audit row"
 
 
-async def test_write_reported_success_is_rolled_back_by_failed_audit(
+async def test_a_write_refused_for_an_argument_holding_a_nul_changes_nothing(
     db: AsyncSession,
 ) -> None:
-    """update_check answers success with the new name, then the failed audit insert
-    rolls the whole session back: the change the agent was told about never lands."""
+    """The agent is told, nothing is written, and the refusal is audited."""
     token = await _token(db, "editor", ["*"])
     check = await _seed_check(db, "orig")
     check_id = check.id
@@ -167,17 +165,16 @@ async def test_write_reported_success_is_rolled_back_by_failed_audit(
             ),
         )
     result = _result(response)
-    assert result["isError"] is False, result
-    assert json.loads(result["content"][0]["text"])["display_name"] == "renamed"
+    assert result["isError"] is True, result
+    assert "Unknown argument: 'why'" in result["content"][0]["text"]
     db.expire_all()
     stored = await db.get(Check, check_id)
     assert stored is not None
-    assert stored.display_name == "renamed", (
-        "the agent was told the check was renamed, but the write was rolled back"
-    )
+    assert stored.display_name == "orig"
+    assert await _audit_rows(db, "update_check")
 
 
-async def test_control_update_without_nul_persists(db: AsyncSession) -> None:
+async def test_control_update_without_that_argument_persists(db: AsyncSession) -> None:
     token = await _token(db, "editor", ["*"])
     check = await _seed_check(db, "orig")
     check_id = check.id
@@ -190,7 +187,6 @@ async def test_control_update_without_nul_persists(db: AsyncSession) -> None:
                 {
                     "check_id": str(check_id),
                     "changes": {"display_name": "renamed"},
-                    "why": "plain",
                 },
             ),
         )

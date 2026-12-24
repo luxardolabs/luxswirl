@@ -102,7 +102,7 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 - **Synthetic checks run code,** so they are an admin's, with a token that grants `checks:admin`, by every tool that could create, change, move or delete one.
 - **An update says what changes:** its fields go in `changes`, and a call that leaves it out is refused. `tags` in `update_check` replaces the list; `add_tags` and `remove_tags` do not.
 - **Short answers.** The tools that return checks take `fields`, the names of the fields to send back; without it they return all of them.
-- **Errors name what to do.** A refusal starts `FORBIDDEN:` and names the role or scope it needs; a bad argument, a blocked target or a refused script says what is wrong.
+- **Errors name what to do.** A refusal starts `FORBIDDEN:` and names the role or scope it needs; a bad argument, a blocked target or a refused script says what is wrong. An argument a tool does not take is refused by name, with those it does take, and nothing is done.
 
 The admin API's own document, for anything a client would rather call directly, is at `/api/v1/admin/openapi.json` with the same token; `whoami` names it.
 

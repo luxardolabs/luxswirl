@@ -17,6 +17,7 @@ from uuid import UUID
 from pydantic import BaseModel, ValidationError
 
 from app.core.error_summary import validation_summary
+from app.core.query_params import empty_to_none
 
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
@@ -37,8 +38,9 @@ def validate_uuid(value: Any, field_name: str = "id") -> UUID:
 
 
 def validate_optional_uuid(value: Any, field_name: str) -> UUID | None:
-    """A UUID argument the tool may go without."""
-    if value in (None, ""):
+    """A UUID argument the tool may go without; a blank one is none."""
+    value = empty_to_none(value)
+    if value is None:
         return None
     return validate_uuid(value, field_name)
 
