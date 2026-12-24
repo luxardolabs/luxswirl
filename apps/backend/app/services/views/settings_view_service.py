@@ -4,6 +4,7 @@ Settings service - web UI for settings management.
 Provides web-specific functionality like value parsing and template cache updates.
 """
 
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -38,6 +39,14 @@ from app.services.core.settings_core_service import (
 )
 from app.services.core.user_core_service import UserCoreService
 from app.web.templates import templates
+
+# How a form writes a number: ASCII digits, no `1_000`.
+_INT = re.compile(r"[+-]?[0-9]+")
+_FLOAT = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?")
+_FLAGS = {
+    **dict.fromkeys(("true", "1", "yes", "on"), True),
+    **dict.fromkeys(("false", "0", "no", "off"), False),
+}
 
 
 def build_setting_urls(request: Request, key: str) -> SettingUrls:
@@ -118,13 +127,23 @@ class SettingsViewService:
 
         Returns:
             Parsed value
+
+        Raises:
+            ValueError: The text is not written as a value of the type.
         """
         if value_type == "int":
+            if not _INT.fullmatch(value.strip()):
+                raise ValueError("not a whole number")
             return int(value)
         elif value_type == "float":
+            if not _FLOAT.fullmatch(value.strip()):
+                raise ValueError("not a number")
             return float(value)
         elif value_type == "bool":
-            return value.lower() in ("true", "1", "yes", "on")
+            flag = _FLAGS.get(value.strip().lower())
+            if flag is None:
+                raise ValueError("neither true nor false")
+            return flag
         else:
             return value
 
@@ -386,7 +405,6 @@ class SettingsViewService:
         groups = {
             "check": await SettingsCoreService.get_settings_by_category(db, "check"),
             "alert": await SettingsCoreService.get_settings_by_category(db, "alert"),
-            "system": await SettingsCoreService.get_settings_by_category(db, "system"),
             "job": await SettingsCoreService.get_settings_by_category(db, "job"),
             "general": await SettingsCoreService.get_settings_by_category(
                 db, "general"
@@ -410,7 +428,6 @@ class SettingsViewService:
             "current_user": current_user,
             "check_settings": rows["check"],
             "alert_settings": rows["alert"],
-            "system_settings": rows["system"],
             "job_settings": rows["job"],
             "security_groups": security_groups,
             # The tab badge shows how many security settings there are across

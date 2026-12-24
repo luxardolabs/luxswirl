@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ApiAdmin, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
-from app.core.query_params import SettingCategoryFilter
+from app.core.query_params import RowKey, SettingCategoryFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.admin_setting_schema import (
@@ -71,7 +71,7 @@ async def admin_generate_metrics_token(
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_get_setting(
     request: Request,
-    key: str,
+    key: RowKey,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminSetting]:
@@ -86,7 +86,7 @@ async def admin_get_setting(
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_set_setting(
     request: Request,
-    key: str,
+    key: RowKey,
     data: AdminSettingValue,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
@@ -103,7 +103,7 @@ async def admin_set_setting(
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_reset_setting(
     request: Request,
-    key: str,
+    key: RowKey,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminSetting]:

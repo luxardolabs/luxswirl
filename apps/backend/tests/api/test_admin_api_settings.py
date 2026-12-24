@@ -402,3 +402,37 @@ async def test_an_unset_metrics_token_reads_empty(
     read = await client.get(f"{SETTINGS}/metrics.bearer_token", headers=admin)
 
     assert api_body(read)["value"] == ""
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", f"{SETTINGS}/a%00b"),
+        ("PUT", f"{SETTINGS}/a%00b"),
+        ("POST", f"{SETTINGS}/a%00b/reset"),
+        ("GET", "/api/v1/admin/scheduler/jobs/a%00b"),
+        ("GET", "/api/v1/admin/scheduler/jobs/a%00b/history"),
+        *(
+            ("POST", f"/api/v1/admin/scheduler/jobs/a%00b/{action}")
+            for action in ("enable", "disable", "run", "reset")
+        ),
+    ],
+)
+async def test_a_key_no_row_can_hold_is_refused(
+    db: AsyncSession, client: AsyncClient, method: str, path: str
+) -> None:
+    user = make_user(role="admin")
+    db.add(user)
+    await db.flush()
+    _, token = await ApiTokenCoreService.create_token(
+        db, user.id, ApiTokenCreate(name="admin", scopes=["*"])
+    )
+
+    resp = await client.request(
+        method,
+        path,
+        json={"value": 1} if method == "PUT" else None,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert resp.status_code == 422, resp.text

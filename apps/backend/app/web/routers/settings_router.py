@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import value_error_message
-from app.core.query_params import EnabledFilter, GlobalFilter, PerPageFilter
+from app.core.query_params import EnabledFilter, GlobalFilter, PerPageFilter, RowKey
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.settings_view_service import SettingsViewService
@@ -150,7 +150,7 @@ async def settings_defaults(
 )
 async def update_setting(
     request: Request,
-    key: str,
+    key: RowKey,
     value: Annotated[str, Form()],
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: AdminUserWeb,
@@ -195,7 +195,7 @@ async def update_setting(
 )
 async def reset_setting(
     request: Request,
-    key: str,
+    key: RowKey,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: AdminUserWeb,
 ) -> Response:

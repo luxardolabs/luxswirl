@@ -23,6 +23,7 @@ from uuid import UUID
 from fastapi import Query
 from pydantic import AfterValidator, BeforeValidator, StringConstraints
 
+from app.core.storable_text import storable_text
 from app.models.enum_model import (
     AuditOutcome,
     AuditSurface,
@@ -65,6 +66,16 @@ def split_csv(value: str | None) -> list[str] | None:
     items = [v.strip() for v in value.split(",") if v.strip()]
     return items or None
 
+
+def _storable_key(key: str) -> str:
+    if not storable_text(key):
+        raise ValueError("no key holds this text")
+    return key
+
+
+# A row's text key in a path (a setting's, a scheduled job's): one no column can
+# hold (`%00`) is refused at the edge, never a database error.
+RowKey = Annotated[str, AfterValidator(_storable_key)]
 
 # ── Closed-set filters: typed by the enum (single source of truth) ──────────
 JobStatusFilter = Annotated[

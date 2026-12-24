@@ -91,6 +91,9 @@
                 <!-- Boolean Toggle -->
                 <label class="flex items-center gap-2 cursor-pointer flex-1">
                     <span class="text-xs text-dark-text-muted uppercase tracking-wide">Value:</span>
+                    {# An unticked box posts nothing: this says false, and a ticked
+                       box's value, after it, wins. #}
+                    <input type="hidden" name="value" value="false">
                     {{ checkbox(name="value", value="true", checked=(shown_value), class="sr-only peer", extra_attrs='data-autosubmit') }}
                     <div class="relative w-11 h-6 bg-dark-bg-tertiary peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-brand-500 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-500"></div>
                     <span class="text-sm text-dark-text-primary">{% if shown_value %}Enabled{% else %}Disabled{% endif %}</span>

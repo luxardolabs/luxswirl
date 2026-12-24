@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app.core.exceptions import SchedulerJobNotFoundException
+from app.core.query_params import RowKey
 from app.services.views.scheduler_view_service import SchedulerViewService
 from app.shared.logger import get_logger
 from app.web.deps import AdminUserWeb
@@ -54,7 +55,7 @@ async def scheduler_page(
     name="scheduler_jobs.toggle",
 )
 async def toggle_job(
-    job_key: str,
+    job_key: RowKey,
     request: Request,
     current_user: AdminUserWeb,
 ) -> Response:
@@ -90,7 +91,7 @@ async def toggle_job(
     name="scheduler_jobs.run",
 )
 async def run_job(
-    job_key: str,
+    job_key: RowKey,
     request: Request,
     current_user: AdminUserWeb,
 ) -> Response:
@@ -125,7 +126,7 @@ async def run_job(
     name="scheduler_jobs.reset",
 )
 async def reset_job(
-    job_key: str,
+    job_key: RowKey,
     request: Request,
     current_user: AdminUserWeb,
 ) -> Response:
@@ -160,7 +161,7 @@ async def reset_job(
     name="scheduler_jobs.history",
 )
 async def job_history(
-    job_key: str,
+    job_key: RowKey,
     request: Request,
     current_user: AdminUserWeb,
 ) -> Response:
