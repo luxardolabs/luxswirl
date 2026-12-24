@@ -24,11 +24,15 @@ STORED: dict[str, Any] = {
 }
 
 
-async def _replaced(db: AsyncSession, **named: Any) -> Check:
+async def _replaced(
+    db: AsyncSession, stored: dict[str, Any] | None = None, **named: Any
+) -> Check:
     agent = make_agent()
     db.add(agent)
     await db.flush()
-    check = make_check(agent_id=agent.id, display_name="web", **STORED)
+    check = make_check(
+        agent_id=agent.id, display_name="web", **{**STORED, **(stored or {})}
+    )
     db.add(check)
     await db.flush()
     outcome = await CheckTransferCoreService.bulk_import_checks(
@@ -77,6 +81,24 @@ async def test_what_an_entry_names_is_changed_alone(
     db: AsyncSession, named: dict[str, Any], changed: dict[str, Any]
 ) -> None:
     assert _settings(await _replaced(db, **named)) == {**STORED, **changed}
+
+
+@pytest.mark.parametrize(
+    ("named", "interval"),
+    [
+        ({}, None),
+        ({"uses_agent_interval": True}, None),
+        # Its own again, none named: a new check's.
+        ({"uses_agent_interval": False}, 60),
+        ({"uses_agent_interval": False, "interval": 30}, 30),
+    ],
+    ids=str,
+)
+async def test_a_check_at_its_agents_interval_takes_one_of_its_own(
+    db: AsyncSession, named: dict[str, Any], interval: int | None
+) -> None:
+    check = await _replaced(db, {"interval_seconds": None}, **named)
+    assert _settings(check) == {**STORED, "interval_seconds": interval}
 
 
 async def test_a_new_check_takes_the_documented_defaults(db: AsyncSession) -> None:

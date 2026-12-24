@@ -13,6 +13,7 @@ from uuid import UUID
 import httpx
 import pytest
 import pytest_asyncio
+from app.core.check_placement import selects, unreadable
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import limiter
@@ -190,6 +191,53 @@ async def test_a_check_holding_one_can_be_edited(
     assert got.status_code == 200, (got.status_code, got.text[:200])
 
 
+NO_OBJECT = pytest.mark.parametrize(
+    "stored", [5, 0, True, "prod", "", ["prod"], [], [["tags", ["prod"]]]], ids=repr
+)
+
+
+@NO_OBJECT
+def test_a_selector_that_is_no_object_matches_nothing(stored: Any) -> None:
+    assert not selects(stored, "prod", ["prod"])
+    assert unreadable(stored)
+
+
+@pytest.mark.integration
+@NO_OBJECT
+async def test_a_check_holding_no_object_is_still_served_and_mended(
+    worker_db, http, stored: Any
+) -> None:
+    agent_id, key = await _tagged_agent(worker_db)
+    bad = await _add(worker_db, _placed(agent_id, stored))
+    async with worker_db() as s:
+        _, token = await make_mcp_token(s, "admin", ["*"])
+        user = make_user(role="admin")
+        s.add(user)
+        await s.flush()
+        _, session = await AuthCoreService().create_session(s, user.id)
+        await s.commit()
+    head = {"Authorization": f"Bearer {token}"}
+    asked = {"agent_id": str(agent_id)}
+    served = await http.get("/api/v1/agent/checks", params=asked, headers=key)
+    assert (served.status_code, served.json()["data"]["checks"]) == (200, [])
+    one = f"/api/v1/admin/checks/{bad}"
+    for path in (
+        "/api/v1/admin/checks",
+        one,
+        f"/api/v1/admin/agents/{agent_id}/checks/export",
+    ):
+        got = await http.get(path, headers=head)
+        assert got.status_code == 200, (path, got.text[:200])
+    cookie = {"Cookie": f"{settings.security.session_cookie_name}={session}"}
+    for path in ("/dashboard", f"/checks/{bad}/edit-form"):
+        page = await http.get(path, headers={**cookie, "HX-Request": "true"})
+        assert page.status_code == 200, (path, page.text[:200])
+    renamed = await http.patch(one, json={"display_name": "new"}, headers=head)
+    assert renamed.status_code == 200, renamed.text[:200]
+    mended = await http.patch(one, json={"agent_selector": GOOD}, headers=head)
+    assert mended.json()["data"]["agent_selector"] == GOOD
+
+
 @pytest.mark.parametrize("name", ["east", None], ids=["named", "unnamed"])
 @pytest.mark.parametrize(
     ("selector", "matches"),
@@ -283,6 +331,14 @@ class TestWhatAWriteTakes:
             (
                 {"tags": ["prod"], "agent_ids": None, "match_mode": None},
                 {"tags": ["prod"]},
+            ),
+            (
+                {"tags": ["prod"], "match_mode": "ALL"},
+                {"tags": ["prod"], "match_mode": "all"},
+            ),
+            (
+                {"tags": ["prod"], "match_mode": "Any"},
+                {"tags": ["prod"], "match_mode": "any"},
             ),
         ],
         ids=str,

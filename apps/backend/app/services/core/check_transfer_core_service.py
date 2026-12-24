@@ -506,10 +506,15 @@ class CheckTransferCoreService:
         if existing_id is not None:
             if not overwrite:
                 return "skipped"
+            settings = check_data.settings(named_only=True)
+            if check_data.asks_own_interval():
+                stored = await CheckCoreService.get_check_by_id(db, existing_id)
+                if stored.interval_seconds is None:
+                    settings["interval_seconds"] = check_data.interval
             await CheckCoreService.update_check(
                 db,
                 existing_id,
-                CheckUpdate.model_validate(check_data.settings(named_only=True)),
+                CheckUpdate.model_validate(settings),
                 actor_is_admin=actor_is_admin,
                 skip_config_update=True,
                 guarded=False,

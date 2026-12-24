@@ -19,7 +19,7 @@ def _texts(value: object) -> list[str] | None:
     return value
 
 
-def _read(selector: Mapping[str, Any]) -> tuple[str, list[str] | None] | None:
+def _read(selector: Mapping[str, object]) -> tuple[str, list[str] | None] | None:
     """The key a selector names agents by and its list (None: no list of strings), or
     None when it names none by either."""
     for key in (_NAMES, _TAGS):
@@ -28,24 +28,31 @@ def _read(selector: Mapping[str, Any]) -> tuple[str, list[str] | None] | None:
     return None
 
 
-def unreadable(selector: Mapping[str, Any] | None) -> bool:
-    """Whether a stored selector names agents by something that is no list of
-    strings. It matches no agent."""
-    named = _read(selector) if selector else None
+def stored_selector(value: object) -> object:
+    """A stored selector as it is shown: none when it is no object at all."""
+    return value if isinstance(value, dict) else None
+
+
+def unreadable(selector: object) -> bool:
+    """Whether a stored selector is no object at all, or names agents by something
+    that is no list of strings. It matches no agent."""
+    if not isinstance(selector, Mapping):
+        return selector is not None
+    named = _read(selector)
     return named is not None and named[1] is None
 
 
-def selects(
-    selector: Mapping[str, Any] | None, name: str | None, tags: Sequence[str] | None
-) -> bool:
+def selects(selector: object, name: str | None, tags: Sequence[str] | None) -> bool:
     """Whether a selector matches the agent of `name` and `tags`.
 
     `{"agent_ids": [...]}` matches the agents of those names, `{"tags": [...]}` those
     with every tag, or with one of them under `"match_mode": "any"`. A stored one is
     read whatever its shape: one no rule reads matches nothing.
     """
-    named = _read(selector) if selector else None
-    if not selector or named is None:
+    if not isinstance(selector, Mapping):
+        return False
+    named = _read(selector)
+    if named is None:
         return False
     key, wanted = named
     if wanted is None:
@@ -62,7 +69,7 @@ def selects(
 
 def writable_selector(selector: dict[str, Any]) -> dict[str, Any]:
     """`selector` as a write stores it: its null `agent_ids`, `tags` and `match_mode`
-    left out, any other key kept.
+    left out, a `match_mode` of any case in lower case, any other key kept.
 
     Raises:
         ValueError: One of them is nothing the matcher reads.
@@ -70,7 +77,11 @@ def writable_selector(selector: dict[str, Any]) -> dict[str, Any]:
     for key in (_NAMES, _TAGS):
         if selector.get(key) is not None and _texts(selector[key]) is None:
             raise ValueError(f"{key} must be a list of strings")
-    if selector.get("match_mode") not in (None, *_MATCH_MODES):
+    mode = selector.get("match_mode")
+    if isinstance(mode, str):
+        mode = mode.lower()
+        selector = {**selector, "match_mode": mode}
+    if mode not in (None, *_MATCH_MODES):
         raise ValueError("match_mode must be all or any")
     return {
         key: value

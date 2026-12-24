@@ -20,6 +20,7 @@ from app.schemas.check_schema import (
     DnsRecordTypeField,
     HttpMethodField,
     StoredDescription,
+    StoredSelector,
     StoredTags,
 )
 
@@ -148,6 +149,16 @@ class CheckExport(BaseModel):
         """Whether the entry says what its check depends on (nothing included)."""
         return bool({"depends_on", "depends_on_check_id"} & self.model_fields_set)
 
+    def asks_own_interval(self) -> bool:
+        """Whether the entry says the check has an interval of its own and names
+        none: one that has it keeps it, and any other takes a new check's."""
+        named = self.model_fields_set
+        return (
+            "uses_agent_interval" in named
+            and not self.uses_agent_interval
+            and "interval" not in named
+        )
+
     def settings(self, *, named_only: bool = False) -> dict[str, Any]:
         """The check's settings, by their create and update names.
 
@@ -231,7 +242,7 @@ class CheckExportEntry(BaseModel):
         description="Where the check runs: manual (on the agent imported onto), "
         "replicate or distribute (on the agents its selector reaches)",
     )
-    agent_selector: dict[str, Any] | None = Field(
+    agent_selector: StoredSelector = Field(
         description="The agents a replicate or distribute check reaches"
     )
     depends_on: str | None = Field(

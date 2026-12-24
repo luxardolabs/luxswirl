@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.check_placement import writable_selector
+from app.core.check_placement import stored_selector, writable_selector
 from app.models.enum_model import (
     AssignmentMode,
     BulkCheckOutcome,
@@ -62,6 +62,8 @@ AcceptedStatusesField = Annotated[
 # The agents a replicate or distribute check runs on, as a write sets it. A stored one
 # is read as it is (`CheckInDB`): the matcher reads any shape.
 AgentSelector = Annotated[StorableJson, AfterValidator(writable_selector)]
+# One that is no object at all names nothing, and is served as none.
+StoredSelector = Annotated[dict[str, Any] | None, BeforeValidator(stored_selector)]
 
 
 class OneStatusRule(BaseSchema):
@@ -307,7 +309,7 @@ class CheckInDB(CheckBase, TimestampSchema):
     depends_on_check_id: UUID | None = None
     # Assignment: how the check reaches agents beyond its own
     assignment_mode: AssignmentMode = AssignmentMode.MANUAL
-    agent_selector: dict[str, Any] | None = None
+    agent_selector: StoredSelector = None
 
 
 class CheckStatusInfo(BaseSchema):

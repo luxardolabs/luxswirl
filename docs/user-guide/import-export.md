@@ -133,7 +133,7 @@ Pick a mode, **drag and drop** a `.json` file onto the drop zone (or click it to
 | **Merge** (default) | Created    | **Skipped**, left unchanged         |
 | **Replace**         | Created    | **Updated** to the file's values    |
 
-Replace changes the settings the entry names, and only those: one it leaves out (an export made before the setting was exported, or a hand-written entry) keeps the check's current value. The defaults in the table above are a new check's. `interval` and `uses_agent_interval` say one thing, how often the check runs, so an entry changes it when it names an `interval` or sets `uses_agent_interval` to `true`.
+Replace changes the settings the entry names, and only those: one it leaves out (an export made before the setting was exported, or a hand-written entry) keeps the check's current value. The defaults in the table above are a new check's. `interval` and `uses_agent_interval` say one thing, how often the check runs, so an entry changes it when it names an `interval` or sets `uses_agent_interval` to `true`. `"uses_agent_interval": false` with no `interval` says the check has an interval of its own: it keeps the one it has, and a check that ran at its agent's interval takes the default, 60 seconds.
 
 ```
 Existing: api_health, database_ping        Import file: api_health, web_homepage, dns_check
