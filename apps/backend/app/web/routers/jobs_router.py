@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.query_params import JobStatusFilter, JobTypeFilter, PerPageFilter
 from app.db import get_db
+from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.job_bulk_check_view_service import JobBulkCheckViewService
 from app.services.views.jobs_view_service import JobsViewService
 from app.shared.logger import get_logger
@@ -46,7 +47,7 @@ async def jobs_page(
     created: Annotated[
         str | None, Query(description="Filter by created time (1h/24h/7d/30d)")
     ] = None,
-    page: Annotated[int, Query(ge=1, description="Page number")] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE, description="Page number")] = 1,
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Main jobs page — paginated list with filters."""
@@ -81,7 +82,7 @@ async def jobs_table_partial(
     agent_filter: Annotated[str | None, Query(alias="agent_id")] = None,
     priority: Annotated[str | None, Query()] = None,
     created: Annotated[str | None, Query()] = None,
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: Annotated[int, Query(ge=10, le=200)] = 25,
 ) -> HTMLResponse:
     """HTMX partial — jobs table for live updates (10s polling)."""

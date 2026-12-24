@@ -21,6 +21,7 @@ from app.core.query_params import (
 )
 from app.core.safe_redirect import safe_redirect_target
 from app.db import get_db
+from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.status_view_service import StatusViewService
 from app.shared.logger import get_logger
 from app.web.deps import CurrentUserWeb
@@ -79,7 +80,7 @@ async def status_page(
     status: HealthStatusFilter = None,
     tags: TagsFilter = None,
     search: SearchFilter = None,
-    page: Annotated[int, Query(ge=1, description="Page number")] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE, description="Page number")] = 1,
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Main status dashboard - split-screen layout with inline 15-minute bars."""

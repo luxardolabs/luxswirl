@@ -18,6 +18,7 @@ from app.core.query_params import (
     SearchFilter,
 )
 from app.db import get_db
+from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.notification_logs_view_service import (
     NotificationLogsViewService,
 )
@@ -45,7 +46,7 @@ async def notification_logs_page(
     alert_id: AlertIdFilter = None,
     notification_provider_id: ProviderIdFilter = None,
     search: SearchFilter = None,
-    page: Annotated[int, Query(ge=1, description="Page number")] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE, description="Page number")] = 1,
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Notification logs page - all notification attempts with pagination."""

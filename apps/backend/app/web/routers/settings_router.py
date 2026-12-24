@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import value_error_message
 from app.core.query_params import EnabledFilter, GlobalFilter, PerPageFilter
 from app.db import get_db
+from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.settings_view_service import SettingsViewService
 from app.shared.logger import get_logger
 from app.web.deps import AdminUserWeb
@@ -65,7 +66,7 @@ async def settings_alerts(
     current_user: AdminUserWeb,
     is_enabled: EnabledFilter = None,
     is_global: GlobalFilter = None,
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Alert rules settings page."""

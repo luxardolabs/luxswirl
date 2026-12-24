@@ -22,6 +22,7 @@ from app.core.query_params import (
 )
 from app.core.rate_limit import limiter
 from app.db import get_db
+from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.maintenance_job_view_service import MaintenanceJobViewService
 from app.services.views.status_pages_view_service import StatusPagesViewService
 from app.shared.logger import get_logger
@@ -56,7 +57,7 @@ async def status_pages_list(
     is_public: Annotated[
         str, Query(description="Filter by public/private status")
     ] = "all",
-    page: Annotated[int, Query(ge=1, description="Page number")] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE, description="Page number")] = 1,
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Status pages list page — manage custom status dashboards."""

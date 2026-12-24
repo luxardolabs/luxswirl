@@ -20,6 +20,7 @@ from app.core.query_params import (
 )
 from app.core.rate_limit import limiter
 from app.db import get_db
+from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.web_users_view_service import WebUsersViewService
 from app.shared.logger import get_logger
 from app.web.deps import AdminUserWeb
@@ -40,7 +41,7 @@ async def users_page(
     request: Request,
     user: AdminUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: PerPageFilter = None,
     role: UserRoleFilter = None,
     is_active: ActiveFilter = None,
@@ -71,7 +72,7 @@ async def users_table_partial(
     request: Request,
     user: AdminUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: PerPageFilter = None,
     role: UserRoleFilter = None,
     is_active: ActiveFilter = None,
