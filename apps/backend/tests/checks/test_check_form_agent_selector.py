@@ -16,7 +16,10 @@ from typing import Any
 
 import pytest
 from _paths import BACKEND_ROOT
+from app.core.exceptions import ValidationException
 from app.models.check_model import Check
+from app.schemas.check_schema import CheckCreate
+from app.services.core.check_core_service import CheckCoreService
 from checks import test_check_forms_save_what_they_show as forms
 from fixtures.factories import make_agent, make_check
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -201,6 +204,109 @@ async def test_a_clone_of_an_unreadable_selector_asks_for_another(
 
     assert "A clone needs another" in page
     assert status == 400
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        {"match_mode": "any"},
+        {"agent_ids": []},
+        {"tags": [], "match_mode": "any"},
+        ["eu", "us"],
+        ["prod"],
+        "prod",
+        5,
+    ],
+    ids=json.dumps,
+)
+async def test_a_clone_of_a_selector_that_names_no_agents_is_refused(
+    db: AsyncSession, selector: Any
+) -> None:
+    check = await _stored(db, selector)
+    page = await _page(db, check, "clone")
+    async with await forms._signed_in(db, "admin") as web:
+        status = await forms._save(web, check, "clone", forms._posted(page))
+
+    assert status == 422
+    assert len(await CheckCoreService.list_checks_for_agent(db, check.agent_id)) == 1
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [{"region": "eu"}, {"agent_ids": []}, {"tags": [], "match_mode": "any"}],
+    ids=json.dumps,
+)
+async def test_a_new_check_that_names_no_agents_is_refused(
+    db: AsyncSession, selector: dict[str, Any]
+) -> None:
+    agent = make_agent(tags=["prod"])
+    db.add(agent)
+    await db.flush()
+    new = {"check_type": "ping", "target": "192.0.2.10", "assignment_mode": "replicate"}
+    with pytest.raises(ValidationException, match="needs an agent_selector"):
+        await CheckCoreService.create_check(
+            db, agent.id, CheckCreate(display_name="c", agent_selector=selector, **new)
+        )
+    every = {"tags": [], "match_mode": "all"}
+    made = await CheckCoreService.create_check(
+        db, agent.id, CheckCreate(display_name="c", agent_selector=every, **new)
+    )
+    assert made.agent_selector == every
+
+
+async def test_another_setting_of_a_check_that_names_no_agents_is_edited(
+    db: AsyncSession,
+) -> None:
+    check = await _stored(db, {"match_mode": "any"})
+    check.check_type = "http"
+    check.target = "http://192.0.2.10/"
+    await db.flush()
+    async with await forms._signed_in(db, "admin") as web:
+        saved = await forms._saved(
+            db, web, check, "update", None, expected_status="200, 401"
+        )
+
+    assert saved.accepted_statuses == ["200", "401"]
+    assert saved.agent_selector == {"match_mode": "any"}
+
+
+@pytest.mark.parametrize("selector", [{"tags": 5}, {"tags": ["prod"]}, 5], ids=str)
+async def test_a_clone_of_a_manual_check_leaves_the_selector_it_kept(
+    db: AsyncSession, selector: Any
+) -> None:
+    """It places the check nowhere, and the form shows none."""
+    check = await _stored(db, selector, "manual")
+    async with await forms._signed_in(db, "admin") as web:
+        clone = await forms._saved(db, web, check, "clone")
+
+    assert clone.agent_selector is None
+
+
+@pytest.mark.parametrize("selector", [BY_TAG["tags"], NOT_BY_TAG["names"]], ids=str)
+@FORMS
+async def test_a_manual_check_put_back_to_a_mode_keeps_its_selector(
+    db: AsyncSession, action: str, selector: dict[str, Any]
+) -> None:
+    check = await _stored(db, selector, "manual")
+    page = await _page(db, check, action)
+    (url,) = re.findall(r'hx-get="(/checks/assignment-mode-selector[^"]*)"', page)
+    async with await forms._signed_in(db, "admin") as web:
+        # htmx adds the mode to the link the picker names.
+        arrived = await web.get(f"{unescape(url)}&assignment_mode=replicate")
+        assert arrived.status_code == 200, arrived.text[:300]
+        fields = [
+            ("assignment_mode", "replicate") if name == "assignment_mode" else (name, v)
+            for name, v in forms._posted(page)
+        ]
+        assert 'id="agent-selector-hidden" value="" disabled' in arrived.text
+        assert await forms._save(web, check, action, fields) == 200
+    by_tag = "agent_ids" not in selector
+    assert _given(arrived.text)["stored"] == (selector if by_tag else None)
+    assert _given(arrived.text)["showsTags"] is by_tag
+    await db.refresh(check)
+    checks = await CheckCoreService.list_checks_for_agent(db, check.agent_id)
+    (saved,) = [c for c in checks if (c.id == check.id) == (action == "update")]
+    assert (saved.assignment_mode, saved.agent_selector) == ("replicate", selector)
 
 
 async def test_a_mode_chosen_in_a_form_brings_an_empty_selector(

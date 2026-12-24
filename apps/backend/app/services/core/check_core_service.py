@@ -551,6 +551,10 @@ class CheckCoreService:
             timeout_seconds = defaults.timeout_seconds
 
         target, port = clone_endpoint(source, override_fields)
+        mode = override_fields.get("assignment_mode", source.assignment_mode)
+        # A manual check's selector places it nowhere: its clone is made without it.
+        placed = mode not in (None, AssignmentMode.MANUAL)
+        kept_selector = copied_selector(source.agent_selector) if placed else None
         return CheckCreate(
             display_name=override_fields.get("display_name", source.display_name),
             check_type=override_fields.get("check_type", source.check_type),
@@ -588,12 +592,8 @@ class CheckCoreService:
                 "resend_notification_after", source.resend_notification_after
             ),
             tags=override_fields.get("tags", source.tags),
-            assignment_mode=override_fields.get(
-                "assignment_mode", source.assignment_mode
-            ),
-            agent_selector=override_fields.get(
-                "agent_selector", copied_selector(source.agent_selector)
-            ),
+            assignment_mode=mode,
+            agent_selector=override_fields.get("agent_selector", kept_selector),
             script_code=override_fields.get("script_code", source.script_code),
             depends_on_check_id=override_fields.get(
                 "depends_on_check_id", source.depends_on_check_id
@@ -745,7 +745,10 @@ class CheckCoreService:
             attributes.flag_modified(check, "check_config")
 
         judged_after = judging(check, update_data)
-        if judged_after != judged_before:
+        if (judged_after.mode, judged_after.selector) != (
+            judged_before.mode,
+            judged_before.selector,
+        ):
             require_selector(judged_after.mode, judged_after.selector)
         await require_judged(db, judged_after, judged_before)
 

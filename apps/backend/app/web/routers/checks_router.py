@@ -66,9 +66,12 @@ async def assignment_mode_selector(
     ] = None,
 ) -> Response:
     """Return assignment selector UI based on mode."""
-    context = await ChecksViewService.build_assignment_mode_selector_context(
-        db, request, current_user, assignment_mode
-    )
+    try:
+        context = await ChecksViewService.build_assignment_mode_selector_context(
+            db, request, current_user, assignment_mode, check_id
+        )
+    except CheckNotFoundException as e:
+        return error_partial(request, current_user, str(e), 404)
     if context is None:
         return HTMLResponse(content="")
     return templates.TemplateResponse(

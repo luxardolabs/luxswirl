@@ -244,10 +244,20 @@ class ChecksViewService:
         request: Request,
         current_user: AuthedUser,
         assignment_mode: str,
+        check_id: UUID | None = None,
     ) -> dict[str, Any] | None:
-        """HTMX selector partial. Returns None for manual mode (caller renders empty)."""
+        """HTMX selector partial. Returns None for manual mode (caller renders empty).
+
+        A check made manual keeps the selector it had: the form of `check_id` shows
+        it again. A new check, or one whose selector no rule reads, starts empty.
+        """
         if assignment_mode == "manual":
             return None
+        stored = None
+        if check_id is not None:
+            check = await CheckApiCoreService.get_check_view(db, check_id)
+            stored = check.agent_selector
+        names_by = names_agents_by(stored)
         available_tags = await AgentCoreService.list_agent_tags(db)
         mode_title, mode_description = ChecksViewService.get_assignment_mode_text(
             assignment_mode
@@ -258,11 +268,9 @@ class ChecksViewService:
             "current_user": current_user,
             "mode_title": mode_title,
             "mode_description": mode_description,
-            # Standalone render: the form is switching modes, so the selector
-            # starts empty rather than seeded from an existing check.
-            "is_new_selector": True,
-            "stored_selector": None,
-            "selector_names_by": None,
+            "is_new_selector": names_by is None,
+            "stored_selector": stored if names_by else None,
+            "selector_names_by": names_by,
             "available_tags": available_tags,
         }
 

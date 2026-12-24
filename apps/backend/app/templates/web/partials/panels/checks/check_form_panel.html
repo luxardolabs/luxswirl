@@ -79,7 +79,7 @@
 
             <div>
                 <label class="label" for="assignment-mode-select">Assignment Mode</label>
-                {% call select(name="assignment_mode", id="assignment-mode-select", hx_get=create_urls.assignment_mode_selector, hx_target="#assignment-selector-container", hx_trigger="change", hx_include="this", hx_swap="innerHTML", class="input") %}
+                {% call select(name="assignment_mode", id="assignment-mode-select", hx_get=create_urls.assignment_mode_selector ~ ('?check_id=' ~ check.id if check else ''), hx_target="#assignment-selector-container", hx_trigger="change", hx_include="this", hx_swap="innerHTML", class="input") %}
                     <option value="manual" {% if check and check.assignment_mode == 'manual' or not check %}selected{% endif %}>
                         Manual - Assign to specific agent
                     </option>

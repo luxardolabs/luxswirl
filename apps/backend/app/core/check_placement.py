@@ -92,11 +92,12 @@ def names_agents_by(selector: object) -> Literal["names", "tags"] | None:
     return "names" if named[0] == _NAMES else "tags"
 
 
-def copied_selector(selector: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """A stored `selector` as a copy of its check takes it. A stored mode other than
+def copied_selector(selector: object) -> dict[str, Any] | None:
+    """A stored `selector` as a copy of its check takes it: none when it is no object
+    at all. A stored mode other than
     exactly `any` asks for every tag, while a write takes `ANY` as `any`: the copy says
     `all`, so it runs on the agents its source runs on."""
-    if selector is None:
+    if not isinstance(selector, Mapping):
         return None
     copied = dict(selector)
     if copied.get("match_mode") not in (None, "any"):
@@ -127,14 +128,24 @@ def writable_selector(selector: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _names_no_agents(selector: object) -> bool:
+    """Whether a selector matches no agent, whatever agents there are: no rule reads
+    it, it lists no name, or it asks for any one of no tags."""
+    if not isinstance(selector, Mapping) or names_agents_by(selector) is None:
+        return True
+    if names_agents_by(selector) == "names":
+        return not selector[_NAMES]
+    return selector.get("match_mode") == "any" and not selector[_TAGS]
+
+
 def require_selector(mode: str | None, selector: Mapping[str, Any] | None) -> None:
     """Refuse a replicate or distribute check that names no agents: nothing would
-    run it, and an import refuses it.
+    run it.
 
     Raises:
         ValidationException: It names none.
     """
-    if mode not in (None, AssignmentMode.MANUAL) and not selector:
+    if mode not in (None, AssignmentMode.MANUAL) and _names_no_agents(selector):
         raise ValidationException(
             f"A {mode} check needs an agent_selector: the agents it runs on"
         )
