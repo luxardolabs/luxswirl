@@ -179,7 +179,7 @@ All checks inherit from `BaseCheck` (in `apps/agent/app/checks/base.py`) which p
 Available check types (in `apps/agent/app/checks/`):
 
 - `ping.py` - ICMP ping checks with cross-platform command handling
-- `http.py` - HTTP/HTTPS endpoint checks (this and `json.py` read at most `MAX_BODY_BYTES`, 32 MiB decompressed, of an answer: `_ssrf_http.py`)
+- `http.py` - HTTP/HTTPS endpoint checks (this and `json.py` read at most `MAX_BODY_BYTES`, 32 MiB decompressed, of an answer: `_ssrf_http.py`, which holds what each of its codings gives to that limit, reads nothing past a stream's end but a further gzip member, and gives the event loop a turn every 5 ms while it unpacks; `json.py` parses and queries an answer over 64 KB on a thread, the query ended at the check's timeout)
 - `tcp.py` - TCP port connectivity checks
 - `json.py` - JSON API validation checks using JSONata query language
 - `dns.py` - DNS query checks (A, AAAA, MX, TXT, etc.)

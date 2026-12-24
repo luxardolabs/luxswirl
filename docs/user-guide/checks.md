@@ -104,7 +104,7 @@ Monitor web endpoints, APIs, and HTTP services with advanced validation. **Use f
 
 - **Header Checks** (optional, JSON): validate response headers (e.g. `{"Content-Type": "application/json"}`).
 
-**Response size.** The agent reads at most **32 MiB** of an answer, counted as decompressed, for HTTP and JSON checks alike. Past that the check fails with "The response is larger than 32 MiB": point it at a status endpoint rather than a download, or use the `HEAD` method.
+**Response size.** The agent reads at most **32 MiB** of an answer, counted as decompressed, for HTTP and JSON checks alike. A compressed answer is also refused when what any one of its layers unpacks to is larger. Past the limit the check fails with "The response is larger than 32 MiB": point it at a status endpoint rather than a download, or use the `HEAD` method.
 
 **Succeeds** when the status matches, the response arrives within timeout, and (if set) the content regex, header checks, and max response time all pass. **Reports** latency, status code, response size, and — for HTTPS — SSL certificate info (subject, issuer, expiration date, days until expiry, expiring/expired warnings), which feed SSL-expiry alerts. **Common issues:** SSL errors (expired/mismatched/self-signed cert), timeout, wrong status code, content-validation failure.
 

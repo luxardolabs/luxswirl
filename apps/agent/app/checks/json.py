@@ -4,8 +4,12 @@ JSON Check Module - Implements HTTP checks with JSON response validation.
 Uses JSONata (jsonata.org) for JSON path queries, providing full Uptime Kuma compatibility.
 """
 
+import asyncio
 import json
 import re
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlparse
 
@@ -29,7 +33,23 @@ _COMPARISONS = frozenset(
     | {"not_equals", "ne"}
 )
 
+# An answer up to this size is parsed and queried on the event loop, in some tens of
+# milliseconds at the most; a larger one, which can take many seconds, on a thread.
+_INLINE_ANSWER_BYTES = 64 * 1024
+_LARGE_ANSWERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="json-answer")
+
 logger = get_logger("luxswirl.agent.checks.json")
+
+
+async def _off_loop[**P, T](
+    size: int, fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T:
+    """`fn` of an answer of `size` bytes, on a thread when it is a large one."""
+    if size <= _INLINE_ANSWER_BYTES:
+        return fn(*args, **kwargs)
+    return await asyncio.get_running_loop().run_in_executor(
+        _LARGE_ANSWERS, lambda: fn(*args, **kwargs)
+    )
 
 
 class JSONPathError(Exception):
@@ -76,6 +96,8 @@ class JSONCheck(BaseCheck):
         Returns:
             A dictionary containing the check result
         """
+        # The run's own deadline: the executor gives the whole run `timeout`.
+        deadline = time.monotonic() + self.config.get("timeout", 3)
         cfg = self.config
         target = cfg["target"]
         method = cfg.get("method", "GET")
@@ -211,9 +233,11 @@ class JSONCheck(BaseCheck):
                 },
             )
 
+        size = len(http_response.content)
+
         # Try to parse response as JSON
         try:
-            parsed_json = http_response.json()
+            parsed_json = await _off_loop(size, http_response.json)
         # swallowed-exceptions: the failure IS the check result, returned as success=False with the reason
         except Exception as e:
             return self.create_result(
@@ -234,7 +258,13 @@ class JSONCheck(BaseCheck):
 
         # Extract value using JSON path
         try:
-            actual_value = self._resolve_json_path(parsed_json, json_path)
+            actual_value = await _off_loop(
+                size,
+                self._resolve_json_path,
+                parsed_json,
+                json_path,
+                deadline - time.monotonic(),
+            )
         except JSONPathError as e:
             return self.create_result(
                 success=False,
@@ -276,7 +306,7 @@ class JSONCheck(BaseCheck):
             response=response_data,
         )
 
-    def _resolve_json_path(self, json_data: Any, path: str) -> Any:
+    def _resolve_json_path(self, json_data: Any, path: str, seconds: float) -> Any:
         """Resolve a JSONata query expression to a value.
 
         Uses JSONata (jsonata.org) query language for full Uptime Kuma compatibility.
@@ -295,6 +325,8 @@ class JSONCheck(BaseCheck):
         Args:
             json_data: The parsed JSON data
             path: The JSONata query expression
+            seconds: What is left of the run's time; the query ends itself past it,
+                so its thread is not held once the run has timed out
 
         Returns:
             The value(s) returned by the query
@@ -308,7 +340,7 @@ class JSONCheck(BaseCheck):
 
         try:
             # Compile and evaluate the JSONata expression
-            expr = jsonata.Jsonata(path)
+            expr = jsonata.Jsonata(path, timeout=max(0, int(seconds * 1000)))
             result = expr.evaluate(json_data)
             return result
 

@@ -8,11 +8,15 @@ httpx's own ``follow_redirects`` never re-checks a hop, so redirects are followe
 here, one request at a time: each hop to a new host opens a new connection, and
 that connection is vetted like the first.
 
-An answer is read here too, unpacked in bounded steps and never past
-`MAX_BODY_BYTES`: httpx's own unpacking gives whatever a chunk expands to at
-once, so a target could fill the agent's memory with a small gzip answer.
+An answer is read here too, unpacked in small steps that let the event loop's other
+tasks run between them, and never past `MAX_BODY_BYTES` at any of its codings:
+httpx's own unpacking gives whatever a chunk expands to at once, so a target could
+fill the agent's memory, or stop the whole agent, with a small gzip answer.
 """
 
+import asyncio
+import codecs
+import time
 import zlib
 from collections.abc import Iterator
 from typing import Any
@@ -32,8 +36,21 @@ from app.shared import ssrf_http
 MAX_BODY_BYTES = 32 << 20
 # The most one unpacking step gives.
 _STEP_BYTES = 64 * 1024
+# The first read of a gzip or deflate stream; the next ones double, to a step.
+_FIRST_READ_BYTES = 256
+_GZIP_MAGIC = b"\x1f\x8b"
+# The most a coding is given to unpack: the limit, and room for what packing adds
+# to an answer that does not shrink.
+_MAX_PACKED_BYTES = MAX_BODY_BYTES + (1 << 20)
+_HOST_NAME_CODECS = frozenset({"idna", "punycode"})
+# How long one answer is unpacked before the event loop's other tasks get a turn.
+_TURN_SECONDS = 0.005
 # The most codings one answer may be packed in; servers use one.
 _MAX_CODINGS = 4
+
+
+class _PastLimitError(Exception):
+    """More was read or unpacked than the limit allows."""
 
 
 class ResponseTooLargeError(httpx.RequestError):
@@ -46,44 +63,107 @@ class ResponseTooLargeError(httpx.RequestError):
 
 
 class Inflater:
-    """Unpacks one `gzip` or `deflate` coding, at most `_STEP_BYTES` at a time."""
+    """Unpacks one `gzip` or `deflate` coding in small steps, reading nothing past
+    its end: what follows a stream is dropped, unless it is a gzip member more (a
+    gzip answer is one or several, end to end).
+    """
 
     def __init__(self, coding: str) -> None:
         self._gzip = coding == "gzip"
-        self._stream = zlib.decompressobj(
-            zlib.MAX_WBITS | 16 if self._gzip else zlib.MAX_WBITS
-        )
-        self._started = False
+        # None while a stream has not begun: its first two bytes are awaited.
+        self._stream: zlib._Decompress | None = None
+        self._first = True
+        self._ended = False
+        self._held = b""
+        self._read_size = _FIRST_READ_BYTES
+
+    def _begin(self) -> zlib._Decompress | None:
+        """The stream whose first bytes are held, once there are two; None until
+        then, and where no stream follows the last."""
+        if not self._first:
+            # Zeros may pad the end of a member.
+            self._held = self._held.lstrip(b"\0")
+        if len(self._held) < 2:
+            return None
+        if self._first and not self._gzip:
+            # `deflate` is sent with or without its zlib header.
+            head = int.from_bytes(self._held[:2])
+            zlib_header = head >> 8 & 0x0F == zlib.DEFLATED and head % 31 == 0
+            wbits = zlib.MAX_WBITS if zlib_header else -zlib.MAX_WBITS
+        elif self._first or self._held.startswith(_GZIP_MAGIC):
+            wbits = zlib.MAX_WBITS | 16
+        else:
+            self._ended = True
+            self._held = b""
+            return None
+        self._first = False
+        self._read_size = _FIRST_READ_BYTES
+        return zlib.decompressobj(wbits)
 
     def feed(self, data: bytes) -> Iterator[bytes]:
-        """What `data` unpacks to, piece by piece.
+        """What `data` unpacks to, a piece of at most `_STEP_BYTES` a step. A step
+        that gives nothing yields b"", so its caller can stop between any two.
 
         Raises:
             zlib.error: It is not that coding.
         """
-        try:
-            piece = self._stream.decompress(data, _STEP_BYTES)
-        except zlib.error:
-            # `deflate` is sent with or without its zlib header, as httpx reads it.
-            if self._gzip or self._started:
-                raise
-            self._stream = zlib.decompressobj(-zlib.MAX_WBITS)
-            piece = self._stream.decompress(data, _STEP_BYTES)
-        self._started = True
-        while piece:
-            yield piece
+        at = 0
+        while at < len(data) and not self._ended:
+            # A stream is read in slices that grow with it: zlib copies what
+            # follows its end, which many tiny members would make the whole cost.
+            taken = data[at : at + self._read_size]
+            at += len(taken)
+            if self._stream is None:
+                self._held += taken
+                self._stream = self._begin()
+                if self._stream is None:
+                    yield b""
+                    continue
+                taken, self._held = self._held, b""
+            yield from self._inflate(self._stream, taken)
             if self._stream.eof:
+                at -= len(self._stream.unused_data)
+                self._stream = None
+                self._ended = not self._gzip
+            else:
+                self._read_size = min(self._read_size * 2, _STEP_BYTES)
+
+    @staticmethod
+    def _inflate(stream: zlib._Decompress, data: bytes) -> Iterator[bytes]:
+        """`data` through one stream, up to the stream's end."""
+        while True:
+            piece = stream.decompress(data, _STEP_BYTES)
+            yield piece
+            data = stream.unconsumed_tail
+            if stream.eof or (not data and len(piece) < _STEP_BYTES):
                 return
-            piece = self._stream.decompress(self._stream.unconsumed_tail, _STEP_BYTES)
 
 
-def _unpacked(layers: list[Inflater], data: bytes) -> Iterator[bytes]:
-    """`data` through every layer, outermost first."""
-    if not layers:
-        yield data
-        return
-    for piece in layers[0].feed(data):
-        yield from _unpacked(layers[1:], piece)
+class Unpacker:
+    """An answer's codings, undone outermost first. What each gives is held to a
+    limit of its own, so no answer makes the agent unpack without end, however
+    little of it comes out last."""
+
+    def __init__(self, layers: list[Inflater]) -> None:
+        self._layers = layers
+        self._given = [0] * (len(layers) + 1)
+
+    def feed(self, data: bytes, layer: int = 0) -> Iterator[bytes]:
+        """What `data` unpacks to, step by step (see `Inflater.feed`).
+
+        Raises:
+            _PastLimitError: The answer, or what one coding gave, is past the limit.
+            zlib.error: It does not unpack.
+        """
+        self._given[layer] += len(data)
+        last = layer == len(self._layers)
+        if self._given[layer] > (MAX_BODY_BYTES if last else _MAX_PACKED_BYTES):
+            raise _PastLimitError
+        if last or not data:
+            yield data
+            return
+        for piece in self._layers[layer].feed(data):
+            yield from self.feed(piece, layer + 1)
 
 
 def _layers(response: httpx.Response) -> list[Inflater]:
@@ -104,6 +184,20 @@ def _layers(response: httpx.Response) -> list[Inflater]:
     return [Inflater(coding) for coding in reversed(packed)]
 
 
+def _reads_as_text(charset: str) -> bool:
+    """Whether an answer may be decoded with the `charset` it names. Python also has
+    codecs that are no charset: `zlib` and `bz2` would unpack the body, past every
+    limit here, and the two that spell host names take the square of its length."""
+    try:
+        b"a".decode(charset)
+    except UnicodeError:
+        # A charset a lone letter does not fill (UTF-16).
+        pass
+    except LookupError:
+        return False
+    return codecs.lookup(charset).name not in _HOST_NAME_CODECS
+
+
 async def _read(response: httpx.Response) -> httpx.Response:
     """The streamed `response` with its body read and unpacked.
 
@@ -111,14 +205,19 @@ async def _read(response: httpx.Response) -> httpx.Response:
         ResponseTooLargeError: It holds more than `MAX_BODY_BYTES`.
         httpx.DecodingError: It does not unpack.
     """
-    layers = _layers(response)
+    unpacker = Unpacker(_layers(response))
     body = bytearray()
+    turn = time.monotonic() + _TURN_SECONDS
     try:
         async for data in response.aiter_raw():
-            for piece in _unpacked(layers, data):
+            for piece in unpacker.feed(data):
                 body += piece
-                if len(body) > MAX_BODY_BYTES:
-                    raise ResponseTooLargeError(response.request)
+                if time.monotonic() >= turn:
+                    # Every other task gets its turn, the check's timeout too.
+                    await asyncio.sleep(0)
+                    turn = time.monotonic() + _TURN_SECONDS
+    except _PastLimitError as e:
+        raise ResponseTooLargeError(response.request) from e
     except zlib.error as e:
         raise httpx.DecodingError(
             f"The response does not unpack: {e}", request=response.request
@@ -133,6 +232,8 @@ async def _read(response: httpx.Response) -> httpx.Response:
     # would unpack the body a second time.
     read.headers = response.headers
     read.next_request = response.next_request
+    if read.charset_encoding and not _reads_as_text(read.charset_encoding):
+        read.encoding = "utf-8"
     return read
 
 

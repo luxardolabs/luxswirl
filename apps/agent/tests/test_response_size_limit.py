@@ -5,9 +5,11 @@ as a response that could not be read."""
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
+import time
 import zlib
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
@@ -48,9 +50,29 @@ def _zeros(megabytes: int) -> Iterator[bytes]:
     return (bytes(MB) for _ in range(megabytes))
 
 
+async def _longest_pause(run: Awaitable[dict[str, Any]]) -> tuple[float, Any]:
+    """How long the event loop's other tasks waited for a turn while `run` ran,
+    and its result."""
+    longest = 0.0
+
+    async def turns() -> None:
+        nonlocal longest
+        while True:
+            asked = time.monotonic()
+            await asyncio.sleep(0)
+            longest = max(longest, time.monotonic() - asked)
+
+    other = asyncio.create_task(turns())
+    try:
+        result = await run
+        return longest, result
+    finally:
+        other.cancel()
+
+
 @asynccontextmanager
 async def _answering(
-    body: bytes, coding: str = "", location: str = ""
+    body: bytes, coding: str = "", location: str = "", kind: str = "text/plain"
 ) -> AsyncIterator[tuple[int, list[str]]]:
     """A server on 127.0.0.1: `/` answers `body` (as a redirect to `location`,
     when given), any other path a small JSON answer."""
@@ -64,6 +86,7 @@ async def _answering(
             if path != "/":
                 answer = b'{"ok": "yes"}'
             else:
+                extra += f"Content-Type: {kind}\r\n"
                 if coding:
                     extra += f"Content-Encoding: {coding}\r\n"
                 if location:
@@ -161,6 +184,138 @@ async def test_an_answer_that_does_not_unpack_fails_the_check(coding: str) -> No
 
     assert result["success"] is False
     assert result["error_kind"] == CheckFailureKind.INVALID_RESPONSE
+
+
+def _many_members() -> bytes:
+    return gzip.compress(gzip.compress(gzip.compress(b"a") * 100_000))
+
+
+# Small answers that take the most work to unpack: (body, coding, passes).
+_COSTLY = {
+    "data after the innermost stream's end, past the limit": lambda: (
+        gzip.compress(gzip.compress(gzip.compress(b"ok") + bytes(40 * MB))),
+        "gzip, gzip, gzip",
+        False,
+    ),
+    "data after the innermost stream's end, within it": lambda: (
+        gzip.compress(gzip.compress(gzip.compress(b"ok") + b"x" * (30 * MB))),
+        "gzip, gzip, gzip",
+        True,
+    ),
+    "four codings": lambda: (
+        gzip.compress(gzip.compress(gzip.compress(_gzip(_zeros(31))))),
+        "gzip, gzip, gzip, gzip",
+        True,
+    ),
+    "tiny members": lambda: (_many_members(), "gzip, gzip, gzip", True),
+    "one deflate stream": lambda: (zlib.compress(bytes(31 * MB)), "deflate", True),
+}
+
+
+@pytest.mark.parametrize("name", _COSTLY)
+async def test_no_answer_holds_up_the_agents_other_tasks(name: str) -> None:
+    body, coding, passes = _COSTLY[name]()
+    async with _answering(body, coding) as (port, _):
+        pause, result = await _longest_pause(HTTPCheck(_cfg("http", port)).run())
+
+    assert result["success"] is passes, result.get("error")
+    # About 0.03 s on an idle machine.
+    assert pause < 0.5
+
+
+async def test_the_checks_timeout_ends_the_unpacking() -> None:
+    body = gzip.compress(gzip.compress(gzip.compress(b"") * 1_500_000))
+    async with _answering(body, "gzip, gzip, gzip") as (port, _):
+        begun = time.monotonic()
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(HTTPCheck(_cfg("http", port)).run(), 0.3)
+
+    assert time.monotonic() - begun < 1
+
+
+async def test_a_large_json_answer_is_queried_beside_the_agents_other_tasks() -> None:
+    body = b"[" + b"[]," * 300_000 + b"[]]"
+    async with _answering(body) as (port, _):
+        pause, result = await _longest_pause(
+            JSONCheck(
+                _cfg("json", port, json_path="$count($)", expected_value=300_001)
+            ).run()
+        )
+
+    assert result["success"] is True, result.get("error")
+    assert pause < 0.3
+
+
+async def test_a_json_query_ends_at_the_checks_timeout() -> None:
+    body = b"[" + b'{"a":1},' * 200_000 + b"{}]"
+    async with _answering(body) as (port, _):
+        result = await JSONCheck(
+            _cfg("json", port, json_path="$map($, function($v){$v.a})", timeout=0.5)
+        ).run()
+
+    assert result["success"] is False
+    assert "Evaluation timeout" in result["error"]
+
+
+@pytest.mark.parametrize("charset", ["zlib", "bz2", "punycode", "idna", "rot13"])
+async def test_a_charset_that_is_none_is_read_as_utf_8(charset: str) -> None:
+    """Python's codec of that name would unpack the body, or take the square of its
+    length."""
+    body = zlib.compress(bytes(40 * MB)) + b"a" * 400_000 + "- \u2603".encode()
+    async with _answering(body, kind=f"text/plain; charset={charset}") as (port, _):
+        pause, result = await _longest_pause(
+            HTTPCheck(_cfg("http", port, content_regex="a- \u2603")).run()
+        )
+
+    assert result["success"] is True, result.get("error")
+    assert pause < 0.5
+
+
+async def test_a_charset_the_answer_names_is_used() -> None:
+    body = "caf\u00e9".encode("utf-16")
+    async with _answering(body, kind="text/plain; charset=utf-16") as (port, _):
+        result = await HTTPCheck(_cfg("http", port, content_regex="caf\u00e9")).run()
+
+    assert result["success"] is True, result.get("error")
+
+
+_HELLO = zlib.compressobj(wbits=-15)
+_RAW = _HELLO.compress(b"hello world") + _HELLO.flush()
+
+
+@pytest.mark.parametrize(
+    ("coding", "body"),
+    [
+        ("gzip", gzip.compress(b"hello ") + gzip.compress(b"world")),
+        ("gzip", gzip.compress(b"hello ") + bytes(9) + gzip.compress(b"world")),
+        ("gzip", gzip.compress(b"hello world") + b"not a member"),
+        ("gzip", gzip.compress(b"hello world") + bytes(9)),
+        ("deflate", zlib.compress(b"hello world") + b"more"),
+        ("deflate", _RAW),
+    ],
+)
+@pytest.mark.parametrize("size", [1, 2, 7, 1000])
+def test_an_answer_reads_the_same_however_it_is_cut(
+    coding: str, body: bytes, size: int
+) -> None:
+    """Several gzip members are one answer; what follows the last is no part of it."""
+    unpacker = _ssrf_http.Inflater(coding)
+    read = b"".join(
+        piece
+        for at in range(0, len(body), size)
+        for piece in unpacker.feed(body[at : at + size])
+    )
+
+    assert read == b"hello world"
+
+
+async def test_large_members_are_read_whole() -> None:
+    row = b"0123456789abcdef"
+    body = gzip.compress(row * 20_000) * 50
+    async with _answering(body, "gzip") as (port, _):
+        result = await HTTPCheck(_cfg("http", port)).run()
+
+    assert result["metrics"]["response"]["response_size"] == len(row) * 1_000_000
 
 
 async def test_a_redirect_is_followed_past_its_body() -> None:
