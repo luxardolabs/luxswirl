@@ -42,7 +42,6 @@ _LIMIT = re.compile(r"\b(min|max|step|maxlength|pattern)=[\"']?([^\"',) ]+)")
 _CHECK = {
     "interval": "interval_seconds",
     "timeout": "timeout_seconds",
-    "retries": "retry_attempts",
 }
 _RULES: dict[str, tuple[type[BaseModel], str]] = {
     **{name: (CheckUpdate, field) for name, field in _CHECK.items()},

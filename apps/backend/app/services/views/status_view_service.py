@@ -18,6 +18,7 @@ from app.core.percent import shown_percent
 from app.core.query_params import split_csv
 from app.models.enum_model import CheckHealthStatus, CheckType
 from app.schemas.auth_schema import AuthedUser
+from app.schemas.check_bulk_form_schema import CheckSelectionForm
 from app.schemas.check_schema import (
     DashboardCheck,
     DashboardCheckAgent,
@@ -435,36 +436,35 @@ class StatusViewService:
 
     @staticmethod
     async def build_oob_status_context(
-        db: AsyncSession, request: Request, current_user: AuthedUser
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        shown: CheckSelectionForm,
     ) -> dict[str, Any]:
         """
         Build the summary + status_rows context for OOB-swap responses.
 
         Used by routers (e.g. checks_router bulk endpoints) that need to
-        refresh the status header + rows out-of-band after an action.
-        Honors the page/per_page/agent/type/status/tag/search query params.
+        refresh the status header + rows out-of-band after an action. `shown`
+        carries the page's filters and page, as its forms post them, so the
+        rows swapped in are that page's.
         """
-        page = int(request.query_params.get("page", 1))
-        per_page_param = request.query_params.get("per_page")
-        if per_page_param:
-            per_page = int(str(per_page_param))
-        else:
+        per_page = shown.per_page
+        if per_page is None:
             per_page = await SettingsCoreService.get_setting(
                 db, "general.default_page_size", 50
             )
-        offset = (page - 1) * per_page
 
         summary = await StatusViewService.get_status_summary(db)
-        agent_filter = request.query_params.get("agent_id")
         status_rows, _total = await StatusViewService.get_all_checks_status(
             db=db,
-            agent_id=UUID(agent_filter) if agent_filter else None,
-            check_type=request.query_params.get("check_type"),
-            status=request.query_params.get("status") or None,
-            tags=split_csv(request.query_params.get("tags")),
-            search=request.query_params.get("search"),
+            agent_id=shown.filter_agent_id,
+            check_type=shown.filter_check_type,
+            status=shown.filter_status,
+            tags=split_csv(shown.filter_tags),
+            search=shown.filter_search,
             limit=per_page,
-            offset=offset,
+            offset=(shown.page - 1) * per_page,
             include_minute_bars=True,
         )
         StatusViewService.attach_row_urls(request, status_rows)

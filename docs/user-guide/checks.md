@@ -327,21 +327,24 @@ ______________________________________________________________________
 
 ## Bulk operations
 
-Select checks with the row checkboxes; when every check on the page is selected, a **Select all X matching filters** link appears to select all matches across every page (for modifying 200+ checks at once). Then act via the bulk bar:
+Select checks with the row checkboxes; when every check on the page is selected and there are more pages, a **Select all N checks** link appears to select every check the page's filters match (search, status, agent, type and tag), across every page. Ticking or unticking a box after that goes back to the boxes ticked on this page. Then act via the bulk bar:
 
 - **Enable** / **Disable** — run as background maintenance jobs (not instant); agents start/stop the checks on their next sync once the job completes.
-- **Modify** — opens a panel to change interval (10–86400), timeout (1–300), retries (0–10), agent, and alert rule (No change / Clear all / a specific alert) for all selected checks; blank fields mean no change. Queues a background bulk-modify job.
+- **Modify** — opens a panel to change interval, timeout, retries and agent for all selected checks; blank fields mean no change. Queues a background bulk-modify job.
 - **Delete** — confirmation required; queues a background bulk-delete job that removes the checks and cascades through their results.
+
+**Select all N checks** acts on those N or on nothing: when another number of checks match by the time you act (a status filter, or someone else's change), the action is refused and says so; reload the page and select again. One action takes at most 10,000 checks; a larger selection is refused, so narrow the filters.
+
+The job's status shows above the list. When some checks failed (a synthetic check in an editor's selection, a check deleted meanwhile), it shows how many and the first errors, and stays until you reload the page.
 
 ### Bulk modify panel fields
 
 | Field              | Range / options                                       |
 | ------------------ | ----------------------------------------------------- |
-| Interval (seconds) | 10–86400                                              |
+| Interval (seconds) | 1–86400                                               |
 | Timeout (seconds)  | 1–300                                                 |
 | Retries            | 0–10                                                  |
 | Agent              | Reassign to a different agent (one that takes checks) |
-| Alert              | No change / Clear all / select an alert               |
 
 ______________________________________________________________________
 
@@ -369,7 +372,7 @@ ______________________________________________________________________
 
 **Clone across environments.** Find the check → **Clone** → change Display Name ("Staging API Health") and Target (`https://staging-api.example.com/health`) → pick the staging agent → Create Check. Repeat per environment.
 
-**Bulk-modify intervals.** Apply filters (Agent = prod, Type = http) → check Select All → click **Select all X matching filters** → **Modify** → Interval 300 → Apply Changes.
+**Bulk-modify intervals.** Apply filters (Agent = prod, Type = http) → check Select All → click **Select all N checks** → **Modify** → Interval 300 → Apply Changes.
 
 **Disable for maintenance.** Filter Tag = customer-facing → select all → **Disable** → do the maintenance → re-select and **Enable**.
 
@@ -386,7 +389,7 @@ ______________________________________________________________________
 | **"Invalid configuration" on create**       | Read the field in the error — common: a scheme in a ping/tcp target, port out of 1–65535, timeout ≥ interval, invalid JSON in headers/body                                                                                                                                                                                      |
 | **Result error "Invalid configuration: …"** | The agent cannot run the check as written: a TCP target with no port, a missing setting, a host name with a label over 63 characters or a null character, a port that is not a number, or a check type this agent does not run (update the agent). The check fails at its own interval, and its alerts fire, until it is edited |
 | **Succeeds locally, fails on the agent**    | The agent is in a different network / DNS / firewall context — SSH to the agent host and test connectivity manually                                                                                                                                                                                                             |
-| **Bulk operation didn't affect all checks** | Confirm **Select all matching filters** was clicked; review the active filters (they may exclude some); ensure you have permission                                                                                                                                                                                              |
+| **Bulk operation didn't affect all checks** | Read the job's status above the list: it names what failed; confirm **Select all N checks** was clicked; review the active filters (they may exclude some); ensure you have permission                                                                                                                                          |
 
 ______________________________________________________________________
 

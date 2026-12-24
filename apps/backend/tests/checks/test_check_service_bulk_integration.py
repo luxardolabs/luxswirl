@@ -21,8 +21,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
 )
-from app.services.views.checks_view_service import ChecksViewService
-from fixtures.factories import make_agent, make_alert, make_check, make_user
+from fixtures.factories import make_agent, make_alert, make_check
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,24 +84,6 @@ class TestBulkAction:
 
         for c in await CheckCRUD.get_checks_by_ids(db, [c.id for c in checks]):
             assert c.enabled is True
-
-    async def test_unknown_action_records_failure(self, db: AsyncSession):
-        agent = make_agent()
-        db.add(agent)
-        await db.flush()
-        check = make_check(agent_id=agent.id)
-        db.add(check)
-        await db.flush()
-
-        # The free-form action string arrives from the web form; the view
-        # refuses one it does not know rather than guessing.
-        success, failure, message, kind = await ChecksViewService.execute_bulk_action(
-            db, "vaporize", "false", None, "all", "", [check.id], make_user()
-        )
-        assert (success, failure, kind) == (0, 0, "warning")
-        assert "Unknown action" in message
-        (unchanged,) = await CheckCRUD.get_checks_by_ids(db, [check.id])
-        assert unchanged.enabled is check.enabled
 
     async def test_empty_input_returns_zero(self, db: AsyncSession):
         empty = {"success_count": 0, "failure_count": 0, "errors": []}

@@ -26,6 +26,7 @@ from app.models.maintenance_job_model import MaintenanceJob
 from app.models.user_model import User
 from app.schemas.admin_check_schema import AdminBulkChecks, AdminBulkModify
 from app.schemas.auth_schema import CurrentUserDTO
+from app.schemas.check_bulk_form_schema import BulkActionForm
 from app.services.core.admin_agent_core_service import AdminAgentCoreService
 from app.services.core.admin_check_core_service import AdminCheckCoreService
 from app.services.views.checks_view_service import ChecksViewService
@@ -184,7 +185,9 @@ async def test_a_web_bulk_delete_acts_on_a_synthetic_check_as_its_users_role(
     check_id = await _check(worker_db, await _agent(worker_db), **SYNTHETIC)
     async with worker_db() as s:
         await ChecksViewService.enqueue_bulk_check_action(
-            s, "delete", "false", None, "all", "", [check_id], user
+            s,
+            BulkActionForm(action="delete", select_all=False, check_ids=[check_id]),
+            user,
         )
         await s.commit()
 

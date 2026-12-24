@@ -13,6 +13,7 @@ from sqlalchemy import (
     Float,
     Integer,
     Row,
+    Select,
     and_,
     any_,
     cast,
@@ -270,8 +271,9 @@ class CheckResultCRUD:
         )
 
     @staticmethod
-    async def get_checks_with_agents_filtered(
+    async def _filtered[Q: Select[*tuple[Any, ...]]](
         db: AsyncSession,
+        query: Q,
         agent_id: UUID | None = None,
         check_type: str | None = None,
         status: str | None = None,
@@ -282,24 +284,10 @@ class CheckResultCRUD:
         search_full_target: bool = False,
         searched: SearchText | None = None,
         placement: Placement | None = None,
-        skip: int = 0,
-        limit: int = 1000,
-    ) -> tuple[Sequence[Row[Check, Agent]], int]:
-        """
-        Get filtered checks with their agents, paginated. A `status` filter
-        needs `placement`, the agents that run each check placed by a selector.
-        `searched` is `get_search_text`'s answer, for a caller that has it: the
-        search then reads no rows.
-
-        Returns:
-            Tuple of (list of (Check, Agent) tuples, total count)
-        """
-        query = (
-            select(Check, Agent)
-            .join(Agent, Check.agent_id == Agent.id)
-            .options(selectinload(Check.agent))
-        )
-
+    ) -> Q:
+        """`query`, which joins each check to its agent, held to the checks the
+        dashboard lists under these filters: the one rule of what it shows, counts
+        and acts on."""
         conditions: list[ColumnElement[bool]] = [_in_use()]
 
         if check_ids:
@@ -345,8 +333,48 @@ class CheckResultCRUD:
             query = query.outerjoin(current, true())
             conditions.append(health_condition(current, CheckHealthStatus(status)))
 
-        if conditions:
-            query = query.where(and_(*conditions))
+        return query.where(and_(*conditions))
+
+    @staticmethod
+    async def get_checks_with_agents_filtered(
+        db: AsyncSession,
+        agent_id: UUID | None = None,
+        check_type: str | None = None,
+        status: str | None = None,
+        tags: list[str] | None = None,
+        search: str | None = None,
+        check_ids: list[UUID] | None = None,
+        *,
+        search_full_target: bool = False,
+        searched: SearchText | None = None,
+        placement: Placement | None = None,
+        skip: int = 0,
+        limit: int = 1000,
+    ) -> tuple[Sequence[Row[Check, Agent]], int]:
+        """
+        Get filtered checks with their agents, paginated. A `status` filter
+        needs `placement`, the agents that run each check placed by a selector.
+        `searched` is `get_search_text`'s answer, for a caller that has it: the
+        search then reads no rows.
+
+        Returns:
+            Tuple of (list of (Check, Agent) tuples, total count)
+        """
+        query = await CheckResultCRUD._filtered(
+            db,
+            select(Check, Agent)
+            .join(Agent, Check.agent_id == Agent.id)
+            .options(selectinload(Check.agent)),
+            agent_id,
+            check_type,
+            status,
+            tags,
+            search,
+            check_ids,
+            search_full_target=search_full_target,
+            searched=searched,
+            placement=placement,
+        )
 
         # Total count
         count_query = select(func.count()).select_from(query.subquery())
@@ -359,6 +387,31 @@ class CheckResultCRUD:
         checks_and_agents = result.all()
 
         return checks_and_agents, total
+
+    @staticmethod
+    async def filtered_check_ids(
+        db: AsyncSession,
+        agent_id: UUID | None = None,
+        check_type: str | None = None,
+        status: str | None = None,
+        tags: list[str] | None = None,
+        search: str | None = None,
+        *,
+        placement: Placement | None = None,
+    ) -> list[UUID]:
+        """The id of every check `get_checks_with_agents_filtered` counts, unpaged."""
+        query = await CheckResultCRUD._filtered(
+            db,
+            select(Check.id).join(Agent, Check.agent_id == Agent.id),
+            agent_id,
+            check_type,
+            status,
+            tags,
+            search,
+            placement=placement,
+        )
+        result = await db.execute(query.order_by(Agent.id, Check.display_name))
+        return list(result.scalars().all())
 
     @staticmethod
     async def get_latest_results_batch(

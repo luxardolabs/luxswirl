@@ -3,7 +3,9 @@
  */
 
 // Bulk selection state
-let selectAllMode = false; // false = page only, true = all matching filters
+// true once "Select all N checks" is clicked, until a box is ticked or unticked:
+// from then on only the boxes ticked on this page are selected.
+let selectAllMode = false;
 let pageTotal, pageSize;
 let deleteClickTime = 0; // Double-click tracker for delete
 
@@ -70,6 +72,7 @@ function updateSelectionCount() {
 
 // Toggle select all on page
 function toggleSelectAll(checked) {
+    selectAllMode = false;
     const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page)');
     checkboxes.forEach(cb => {
         cb.checked = checked;
@@ -250,6 +253,7 @@ export function init() {
     // Individual checkbox changes
     document.addEventListener('change', (e) => {
         if (e.target.classList.contains('check-select') && e.target.id !== 'select-all-page') {
+            selectAllMode = false;
             updateSelectionCount();
         }
     });

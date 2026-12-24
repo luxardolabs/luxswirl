@@ -647,6 +647,30 @@ class CheckResultCoreService:
         ], total
 
     @staticmethod
+    async def filtered_check_ids(
+        db: AsyncSession,
+        agent_id: UUID | None = None,
+        check_type: str | None = None,
+        status: str | None = None,
+        tags: list[str] | None = None,
+        search: str | None = None,
+    ) -> list[UUID]:
+        """The id of every check `get_checks_with_agents_filtered` counts."""
+        return await CheckResultCRUD.filtered_check_ids(
+            db,
+            agent_id=agent_id,
+            check_type=check_type,
+            status=status,
+            tags=tags,
+            search=search,
+            placement=(
+                await AgentAssignmentCoreService.placement(db)
+                if status in set(CheckHealthStatus)
+                else None
+            ),
+        )
+
+    @staticmethod
     async def get_latest_results_batch(
         db: AsyncSession,
         check_ids: list[UUID],

@@ -22,6 +22,7 @@ from app.core.exceptions import (
     CheckNotFoundException,
     ValidationException,
 )
+from app.core.query_params import split_csv
 from app.core.synthetic_security import SyntheticSecurityError
 from app.core.target_origin import shown_target
 from app.models.enum_model import (
@@ -31,12 +32,17 @@ from app.models.enum_model import (
     UserRole,
     options_for,
 )
+from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.agent_schema import AgentOption
 from app.schemas.auth_schema import AuthedUser
+from app.schemas.check_bulk_form_schema import (
+    BulkActionForm,
+    BulkModifyForm,
+    CheckSelectionForm,
+)
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckCreate,
-    CheckInDB,
     CheckUpdate,
     CheckView,
 )
@@ -49,6 +55,7 @@ from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
 )
 from app.services.core.check_preview_core_service import CheckPreviewCoreService
+from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.settings_core_service import SettingsCoreService
@@ -92,46 +99,6 @@ _READ_APART = (
 
 class ChecksViewService:
     """Service for checks page data aggregation."""
-
-    @staticmethod
-    async def get_checks(
-        db: AsyncSession,
-        agent_id: UUID | None = None,
-        check_type: str | None = None,
-        enabled_only: bool = False,
-        tag: str | None = None,
-        search: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> tuple[list[CheckInDB], int]:
-        """
-        Get checks with pagination and filtering.
-
-        Args:
-            db: Database session
-            agent_id: Filter by agent UUID
-            check_type: Filter by check type
-            enabled_only: Only show enabled checks
-            tag: Filter by tag
-            search: Search in display_name or target (case-insensitive)
-            limit: Max results per page
-            offset: Pagination offset
-
-        Returns:
-            Tuple of (checks, total count)
-        """
-        checks, total = await CheckCoreService.list_check_rows(
-            db=db,
-            agent_id=agent_id,
-            check_type=check_type,
-            enabled_only=enabled_only,
-            tag=tag,
-            search=search,
-            offset=offset,
-            limit=limit,
-        )
-
-        return checks, total
 
     @staticmethod
     async def get_form_defaults(
@@ -939,106 +906,104 @@ class ChecksViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    async def _resolve_bulk_check_ids(
-        db: AsyncSession,
-        select_all: str,
-        agent_id: UUID | None,
-        enabled: str,
-        tag: str,
-        check_ids: list[UUID],
-        list_limit: int,
+    async def _selected_ids(
+        db: AsyncSession, selection: CheckSelectionForm
     ) -> list[UUID]:
-        """If select_all=='true', expand current filters to UUIDs; else parse."""
-        if select_all == "true":
-            checks, _ = await ChecksViewService.get_checks(
-                db=db,
-                agent_id=agent_id,
-                enabled_only=(enabled == "true") if enabled != "all" else False,
-                tag=tag or None,
-                limit=list_limit,
-                offset=0,
+        """The checks a bulk action acts on: the ones ticked, or, for "Select
+        all", every check the page lists under its filters, read by the page's
+        own query.
+
+        Raises:
+            ValidationException: Nothing is selected, more checks than one
+                action takes are, or the page listed another number of them than
+                match now. Nothing is to be changed or queued.
+        """
+        if selection.select_all:
+            ids = await CheckResultCoreService.filtered_check_ids(
+                db,
+                agent_id=selection.filter_agent_id,
+                check_type=selection.filter_check_type,
+                status=selection.filter_status,
+                tags=split_csv(selection.filter_tags),
+                search=selection.filter_search,
             )
-            return [check.id for check in checks]
-        return list(check_ids)
+            if len(ids) != selection.expected_count:
+                shown = (
+                    "no count"
+                    if selection.expected_count is None
+                    else f"{selection.expected_count:,} matching check(s)"
+                )
+                raise ValidationException(
+                    f"The page showed {shown} and {len(ids):,} match now, so nothing "
+                    "was changed. Reload the page and select them again."
+                )
+        else:
+            ids = list(dict.fromkeys(selection.check_ids))
+        if not ids:
+            raise ValidationException("Select at least one check")
+        if len(ids) > BULK_MAX:
+            raise ValidationException(
+                f"One bulk action takes at most {BULK_MAX:,} checks and {len(ids):,} "
+                "are selected, so nothing was changed. Narrow the filters."
+            )
+        return ids
 
     @staticmethod
     async def enqueue_bulk_check_action(
-        db: AsyncSession,
-        action: str,
-        select_all: str,
-        agent: UUID | None,
-        enabled: str,
-        tag: str,
-        check_ids: list[UUID],
-        current_user: AuthedUser,
-    ) -> tuple[MaintenanceJobResponse, int, str]:
-        """Enqueue a maintenance job for a bulk check action (delete/enable/disable).
+        db: AsyncSession, form: BulkActionForm, current_user: AuthedUser
+    ) -> tuple[MaintenanceJobResponse, str]:
+        """Enqueue the maintenance job for a bulk delete, enable or disable.
 
-        Dispatches to either bulk_check_delete or bulk_check_toggle depending on
-        the action. Returns (job, resolved_count, toast_message).
+        Returns the job and the toast that announces it.
+
+        Raises:
+            ValidationException: See `_selected_ids`; nothing is queued.
         """
-        ids = await ChecksViewService._resolve_bulk_check_ids(
-            db, select_all, agent, enabled, tag, check_ids, list_limit=100000
-        )
-        if action == "delete":
-            job = await MaintenanceJobCoreService.enqueue(
-                db,
-                kind=MaintenanceJobKind.BULK_CHECK_DELETE,
-                target_id=None,
-                params={"check_ids": [str(c) for c in ids]},
-                owner_id=current_user.id,
-                actor_is_admin=current_user.role == UserRole.ADMIN,
-            )
-            msg = f"Deleting {len(ids)} check(s) in background…"
-        elif action in ("enable", "disable"):
-            job = await MaintenanceJobCoreService.enqueue(
-                db,
-                kind=MaintenanceJobKind.BULK_CHECK_TOGGLE,
-                target_id=None,
-                params={"action": action, "check_ids": [str(c) for c in ids]},
-                owner_id=current_user.id,
-                actor_is_admin=current_user.role == UserRole.ADMIN,
-            )
-            verb = "Enabling" if action == "enable" else "Disabling"
-            msg = f"{verb} {len(ids)} check(s) in background…"
+        ids = await ChecksViewService._selected_ids(db, form)
+        params: dict[str, Any] = {"check_ids": [str(c) for c in ids]}
+        if form.action == "delete":
+            kind, verb = MaintenanceJobKind.BULK_CHECK_DELETE, "Deleting"
         else:
-            raise ValueError(f"Unsupported bulk action: {action!r}")
-        return job, len(ids), msg
+            kind = MaintenanceJobKind.BULK_CHECK_TOGGLE
+            params["action"] = form.action
+            verb = "Enabling" if form.action == "enable" else "Disabling"
+        job = await MaintenanceJobCoreService.enqueue(
+            db,
+            kind=kind,
+            target_id=None,
+            params=params,
+            owner_id=current_user.id,
+            actor_is_admin=current_user.role == UserRole.ADMIN,
+        )
+        return job, f"{verb} {len(ids)} check(s) in background…"
 
     @staticmethod
     async def enqueue_bulk_modify(
-        db: AsyncSession,
-        select_all: str,
-        agent: UUID | None,
-        enabled: str,
-        tag: str,
-        check_ids: list[UUID],
-        update_data: CheckUpdate,
-        new_agent_id: UUID | None,
-        alert_id: UUID | None,
-        current_user: AuthedUser,
+        db: AsyncSession, form: BulkModifyForm, current_user: AuthedUser
     ) -> tuple[MaintenanceJobResponse, int]:
         """Resolve selection + enqueue bulk_check_modify job.
 
         Returns (MaintenanceJobResponse, resolved_count).
 
         Raises:
-            ValidationException: the target agent takes no checks; nothing queued.
+            ValidationException: The target agent takes no checks, or see
+                `_selected_ids`; nothing queued.
+            NotFoundException: There is no such agent or alert; nothing queued.
         """
-        if new_agent_id is not None:
-            await CheckCoreService.get_admitted_agent(db, new_agent_id)
-        ids = await ChecksViewService._resolve_bulk_check_ids(
-            db, select_all, agent, enabled, tag, check_ids, list_limit=10000
-        )
+        if form.agent_id is not None:
+            await CheckCoreService.get_admitted_agent(db, form.agent_id)
+        if form.alert_id is not None:
+            await AlertCoreService.get_alert_by_id(db, form.alert_id)
+        ids = await ChecksViewService._selected_ids(db, form)
         job = await MaintenanceJobCoreService.enqueue(
             db,
             kind=MaintenanceJobKind.BULK_CHECK_MODIFY,
             target_id=None,
             params={
                 "check_ids": [str(c) for c in ids],
-                "update_fields": update_data.model_dump(exclude_unset=True),
-                "new_agent_id": str(new_agent_id) if new_agent_id else None,
-                "alert_id": str(alert_id) if alert_id else None,
+                "update_fields": form.update_fields().model_dump(exclude_unset=True),
+                "new_agent_id": str(form.agent_id) if form.agent_id else None,
+                "alert_id": str(form.alert_id) if form.alert_id else None,
             },
             owner_id=current_user.id,
             actor_is_admin=current_user.role == UserRole.ADMIN,
@@ -1047,38 +1012,30 @@ class ChecksViewService:
 
     @staticmethod
     async def execute_bulk_action(
-        db: AsyncSession,
-        action: str,
-        select_all: str,
-        agent: UUID | None,
-        enabled: str,
-        tag: str,
-        check_ids: list[UUID],
-        current_user: AuthedUser,
-    ) -> tuple[int, int, str, str]:
+        db: AsyncSession, form: BulkActionForm, current_user: AuthedUser
+    ) -> tuple[str, str]:
         """
-        Run a synchronous bulk enable/disable and return
-        (success_count, failure_count, message, toast_kind).
+        Run a synchronous bulk enable/disable and return (message, toast_kind).
 
         Only enable/disable run here: a delete cascades through results, so the
         router enqueues it (enqueue_bulk_check_action) and it never reaches this.
         toast_kind ∈ {"success", "warning"} — warning if any failures.
         Router calls StatusViewService separately to build the OOB-swap context.
+
+        Raises:
+            ValidationException: See `_selected_ids`; nothing is changed.
         """
-        if action not in ("enable", "disable"):
-            return 0, 0, f"Unknown action: {action}", "warning"
-        check_ids_to_process = await ChecksViewService._resolve_bulk_check_ids(
-            db, select_all, agent, enabled, tag, check_ids, list_limit=100000
-        )
+        ids = await ChecksViewService._selected_ids(db, form)
         logger.info(
             "Bulk action requested",
-            extra={"action": action, "check_count": len(check_ids_to_process)},
+            extra={"action": form.action, "check_count": len(ids)},
         )
 
+        enabled = form.action == "enable"
         result = await CheckCoreService.bulk_set_enabled(
             db,
-            check_ids_to_process,
-            enabled=(action == "enable"),
+            ids,
+            enabled=enabled,
             actor_is_admin=current_user.role == UserRole.ADMIN,
         )
         logger.info(
@@ -1089,13 +1046,11 @@ class ChecksViewService:
             },
         )
 
-        action_past = "Enabled" if action == "enable" else "Disabled"
         count = result["success_count"]
-        message = f"{action_past} {count} check{'s' if count != 1 else ''}"
+        message = f"{'Enabled' if enabled else 'Disabled'} {count} check{'s' if count != 1 else ''}"
         if result["failure_count"] > 0:
             message += f" ({result['failure_count']} failed)"
-        toast_kind = "success" if result["failure_count"] == 0 else "warning"
-        return result["success_count"], result["failure_count"], message, toast_kind
+        return message, "success" if result["failure_count"] == 0 else "warning"
 
     @staticmethod
     async def build_bulk_preview_context(
@@ -1470,29 +1425,3 @@ class ChecksViewService:
             bulk_requests.append(req)
 
         return bulk_requests
-
-    @staticmethod
-    def build_bulk_update_data(
-        interval: int | None = None,
-        timeout: int | None = None,
-        retry_attempts: int | None = None,
-    ) -> CheckUpdate:
-        """
-        Build CheckUpdate schema for bulk modify operation.
-
-        Args:
-            interval: Check interval in seconds
-            timeout: Timeout in seconds
-            retry_attempts: Number of retry attempts
-
-        Returns:
-            CheckUpdate schema with specified fields
-        """
-        update_data = CheckUpdate()
-        if interval is not None:
-            update_data.interval_seconds = interval
-        if timeout is not None:
-            update_data.timeout_seconds = timeout
-        if retry_attempts is not None:
-            update_data.retry_attempts = retry_attempts
-        return update_data

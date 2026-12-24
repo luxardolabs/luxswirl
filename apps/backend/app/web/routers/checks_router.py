@@ -17,6 +17,7 @@ from app.core.rate_limit import (
     web_session_rate_limit_key,
 )
 from app.db import get_db
+from app.schemas.check_bulk_form_schema import BulkActionForm, BulkModifyForm
 from app.services.views.checks_view_service import ChecksViewService
 from app.services.views.status_view_service import StatusViewService
 from app.shared.logger import get_logger
@@ -24,7 +25,6 @@ from app.web.check_form import (
     CheckCloneFields,
     CheckCreateFields,
     CheckUpdateFields,
-    OptionalIdForm,
 )
 from app.web.deps import EditorUserWeb
 from app.web.hx_responses import hx_empty_with_toast
@@ -310,12 +310,7 @@ async def bulk_action(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
-    action: Annotated[str, Form()],
-    select_all: Annotated[str, Form()],
-    check_ids: Annotated[list[UUID], Form(default_factory=list)],
-    agent: OptionalIdForm = None,
-    enabled: Annotated[str, Form()] = "all",
-    tag: Annotated[str, Form()] = "",
+    form: Annotated[BulkActionForm, Form()],
 ) -> HTMLResponse:
     """Perform bulk action on checks (delete, disable, enable).
 
@@ -325,30 +320,18 @@ async def bulk_action(
     """
     # Background-friendly cases (cascade or large N) → enqueue maintenance
     # job; UI polls /maintenance/{id}/status via OOB swap into the slot.
-    if action == "delete" or (action in ("enable", "disable") and select_all == "true"):
-        job, resolved_count, msg = await ChecksViewService.enqueue_bulk_check_action(
-            db,
-            action,
-            select_all,
-            agent,
-            enabled,
-            tag,
-            check_ids,
-            current_user,
+    if form.action == "delete" or form.select_all:
+        job, msg = await ChecksViewService.enqueue_bulk_check_action(
+            db, form, current_user
         )
         return job_status_oob_response(request, current_user, job, msg)
 
     # Small N enable/disable: stay synchronous.
-    (
-        _success,
-        _failure,
-        message,
-        toast_kind,
-    ) = await ChecksViewService.execute_bulk_action(
-        db, action, select_all, agent, enabled, tag, check_ids, current_user
+    message, toast_kind = await ChecksViewService.execute_bulk_action(
+        db, form, current_user
     )
     oob_context = await StatusViewService.build_oob_status_context(
-        db, request, current_user
+        db, request, current_user, form
     )
     return bulk_oob_response(oob_context, message, toast_kind)
 
@@ -364,36 +347,10 @@ async def bulk_modify(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
-    select_all: Annotated[str, Form()],
-    check_ids: Annotated[list[UUID], Form(default_factory=list)],
-    agent: OptionalIdForm = None,
-    enabled: Annotated[str, Form()] = "all",
-    tag: Annotated[str, Form()] = "",
-    interval: Annotated[str, Form()] = "",
-    timeout: Annotated[str, Form()] = "",
-    retry_attempts: Annotated[str, Form()] = "",
-    agent_id: OptionalIdForm = None,
-    alert_id: OptionalIdForm = None,
+    form: Annotated[BulkModifyForm, Form()],
 ) -> HTMLResponse:
     """Enqueue a bulk_check_modify maintenance job."""
-    interval_int = int(interval) if interval else None
-    timeout_int = int(timeout) if timeout else None
-    retry_attempts_int = int(retry_attempts) if retry_attempts else None
-    update_data = ChecksViewService.build_bulk_update_data(
-        interval_int, timeout_int, retry_attempts_int
-    )
-    job, count = await ChecksViewService.enqueue_bulk_modify(
-        db,
-        select_all,
-        agent,
-        enabled,
-        tag,
-        check_ids,
-        update_data,
-        agent_id,
-        alert_id,
-        current_user,
-    )
+    job, count = await ChecksViewService.enqueue_bulk_modify(db, form, current_user)
     return job_status_oob_response(
         request, current_user, job, f"Modifying {count} check(s) in background…"
     )

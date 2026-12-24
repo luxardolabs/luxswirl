@@ -130,9 +130,7 @@
                 >
                     <input type="hidden" name="action" id="bulk-action-type">
                     <input type="hidden" name="select_all" id="bulk-select-all">
-                    <input type="hidden" name="agent" value="{{ filters.agent_id or '' }}">
-                    <input type="hidden" name="enabled" value="all">
-                    <input type="hidden" name="tag" value="{{ filters.tags or '' }}">
+                    {% include 'partials/checks/bulk_selection_fields.html' %}
                     <div id="bulk-check-ids-container"></div>
                 </form>
 
@@ -142,9 +140,7 @@
                         hx-swap="none"
                     >
                         <input type="hidden" name="select_all" id="modify-select-all">
-                        <input type="hidden" name="agent" value="{{ filters.agent_id or '' }}">
-                        <input type="hidden" name="enabled" value="all">
-                        <input type="hidden" name="tag" value="{{ filters.tags or '' }}">
+                        {% include 'partials/checks/bulk_selection_fields.html' %}
                         <div id="modify-check-ids-container"></div>
 
                         <div class="flex gap-4 mb-4">
@@ -158,7 +154,7 @@
                         </div>
                         <div>
                             <label class="text-xs text-dark-text-muted block mb-1">Retries</label>
-                            {{ input('retries', type='number', class='input text-xs py-1 px-2 w-20', min=0, max=10) }}
+                            {{ input('retry_attempts', type='number', class='input text-xs py-1 px-2 w-20', min=0, max=10) }}
                         </div>
                         <div class="flex-1">
                             <label for="bulk-agent-id" class="text-xs text-dark-text-muted block mb-1">Agent</label>
