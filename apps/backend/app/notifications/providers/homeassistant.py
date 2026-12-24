@@ -14,6 +14,7 @@ from app.core.credential_mask import mask_url_paths
 from app.notifications.config_fields import require_fields
 from app.notifications.providers._vetted_http import noting_steps, vetted_transport
 from app.notifications.providers.base import (
+    EXAMPLE_CONTEXT,
     BaseNotificationProvider,
     NotificationContext,
     provider_url,
@@ -111,11 +112,20 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
         )
         return True
 
-    def _build_ha_payload(self, context: NotificationContext) -> dict[str, Any]:
+    @classmethod
+    def example_payload(cls) -> dict[str, Any] | None:
+        example: dict[str, Any] = jsonable_encoder(
+            cls._build_ha_payload(EXAMPLE_CONTEXT)
+        )
+        return example
+
+    @staticmethod
+    def _build_ha_payload(context: NotificationContext) -> dict[str, Any]:
         """
         Build Home Assistant-optimized payload.
 
-        Structures data in a way that's easy to use in HA automations.
+        The whole of it is under `data`; `name`, `status` (up or down) and `msg` are
+        the short form, for an automation that reads three top-level fields.
 
         Args:
             context: Notification context
@@ -123,9 +133,13 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
         Returns:
             Payload dictionary optimized for Home Assistant
         """
-        # Main event data
+        news = context.detail or context.error_message
         payload = {
             "event_type": "luxswirl_monitor_alert",
+            "name": context.check_name,
+            "status": "up" if context.success else "down",
+            "msg": f"{context.check_name} is {context.status_label}"
+            + (f": {news}" if news else ""),
             "data": {
                 # Check information
                 "check": {

@@ -304,7 +304,13 @@ def test_every_trigger_offers_the_filters_that_narrow_a_global_alert(
             for option in offered.get("anyOf", [offered])
             if "properties" in option
         ]
-        assert set(filters) == {"agent_ids", "check_types", "check_names", "tags"}
+        assert set(filters) == {
+            "agent_ids",
+            "check_types",
+            "check_names",
+            "tags",
+            "exclude_tags",
+        }
         assert all(field["description"] for field in filters.values())
 
 
@@ -415,7 +421,8 @@ async def test_a_viewer_reads_a_provider_without_its_config(db: AsyncSession) ->
     assert one["id"] == provider_id and one["config"] is None
     assert [item["config"] for item in page["items"]] == [None]
     assert APP_PASSWORD not in json.dumps([one, page])
-    assert whole["config"]["password"] == APP_PASSWORD
+    assert APP_PASSWORD not in json.dumps(whole)
+    assert whole["config"]["password"] == "***"
 
 
 async def test_providers_are_listed_by_type(db: AsyncSession) -> None:
@@ -443,7 +450,7 @@ async def test_a_provider_is_changed_switched_and_deleted(db: AsyncSession) -> N
         changes={"friendly_name": "renamed", "rate_limit_count": None},
     )
     assert (changed["friendly_name"], changed["rate_limit_count"]) == ("renamed", None)
-    assert changed["config"] == {"post_url": "https://example.test/hook"}
+    assert changed["config"] == {"post_url": "https://example.test/***"}
 
     off = await _call(token, "disable_notification_provider", provider_id=provider_id)
     on = await _call(token, "enable_notification_provider", provider_id=provider_id)

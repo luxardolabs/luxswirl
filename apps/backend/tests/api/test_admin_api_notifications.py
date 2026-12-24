@@ -1,7 +1,7 @@
 """Notification providers and the notification log on the admin API.
 
-A viewer's token reads providers without their configs, where the
-credentials are; an editor's reads and changes them. The log is anyone's to
+A viewer's token reads providers without their configs, where the credentials
+are; an editor's reads them with each secret hidden, and changes them. The log is anyone's to
 read, its errors with each URL cut to the host and its check targets masked.
 """
 
@@ -99,7 +99,9 @@ async def test_a_viewer_reads_providers_without_their_config(
     assert SMTP_PW not in listed.text and SMTP_PW not in one.text
     assert api_body(one)["config"] is None
     assert api_body(one)["friendly_name"] == provider.friendly_name
-    assert api_body(full)["config"]["password"] == SMTP_PW
+    assert SMTP_PW not in full.text
+    assert api_body(full)["config"]["password"] == "***"
+    assert api_body(full)["config"]["hostname"] == "smtp.example.test"
 
 
 async def test_the_provider_types_name_their_config_fields(
@@ -182,7 +184,7 @@ async def test_an_editor_creates_edits_disables_and_deletes_a_provider(
     after = await client.get(f"{PROVIDERS}/{pid}", headers=editor)
 
     assert api_body(edited)["friendly_name"] == "ops hook 2"
-    assert api_body(edited)["config"] == {"post_url": HOOK}
+    assert api_body(edited)["config"] == {"post_url": "https://hooks.example.test/***"}
     assert api_body(off)["is_enabled"] is False
     assert (gone.status_code, after.status_code) == (204, 404)
 

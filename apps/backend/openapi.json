@@ -2952,7 +2952,7 @@
                 "type": "null"
               }
             ],
-            "description": "The provider's settings, credentials included; editors only",
+            "description": "The provider's settings, editors only; `***` stands for a secret, and sent back in a change keeps the stored one",
             "title": "Config"
           },
           "created_at": {
@@ -8869,6 +8869,19 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "example_payload": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The JSON it posts for a check that went down; null for email",
+            "title": "Example Payload"
           },
           "name": {
             "title": "Name",

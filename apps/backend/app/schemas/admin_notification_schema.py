@@ -4,7 +4,9 @@ admin API.
 
 A provider's config holds its credentials (an SMTP password, a webhook URL
 whose path can itself be the credential, request headers), so a viewer's
-token reads every provider with `config` null; an editor's reads it whole.
+token reads every provider with `config` null, and an editor's reads it with
+every secret hidden: an answer can end in a script's log or an AI client's
+transcript. A hidden value sent back in a change keeps the stored one.
 """
 
 from datetime import datetime
@@ -36,7 +38,9 @@ class AdminProvider(BaseModel):
     rate_limit_count: int | None = None
     rate_limit_window_minutes: int | None = None
     config: dict[str, Any] | None = Field(
-        None, description="The provider's settings, credentials included; editors only"
+        None,
+        description="The provider's settings, editors only; `***` stands for a "
+        "secret, and sent back in a change keeps the stored one",
     )
     created_at: datetime
     updated_at: datetime
@@ -53,6 +57,9 @@ class ProviderTypeInfo(BaseModel):
     name: str
     description: str
     config_schema: dict[str, Any]
+    example_payload: dict[str, Any] | None = Field(
+        None, description="The JSON it posts for a check that went down; null for email"
+    )
 
 
 class AdminProviderCreate(NotificationProviderCreate):

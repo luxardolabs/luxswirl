@@ -151,6 +151,9 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
 ```json
 {
   "event_type": "luxswirl_monitor_alert",
+  "name": "Production API",
+  "status": "down",
+  "msg": "Production API is DOWN: Connection timeout after 30 seconds",
   "data": {
     "check":   { "name": "Production API", "type": "http", "target": "https://api.example.com/health" },
     "agent":   { "id": "abc-123-def", "name": "prod-agent-01" },
@@ -163,9 +166,9 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
 }
 ```
 
-`error` is null when there is no error message (a recovery), and `alert.detail` is the webhook payload's `detail`.
+`name`, `status` (`up` or `down`) and `msg` are the short form, for an automation that reads top-level fields; `data` has the whole of it. `error` is null when there is no error message (a recovery), and `alert.detail` is the webhook payload's `detail`.
 
-`status.current` is one of the webhook payload's four words, never `up` or `down`. **Test** posts a check named `Test Check` of type `test`, with `success` true, no agent id, and nothing in the notification log.
+`data.status.current` is one of the webhook payload's four words, never `up` or `down`. **Test** posts a check named `Test Check` of type `test`, with `success` true, no agent id, and nothing in the notification log.
 
 **Automation example:** a push for each alert, and a notification in Home Assistant that clears itself when the check recovers. Paste it into `automations.yaml`, or into the editor's YAML mode without the leading `- `.
 

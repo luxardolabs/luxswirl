@@ -3,7 +3,7 @@ the log of every notification.
 
 Each wraps the call the matching /api/v1/admin/notification-providers or
 /notification-logs route makes, with the caller's role, so a viewer reads every
-provider without its config.
+provider without its config and an editor without its secrets.
 """
 
 from typing import Any
@@ -52,8 +52,9 @@ def _create_schema() -> dict[str, Any]:
 def _update_schema() -> dict[str, Any]:
     schema = changes_schema(_PROVIDER_ID, AdminProviderUpdate)
     schema["properties"]["changes"]["properties"]["config"]["description"] = (
-        f"{_CONFIG_HELP} Replaces the stored config whole, so send every field, "
-        "passwords included."
+        f"{_CONFIG_HELP} Replaces the stored config whole, so send every field. A "
+        "secret sent as get_notification_provider shows it (***) keeps the stored "
+        "one, unless the change sends it to another host, port or security."
     )
     return schema
 
@@ -76,8 +77,9 @@ TOOLS: list[Tool] = [
         description=(
             "Every kind of notification provider (email over SMTP, webhook, Home "
             "Assistant) with its config_schema: each config field's name, type, "
-            "whether it is required, its default, its options and help. Call this "
-            "before create_notification_provider."
+            "whether it is required, its default, its options and help; and, for one "
+            "that posts JSON, example_payload: what the receiver gets when a check "
+            "goes down. Call this before create_notification_provider."
         ),
         inputSchema={"type": "object", "properties": {}},
     ),
@@ -101,7 +103,8 @@ TOOLS: list[Tool] = [
     ),
     _provider_tool(
         "get_notification_provider",
-        "One notification provider; its config is null for a viewer.",
+        "One notification provider, its secrets shown as ***; its config is null for "
+        "a viewer.",
     ),
     Tool(
         name="create_notification_provider",

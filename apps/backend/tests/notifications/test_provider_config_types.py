@@ -11,12 +11,14 @@ from __future__ import annotations
 import ssl
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.main import app
+from app.models.notification_provider_model import NotificationProvider
 from app.notifications.providers import homeassistant, webhook
 from app.notifications.providers.base import DEFAULT_NETWORK, BaseNotificationProvider
 from app.notifications.registry import NotificationRegistry
@@ -63,7 +65,10 @@ async def _save(
         json={"provider_type": kind, "friendly_name": "p", "config": config},
     )
     if made.status_code == 201:
-        return 201, made.json()["data"]["config"]
+        # The row's: the answer hides what can hold a secret.
+        row = await db.get(NotificationProvider, UUID(made.json()["data"]["id"]))
+        assert row is not None
+        return 201, row.config
     return made.status_code, made.text
 
 

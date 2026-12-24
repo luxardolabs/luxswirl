@@ -48,16 +48,16 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 
 **Alerts and notifications**
 
-| Tool                                                                                                                          | Scope                 | Role   | Does                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------ | ----------------------------------------------------------------- |
-| `list_alerts`, `get_alert`                                                                                                    | `alerts:read`         | any    | Alert rules, with their providers and checks                      |
-| `create_alert`, `update_alert`, `enable_alert`, `disable_alert`, `set_alert_providers`, `set_alert_checks`                    | `alerts:write`        | editor | Set up a rule, who it notifies and what it covers                 |
-| `delete_alert` ⚠                                                                                                              | `alerts:write`        | editor | Delete a rule                                                     |
-| `snooze_alert_check`, `unsnooze_alert_check`                                                                                  | `alerts:write`        | any    | Hold back, or resume, a rule for one check                        |
-| `list_notification_provider_types`                                                                                            | `notifications:read`  | any    | Each kind of provider and the fields it takes                     |
-| `list_notification_providers`, `get_notification_provider`, `list_notification_logs`                                          | `notifications:read`  | any    | Providers (a viewer never sees their settings), and what was sent |
-| `create_notification_provider`, `enable_notification_provider`, `disable_notification_provider`, `test_notification_provider` | `notifications:write` | editor | Add a provider, and send a test through it                        |
-| `update_notification_provider` ⚠, `delete_notification_provider` ⚠                                                            | `notifications:write` | editor | Replace a provider's settings, or remove it                       |
+| Tool                                                                                                                          | Scope                 | Role   | Does                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------ | -------------------------------------------------------------------------------------------------- |
+| `list_alerts`, `get_alert`                                                                                                    | `alerts:read`         | any    | Alert rules, with their providers and checks                                                       |
+| `create_alert`, `update_alert`, `enable_alert`, `disable_alert`, `set_alert_providers`, `set_alert_checks`                    | `alerts:write`        | editor | Set up a rule, who it notifies and what it covers                                                  |
+| `delete_alert` ⚠                                                                                                              | `alerts:write`        | editor | Delete a rule                                                                                      |
+| `snooze_alert_check`, `unsnooze_alert_check`                                                                                  | `alerts:write`        | any    | Hold back, or resume, a rule for one check                                                         |
+| `list_notification_provider_types`                                                                                            | `notifications:read`  | any    | Each kind of provider, the fields it takes, and the JSON it posts                                  |
+| `list_notification_providers`, `get_notification_provider`, `list_notification_logs`                                          | `notifications:read`  | any    | Providers (a viewer never sees their settings, an editor sees secrets as `***`), and what was sent |
+| `create_notification_provider`, `enable_notification_provider`, `disable_notification_provider`, `test_notification_provider` | `notifications:write` | editor | Add a provider, and send a test through it                                                         |
+| `update_notification_provider` ⚠, `delete_notification_provider` ⚠                                                            | `notifications:write` | editor | Replace a provider's settings, or remove it                                                        |
 
 **Status pages**
 

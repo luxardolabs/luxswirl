@@ -114,6 +114,7 @@ class NotificationRegistry:
                 "name": provider_class.get_provider_name(),
                 "description": provider_class.get_provider_description(),
                 "schema": provider_class.get_config_schema(),
+                "example_payload": provider_class.example_payload(),
             }
             for provider_type, provider_class in cls._providers.items()
         ]

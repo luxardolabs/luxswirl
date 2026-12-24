@@ -95,6 +95,23 @@ class NotificationContext:
         return {"no_data": "NO DATA", "offline": "OFFLINE"}.get(self.status, "DOWN")
 
 
+# A check that went down, for `example_payload`.
+EXAMPLE_CONTEXT = NotificationContext(
+    check_name="Production API",
+    check_type="http",
+    target="https://api.example.com/health",
+    agent_id=UUID("00000000-0000-4000-8000-000000000001"),
+    agent_name="prod-agent-01",
+    status="error",
+    timestamp="2026-01-15T14:32:01+00:00",
+    latency_ms=30000.0,
+    error_message="Connection timeout after 30 seconds",
+    error_type="timeout_error",
+    alert_name="API Down",
+    alert_description="Alerts when the production API fails",
+)
+
+
 @dataclass
 class Handover:
     """What became of the one message an attempt sends, noted at each step as it
@@ -238,6 +255,12 @@ class BaseNotificationProvider(ABC):
             Provider description
         """
         return f"{cls.get_provider_name()} notification provider"
+
+    @classmethod
+    def example_payload(cls) -> dict[str, Any] | None:
+        """The JSON this provider posts for a check that went down, built as a real
+        one is; None for a provider that posts none."""
+        return None
 
     def format_subject(
         self,

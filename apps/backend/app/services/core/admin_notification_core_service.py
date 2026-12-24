@@ -2,18 +2,21 @@
 Admin notification core service - providers and notification logs as the
 admin API serves them.
 
-A viewer reads a provider without its config: the config holds its
-credentials, and a webhook URL's path can be one, so it is not masked field by
-field but left out. A notification log row's error has each URL cut to its
+A viewer reads a provider without its config; an editor reads it with every
+secret hidden, a webhook URL's path among them (`core/provider_config_mask.py`),
+and a hidden value sent back in a change keeps the stored one. A notification log row's error has each URL cut to its
 host, and its check target is shown with any credential masked, as the web
 UI's log page shows them to anyone signed in.
 """
 
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credential_mask import mask_url_paths
+from app.core.exceptions import ValidationException
+from app.core.provider_config_mask import shown_provider_config, with_stored_secrets
 from app.core.target_origin import shown_target
 from app.models.enum_model import NotificationStatus, UserRole
 from app.schemas.admin_notification_schema import (
@@ -28,6 +31,7 @@ from app.schemas.admin_notification_schema import (
 )
 from app.schemas.notification_log_schema import NotificationLogEntry
 from app.schemas.notification_provider_schema import (
+    NotificationProviderCreate,
     NotificationProviderInDB,
     NotificationProviderUpdate,
 )
@@ -49,7 +53,9 @@ class AdminNotificationCoreService:
             is_default_enabled=provider.is_default_enabled,
             rate_limit_count=provider.rate_limit_count,
             rate_limit_window_minutes=provider.rate_limit_window_minutes,
-            config=None if role == UserRole.VIEWER else provider.config,
+            config=None
+            if role == UserRole.VIEWER
+            else shown_provider_config(provider.config),
             created_at=provider.created_at,
             updated_at=provider.updated_at,
         )
@@ -91,14 +97,27 @@ class AdminNotificationCoreService:
                 name=info["name"],
                 description=info["description"],
                 config_schema=info["schema"],
+                example_payload=info["example_payload"],
             )
             for info in NotificationCoreService.get_available_provider_types()
         ]
 
     @staticmethod
+    def _reveal(
+        data: NotificationProviderCreate | NotificationProviderUpdate,
+        stored: dict[str, Any],
+    ) -> None:
+        """Put the stored secrets back where `data` sends them hidden."""
+        try:
+            data.config = with_stored_secrets(data.config or {}, stored)
+        except ValueError as e:
+            raise ValidationException(str(e)) from e
+
+    @staticmethod
     async def create_provider(
         db: AsyncSession, role: UserRole, data: AdminProviderCreate
     ) -> AdminProvider:
+        AdminNotificationCoreService._reveal(data, {})
         provider = await NotificationCoreService.create_provider(db, data)
         return AdminNotificationCoreService._provider(provider, role)
 
@@ -109,6 +128,9 @@ class AdminNotificationCoreService:
         provider_id: UUID,
         data: AdminProviderUpdate | NotificationProviderUpdate,
     ) -> AdminProvider:
+        if data.config is not None:
+            stored = await NotificationCoreService.get_provider(db, provider_id)
+            AdminNotificationCoreService._reveal(data, stored.config)
         provider = await NotificationCoreService.update_provider(db, provider_id, data)
         return AdminNotificationCoreService._provider(provider, role)
 
