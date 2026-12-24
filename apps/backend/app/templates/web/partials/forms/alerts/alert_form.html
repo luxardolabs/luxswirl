@@ -25,7 +25,7 @@
 
                 <div>
                     <label class="label">Description</label>
-                    {{ input(id=false, name="description", value=alert.description if alert and alert.description else '', placeholder="Optional description", class="input") }}
+                    {{ textarea(id=false, name="description", rows="1", value=alert.description if alert and alert.description else '', placeholder="Optional description", class="input") }}
                 </div>
             </div>
         </div>

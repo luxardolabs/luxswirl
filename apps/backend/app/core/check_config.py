@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from app.schemas.check_schema import CheckCreate, CheckUpdate
+from app.schemas.check_schema import CheckCreate, CheckUpdate, CheckView
 
 if TYPE_CHECKING:
     from app.models.check_model import Check
@@ -53,6 +53,35 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
 ALL_CONFIG_FIELDS: frozenset[str] = frozenset(
     field for fields in TYPE_FIELDS.values() for field in fields
 )
+
+
+# What an agent uses for a setting a check has none of (`_transform_check_config` and the
+# checks in apps/agent). The edit and clone forms show it. A dns check's record type is
+# not here: every write of a check with none gives it one.
+UNSET_RUNS_AS: dict[str, str | int | bool] = {
+    "interval_seconds": 60,
+    "timeout_seconds": 5,
+    "retry_attempts": 0,
+    "http_method": "GET",
+    "verify_ssl": True,
+    "expected_status": 200,
+    "nameserver": "1.1.1.1",
+    "port": 53,
+}
+
+
+def left_unset(changes: CheckUpdate, check: CheckView) -> CheckUpdate:
+    """`changes` without each setting `check` has none of that they give the value it
+    runs as already: a form saved as it opened stores nothing."""
+    unset = {
+        field
+        for field, runs_as in UNSET_RUNS_AS.items()
+        if getattr(check, field) is None and getattr(changes, field) == runs_as
+    }
+    if check.accepted_statuses:
+        # It is judged by those: 200 is a change.
+        unset.discard("expected_status")
+    return CheckUpdate(**changes.model_dump(exclude_unset=True, exclude=unset))
 
 
 def _is_set(value: object) -> bool:

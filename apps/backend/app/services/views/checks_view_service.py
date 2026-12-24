@@ -14,7 +14,7 @@ from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.check_config import TYPE_FIELDS
+from app.core.check_config import TYPE_FIELDS, UNSET_RUNS_AS, left_unset
 from app.core.check_placement import names_agents_by
 from app.core.check_target_validator import CheckTargetBlockedError
 from app.core.exceptions import (
@@ -26,6 +26,7 @@ from app.core.query_params import split_csv
 from app.core.synthetic_guard import require_admin_actor
 from app.core.synthetic_security import SyntheticSecurityError
 from app.models.enum_model import (
+    UNADMITTED_AGENT_STATUSES,
     CheckType,
     HttpMethod,
     MaintenanceJobKind,
@@ -33,7 +34,6 @@ from app.models.enum_model import (
     options_for,
 )
 from app.schemas.admin_check_schema import BULK_MAX
-from app.schemas.agent_schema import AgentOption
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.check_bulk_form_schema import (
     BulkActionForm,
@@ -41,6 +41,7 @@ from app.schemas.check_bulk_form_schema import (
     CheckSelectionForm,
 )
 from app.schemas.check_schema import (
+    DEFAULT_RETRY_INTERVAL_SECONDS,
     BulkCheckCreateRequest,
     CheckCreate,
     CheckUpdate,
@@ -118,18 +119,26 @@ class ChecksViewService:
         Get all defaults needed for check forms.
 
         Returns:
-            Dict with check_defaults, alert_defaults, http_methods, and the Expected
-            Status field's text: what `check` accepts, or the default
+            Dict with check_defaults, alert_defaults, http_methods, what an agent
+            uses for a setting a stored check has none of (unset_runs_as), and the
+            Expected Status field's text: what `check` is judged by, or, for a new
+            one, the default
         """
         check_defaults = await SettingsCoreService.get_check_defaults(db)
         alert_defaults = await SettingsCoreService.get_alert_defaults(db)
 
+        if check is None:
+            status_text = str(check_defaults.expected_status)
+        else:
+            status_text = ", ".join(check.accepted_statuses or []) or str(
+                check.expected_status or UNSET_RUNS_AS["expected_status"]
+            )
         return {
             "check_defaults": check_defaults,
             "alert_defaults": alert_defaults,
             "http_methods": [method.value for method in HttpMethod],
-            "expected_status_text": ", ".join((check and check.accepted_statuses) or [])
-            or str((check and check.expected_status) or check_defaults.expected_status),
+            "unset_runs_as": UNSET_RUNS_AS,
+            "expected_status_text": status_text,
         }
 
     # ====================================================================
@@ -172,25 +181,16 @@ class ChecksViewService:
         Get all data needed for check edit form.
 
         Returns:
-            Dict with check, agents, alerts, and assigned_alert_ids
+            Dict with check, whether its agent takes checks, alerts, and
+            assigned_alert_ids
         """
         check = await CheckApiCoreService.get_check_view(
             db, check_id, include_script_code=True
         )
-        agents = await AgentCoreService.list_agent_options(db)
-        # The picker lists the agents that take checks. One whose owner is not
-        # among them (archived, say) shows that owner, chosen and labelled with
-        # its status, so the form neither hides it nor makes the user pick another.
-        unlisted_owner = None
-        if all(agent.id != check.agent_id for agent in agents):
-            unlisted_owner = AgentOption.model_validate(
-                await AgentCoreService.get_agent_by_id(db, check.agent_id)
-            )
-
         return {
             "check": check,
-            "agents": agents,
-            "unlisted_owner": unlisted_owner,
+            "owner_takes_checks": check.agent is not None
+            and check.agent.approval_status not in UNADMITTED_AGENT_STATUSES,
             **(await ChecksViewService._alert_picker(db, check.id)),
         }
 
@@ -292,7 +292,6 @@ class ChecksViewService:
             "mode": "create",
             "assigned_alert_ids": form_data["assigned_alert_ids"],
             "agents": form_data["agents"],
-            "unlisted_owner": None,
             "alerts": form_data["alerts"],
             "available_check_tags": await CheckCoreService.get_all_check_tags(db),
             "available_tags": await AgentCoreService.list_agent_tags(db),
@@ -321,8 +320,7 @@ class ChecksViewService:
             "create_urls": build_check_create_urls(request),
             "check": check,
             "mode": "edit",
-            "agents": form_data["agents"],
-            "unlisted_owner": form_data["unlisted_owner"],
+            "owner_takes_checks": form_data["owner_takes_checks"],
             "alerts": form_data["alerts"],
             "assigned_alert_ids": form_data["assigned_alert_ids"],
             "available_check_tags": await CheckCoreService.get_all_check_tags(db),
@@ -354,7 +352,6 @@ class ChecksViewService:
             "create_urls": build_check_create_urls(request),
             "check": check,
             "agents": form_data["agents"],
-            "unlisted_owner": None,
             "alerts": form_data["alerts"],
             "assigned_alert_ids": form_data["assigned_alert_ids"],
             "available_check_tags": await CheckCoreService.get_all_check_tags(db),
@@ -370,7 +367,9 @@ class ChecksViewService:
             "selector_names_by": names_agents_by(check.agent_selector),
             # A name the agent has free, so the form as suggested is taken.
             "suggested_name": await CheckCoreService.free_name(
-                db, check.agent_id, f"{check.display_name}-clone"
+                db,
+                check.agent_id,
+                f"{check.display_name[: _MAX_NAME - len(_CLONE)]}{_CLONE}",
             ),
             "check_type_options": options_for(CheckType),
             **(await ChecksViewService.get_form_defaults(db, check)),
@@ -687,6 +686,7 @@ class ChecksViewService:
                 display_name=None if sent_name == check.display_name else sent_name,
                 check_type=None if check_type == check.check_type else check_type,
             )
+            update_data = left_unset(update_data, check)
             await CheckCoreService.update_check_with_alerts(
                 db,
                 check.id,
@@ -757,6 +757,12 @@ class ChecksViewService:
                 display_name=display_name.strip(),
                 check_type=form_kwargs["check_type"],
             )
+            if (
+                "timeout_seconds" in overrides.model_fields_set
+                and overrides.timeout_seconds is None
+            ):
+                # A clone is made with one: left blank, what a check with none runs at.
+                overrides.timeout_seconds = int(UNSET_RUNS_AS["timeout_seconds"])
             cloned_check = await CheckCoreService.clone_check_with_alerts(
                 db,
                 source_check_id=source_check_id,
@@ -1289,6 +1295,9 @@ class ChecksViewService:
         }
         update_data = {k: v for k, v in provided.items() if v is not None}
         update_data.update(dict.fromkeys(cleared))
+        if "retry_interval_seconds" in cleared:
+            # Every check holds one: cleared, it is the default again.
+            update_data["retry_interval_seconds"] = DEFAULT_RETRY_INTERVAL_SECONDS
         # A submitted-but-empty script or description clears the field.
         if script_code is not None:
             update_data["script_code"] = script_code or None

@@ -119,8 +119,12 @@ class _Form(HTMLParser):
             self.fields.append(self.text)
         elif tag == "input":
             box = a.get("type") in ("checkbox", "radio")
+            value = a.get("value", "on" if box else "")
+            if a.get("type", "text") == "text":
+                # A browser strips the line breaks of a one-line field's value.
+                value = value.replace("\r", "").replace("\n", "")
             if not box or "checked" in a:
-                self.fields.append([a["name"], a.get("value", "on" if box else "")])
+                self.fields.append([a["name"], value])
 
     def handle_data(self, data: str) -> None:
         if self.text is not None:
@@ -340,6 +344,31 @@ async def test_emptied_tags_parent_and_resend_are_cleared(
 
 
 @ACTIONS
+async def test_an_emptied_timeout_and_retry_pair_are_cleared(
+    db: AsyncSession, web: AsyncClient, agent_id: UUID, action: str
+) -> None:
+    """A clone, like the retry interval, always holds a value: the one a check with
+    none runs at."""
+    check = await _stored(db, agent_id, "ping")
+    check.timeout_seconds = 42
+    check.retry_attempts = 7
+    check.retry_interval_seconds = 99
+    await db.flush()
+    saved = await _saved(
+        db,
+        web,
+        check,
+        action,
+        None,
+        timeout_seconds="",
+        retry_attempts="",
+        retry_interval_seconds="",
+    )
+    held = (saved.timeout_seconds, saved.retry_attempts, saved.retry_interval_seconds)
+    assert held == ((None, None, 30) if action == "update" else (5, 0, 30))
+
+
+@ACTIONS
 async def test_an_unticked_ssl_box_is_saved(
     db: AsyncSession, web: AsyncClient, agent_id: UUID, action: str
 ) -> None:
@@ -356,7 +385,7 @@ async def test_a_check_that_never_set_ssl_verification_keeps_it_on(
     check.check_config = {"http_method": "GET"}
     await db.flush()
     saved = await _saved(db, web, check, action)
-    assert saved.verify_ssl is True
+    assert saved.verify_ssl is (None if action == "update" else True)
 
 
 @ACTIONS
@@ -367,8 +396,10 @@ async def test_a_check_with_no_retries_set_still_runs_none(
     check = await _stored(db, agent_id, "http")
     check.retry_attempts = None
     await db.flush()
+    page = await web.get(f"/checks/{check.id}/edit-form")
+    assert dict(_posted(page.text))["retry_attempts"] == "0"
     saved = await _saved(db, web, check, action)
-    assert saved.retry_attempts == 0
+    assert saved.retry_attempts == (None if action == "update" else 0)
 
 
 @ACTIONS

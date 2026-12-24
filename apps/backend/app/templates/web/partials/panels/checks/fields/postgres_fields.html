@@ -1,4 +1,4 @@
-{% from 'macros/form_fields.html' import input %}
+{% from 'macros/form_fields.html' import input, textarea %}
 <!-- PostgreSQL-specific fields -->
 <fieldset id="postgres-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'postgres' %}hidden{% endif %}" {% if not check or check.check_type != 'postgres' %}disabled{% endif %}>
     <div>
@@ -8,7 +8,7 @@
     </div>
     <div>
         <label class="label">Query (optional)</label>
-        {{ input(id=false, name="query", value=check.query if check and check.query is not none else '', placeholder="SELECT 1", class="input") }}
+        {{ textarea(id=false, name="query", rows="3", value=check.query if check and check.query is not none else '', placeholder="SELECT 1", class="input") }}
         <p class="text-xs text-dark-text-muted mt-1">SQL query to execute (default: SELECT 1)</p>
     </div>
 </fieldset>

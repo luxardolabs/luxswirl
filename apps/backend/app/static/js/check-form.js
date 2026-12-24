@@ -87,6 +87,7 @@ function updateFormFields() {
     const oneCheck = checkType !== 'http-bulk';
     showSection(document.getElementById('description-field'), oneCheck);
     showSection(document.getElementById('depends-on-field'), oneCheck);
+    showSection(document.getElementById('assignment-field'), oneCheck);
 
     // Hide all type-specific fields
     [httpFields, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
@@ -221,6 +222,7 @@ function renderTags() {
         pill.appendChild(button);
         container.appendChild(pill);
     });
+}
 
 /**
  * The tags as changed: drawn, and posted, one field a tag, or a blank one for none.

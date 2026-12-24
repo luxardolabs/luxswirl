@@ -29,23 +29,28 @@
             <!-- Agent and Display Name on same line -->
             <div class="grid grid-cols-2 gap-4">
                 <div>
+                    {% if mode == 'edit' %}
+                    {# An edit moves no check, so its agent is named, not picked. #}
+                    <p class="label">Agent</p>
+                    <p class="py-2 text-dark-text-primary">
+                        {{ (check.agent.agent_name if check.agent else none) or check.agent_id }}{% if check.agent and check.agent.hostname %} ({{ check.agent.hostname }}){% endif %}{% if check.agent and not owner_takes_checks %} ({{ check.agent.approval_status }}){% endif %}
+
+                    </p>
+                    {% if owner_takes_checks %}
+                    <p class="text-xs text-dark-text-muted mt-1">To move the check, select it in the checks list and use Modify</p>
+                    {% else %}
+                    <p class="text-xs text-yellow-400 mt-1">This check's agent takes no checks, so this check does not run. Saving keeps it there; Modify, in the checks list, moves it.</p>
+                    {% endif %}
+                    {% else %}
                     <label class="label" for="agent_id">Agent</label>
                     {% call select(name="agent_id", id="agent_id", required=true, class="input") %}
                         <option value="">Select an agent...</option>
-                        {% if unlisted_owner %}
-                        <option value="{{ unlisted_owner.id }}" selected>
-                            {{ unlisted_owner.agent_name or unlisted_owner.id }}{% if unlisted_owner.hostname %} ({{ unlisted_owner.hostname }}){% endif %} ({{ unlisted_owner.approval_status }})
-                        </option>
-                        {% endif %}
                         {% for agent in agents %}
                         <option value="{{ agent.id }}" {% if check and check.agent_id == agent.id %}selected{% endif %}>
                             {{ agent.agent_name or agent.id }}{% if agent.hostname %} ({{ agent.hostname }}){% endif %}
                         </option>
                         {% endfor %}
                     {% endcall %}
-                    {% if unlisted_owner %}
-                    <p class="text-xs text-yellow-400 mt-1">This check's agent is {{ unlisted_owner.approval_status }}: it takes no checks, so this check does not run. Saving keeps it there.</p>
-                    {% else %}
                     <p class="text-xs text-dark-text-muted mt-1">Agent to run this check</p>
                     {% endif %}
                 </div>
@@ -71,8 +76,8 @@
             </div>
         </div>
 
-        <!-- Assignment Mode (Phase 2) -->
-        <div class="space-y-4">
+        <!-- Assignment Mode: a bulk import makes manual checks, so it is disabled there -->
+        <fieldset id="assignment-field" class="space-y-4 min-w-0">
             <div class="flex items-center justify-between border-b border-dark-border pb-2">
                 <h3 class="text-lg font-semibold text-dark-text-primary">Assignment Strategy</h3>
             </div>
@@ -107,7 +112,7 @@
                     {% include 'partials/check_assignment_selector.html' %}
                 {% endif %}
             </div>
-        </div>
+        </fieldset>
 
         <!-- Check Type and Interval -->
         <div class="grid grid-cols-2 gap-4">
@@ -125,7 +130,7 @@
 
             <div>
                 <label class="label">Interval (seconds)</label>
-                {{ input(id=false, name="interval", type="number", value=(check.interval_seconds or 60) if check else check_defaults.interval_seconds, min="1", max="86400", required=true, class="input") }}
+                {{ input(id=false, name="interval", type="number", value=(check.interval_seconds or unset_runs_as.interval_seconds) if check else check_defaults.interval_seconds, min="1", max="86400", required=true, class="input") }}
                 <p class="text-xs text-dark-text-muted mt-1">How often to run this check (1-86400 seconds)</p>
             </div>
         </div>
@@ -187,7 +192,7 @@
                 <div class="grid grid-cols-2 gap-4">
                     <div>
                         <label class="label">Timeout (seconds)</label>
-                        {{ input(id=false, name="timeout_seconds", type="number", value=check.timeout_seconds if check and check.timeout_seconds else check_defaults.timeout_seconds, min="1", max="300", class="input") }}
+                        {{ input(id=false, name="timeout_seconds", type="number", value=(check.timeout_seconds or unset_runs_as.timeout_seconds) if check else check_defaults.timeout_seconds, min="1", max="300", class="input") }}
                         <p class="text-xs text-dark-text-muted mt-1">Maximum time to wait for check response</p>
                     </div>
 
@@ -217,13 +222,13 @@
                     <div class="grid grid-cols-2 gap-4">
                         <div>
                             <label class="label">Max Retries</label>
-                            {{ input(id=false, name="retry_attempts", type="number", value=(check.retry_attempts or 0) if check else check_defaults.retry_attempts, min="0", max="10", class="input") }}
+                            {{ input(id=false, name="retry_attempts", type="number", value=(check.retry_attempts or unset_runs_as.retry_attempts) if check else check_defaults.retry_attempts, min="0", max="10", class="input") }}
                             <p class="text-xs text-dark-text-muted mt-1">Retries before marking as down</p>
                         </div>
 
                         <div>
                             <label class="label">Retry Interval (seconds)</label>
-                            {{ input(id=false, name="retry_interval_seconds", type="number", value=check.retry_interval_seconds if check and check.retry_interval_seconds else check_defaults.retry_interval_seconds, min="1", max="300", class="input") }}
+                            {{ input(id=false, name="retry_interval_seconds", type="number", value=check.retry_interval_seconds if check else check_defaults.retry_interval_seconds, min="1", max="300", class="input") }}
                             <p class="text-xs text-dark-text-muted mt-1">Wait time between retries</p>
                         </div>
                     </div>

@@ -5,7 +5,7 @@
         <div>
             <label class="label" for="http_method">HTTP Method</label>
             {% call select(name="http_method", id="http_method", class="input") %}
-                {%- set shown_method = (check.http_method or 'GET') if check else check_defaults.http_method %}
+                {%- set shown_method = (check.http_method or unset_runs_as.http_method) if check else check_defaults.http_method %}
                 {% for method in http_methods %}
                 <option value="{{ method }}" {% if method == shown_method %}selected{% endif %}>{{ method }}</option>
                 {% endfor %}

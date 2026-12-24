@@ -88,17 +88,37 @@ async def _check_on_archived_agent(db: AsyncSession) -> Check:
     return check
 
 
-async def test_the_edit_form_shows_an_archived_owner_selected(
+async def test_the_edit_form_names_the_agent_and_offers_no_other(
     client: AsyncClient, db: AsyncSession
 ) -> None:
-    """A check whose agent is archived names that agent, chosen, in the
-    agent picker, rather than falling back to "Select an agent..."."""
+    """An edit moves no check: Modify does."""
+    owner = make_agent(agent_name="edge-<a>", hostname="host-a")
+    db.add_all([owner, make_agent(agent_name="edge-b")])
+    await db.flush()
+    check = make_check(agent_id=owner.id, display_name="c")
+    db.add(check)
+    await db.flush()
+
+    edit = (await client.get(f"/checks/{check.id}/edit-form")).text
+    clone = (await client.get(f"/checks/{check.id}/clone-form")).text
+
+    assert "edge-&lt;a&gt; (host-a)" in edit
+    assert "Modify" in edit
+    assert 'name="agent_id"' not in edit
+    assert "edge-b" not in edit
+    assert 'name="agent_id"' in clone
+    assert "edge-b" in clone
+
+
+async def test_the_edit_form_shows_an_archived_owner(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """A check whose agent is archived names that agent and its status."""
     check = await _check_on_archived_agent(db)
 
     resp = await client.get(f"/checks/{check.id}/edit-form")
 
     assert resp.status_code == 200, resp.text[:300]
-    assert f'<option value="{check.agent_id}" selected>' in resp.text
     assert "retired-edge" in resp.text
     assert "(archived)" in resp.text
 
@@ -112,7 +132,6 @@ async def test_a_check_on_an_archived_agent_saves_without_moving(
     resp = await client.post(
         f"/checks/{check.id}/update",
         data={
-            "agent_id": str(owner_id),
             "check_type": check.check_type,
             "display_name": "old-gateway",
             "target": check.target,

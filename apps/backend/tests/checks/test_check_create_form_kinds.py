@@ -133,9 +133,9 @@ async def test_a_bulk_import_stores_what_its_form_shows(
 async def test_a_bulk_import_offers_no_setting_its_checks_would_not_take(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A description and a dependency are one check's own: check-form.js disables
-    their sections for the import, so a browser posts neither."""
-    own = {"description-field", "depends-on-field"}
+    """A description, a dependency and an assignment are one check's own:
+    check-form.js disables their sections for the import, so a browser posts none."""
+    own = {"description-field", "depends-on-field", "assignment-field"}
     monkeypatch.setattr(forms, "ALL_SECTIONS", forms.ALL_SECTIONS | own)
     script = Path(app.__file__).parent / "static/js/check-form.js"
     toggled = re.findall(
@@ -147,6 +147,6 @@ async def test_a_bulk_import_offers_no_setting_its_checks_would_not_take(
         page = (await web.get("/checks/create-form")).text
     monkeypatch.setitem(forms.SECTIONS, "http", {"http-fields", *own})
     monkeypatch.setitem(forms.SECTIONS, "http-bulk", {"bulk-fields", "http-fields"})
-    names = {"description", "depends_on_check_id"}
+    names = {"description", "depends_on_check_id", "assignment_mode"}
     assert names <= {name for name, _ in forms._posted(page, "http")}
     assert names.isdisjoint(name for name, _ in forms._posted(page, "http-bulk"))
