@@ -5,15 +5,31 @@ it, whether the job is done or failed.
 """
 
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.background.maintenance_worker import JobFailed
+from app.core.exceptions import NotFoundException
 from app.models.maintenance_job_model import MaintenanceJob
+from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 
 # The most per-check errors a job keeps; the counts are always whole.
 _ERRORS_KEPT = 50
+
+
+async def assign_alert(
+    db: AsyncSession, alert_id: UUID, check_ids: list[UUID]
+) -> str | None:
+    """Put the alert on the checks; the error to report when it was deleted after
+    the job was queued, which is no reason to undo what the job did."""
+    try:
+        await AlertCoreService.get_alert_by_id(db, alert_id)
+    except NotFoundException:
+        return f"Alert {alert_id} no longer exists; it was not assigned"
+    await AlertCoreService.bulk_assign_to_checks(db, alert_id, check_ids)
+    return None
 
 
 async def finish(

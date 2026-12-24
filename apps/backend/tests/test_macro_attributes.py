@@ -348,6 +348,7 @@ def test_a_finished_jobs_values_reach_its_event_as_data(value: str) -> None:
     html = _partial(
         "partials/maintenance/job_status.html",
         job=job,
+        job_incomplete=False,
         job_status_url="/status",
     )
 

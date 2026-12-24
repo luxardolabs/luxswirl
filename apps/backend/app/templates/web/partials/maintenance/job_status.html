@@ -10,16 +10,21 @@
     this partial for the job, failed with "Cancelled before it ran". A running
     job is never cancelled.
 
-    On `done` we emit an `hx-on::load` that fires the `maintenanceJobDone`
+    A job that ended with entries failed or skipped (`job_incomplete`, see
+    services/views/_job_status.py) shows its counts and first errors, and offers
+    the reload: nothing takes the page away from them.
+
+    On any other `done` we emit an `hx-on::load` that fires the `maintenanceJobDone`
     custom event with the job kind + target_id so the originating page can
     do its own DOM cleanup (remove the deleted row, close the side panel,
     refresh the page, etc.).
 #}
-{%- from 'macros/buttons.html' import icon_cancel -%}
+{%- from 'macros/buttons.html' import btn_refresh, icon_cancel -%}
 {%- set is_terminal = job.status in ['done', 'failed'] -%}
 <div id="maintenance-{{ job.id }}"
      class="rounded-lg border p-3 text-sm
-            {% if job.status == 'done' %}border-green-600/30 bg-green-500/10 text-green-300
+            {% if job.status == 'done' and job_incomplete %}border-yellow-600/30 bg-yellow-500/10 text-yellow-300
+            {% elif job.status == 'done' %}border-green-600/30 bg-green-500/10 text-green-300
             {% elif job.status == 'failed' %}border-red-700 bg-red-900/20 text-red-300
             {% else %}border-dark-border bg-dark-bg-tertiary text-dark-text-muted{% endif %}"
      {% if not is_terminal %}
@@ -27,7 +32,7 @@
      hx-trigger="every 1s"
      hx-swap="outerHTML"
      {% endif %}
-     {% if job.status == 'done' %}
+     {% if job.status == 'done' and not job_incomplete %}
      data-job-id="{{ job.id }}"
      data-job-kind="{{ job.kind }}"
      data-job-target="{{ job.target_id or '' }}"
@@ -58,13 +63,35 @@
             {% endif %}
         </span>
 
+        {% elif job.status == 'done' and job_incomplete %}
+        <span class="w-4 h-4 shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
+        <span>{{ job.progress.message or 'Finished, with errors.' }}</span>
+
         {% elif job.status == 'done' %}
         <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-        <span>Done.</span>
+        <span>Done.{% if job.progress and job.progress.message %} {{ job.progress.message }}{% endif %}</span>
+
+        {% elif job.status == 'failed' and job_errors %}
+        <span class="w-4 h-4 shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
+        <span>Failed. {{ job.progress.message }}</span>
 
         {% elif job.status == 'failed' %}
         <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
         <span class="font-mono">{{ job.error or 'Failed.' }}</span>
         {% endif %}
     </div>
+
+    {% if is_terminal and job_incomplete %}
+    {% if job_errors %}
+    <ul class="mt-2 max-h-40 overflow-y-auto scrollbar-thin space-y-1 text-xs font-mono break-words">
+        {% for error in job_errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+    {% if job_errors_cut %}<p class="mt-1 text-xs">Only the first {{ job_errors|length }} errors are kept.</p>{% endif %}
+    {% endif %}
+    {% if job.status == 'done' %}
+    <div class="mt-2">
+        {{ btn_refresh(label='Reload the page', size='sm', attrs={'type': 'button', 'hx-on:click': "document.body.dispatchEvent(new CustomEvent('refreshPage'))"}) }}
+    </div>
+    {% endif %}
+    {% endif %}
 </div>

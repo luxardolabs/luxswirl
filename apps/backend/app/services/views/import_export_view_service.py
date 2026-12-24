@@ -115,7 +115,9 @@ class ImportExportViewService:
         try:
             try:
                 data = json.loads(content)
-            except json.JSONDecodeError as e:
+            # ValueError: no JSON, no UTF-8, or a number past Python's digit
+            # limit. RecursionError: arrays or objects nested past reading.
+            except (ValueError, RecursionError) as e:
                 return ImportExportViewService._import_result_response(
                     request, current_user, f"Invalid JSON file: {e}", 400
                 )

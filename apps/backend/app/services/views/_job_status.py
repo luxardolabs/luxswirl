@@ -28,6 +28,9 @@ def build_job_status_context(
         Template context including the finished polling href, and the cancel
         href with whether to offer it: a queued job, to its owner (an editor or
         admin) or an admin. The core judges the cancel again when it is sent.
+        A finished job that failed or skipped entries, or has an error to tell, is
+        `job_incomplete`: the partial shows its counts and `job_errors`, and never
+        has the page reloaded over them.
     """
     may_cancel = (
         current_user is not None
@@ -39,6 +42,9 @@ def build_job_status_context(
             )
         )
     )
+    progress = job.progress or {}
+    errors = progress.get("errors") or []
+    failed = progress.get("failure_count") or 0
     return {
         "request": request,
         "current_user": current_user,
@@ -49,6 +55,9 @@ def build_job_status_context(
         "job_status_url": request.url_for(
             "maintenance_jobs.status", job_id=job.id
         ).path,
+        "job_incomplete": bool(failed or errors or progress.get("skipped")),
+        "job_errors": errors,
+        "job_errors_cut": 1 < len(errors) < failed,
         "can_cancel": may_cancel,
         "job_cancel_url": request.url_for(
             "maintenance_jobs.cancel", job_id=job.id

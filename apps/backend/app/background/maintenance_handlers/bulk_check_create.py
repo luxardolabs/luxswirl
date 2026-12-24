@@ -17,13 +17,9 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.background.maintenance_handlers._bulk_outcome import finish
+from app.background.maintenance_handlers._bulk_outcome import assign_alert, finish
 from app.background.maintenance_handlers._job_owner import require_owner_may_edit
-from app.core.exceptions import (
-    AgentNotFoundException,
-    NotFoundException,
-    ValidationException,
-)
+from app.core.exceptions import AgentNotFoundException, ValidationException
 from app.models.enum_model import BulkCheckOutcome
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.check_schema import BulkCheckCreateRequest, BulkCheckCreateResponse
@@ -96,16 +92,9 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
         for alert_id_str in alert_ids:
             if not alert_id_str:
                 continue
-            try:
-                await AlertCoreService.get_alert_by_id(db, UUID(alert_id_str))
-            except NotFoundException:
-                alert_errors.append(
-                    f"Alert {alert_id_str} no longer exists; it was not assigned"
-                )
-                continue
-            await AlertCoreService.bulk_assign_to_checks(
-                db, UUID(alert_id_str), check_ids
-            )
+            error = await assign_alert(db, UUID(alert_id_str), check_ids)
+            if error:
+                alert_errors.append(error)
 
     logger.info(
         "Bulk create complete",

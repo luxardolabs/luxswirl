@@ -250,9 +250,12 @@ class MaintenanceJobCoreService:
         A database error's text carries the statement and its parameters (a
         check's target or script among them): those are cut, and any
         credential left is masked, by the log scrub and by the console's own
-        mask (a token or secret in a query string among them). The full error
-        is in the worker's log.
+        mask (a token or secret in a query string among them). A character
+        neither the database nor JSON holds (a NUL, a lone surrogate: an
+        import's entry can be named with one) reads as `?`. The full error is
+        in the worker's log.
         """
+        error = error.replace("\x00", "?").encode("utf-8", "replace").decode()
         return mask_credentials(
             scrub_text(_SQL_DETAIL.split(error, maxsplit=1)[0].strip())
         )

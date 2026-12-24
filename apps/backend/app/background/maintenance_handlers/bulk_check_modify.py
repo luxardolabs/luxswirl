@@ -14,11 +14,12 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.background.maintenance_handlers._bulk_outcome import finish
+from app.background.maintenance_handlers._bulk_outcome import assign_alert, finish
 from app.background.maintenance_handlers._job_owner import (
     acts_as_admin,
     require_owner_may_edit,
 )
+from app.background.maintenance_worker import JobFailed
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.check_schema import CheckUpdate
 from app.schemas.check_tag_edit_schema import TagEdit
@@ -48,25 +49,32 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
     )
 
     update_data = CheckUpdate(**update_fields)
+    tag_edit = TagEdit(
+        tuple(job.params.get("add_tags") or ()),
+        tuple(job.params.get("remove_tags") or ()),
+    )
     result = await CheckCoreService.bulk_modify(
         db=db,
         check_ids=check_ids,
         update_data=update_data,
         new_agent_id=UUID(new_agent_id) if new_agent_id else None,
         actor_is_admin=await acts_as_admin(db, job),
-        tag_edit=TagEdit(
-            tuple(job.params.get("add_tags") or ()),
-            tuple(job.params.get("remove_tags") or ()),
-        ),
+        tag_edit=tag_edit,
     )
 
     # Alerts go on the checks the modify changed: never on one it refused.
+    # One deleted since the job was queued is reported beside the changes made; when
+    # it was all the job asked, nothing was changed.
     changed = result["changed_ids"]
     if alert_id and changed:
         if alert_id == "__clear__":
             await AlertCoreService.bulk_clear_from_checks(db, changed)
         else:
-            await AlertCoreService.bulk_assign_to_checks(db, UUID(alert_id), changed)
+            error = await assign_alert(db, UUID(alert_id), changed)
+            if error and not (update_fields or new_agent_id or tag_edit):
+                raise JobFailed(error)
+            if error:
+                result["errors"].append(error)
 
     logger.info(
         "Bulk modify complete",
