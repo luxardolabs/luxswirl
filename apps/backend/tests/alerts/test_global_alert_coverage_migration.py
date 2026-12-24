@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from app.core.check_placement import selects
 from app.core.datetime_utils import utc_now
 from app.models.alert_model import Alert
 from app.models.check_model import Check
@@ -717,3 +718,67 @@ async def test_a_check_reporting_at_the_upgrade_is_told_of_when_it_goes_silent(
     db.expunge_all()
     assert (await SilenceAlertCoreService.evaluate(db)).notified == 1
     assert await _states(db, alert, check) == ["no_data:silent"]
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        {"tags": ["region"]},
+        {"tags": ["region", "other"], "match_mode": "any"},
+        {"tags": ["other"]},
+        {"agent_ids": ["agent-030"]},
+        {"agent_ids": None, "tags": ["region"]},
+        {"agent_ids": [], "tags": ["region"]},
+        {"tags": "region"},
+        {"tags": 5},
+        {"tags": [{"a": 1}]},
+        {"tags": [["region"]]},
+        {"tags": ["region", 5], "match_mode": "any"},
+        {"agent_ids": 5},
+        {"agent_ids": True},
+        {"agent_ids": "xx-agent-030-xx"},
+        {"agent_ids": {"agent-030": 1}},
+        {},
+        ["region"],
+        "region",
+        None,
+    ],
+    ids=str,
+)
+async def test_a_stored_selector_is_read_as_the_server_reads_it(
+    db: AsyncSession, selector: Any
+) -> None:
+    alert = await _global(db, "no_data")
+    agent = make_agent(agent_name="agent-030", tags=["region"])
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id, assignment_mode="replicate", agent_selector=selector
+    )
+    db.add(check)
+
+    await _upgrade(db)
+
+    watched = selects(selector, "agent-030", ["region"])
+    assert await _held(db, alert) == ({check.id} if watched else set())
+
+
+@pytest.mark.parametrize("operator", [[">"], {"is": ">"}, 5, None])
+async def test_an_operator_no_rule_reads_holds_nothing(
+    db: AsyncSession, operator: Any
+) -> None:
+    alert = await _global(db, "threshold", operator=operator, value=100)
+    await _check(db, SLOW)
+
+    await _upgrade(db)
+
+    assert await _held(db, alert) == set()
+
+
+async def test_a_streak_stored_as_a_boolean_is_one_failure(db: AsyncSession) -> None:
+    alert = await _global(db, "status_change", consecutive_failures=True)
+    down = await _check(db, UP, DOWN)
+
+    await _upgrade(db)
+
+    assert await _held(db, alert) == {down.id}

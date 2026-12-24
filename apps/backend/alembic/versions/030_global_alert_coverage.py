@@ -36,7 +36,7 @@ Create Date: 2026-12-22
 """
 
 import fnmatch
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from operator import eq, ge, gt, le, lt
@@ -59,7 +59,7 @@ _CHECK_TYPES = frozenset(
     ("ping", "http", "tcp", "json", "dns", "mysql", "postgres", "synthetic")
 )
 _FILTERS = frozenset(("agent_ids", "check_types", "check_names", "tags"))
-_COMPARE: dict[object, Callable[[float, float], bool]] = {
+_COMPARE: dict[str, Callable[[float, float], bool]] = {
     ">": gt,
     ">=": ge,
     "<": lt,
@@ -113,19 +113,27 @@ class _Check:
     runners: tuple[UUID, ...]
 
 
-def _selected(selector: Any, name: str, tags: Iterable[Any] | None) -> bool:
-    """Whether an agent is in a check's selector: named, or with its tags."""
+def _texts(value: Any) -> list[str] | None:
+    """`value` when it is a list of strings, else None."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        return None
+    return value
+
+
+def _selected(selector: Any, name: str, tags: Sequence[str] | None) -> bool:
+    """Whether an agent is in a check's selector: named, or with its tags. One
+    that names agents by no list of strings is stored, but matches none."""
     if not isinstance(selector, dict):
         return False
-    if "agent_ids" in selector:
-        return name in (selector["agent_ids"] or ())
-    wanted = set(selector.get("tags") or ())
-    held = {str(tag).strip() for tag in tags or () if tag and str(tag).strip()}
-    if not held or "tags" not in selector:
+    if selector.get("agent_ids") is not None:
+        return name in (_texts(selector["agent_ids"]) or ())
+    wanted = _texts(selector.get("tags"))
+    if wanted is None or not tags:
         return False
-    return (
-        bool(wanted & held) if selector.get("match_mode") == "any" else wanted <= held
-    )
+    held = {tag.strip() for tag in tags if tag and tag.strip()}
+    if selector.get("match_mode") == "any":
+        return not held.isdisjoint(wanted)
+    return held.issuperset(wanted)
 
 
 def _watched_checks(connection: sa.Connection) -> list[_Check]:
@@ -269,7 +277,8 @@ def _hold() -> None:
             streak = _streak(config)
             bad = [row for row in failing if row[1] >= streak]
         elif trigger == "threshold":
-            compare = _COMPARE.get(config.get("operator", ">"))
+            operator = config.get("operator", ">")
+            compare = _COMPARE.get(operator) if isinstance(operator, str) else None
             value = _value(config)
             if compare is not None and value is not None:
                 bad = [row for row in latencies if compare(float(row[1]), value)]
