@@ -15,6 +15,8 @@ from app.schemas.base_schema import EncryptedText, StorableJson, StorableText, T
 from app.schemas.check_schema import (
     PORT_DESCRIPTION,
     AcceptedStatusesField,
+    AgentSelector,
+    CheckCreate,
     DnsRecordTypeField,
     HttpMethodField,
 )
@@ -98,7 +100,7 @@ class CheckExport(BaseModel):
         description="Where the check runs: manual (on the agent imported onto), "
         "replicate or distribute (on the agents its selector reaches)",
     )
-    agent_selector: StorableJson | None = Field(
+    agent_selector: AgentSelector | None = Field(
         default=None, description="The agents a replicate or distribute check reaches"
     )
     depends_on: StorableText | None = Field(

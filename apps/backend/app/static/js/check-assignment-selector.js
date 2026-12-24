@@ -240,8 +240,8 @@ function initializeSelector(existingSelector = null, availableTagsList = []) {
     selectorTags = [];
     availableTags = availableTagsList;
 
-    // Load existing selector tags
-    if (existingSelector && existingSelector.tags) {
+    // Load existing selector tags (a stored selector can hold any shape)
+    if (existingSelector && Array.isArray(existingSelector.tags)) {
         selectorTags = existingSelector.tags;
 
         // Set match mode if provided

@@ -7,8 +7,15 @@ from datetime import datetime
 from typing import Annotated, Any, Self
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    Field,
+    WithJsonSchema,
+    model_validator,
+)
 
+from app.core.check_placement import writable_selector
 from app.models.enum_model import (
     AssignmentMode,
     BulkCheckOutcome,
@@ -52,6 +59,11 @@ AcceptedStatusesField = Annotated[
 
 class OneStatusRule(BaseSchema):
     """A check is judged by one status or by a list of them, never both."""
+# The agents a replicate or distribute check runs on, as a write sets it. A stored one
+# is read as it is (`CheckInDB`): the matcher reads any shape.
+AgentSelector = Annotated[StorableJson, AfterValidator(writable_selector)]
+
+
 
     @model_validator(mode="after")
     def _one_status_rule(self) -> Self:
@@ -137,7 +149,7 @@ class CheckCreate(CheckBase, OneStatusRule):
         AssignmentMode.MANUAL,
         description="Assignment mode: manual, replicate, distribute",
     )
-    agent_selector: StorableJson | None = Field(
+    agent_selector: AgentSelector | None = Field(
         None, description="Agent selector for replicate/distribute modes"
     )
 
@@ -215,7 +227,7 @@ class CheckUpdate(OneStatusRule):
 
     # Agent assignment (Phase 2)
     assignment_mode: AssignmentMode | None = None
-    agent_selector: StorableJson | None = None
+    agent_selector: AgentSelector | None = None
 
     # Synthetic check script
     script_code: StorableText | None = None

@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_features import can_judge
+from app.core.check_placement import selects, unreadable
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException, CheckBusyException
 from app.core.liveness import handed_off, handed_off_at
@@ -33,7 +34,8 @@ class AgentAssignmentCoreService:
     @staticmethod
     def agent_matches_selector(agent: Agent, selector: dict[str, Any] | None) -> bool:
         """
-        Check if agent matches the given selector.
+        Check if agent matches the given selector. One stored that no rule
+        reads matches no agent (`app.core.check_placement.selects`).
 
         Args:
             agent: Agent to check
@@ -46,34 +48,19 @@ class AgentAssignmentCoreService:
             {"agent_ids": ["agent1", "agent2"]} - matches specific agents
             {"tags": ["role:monitor", "region:us-east"]} - matches agents with ALL these tags
         """
-        if not selector:
-            return False
+        return selects(selector, agent.agent_name, agent.tags)
 
-        # Match by specific agent names
-        if "agent_ids" in selector:
-            return agent.agent_name in selector["agent_ids"]
-
-        # Match by tags
-        if "tags" in selector:
-            if not agent.tags:
-                return False
-
-            agent_tags = {tag.strip() for tag in agent.tags if tag and tag.strip()}
-
-            # Required tags from selector
-            required_tags = set(selector["tags"])
-
-            # Get match mode (default to "all" for backward compatibility)
-            match_mode = selector.get("match_mode", "all")
-
-            if match_mode == "any":
-                # ANY mode: Agent must have at least ONE of the required tags (OR logic)
-                return bool(required_tags.intersection(agent_tags))
-            else:
-                # ALL mode: Agent must have ALL required tags (AND logic)
-                return required_tags.issubset(agent_tags)
-
-        return False
+    @staticmethod
+    def _log_unreadable(check: Check) -> None:
+        """Name a check placed by a stored selector no rule reads: it runs nowhere."""
+        if check.assignment_mode != AssignmentMode.MANUAL and unreadable(
+            check.agent_selector
+        ):
+            logger.warning(
+                "The check's agent selector cannot be read, so no agent runs it: "
+                "edit the check to set it again",
+                extra={"check_id": str(check.id), "agent_id": str(check.agent_id)},
+            )
 
     @staticmethod
     def _hrw_score(check: Check, agent: Agent) -> tuple[int, str]:
@@ -378,6 +365,8 @@ class AgentAssignmentCoreService:
         now = utc_now()
 
         for check in all_checks:
+            if owned_only and check.agent_id == agent.id:
+                AgentAssignmentCoreService._log_unreadable(check)
             if check.assignment_mode == "manual":
                 # MANUAL: Check is assigned to specific agent
                 if check.agent_id == agent.id:
@@ -497,6 +486,7 @@ class AgentAssignmentCoreService:
         for check in checks:
             agents: list[Agent] = []
             pool: list[Agent] = []
+            AgentAssignmentCoreService._log_unreadable(check)
             if check.assignment_mode == "manual":
                 owner = by_id.get(check.agent_id)
                 agents = [owner] if owner else []
