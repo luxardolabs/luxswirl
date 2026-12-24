@@ -23,6 +23,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.query_params import split_csv
+from app.core.synthetic_guard import require_admin_actor
 from app.core.synthetic_security import SyntheticSecurityError
 from app.models.enum_model import (
     CheckType,
@@ -816,6 +817,9 @@ class ChecksViewService:
         """
         try:
             check = await CheckApiCoreService.get_check_view(db, check_id)
+            # The job would spare it: refused here, so nobody is told it is queued.
+            if check.check_type == CheckType.SYNTHETIC:
+                require_admin_actor(actor_is_admin=current_user.role == UserRole.ADMIN)
             job = await MaintenanceJobCoreService.enqueue(
                 db,
                 kind=MaintenanceJobKind.BULK_CHECK_DELETE,

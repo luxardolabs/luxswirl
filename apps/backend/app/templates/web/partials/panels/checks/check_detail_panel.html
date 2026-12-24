@@ -26,7 +26,8 @@
                 </div>
                 {# Every action here is an EditorUserWeb endpoint; this panel opens
                    from the CurrentUserWeb dashboard, so a viewer is offered none. #}
-                {% if current_user.role in ('admin', 'editor') %}
+                {% set can_edit = current_user.role in ('admin', 'editor') %}
+                {% if can_edit %}
                 <div class="flex items-center gap-2 flex-shrink-0">
                     <!-- Pause/Enable Toggle -->
                     {{ toggle_switch(check.enabled, size='sm',
@@ -86,6 +87,7 @@
                     {% endif %}
                     {% if dependent_count and dependent_count > 0 %}
                     <span class="text-dark-text-muted">•</span>
+                    {% if can_edit %}
                     <a hx-get="{{ check_urls.dependents }}"
                        hx-target="#panel-container"
                        hx-swap="innerHTML"
@@ -94,8 +96,14 @@
                         <span>↓</span>
                         {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}
                     </a>
+                    {% else %}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded bg-brand-500/15 text-brand-300">
+                        <span>↓</span>
+                        {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}
+                    </span>
                     {% endif %}
-                    {% if not parent_check and (not dependent_count or dependent_count == 0) %}
+                    {% endif %}
+                    {% if can_edit and not parent_check and (not dependent_count or dependent_count == 0) %}
                     <span class="text-dark-text-muted">•</span>
                     <a hx-get="{{ check_urls.dependents }}"
                        hx-target="#panel-container"
