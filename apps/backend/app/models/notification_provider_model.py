@@ -10,11 +10,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.soft_delete import SoftDeleteMixin
 from app.models.base_model import (
     Base,
+    LenientStrEnum,
     SerializerMixin,
     TableNameMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
-    str_enum,
 )
 from app.models.enum_model import NotificationProviderType
 
@@ -45,8 +45,10 @@ class NotificationProvider(
     )
 
     # Provider type (email, webhook, homeassistant, etc.)
-    provider_type: Mapped[NotificationProviderType] = mapped_column(
-        str_enum(NotificationProviderType, 50),
+    # None for a type this release does not know (a later one's, after a rollback):
+    # its deliveries fail, and no other provider's does.
+    provider_type: Mapped[NotificationProviderType | None] = mapped_column(
+        LenientStrEnum(NotificationProviderType, 50),
         nullable=False,
         comment="Type of notification provider (email, webhook, homeassistant, etc.)",
     )

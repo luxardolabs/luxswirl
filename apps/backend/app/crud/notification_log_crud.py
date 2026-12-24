@@ -293,9 +293,10 @@ class NotificationLogCRUD:
         excluding: UUID,
     ) -> int:
         """A provider's deliveries that count against its rate limit: those
-        sent or rate limited at `since` or later, by when their delivery
-        ended (a row from before delivery was recorded, by its decision), and
-        every one being sent now, under a lease still live at `now`.
+        sent at `since` or later, by when their delivery ended (a row from
+        before delivery was recorded, by its decision), and every one being
+        sent now, under a lease still live at `now`. One the limit held back
+        was not sent and does not count.
 
         The row `excluding` (the one being judged) is never counted, and
         neither is a `sending` row whose lease has lapsed: its worker stopped
@@ -314,9 +315,7 @@ class NotificationLogCRUD:
                         NotificationLog.lease_expires_at > now,
                     ),
                     and_(
-                        NotificationLog.status.in_(
-                            [NotificationStatus.SENT, NotificationStatus.RATE_LIMITED]
-                        ),
+                        NotificationLog.status == NotificationStatus.SENT,
                         ended_at >= since,
                     ),
                 ),

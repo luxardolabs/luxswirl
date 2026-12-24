@@ -33,6 +33,7 @@ from app.notifications.providers.base import NotificationContext
 from app.notifications.registry import NotificationRegistry
 from app.schemas.notification_delivery_schema import DeliveryOutcome
 from app.schemas.notification_provider_schema import (
+    MAX_RATE_LIMIT_WINDOW_MINUTES,
     NotificationProviderCreate,
     NotificationProviderInDB,
     NotificationProviderUpdate,
@@ -186,7 +187,7 @@ class NotificationCoreService:
 
     @staticmethod
     async def _validate_config(
-        db: AsyncSession, provider_type: str, config: dict[str, Any]
+        db: AsyncSession, provider_type: str | None, config: dict[str, Any]
     ) -> None:
         """Hold a provider's configuration to its type's rules and its URLs to the SSRF
         settings, as a send would: the cloud-metadata range always, private networks
@@ -195,7 +196,9 @@ class NotificationCoreService:
         Raises:
             ValidationException: The type is unknown or the configuration is refused.
         """
-        provider_class = NotificationRegistry.get(provider_type)
+        provider_class = (
+            NotificationRegistry.get(provider_type) if provider_type else None
+        )
         if provider_class is None:
             raise ValidationException(f"Unknown provider type: {provider_type}")
         network = await SettingsCoreService.get_network_protection(db)
@@ -591,8 +594,10 @@ class NotificationCoreService:
         """Whether delivering the notification row `log_id` now would exceed
         its provider's rate limit.
 
-        Deliveries in the window count by when they were delivered, so a
-        backlog decided before the window is still held to the limit; those
+        What was sent in the window counts, by when it was delivered, so a
+        backlog decided before the window is still held to the limit; what the
+        limit held back does not, or a provider asked for more than its limit
+        would never send again. Those
         in flight elsewhere count too, but never the row itself, which a
         stopped worker can leave `sending` before it is claimed again.
 
@@ -608,7 +613,11 @@ class NotificationCoreService:
         if not provider.rate_limit_count or not provider.rate_limit_window_minutes:
             return False, None
 
-        window_start = now - timedelta(minutes=provider.rate_limit_window_minutes)
+        # One stored before the window was bounded can be past what a date holds.
+        window_minutes = min(
+            provider.rate_limit_window_minutes, MAX_RATE_LIMIT_WINDOW_MINUTES
+        )
+        window_start = now - timedelta(minutes=window_minutes)
 
         count = await NotificationLogCRUD.count_delivered_for_provider_since(
             db, provider.id, window_start, now=now, excluding=log_id
@@ -617,7 +626,7 @@ class NotificationCoreService:
         if count >= provider.rate_limit_count:
             return True, (
                 f"Rate limit exceeded: {count}/{provider.rate_limit_count} "
-                f"notifications in {provider.rate_limit_window_minutes} minutes"
+                f"notifications in {window_minutes} minutes"
             )
 
         return False, None

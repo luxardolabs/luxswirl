@@ -16,6 +16,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import RECOVERY_NOT_ANNOUNCED
@@ -81,11 +82,12 @@ class NotificationDeliveryCoreService:
         process, and beyond them the first due row of up to `idle_limit`
         providers with nothing in flight; never a row in `own_ids`.
 
-        A row whose payload this release cannot read is failed, one that is
-        no longer to be sent (`_refusal`) is recorded as suppressed, and one
-        past its provider's rate limit as rate limited, here and now, each on
-        its own; the rest are marked `sending` under a lease of `CLAIM_LEASE`
-        and returned. The caller commits before delivering.
+        A row whose payload this release cannot read, or that cannot be
+        judged or claimed, is failed, one that is no longer to be sent
+        (`_refusal`) is recorded as suppressed, and one past its provider's
+        rate limit as rate limited, here and now, each on its own; the rest
+        are marked `sending` under a lease of `CLAIM_LEASE` and returned. The
+        caller commits before delivering.
         """
         rows = await NotificationLogCRUD.claim_due(
             db,
@@ -98,29 +100,55 @@ class NotificationDeliveryCoreService:
         deliveries: list[ClaimedDelivery] = []
         ended = 0
         for row in rows:
-            context, refusal = NotificationDeliveryCoreService._read(row)
-            if refusal is None:
-                refusal = await NotificationDeliveryCoreService._refusal(db, row, now)
-            if context is not None and refusal is None:
-                deliveries.append(
-                    await NotificationDeliveryCoreService._claim(db, row, context, now)
-                )
+            judged = await NotificationDeliveryCoreService._judge(db, row, now)
+            if isinstance(judged, ClaimedDelivery):
+                deliveries.append(judged)
                 continue
-            if refusal is not None:
-                status, reason = refusal
-                NotificationDeliveryCoreService._end(row, status, reason, now)
-                await NotificationLogCRUD.save_logs(db)
-                ended += 1
-                logger.info(
-                    "Notification not delivered",
-                    extra={
-                        "notification_log_id": str(row.id),
-                        "status": status.value,
-                        "reason": reason,
-                    },
-                )
+            status, reason = judged
+            NotificationDeliveryCoreService._end(row, status, reason, now)
+            await NotificationLogCRUD.save_logs(db)
+            ended += 1
+            logger.info(
+                "Notification not delivered",
+                extra={
+                    "notification_log_id": str(row.id),
+                    "status": status.value,
+                    "reason": reason,
+                },
+            )
         network = await SettingsCoreService.get_network_protection(db)
         return ClaimedBatch(deliveries=deliveries, network=network, ended=ended)
+
+    @staticmethod
+    async def _judge(
+        db: AsyncSession, row: NotificationLog, now: datetime
+    ) -> ClaimedDelivery | tuple[NotificationStatus, str]:
+        """A due row claimed for an attempt, or the status that ends it and why.
+
+        A row whose settings break the judgement (a value no release should
+        have stored) fails alone, and every other provider's rows are still
+        claimed. The judgement writes last, so such a row has written nothing;
+        a savepoint around each row would say the same at twice the time a
+        claim takes. The database's own errors are nobody's row: they are
+        raised, and the next pass finds every row as it was.
+        """
+        try:
+            context = NotificationDeliveryCoreService._read(row)
+            if not isinstance(context, NotificationContext):
+                return context
+            refusal = await NotificationDeliveryCoreService._refusal(db, row, now)
+            if refusal is not None:
+                return refusal
+            return await NotificationDeliveryCoreService._claim(db, row, context, now)
+        except SQLAlchemyError:
+            raise
+        # swallowed-exceptions: the failure is the row's outcome, recorded on it.
+        except Exception:
+            logger.exception(
+                "Queued notification cannot be prepared for delivery",
+                extra={"notification_log_id": str(row.id)},
+            )
+            return NotificationStatus.FAILED, "Could not be prepared"
 
     @staticmethod
     async def release(
@@ -136,20 +164,20 @@ class NotificationDeliveryCoreService:
     @staticmethod
     def _read(
         row: NotificationLog,
-    ) -> tuple[NotificationContext | None, tuple[NotificationStatus, str] | None]:
+    ) -> NotificationContext | tuple[NotificationStatus, str]:
         """The notification a row carries, or why it cannot be delivered: no
         payload, or one this release cannot read (written by another
         release, say), which fails that row alone."""
         if row.payload is None:
-            return None, (NotificationStatus.FAILED, "Nothing to deliver")
+            return NotificationStatus.FAILED, "Nothing to deliver"
         try:
-            return notification_from_payload(row.payload), None
+            return notification_from_payload(row.payload)
         except ValidationError:
             logger.warning(
                 "Queued notification payload cannot be read",
                 extra={"notification_log_id": str(row.id)},
             )
-            return None, (NotificationStatus.FAILED, "Unreadable payload")
+            return NotificationStatus.FAILED, "Unreadable payload"
 
     @staticmethod
     async def _claim(
@@ -157,18 +185,22 @@ class NotificationDeliveryCoreService:
         row: NotificationLog,
         context: NotificationContext,
         now: datetime,
-    ) -> ClaimedDelivery:
-        """Mark a row `sending` for one more attempt, under a lease."""
+    ) -> ClaimedDelivery | tuple[NotificationStatus, str]:
+        """Mark a row `sending` for one more attempt, under a lease; failed
+        when its provider's type is one this release does not know."""
+        provider = row.notification_provider
+        if provider.provider_type is None:
+            return NotificationStatus.FAILED, "Unknown notification provider type"
+        provider_config = dict(provider.config)
         attempt = await NotificationLogCRUD.mark_sending(
             db, row.id, lease_expires_at=now + CLAIM_LEASE
         )
-        provider = row.notification_provider
         return ClaimedDelivery(
             log_id=row.id,
             attempt=attempt,
             provider_id=provider.id,
             provider_type=provider.provider_type,
-            provider_config=dict(provider.config),
+            provider_config=provider_config,
             context=context,
         )
 

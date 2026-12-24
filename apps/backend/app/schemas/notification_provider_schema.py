@@ -4,7 +4,7 @@ Pydantic schemas for NotificationProvider domain.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import Field
@@ -13,10 +13,16 @@ from app.models.enum_model import NotificationProviderType
 from app.schemas.base_schema import (
     BaseSchema,
     DisplayName,
+    StorableCount,
     StorableJson,
     StorableText,
     TimestampSchema,
+    at_most,
 )
+
+# The longest window a rate limit counts over: a year.
+MAX_RATE_LIMIT_WINDOW_MINUTES = 525_600
+RateLimitWindow = Annotated[int, Field(ge=1), at_most(MAX_RATE_LIMIT_WINDOW_MINUTES)]
 
 
 class NotificationProviderBase(BaseSchema):
@@ -60,7 +66,8 @@ class NotificationProviderBase(BaseSchema):
 class NotificationProviderCreate(NotificationProviderBase):
     """Schema for creating a new notification provider."""
 
-    # Validated here, not on NotificationProviderBase, which also reads stored rows.
+    # Validated here, not on NotificationProviderBase, which also reads stored rows:
+    # the name, the config and the rate limit's bounds.
     friendly_name: DisplayName = Field(
         ...,
         min_length=1,
@@ -70,6 +77,14 @@ class NotificationProviderCreate(NotificationProviderBase):
     config: StorableJson = Field(
         ...,
         description="Provider-specific configuration (validated by provider class)",
+    )
+    rate_limit_count: StorableCount | None = Field(
+        default=None,
+        description="Maximum notifications per rate_limit_window_minutes",
+    )
+    rate_limit_window_minutes: RateLimitWindow | None = Field(
+        default=60,
+        description="Time window for rate limiting in minutes, at most 525600",
     )
 
     model_config = {
@@ -101,8 +116,10 @@ class NotificationProviderUpdate(BaseSchema):
     config: StorableJson | None = None
     is_enabled: bool | None = None
     is_default_enabled: bool | None = None
-    rate_limit_count: int | None = Field(None, ge=1)
-    rate_limit_window_minutes: int | None = Field(None, ge=1)
+    rate_limit_count: StorableCount | None = None
+    rate_limit_window_minutes: RateLimitWindow | None = Field(
+        None, description="In minutes, at most 525600"
+    )
 
     model_config = {
         "json_schema_extra": {

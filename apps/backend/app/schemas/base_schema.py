@@ -284,6 +284,23 @@ def storable_tags(tags: list[str]) -> list[str] | None:
         return None
 
 
+def at_most(limit: int) -> AfterValidator:
+    """Refuses a number past `limit`. For a field v1 of the API published with
+    no maximum: `Field(le=...)` would publish one, which the v1 contract refuses,
+    so the field's description says it."""
+
+    def check(value: int) -> int:
+        if value > limit:
+            raise ValueError(f"must be at most {limit}")
+        return value
+
+    return AfterValidator(check)
+
+
+# A count or a number of minutes, from 1 to the most an integer column holds.
+StorableCount = Annotated[int, Field(ge=1), at_most(2**31 - 1)]
+
+
 class BaseSchema(BaseModel):
     """Base schema with common configuration."""
 

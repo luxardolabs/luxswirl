@@ -123,6 +123,20 @@ class AlertCoreService:
         )
 
     @staticmethod
+    def known_trigger_type(alert: Alert) -> AlertTriggerType:
+        """The alert's trigger type.
+
+        Raises:
+            ValidationException: One this release does not know, stored by a
+                later one: the alert decides nothing until it is upgraded.
+        """
+        if alert.trigger_type is None:
+            raise ValidationException(
+                f"Alert {alert.name} has a trigger type this version does not know"
+            )
+        return alert.trigger_type
+
+    @staticmethod
     def _to_response(alert: Alert, covered: dict[UUID, list[UUID]]) -> AlertResponse:
         """The API shape of an alert loaded with both of its mapping lists;
         `covered` holds the checks each global one covers."""
@@ -130,7 +144,7 @@ class AlertCoreService:
             id=alert.id,
             name=alert.name,
             description=alert.description,
-            trigger_type=alert.trigger_type,
+            trigger_type=AlertCoreService.known_trigger_type(alert),
             trigger_config=alert.trigger_config,
             is_enabled=alert.is_enabled,
             is_global=alert.is_global,
@@ -386,7 +400,7 @@ class AlertCoreService:
             setattr(alert, field, value)
         if {"trigger_type", "trigger_config"} & data.model_fields_set:
             alert.trigger_config = AlertCoreService._valid_trigger_config(
-                AlertTriggerType(alert.trigger_type), alert.trigger_config or {}
+                AlertCoreService.known_trigger_type(alert), alert.trigger_config or {}
             )
 
         alert = await AlertCRUD.save_alert(db, alert)

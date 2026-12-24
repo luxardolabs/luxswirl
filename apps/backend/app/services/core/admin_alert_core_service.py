@@ -93,7 +93,7 @@ class AdminAlertCoreService:
             alert = await AlertCoreService.get_alert_by_id(db, alert_id)
             try:
                 config = normalized_trigger_config(
-                    alert.trigger_type, data.trigger_config
+                    AlertCoreService.known_trigger_type(alert), data.trigger_config
                 )
             except ValueError as e:
                 raise ValidationException(str(e)) from None

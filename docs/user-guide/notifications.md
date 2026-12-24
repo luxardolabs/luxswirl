@@ -294,15 +294,15 @@ Each provider can cap its own volume to prevent spam:
 | Field                           | Default | Notes                                            |
 | ------------------------------- | ------- | ------------------------------------------------ |
 | **Rate Limit Count**            | null    | Max notifications per window. `null` = unlimited |
-| **Rate Limit Window (minutes)** | 60      | The counting window                              |
+| **Rate Limit Window (minutes)** | 60      | The counting window, up to 525600 (a year)       |
 
-When the delivery worker is about to send a notification, it counts how many were delivered (sent or rate limited) via that provider within the window, by when they were delivered, plus every other one being sent now (a notification left **Sending** by a server that stopped, whose claim has lapsed, is not counted, and a notification never counts against itself); if the count has reached the limit, it does not send and logs it as `rate_limited` until the window rolls forward:
+When the delivery worker is about to send a notification, it counts how many were sent via that provider within the window, by when they were delivered, plus every other one being sent now (a notification left **Sending** by a server that stopped, whose claim has lapsed, is not counted, and a notification never counts against itself). One the limit held back was not sent and does not count, so a provider asked for more than its limit keeps sending up to it. If the count has reached the limit, it does not send and logs it as `rate_limited` until the window rolls forward:
 
 ```
 sent_in_window = COUNT(logs WHERE provider = X
                        AND id != this_notification
                        AND ((status = 'sending' AND lease_expires_at > NOW())
-                            OR (status IN ('sent', 'rate_limited')
+                            OR (status = 'sent'
                                 AND delivered_at >= NOW() - window_minutes)))
 if sent_in_window >= rate_limit_count:  suppress (log "rate_limited")
 else:                                   send

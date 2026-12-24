@@ -3093,7 +3093,7 @@
               }
             ],
             "default": 60,
-            "description": "Time window for rate limiting in minutes",
+            "description": "Time window for rate limiting in minutes, at most 525600",
             "title": "Rate Limit Window Minutes"
           }
         },
@@ -3183,6 +3183,7 @@
                 "type": "null"
               }
             ],
+            "description": "In minutes, at most 525600",
             "title": "Rate Limit Window Minutes"
           }
         },

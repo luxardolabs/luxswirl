@@ -10,11 +10,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.soft_delete import SoftDeleteMixin
 from app.models.base_model import (
     Base,
+    LenientStrEnum,
     SerializerMixin,
     TableNameMixin,
     TimestampMixin,
     UUIDPrimaryKeyMixin,
-    str_enum,
 )
 from app.models.enum_model import AlertTriggerType
 
@@ -59,8 +59,10 @@ class Alert(
     )
 
     # Trigger configuration
-    trigger_type: Mapped[AlertTriggerType] = mapped_column(
-        str_enum(AlertTriggerType, 50),
+    # None for a type this release does not know (a later one's, after a rollback):
+    # the alert decides nothing, and every other alert still does.
+    trigger_type: Mapped[AlertTriggerType | None] = mapped_column(
+        LenientStrEnum(AlertTriggerType, 50),
         nullable=False,
         comment="Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)",
     )

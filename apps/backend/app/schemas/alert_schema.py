@@ -14,6 +14,7 @@ from app.models.enum_model import AlertTriggerType
 from app.schemas.base_schema import (
     BaseSchema,
     DisplayName,
+    StorableCount,
     StorableJson,
     StorableText,
     TimestampSchema,
@@ -94,6 +95,14 @@ class AlertCreate(AlertBase):
     trigger_config: StorableJson = Field(
         ..., description="Trigger-specific configuration"
     )
+    resend_interval_minutes: StorableCount | None = Field(
+        default=None,
+        description="Resend notification after X minutes if still down",
+    )
+    max_resends: StorableCount | None = Field(
+        default=None,
+        description="Maximum number of resends",
+    )
 
     notification_provider_ids: list[UUID] = Field(
         default_factory=list,
@@ -143,8 +152,8 @@ class AlertUpdate(BaseSchema):
     is_enabled: bool | None = None
     is_global: bool | None = None
     notify_on_recovery: bool | None = None
-    resend_interval_minutes: int | None = Field(None, ge=1)
-    max_resends: int | None = Field(None, ge=1)
+    resend_interval_minutes: StorableCount | None = None
+    max_resends: StorableCount | None = None
     custom_subject: StorableText | None = None
     custom_message: StorableText | None = None
 
@@ -267,14 +276,12 @@ class AlertCheckMappingCreate(BaseSchema):
     is_enabled: bool = Field(
         default=True, description="Whether this mapping is enabled"
     )
-    override_resend_interval: int | None = Field(
+    override_resend_interval: StorableCount | None = Field(
         None,
-        ge=1,
         description="Override resend interval for this specific check",
     )
-    override_max_resends: int | None = Field(
+    override_max_resends: StorableCount | None = Field(
         None,
-        ge=1,
         description="Override max resends for this specific check",
     )
 
@@ -283,8 +290,8 @@ class AlertCheckMappingUpdate(BaseSchema):
     """Schema for updating an alert-check mapping."""
 
     is_enabled: bool | None = None
-    override_resend_interval: int | None = Field(None, ge=1)
-    override_max_resends: int | None = Field(None, ge=1)
+    override_resend_interval: StorableCount | None = None
+    override_max_resends: StorableCount | None = None
 
 
 class AlertStatsResponse(BaseSchema):
