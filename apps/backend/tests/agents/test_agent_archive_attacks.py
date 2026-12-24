@@ -142,7 +142,7 @@ async def test_summary_matches_rows_without_archived(db: AsyncSession) -> None:
     disabled = await _agent(db, approval_status="disabled")
     db.add(make_check(agent_id=disabled.id, enabled=True))
     await db.flush()
-    summary = await CheckResultCRUD.get_status_summary_data(db)
+    summary = await CheckResultCRUD.get_status_summary_data(db, placement={})
     _, total = await CheckResultCRUD.get_checks_with_agents_filtered(db)
     assert summary["total_checks"] == total
 
@@ -155,7 +155,7 @@ async def test_summary_matches_rows_with_an_archived_agent(
     db.add(make_check(agent_id=disabled.id, enabled=True))
     db.add(make_check(agent_id=archived.id, enabled=True))
     await db.flush()
-    summary = await CheckResultCRUD.get_status_summary_data(db)
+    summary = await CheckResultCRUD.get_status_summary_data(db, placement={})
     _, total = await CheckResultCRUD.get_checks_with_agents_filtered(db)
     assert summary["enabled_checks"] == total, (
         f"summary card counts {summary['enabled_checks']} enabled checks "

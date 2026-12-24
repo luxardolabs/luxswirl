@@ -3,6 +3,7 @@ Check CRUD - database queries for check operations.
 """
 
 from collections.abc import Awaitable, Callable, Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, TypeVar
 from uuid import UUID
@@ -29,13 +30,24 @@ from sqlalchemy.sql import ColumnElement
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNameTakenException
-from app.crud._check_health import current_result, health_condition
+from app.crud._check_health import Placement, current_result, health_condition
 from app.crud._check_search import ids_matching_search
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode, CheckHealthStatus, CheckType
 
 _T = TypeVar("_T")
+
+
+@dataclass(frozen=True, slots=True)
+class PlacedCheck:
+    """What says which agents run a check placed by a selector."""
+
+    id: UUID
+    assignment_mode: str
+    agent_selector: dict[str, Any] | None
+    accepted_statuses: list[str] | None = None
+
 
 # The first key of the two-key advisory lock that keeps the writers choosing
 # an agent's check names to one transaction at a time (the second is the agent
@@ -657,9 +669,44 @@ class CheckCRUD:
         return result.scalars().all(), total
 
     @staticmethod
+    async def list_placed(
+        db: AsyncSession, check_ids: Collection[UUID] | None = None
+    ) -> list[PlacedCheck]:
+        """The checks placed by a selector (each of `check_ids`, when given),
+        only what says where they run."""
+        query = select(Check.id, Check.assignment_mode, Check.agent_selector).where(
+            Check.assignment_mode != AssignmentMode.MANUAL
+        )
+        if check_ids is not None:
+            query = query.where(Check.id.in_(list(check_ids)))
+        # unbounded-reads: which agents run a check decides its health, which a status filter asks of every check
+        result = await db.execute(query)
+        return [PlacedCheck(*row) for row in result.all()]
+
+    @staticmethod
+    async def accepted_statuses_of(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> dict[UUID, list[str]]:
+        """The accepted statuses of each of these checks that lists some. Each
+        config read is decrypted, so ask only when an agent cannot judge them."""
+        result = await db.execute(
+            select(Check.id, Check.check_config).where(
+                Check.id.in_(list(check_ids)),
+                Check.check_type.in_([CheckType.HTTP, CheckType.JSON]),
+            )
+        )
+        found: dict[UUID, list[str]] = {}
+        for check_id, config in result.all():
+            statuses = (config or {}).get("accepted_statuses")
+            if isinstance(statuses, list) and statuses:
+                found[check_id] = [str(entry) for entry in statuses]
+        return found
+
+    @staticmethod
     async def list_page_with_health(
         db: AsyncSession,
         *,
+        placement: Placement,
         agent_id: UUID | None = None,
         check_type: str | None = None,
         enabled_only: bool = False,
@@ -671,13 +718,14 @@ class CheckCRUD:
         limit: int = 50,
     ) -> tuple[list[tuple[Check, bool | None, float | None]], int]:
         """`list_paginated`'s page, each check with its current result's success
-        and latency (None, None when it has none), filtered on that health.
+        and latency (None, None when it has none), filtered on that health;
+        `placement` is the agents that run each check placed by a selector.
 
         One statement reads both the filter and the health it serves, so a
         result landing mid-request cannot list a check under one status and
         serve it with another.
         """
-        current = current_result()
+        current = current_result(placement)
         clauses = await CheckCRUD._list_filters(
             db,
             agent_id=agent_id,
@@ -711,6 +759,7 @@ class CheckCRUD:
     async def count_with_tags(
         db: AsyncSession,
         *,
+        placement: Placement,
         agent_id: UUID | None = None,
         check_type: str | None = None,
         enabled_only: bool = False,
@@ -732,7 +781,7 @@ class CheckCRUD:
         )
         matching = select(Check.id, Check.tags).where(*clauses)
         if status is not None:
-            current = current_result()
+            current = current_result(placement)
             matching = matching.outerjoin(current, true()).where(
                 health_condition(current, status)
             )

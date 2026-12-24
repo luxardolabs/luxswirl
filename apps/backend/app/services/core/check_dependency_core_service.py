@@ -25,6 +25,7 @@ from app.models.check_model import Check
 from app.schemas.check_schema import (
     CheckInDB,
 )
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.check_dependency")
@@ -166,7 +167,8 @@ class CheckDependencyCoreService:
 
     @staticmethod
     async def get_dependency_info(db: AsyncSession, check_id: UUID) -> dict[str, Any]:
-        """Bundle of parent + parent's latest result + dependent count for UI display."""
+        """Bundle of parent + parent's current result + dependent count for UI
+        display: the parent's as its own row shows it, none while it is disabled."""
         check = await CheckCRUD.get_by_id(db, check_id)
         if check is None:
             return {
@@ -179,9 +181,16 @@ class CheckDependencyCoreService:
         parent_latest_result = None
         if check.depends_on_check_id is not None:
             parent_check = await CheckCRUD.get_by_id(db, check.depends_on_check_id)
-            parent_latest_result = await CheckResultCRUD.get_latest_result_for_check(
-                db, check.depends_on_check_id
-            )
+            # A disabled parent mutes nobody, whatever its last result was.
+            if parent_check is not None and parent_check.enabled:
+                current = await CheckResultCRUD.get_current_results_batch(
+                    db,
+                    [parent_check.id],
+                    placement=await AgentAssignmentCoreService.placement(
+                        db, [parent_check.id]
+                    ),
+                )
+                parent_latest_result = current.get(parent_check.id)
 
         dependent_count = await CheckCRUD.count_dependents(db, check_id)
 

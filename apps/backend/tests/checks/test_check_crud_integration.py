@@ -184,7 +184,9 @@ class TestListPaginated:
         db.add(make_check(agent_id=agent.id, display_name="b", target="other.example"))
         await db.flush()
 
-        rows, total = await CheckCRUD.list_page_with_health(db, search="redis")
+        rows, total = await CheckCRUD.list_page_with_health(
+            db, placement={}, search="redis"
+        )
 
         assert [check.target for check, _, _ in rows] == ["redis-host"]
         assert total == 1

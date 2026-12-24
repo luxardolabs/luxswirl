@@ -14,7 +14,6 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.liveness import silent_after
 from app.core.query_params import split_csv
 from app.models.enum_model import CheckHealthStatus, CheckType
 from app.schemas.auth_schema import AuthedUser
@@ -228,6 +227,11 @@ class StatusViewService:
             db, filtered_check_ids, cutoff_minutes=32
         )
 
+        # Batch query: each check's health, across the agents that run it
+        current_results = await CheckResultCoreService.get_current_results_batch(
+            db, filtered_check_ids
+        )
+
         # Batch query: Get 24h stats for all checks
         stats_map = await CheckResultCoreService.get_24h_stats_batch(
             db, filtered_check_ids
@@ -298,19 +302,12 @@ class StatusViewService:
 
         # Build status rows (data shaping stays in view service)
         status_rows = []
-        now = utc_now()
 
         for check, agent in checks_and_agents:
             latest_result = latest_results_map.get(check.id)
             # A check that has gone silent shows no data, not its last state
             # (the same rule as the no_data alert's default).
-            current = (
-                latest_result
-                if latest_result
-                and latest_result.timestamp
-                >= now - silent_after(check.interval_seconds)
-                else None
-            )
+            current = current_results.get(check.id)
             stats = stats_map.get(check.id)
 
             uptime_24h = None

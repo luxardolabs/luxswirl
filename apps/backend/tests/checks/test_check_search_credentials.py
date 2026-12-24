@@ -85,7 +85,7 @@ async def test_no_search_finds_a_check_by_its_credential(
     await _check(db, target)
 
     listed, _ = await CheckCRUD.list_paginated(db, search=guess)
-    health, _ = await CheckCRUD.list_page_with_health(db, search=guess)
+    health, _ = await CheckCRUD.list_page_with_health(db, placement={}, search=guess)
     _, dashboard = await StatusViewService.get_all_checks_status(db=db, search=guess)
 
     assert (list(listed), list(health), dashboard) == ([], [], 0)

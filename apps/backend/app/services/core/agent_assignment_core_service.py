@@ -5,9 +5,11 @@ Implements REPLICATE and DISTRIBUTE modes for checks.
 """
 
 import hashlib
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +28,20 @@ from app.models.enum_model import AssignmentMode
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent_assignment")
+
+# A list of accepted statuses, for whether an agent can judge by one at all.
+_ANY_STATUS = ("2xx",)
+
+
+class _Placed(Protocol):
+    """What says where a check runs: a check row, or its `PlacedCheck`."""
+
+    @property
+    def id(self) -> UUID: ...
+    @property
+    def agent_selector(self) -> dict[str, Any] | None: ...
+    @property
+    def accepted_statuses(self) -> list[str] | None: ...
 
 
 class AgentAssignmentCoreService:
@@ -63,7 +79,7 @@ class AgentAssignmentCoreService:
             )
 
     @staticmethod
-    def _hrw_score(check: Check, agent: Agent) -> tuple[int, str]:
+    def _hrw_score(check: _Placed, agent: Agent) -> tuple[int, str]:
         """`agent`'s rendezvous weight for `check`: the highest wins."""
         digest = hashlib.sha256(f"{check.id}:{agent.id}".encode()).digest()
         # Tie-break on the agent UUID (unique, stable) so the result is fully
@@ -72,7 +88,7 @@ class AgentAssignmentCoreService:
 
     @staticmethod
     def get_assigned_agent_for_check(
-        check: Check,
+        check: _Placed,
         available_agents: Sequence[Agent],
     ) -> Agent | None:
         """
@@ -171,7 +187,7 @@ class AgentAssignmentCoreService:
         ]
 
     @staticmethod
-    def runners(check: Check, active_agents: Sequence[Agent]) -> list[Agent]:
+    def runners(check: _Placed, active_agents: Sequence[Agent]) -> list[Agent]:
         """The agents of `active_agents` a check placed by selector runs on: those
         its selector matches that can judge it, so one that cannot never takes it
         from one that can. When none can, all of them: nothing runs it, and the
@@ -462,6 +478,45 @@ class AgentAssignmentCoreService:
             )
             for check in checks
         )
+
+    @staticmethod
+    async def placement(
+        db: AsyncSession, check_ids: Collection[UUID] | None = None
+    ) -> dict[UUID, list[UUID]]:
+        """The agents that currently run each check placed by a selector (each
+        of `check_ids`, when given), as `agents_running` tells of one: what a
+        check's health is read by. Three statements at most, however many
+        checks; a selector many checks share is matched once."""
+        placed = await CheckCRUD.list_placed(db, check_ids)
+        if not placed:
+            return {}
+        active_agents = await AgentCRUD.list_active_unloaded(db)
+        if not all(can_judge(agent.features, _ANY_STATUS) for agent in active_agents):
+            statuses = await CheckCRUD.accepted_statuses_of(
+                db, [check.id for check in placed]
+            )
+            placed = [
+                replace(check, accepted_statuses=statuses.get(check.id))
+                for check in placed
+            ]
+        now = utc_now()
+        online = {agent.id for agent in active_agents if not handed_off(agent, now)}
+        pools: dict[str, tuple[list[Agent], list[Agent]]] = {}
+        running: dict[UUID, list[UUID]] = {}
+        for check in placed:
+            key = json.dumps([check.agent_selector, check.accepted_statuses])
+            if key not in pools:
+                pool = AgentAssignmentCoreService.runners(check, active_agents)
+                pools[key] = (pool, [a for a in pool if a.id in online] or pool)
+            pool, candidates = pools[key]
+            if check.assignment_mode == AssignmentMode.REPLICATE:
+                running[check.id] = [agent.id for agent in pool]
+                continue
+            owner = AgentAssignmentCoreService.get_assigned_agent_for_check(
+                check, candidates
+            )
+            running[check.id] = [owner.id] if owner else []
+        return running
 
     @staticmethod
     async def assigned_agents_by_check(

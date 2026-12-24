@@ -35,7 +35,7 @@ from app.crud.check_result_crud import (
 from app.crud.refused_future_result_crud import RefusedFutureResultCRUD
 from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import ClockState
+from app.models.enum_model import CheckHealthStatus, ClockState
 from app.schemas.agent_schema import AgentOption
 from app.schemas.check_artifact_schema import CheckArtifactResponse
 from app.schemas.check_result_schema import (
@@ -623,6 +623,11 @@ class CheckResultCoreService:
             tags=tags,
             search=search,
             check_ids=check_ids,
+            placement=(
+                await AgentAssignmentCoreService.placement(db, check_ids)
+                if status in set(CheckHealthStatus)
+                else None
+            ),
             skip=skip,
             limit=limit,
         )
@@ -656,7 +661,11 @@ class CheckResultCoreService:
         check_ids: list[UUID],
     ) -> dict[UUID, AggregateRow]:
         """Each check's current result, as its health is read. Delegates to CRUD."""
-        return await CheckResultCRUD.get_current_results_batch(db, check_ids)
+        return await CheckResultCRUD.get_current_results_batch(
+            db,
+            check_ids,
+            placement=await AgentAssignmentCoreService.placement(db, check_ids),
+        )
 
     @staticmethod
     async def get_minute_bars_results(
@@ -677,7 +686,9 @@ class CheckResultCoreService:
         db: AsyncSession,
     ) -> dict[str, Any]:
         """Get status summary data. Delegates to CRUD."""
-        return await CheckResultCRUD.get_status_summary_data(db)
+        return await CheckResultCRUD.get_status_summary_data(
+            db, placement=await AgentAssignmentCoreService.placement(db)
+        )
 
     @staticmethod
     async def get_check_with_agent(

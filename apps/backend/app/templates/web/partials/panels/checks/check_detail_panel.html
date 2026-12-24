@@ -76,7 +76,7 @@
                         <span class="text-dark-text-muted">↑</span>
                         Depends on: {{ parent_check.display_name }}
                         {% if parent_latest_result is none %}
-                        <span class="w-2 h-2 rounded-full bg-slate-500" title="Parent has not reported yet"></span>
+                        <span class="w-2 h-2 rounded-full bg-slate-500" title="Parent has no current result: disabled, or not reporting"></span>
                         {% elif parent_latest_result.success %}
                         <span class="w-2 h-2 rounded-full bg-green-500" title="Parent is up"></span>
                         {% else %}

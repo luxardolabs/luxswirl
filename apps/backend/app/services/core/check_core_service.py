@@ -75,6 +75,7 @@ from app.services.core._check_series_names import (
     require_own_series_for_move,
     require_own_series_for_update,
 )
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_dependency_core_service import (
@@ -843,6 +844,7 @@ class CheckCoreService:
         latency, read in the statement that filters on `status` (that health)."""
         return await CheckCRUD.list_page_with_health(
             db,
+            placement=await AgentAssignmentCoreService.placement(db),
             agent_id=agent_id,
             check_type=check_type,
             enabled_only=enabled_only,

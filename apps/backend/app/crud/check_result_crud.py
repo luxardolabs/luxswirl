@@ -35,6 +35,7 @@ from sqlalchemy.sql import ColumnElement
 from app.core.clock_lead import CLOCK_LAG_MARGIN
 from app.core.datetime_utils import utc_now
 from app.crud._check_health import (
+    Placement,
     current_result,
     health_condition,
     silent_after_seconds,
@@ -264,11 +265,13 @@ class CheckResultCRUD:
         check_ids: list[UUID] | None = None,
         *,
         search_full_target: bool = False,
+        placement: Placement | None = None,
         skip: int = 0,
         limit: int = 1000,
     ) -> tuple[Sequence[Row[Check, Agent]], int]:
         """
-        Get filtered checks with their agents, paginated.
+        Get filtered checks with their agents, paginated. A `status` filter
+        needs `placement`, the agents that run each check placed by a selector.
 
         Returns:
             Tuple of (list of (Check, Agent) tuples, total count)
@@ -313,7 +316,7 @@ class CheckResultCRUD:
             conditions.append(Check.id.in_(matching))
 
         if status in set(CheckHealthStatus):
-            current = current_result()
+            current = current_result(placement or {})
             query = query.outerjoin(current, true())
             conditions.append(health_condition(current, CheckHealthStatus(status)))
 
@@ -537,13 +540,13 @@ class CheckResultCRUD:
 
     @staticmethod
     async def get_current_results_batch(
-        db: AsyncSession, check_ids: list[UUID]
+        db: AsyncSession, check_ids: Sequence[UUID], *, placement: Placement
     ) -> dict[UUID, AggregateRow]:
         """Each check's current result (`current_result()`): success, latency_ms,
         timestamp. A check with none is left out: it is silent."""
         if not check_ids:
             return {}
-        current = current_result()
+        current = current_result(placement)
         query = (
             select(
                 Check.id.label("check_id"),
@@ -599,15 +602,17 @@ class CheckResultCRUD:
         return list(result.scalars().all())
 
     @staticmethod
-    async def get_status_summary_data(db: AsyncSession) -> dict[str, Any]:
+    async def get_status_summary_data(
+        db: AsyncSession, *, placement: Placement
+    ) -> dict[str, Any]:
         """
-        Get all data needed for status summary header.
+        Get all data needed for status summary header. The enabled checks are
+        counted up and down as each one's row shows it (`current_result()`).
 
         Returns:
             Dict with total_checks, enabled_checks, up_count, down_count,
             active_agents, overall_total, overall_successful
         """
-        cutoff_recent = utc_now() - timedelta(minutes=5)
         cutoff_24h = utc_now() - timedelta(hours=24)
 
         # Total checks: those the dashboard lists (see _in_use)
@@ -621,58 +626,20 @@ class CheckResultCRUD:
         )
         enabled_checks = enabled_checks_result.scalar_one()
 
-        # Latest results subquery for up/down
-        latest_results_subquery = (
-            select(
-                CheckResult.check_id,
-                func.max(CheckResult.timestamp).label("max_timestamp"),
-            )
-            .where(CheckResult.timestamp >= cutoff_recent)
-            .group_by(CheckResult.check_id)
-            .subquery()
-        )
-
-        # The timestamp bound is required, not redundant: the planner can't push
-        # `cr.timestamp == max_timestamp` down for chunk exclusion, so the scan
-        # must carry its own bound to prune chunks.
-        up_query = (
-            select(func.count(CheckResult.check_id.distinct()))
-            .join(
-                latest_results_subquery,
-                and_(
-                    CheckResult.check_id == latest_results_subquery.c.check_id,
-                    CheckResult.timestamp == latest_results_subquery.c.max_timestamp,
-                ),
-            )
-            .where(
-                and_(
-                    CheckResult.success.is_(True),
-                    CheckResult.timestamp >= cutoff_recent,
+        # Up and down among them
+        current = current_result(placement)
+        health = (
+            await db.execute(
+                select(
+                    func.count().filter(current.c.success.is_(True)).label("up"),
+                    func.count().filter(current.c.success.is_(False)).label("down"),
                 )
+                .select_from(Check)
+                .join(Agent, Check.agent_id == Agent.id)
+                .join(current, true())
+                .where(_in_use(), Check.enabled.is_(True))
             )
-        )
-        up_result = await db.execute(up_query)
-        up_count = up_result.scalar_one()
-
-        # Down count — same bound as up_query.
-        down_query = (
-            select(func.count(CheckResult.check_id.distinct()))
-            .join(
-                latest_results_subquery,
-                and_(
-                    CheckResult.check_id == latest_results_subquery.c.check_id,
-                    CheckResult.timestamp == latest_results_subquery.c.max_timestamp,
-                ),
-            )
-            .where(
-                and_(
-                    CheckResult.success.is_(False),
-                    CheckResult.timestamp >= cutoff_recent,
-                )
-            )
-        )
-        down_result = await db.execute(down_query)
-        down_count = down_result.scalar_one()
+        ).one()
 
         # Active agents
 
@@ -695,8 +662,8 @@ class CheckResultCRUD:
         return {
             "total_checks": total_checks,
             "enabled_checks": enabled_checks,
-            "up_count": up_count,
-            "down_count": down_count,
+            "up_count": health.up,
+            "down_count": health.down,
             "active_agents": active_agents,
             "overall_total": overall_stats.total,
             "overall_successful": overall_stats.successful,
