@@ -4,7 +4,7 @@
 
 - **Upgrade the server and every agent.** Several fixes need both sides: a check's target could freeze an agent, stop everything it reports, or hide its own outage.
 - **Run migrations 030 to 032** (`setup.sh` does it). 032 adds two empty columns, one to the agents table and one to the notification log.
-- **Reload Status pages left open in a browser.** Until then a bulk action from one is refused.
+- **Reload Status pages left open in a browser.** Until then their bulk actions, "Select all" among them, are refused.
 - **Check `DATABASE__URL` if its password holds an `@`.** Written as it is, it now stops the start with a message that says how to encode it. Such an address could not connect before.
 
 **After the upgrade, look at these**
