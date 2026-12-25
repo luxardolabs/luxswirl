@@ -141,7 +141,8 @@ TOOLS: list[Tool] = [
         name="bulk_delete_checks",
         description=(
             f"Delete many checks and all their results, for good. {_WHOLE_SELECTION} "
-            f"{_READ_THE_JOB}"
+            "`filters` takes no status here: name checks chosen by their health by "
+            f"check_ids. {_READ_THE_JOB}"
         ),
         inputSchema=body_schema(AdminBulkChecks),
         annotations=DESTRUCTIVE,

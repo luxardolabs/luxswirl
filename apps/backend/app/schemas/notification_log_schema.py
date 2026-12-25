@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from app.models.enum_model import AlertTriggerType, CheckType, NotificationStatus
+from app.models.enum_model import CheckType, NotificationStatus
 from app.schemas.base_schema import BaseSchema
 
 
@@ -32,6 +32,15 @@ class NotificationLogEntry(BaseSchema):
     agent_name: str | None = None
     # What it said (`notification_from_payload`); None on a row an older release ended.
     payload: dict[str, Any] | None = None
-    trigger_type: AlertTriggerType | None = None
+
+
+class NotificationNews(BaseSchema):
+    """What says which outage a notification is about, and whether anybody was told."""
+
+    id: UUID
+    check_id: UUID
+    sent_at: datetime
+    status: NotificationStatus
+    reached: bool | None
     # The result it was decided on; None for one about missing data.
-    check_result_timestamp: datetime | None = None
+    check_result_timestamp: datetime | None

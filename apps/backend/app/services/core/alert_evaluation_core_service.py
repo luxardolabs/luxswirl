@@ -26,6 +26,7 @@ from app.core.alert_state import (
     CERTIFICATE_WARNED,
     CHECK_SILENT,
     OUTAGE_STATES,
+    PARENT_DOWN,
     RECOVERY_NOT_ANNOUNCED,
     THRESHOLD_BREACHED,
     THRESHOLD_CLEAR,
@@ -38,7 +39,7 @@ from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
-from app.crud.notification_log_crud import PARENT_DOWN, NotificationLogCRUD
+from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult

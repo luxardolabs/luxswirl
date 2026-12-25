@@ -445,9 +445,10 @@ async def test_fast_failures_do_not_make_a_healthy_check_slow(db: AsyncSession) 
     ).scalar_one()
     await db.execute(
         text(
-            f"INSERT INTO {name} (check_id, bucket, check_count, avg_latency) "
+            f"INSERT INTO {name} (check_id, bucket, check_count, avg_latency, "
+            "success_rate) "
             "SELECT check_id, time_bucket('1 hour', timestamp), COUNT(*), "
-            "AVG(latency_ms) FROM check_results GROUP BY 1, 2"
+            "AVG(latency_ms), AVG(success::int) * 100 FROM check_results GROUP BY 1, 2"
         )
     )
     slow = (await _call(db, "fleet_health"))["slow"]
@@ -529,9 +530,6 @@ async def test_the_queries_end_well_inside_the_statement_timeout(
             ),
         ),
         "fleet_health": await _timed(db, lambda: InsightCoreService.fleet_health(db)),
-        "run_counts": await _timed(
-            db, lambda: OutageHistoryCRUD.run_counts(db, now - timedelta(hours=6))
-        ),
         "last_successes": await _timed(
             db,
             lambda: OutageHistoryCRUD.last_successes(

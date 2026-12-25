@@ -32,6 +32,10 @@ AGENT_ONLINE = "agent_offline:online"
 # Why a row recording an outage's unannounced end was not sent.
 RECOVERY_NOT_ANNOUNCED = "Recovered; recovery not announced"
 
+# The state of a row that records a parent's outage over a check, not the check's own
+# state.
+PARENT_DOWN = "parent_down"
+
 # The state of each trigger's outage.
 OUTAGE_STATES = {
     AlertTriggerType.STATUS_CHANGE: "status:down",
@@ -83,6 +87,13 @@ def by_own_name(trigger_type: AlertTriggerType | None, state: str) -> str:
     if name is None or state not in _CHECK_DOWN | _CHECK_UP:
         return state
     return f"{name}:{'down' if state in _CHECK_DOWN else 'up'}"
+
+
+# Every state a row about a check's own outage records: down, up, kept quiet by its
+# parent, or told of before the alert was switched on again.
+OUTAGE_NEWS = _CHECK_DOWN | _CHECK_UP | {PARENT_DOWN, told_before("status:down")}
+# The triggers that tell of one.
+OUTAGE_TRIGGERS = frozenset(_CHECK_STATE_NAMES)
 
 
 def same_trigger(one: AlertTriggerType | None, other: AlertTriggerType | None) -> bool:

@@ -1,0 +1,116 @@
+"""How a check's failing results are put together into outages.
+
+The database gives runs of failures, each one agent's (`OutageHistoryCRUD.failure_runs`).
+A replicate check's agents each speak for themselves, so it is out while any of them
+fails; any other check runs in one place at a time, so what ends its outage is a success
+wherever it runs, and one that goes on through a move is one.
+"""
+
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from app.core.liveness import silent_after
+from app.models.check_model import Check
+from app.models.enum_model import AssignmentMode, OutageState
+
+
+def _later(one: datetime | None, other: datetime | None) -> datetime | None:
+    """The later of two ends, none being later than any."""
+    return None if one is None or other is None else max(one, other)
+
+
+@dataclass
+class OutageSpan:
+    """One outage of a check. `until` is how far it reaches: a run that starts by then
+    is part of it, and none means that nothing has ended it."""
+
+    check: Check
+    # Whose failures began it, for a replicate check; None for any other.
+    agent_id: UUID | None
+    started_at: datetime
+    last_failed_at: datetime
+    failures: int
+    began_earlier: bool
+    ended_at: datetime | None
+    until: datetime | None
+    # Another outage of the check came after it.
+    followed: bool = False
+
+    def join(self, run: OutageSpan) -> None:
+        """Take in a run that began before this outage was over."""
+        self.last_failed_at = max(self.last_failed_at, run.last_failed_at)
+        self.failures += run.failures
+        self.began_earlier |= run.began_earlier
+        self.until = _later(self.until, run.until)
+        ends = [end for end in (self.ended_at, run.ended_at) if end is not None]
+        last = max(ends) if ends and self.until is not None else None
+        # An agent that failed on after the last known success never said it was over.
+        self.ended_at = last if last and last >= self.last_failed_at else None
+
+    def state(self, up: bool | None) -> OutageState:
+        """How it stands now, `up` being the check's health (None: not known)."""
+        if self.until is None and up is False:
+            return OutageState.ONGOING
+        reported_since = self.followed or (self.until is not None and up is not None)
+        if self.ended_at is not None or up or reported_since:
+            return OutageState.OVER
+        return OutageState.UNKNOWN
+
+
+def _span(
+    run: Any, check: Check, next_start: datetime | None, now: datetime
+) -> OutageSpan:
+    """One agent's run as an outage of its own. A replicate agent's that nothing ended
+    goes on only while the agent may still report: one retired or cut off while failing
+    left it there, unless it came back failing (`next_start`)."""
+    replicate = check.assignment_mode == AssignmentMode.REPLICATE
+    until = run.ended_at
+    if replicate and until is None:
+        silent = silent_after(check.interval_seconds)
+        silent += timedelta(seconds=run.behind_seconds or 0)
+        if now - run.last_failed_at > silent:
+            until = next_start or run.last_failed_at
+    return OutageSpan(
+        check=check,
+        agent_id=run.agent_id if replicate else None,
+        started_at=run.started_at,
+        last_failed_at=run.last_failed_at,
+        failures=run.failures,
+        began_earlier=run.began_earlier,
+        ended_at=run.ended_at,
+        until=until,
+    )
+
+
+def outage_spans(
+    runs: Sequence[Any], checks: Mapping[UUID, Check], now: datetime
+) -> dict[UUID, list[OutageSpan]]:
+    """Each check's outages, newest first."""
+    ordered = sorted(runs, key=lambda run: run.started_at)
+    next_starts: dict[int, datetime] = {}
+    following: dict[tuple[UUID, UUID], datetime] = {}
+    for place in range(len(ordered) - 1, -1, -1):
+        run = ordered[place]
+        if (run.check_id, run.agent_id) in following:
+            next_starts[place] = following[run.check_id, run.agent_id]
+        following[run.check_id, run.agent_id] = run.started_at
+
+    spans: dict[UUID, list[OutageSpan]] = defaultdict(list)
+    for place, run in enumerate(ordered):
+        check = checks.get(run.check_id)
+        if check is None:
+            continue
+        span = _span(run, check, next_starts.get(place), now)
+        of_check = spans[check.id]
+        newest = of_check[0] if of_check else None
+        if newest and (newest.until is None or span.started_at <= newest.until):
+            newest.join(span)
+            continue
+        if newest:
+            newest.followed = True
+        of_check.insert(0, span)
+    return spans

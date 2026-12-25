@@ -20,6 +20,9 @@ from app.models.enum_model import (
 # How far back an answer about outages reads, a week, and the most it lists.
 MAX_HOURS = 168
 MAX_OUTAGES = 200
+# The most notifications it lists of one outage, and of those about none.
+MAX_NOTICES = 5
+MAX_OTHER_NOTICES = 50
 
 
 class SentNotice(BaseModel):
@@ -39,7 +42,9 @@ class Outage(BaseModel):
     check_id: UUID
     check_name: str
     check_type: CheckType
-    started_at: datetime = Field(description="Its first failure in the window")
+    started_at: datetime = Field(
+        description="Its first failure, looked for up to 7 days before the window"
+    )
     began_earlier: bool = Field(description="It was failing before the window too")
     ended_at: datetime | None = Field(
         None,
@@ -50,11 +55,16 @@ class Outage(BaseModel):
     duration_seconds: int = Field(description="Until it ended, or its last failure")
     failed_results: int
     error: str | None = Field(None, description="Its newest failure's")
-    notices: list[SentNotice] = Field(description="What alerts sent about it")
+    told: bool = Field(description="Somebody received a notification about it")
+    notice_count: int = Field(description="How many alerts decided about it")
+    notices: list[SentNotice] = Field(
+        description="At most 5 of those, newest first: the newest, and the first"
+    )
 
 
 class WhatHappened(BaseModel):
-    """The outages since a moment, newest first, and what else alerts sent."""
+    """The outages since a moment, those going on first and then the newest, and what
+    else alerts sent."""
 
     since: datetime
     outage_count: int = Field(description="How many there were; `outages` may be fewer")
@@ -65,7 +75,7 @@ class WhatHappened(BaseModel):
     )
     outages: list[Outage]
     other_notices: list[SentNotice] = Field(
-        description="Notifications about no outage here: a silent check or agent, a "
+        description="The newest 50 notifications about no outage here: a silent check or agent, a "
         "certificate, slow answers"
     )
 

@@ -410,7 +410,17 @@ class AdminCheckCoreService:
         *,
         actor_is_admin: bool,
     ) -> MaintenanceJobResponse:
-        """Delete the checks and their results in the maintenance worker."""
+        """Delete the checks and their results in the maintenance worker.
+
+        Raises:
+            ValidationException: They are chosen by their health, which changes by
+                itself: as many can match and not be the ones that were listed
+        """
+        if data.filters is not None and data.filters.status is not None:
+            raise ValidationException(
+                "A delete takes no status filter, since a check's health changes by "
+                "itself. List them with it, then delete them by check_ids"
+            )
         ids = await AdminCheckCoreService._judged_selection(
             db, data, actor_is_admin=actor_is_admin
         )

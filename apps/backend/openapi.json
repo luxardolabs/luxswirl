@@ -9471,7 +9471,7 @@
                 "type": "null"
               }
             ],
-            "description": "The success that ended it",
+            "description": "The success that ended it; null on one over whose agent stopped reporting it",
             "title": "Ended At"
           },
           "error": {
@@ -9490,8 +9490,13 @@
             "title": "Failed Results",
             "type": "integer"
           },
+          "notice_count": {
+            "description": "How many alerts decided about it",
+            "title": "Notice Count",
+            "type": "integer"
+          },
           "notices": {
-            "description": "What alerts sent about it",
+            "description": "At most 5 of those, newest first: the newest, and the first",
             "items": {
               "$ref": "#/components/schemas/SentNotice"
             },
@@ -9499,13 +9504,18 @@
             "type": "array"
           },
           "started_at": {
-            "description": "Its first failure in the window",
+            "description": "Its first failure, looked for up to 7 days before the window",
             "format": "date-time",
             "title": "Started At",
             "type": "string"
           },
           "state": {
             "$ref": "#/components/schemas/OutageState"
+          },
+          "told": {
+            "description": "Somebody received a notification about it",
+            "title": "Told",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9517,6 +9527,8 @@
           "state",
           "duration_seconds",
           "failed_results",
+          "told",
+          "notice_count",
           "notices"
         ],
         "title": "Outage",
@@ -10769,19 +10781,19 @@
         "type": "string"
       },
       "WhatHappened": {
-        "description": "The outages since a moment, newest first, and what else alerts sent.",
+        "description": "The outages since a moment, those going on first and then the newest, and what\nelse alerts sent.",
         "properties": {
           "checks_affected": {
             "title": "Checks Affected",
             "type": "integer"
           },
           "counted_all": {
-            "description": "False when there were too many to read: the counts are of the newest",
+            "description": "False when there were too many to read: the counts and the notices are of the newest",
             "title": "Counted All",
             "type": "boolean"
           },
           "other_notices": {
-            "description": "Notifications about no outage here: a silent check or agent, a certificate, slow answers",
+            "description": "The newest 50 notifications about no outage here: a silent check or agent, a certificate, slow answers",
             "items": {
               "$ref": "#/components/schemas/SentNotice"
             },

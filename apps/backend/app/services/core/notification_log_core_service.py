@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.enum_model import NotificationStatus
-from app.schemas.notification_log_schema import NotificationLogEntry
+from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.notification_log")
@@ -27,7 +27,8 @@ class NotificationLogCoreService:
         notification_provider_id: UUID | None = None,
         search: str | None = None,
         since: datetime | None = None,
-        check_ids: Collection[UUID] | None = None,
+        ids: Collection[UUID] | None = None,
+        about_outages: bool | None = None,
         limit: int = 25,
         offset: int = 0,
     ) -> tuple[list[NotificationLogEntry], int]:
@@ -41,7 +42,9 @@ class NotificationLogCoreService:
             notification_provider_id: Filter by provider ID
             search: Search in alert/provider/check names
             since: Only those decided from this moment on
-            check_ids: Only those about these checks
+            ids: Only these
+            about_outages: Only those that tell of a check down or up, or, when
+                false, only the others
             limit: Page size
             offset: Pagination offset
 
@@ -55,13 +58,30 @@ class NotificationLogCoreService:
             notification_provider_id=notification_provider_id,
             search=search,
             since=since,
-            check_ids=check_ids,
+            ids=ids,
+            about_outages=about_outages,
             limit=limit,
             skip=offset,
         )
         return [
             NotificationLogEntry.model_validate(row._mapping) for row in rows
         ], total
+
+    @staticmethod
+    async def outage_news(
+        db: AsyncSession,
+        since: datetime,
+        *,
+        check_ids: Collection[UUID] | None = None,
+        limit: int,
+    ) -> list[NotificationNews]:
+        """The newest notifications about a check being down or up. Delegates to CRUD."""
+        return [
+            NotificationNews.model_validate(row._mapping)
+            for row in await NotificationLogCRUD.outage_news(
+                db, since, check_ids=check_ids, limit=limit
+            )
+        ]
 
     @staticmethod
     async def get_log_by_id(

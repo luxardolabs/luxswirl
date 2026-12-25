@@ -15,6 +15,7 @@ from sqlalchemy import (
     case,
     delete,
     exists,
+    false,
     func,
     or_,
     select,
@@ -23,8 +24,14 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql import ColumnElement
 
-from app.core.alert_state import recorded_as
+from app.core.alert_state import (
+    OUTAGE_NEWS,
+    OUTAGE_TRIGGERS,
+    PARENT_DOWN,
+    recorded_as,
+)
 from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
@@ -40,10 +47,6 @@ from app.models.notification_provider_model import NotificationProvider
 LogRowSelect = Select[*tuple[Any, ...]]
 LogRow = Row[*tuple[Any, ...]]
 
-
-# The state key of a row that records a parent's outage over a check, not the
-# check's own state.
-PARENT_DOWN = "parent_down"
 
 # The alerts whose last row for a subject opens or closes an episode (an outage,
 # a breach, a silence) that its next notification is judged against. An SSL
@@ -591,8 +594,6 @@ class NotificationLogCRUD:
                 Check.id.label("check_id"),
                 Agent.agent_name.label("agent_name"),
                 NotificationLog.payload,
-                NotificationLog.check_result_timestamp,
-                Alert.trigger_type,
             )
             .select_from(NotificationLog)
             .join(Alert, NotificationLog.alert_id == Alert.id)
@@ -646,7 +647,8 @@ class NotificationLogCRUD:
         notification_provider_id: UUID | None = None,
         search: str | None = None,
         since: datetime | None = None,
-        check_ids: Collection[UUID] | None = None,
+        ids: Collection[UUID] | None = None,
+        about_outages: bool | None = None,
         limit: int = 25,
         skip: int = 0,
     ) -> tuple[list[LogRow], int]:
@@ -668,8 +670,11 @@ class NotificationLogCRUD:
             conditions.append(
                 NotificationLog.notification_provider_id == notification_provider_id
             )
-        if check_ids is not None:
-            conditions.append(NotificationLog.check_id.in_(list(check_ids)))
+        if ids is not None:
+            conditions.append(NotificationLog.id.in_(list(ids)))
+        if about_outages is not None:
+            told = NotificationLogCRUD._tells_of_an_outage()
+            conditions.append(told if about_outages else ~told)
         if since:
             conditions.append(NotificationLog.sent_at >= since)
         if search:
@@ -696,6 +701,55 @@ class NotificationLogCRUD:
         result = await db.execute(stmt)
 
         return list(result.all()), total
+
+    @staticmethod
+    def _tells_of_an_outage() -> ColumnElement[bool]:
+        """Whether a notification is about a check being down or up: by the state its
+        row records, or by its alert's trigger where it records none."""
+        state = NotificationLog.notification_hash
+        return case(
+            (NotificationLog.check_id.is_(None), false()),
+            (
+                state.is_(None),
+                func.coalesce(Alert.trigger_type.in_(OUTAGE_TRIGGERS), false()),
+            ),
+            else_=state.in_(OUTAGE_NEWS),
+        )
+
+    @staticmethod
+    async def outage_news(
+        db: AsyncSession,
+        since: datetime,
+        *,
+        check_ids: Collection[UUID] | None = None,
+        limit: int,
+    ) -> list[LogRow]:
+        """The newest `limit` notifications about a check being down or up decided
+        since `since`, of `check_ids` when given: the columns of `NotificationNews`,
+        never the messages."""
+        query = (
+            select(
+                NotificationLog.id,
+                NotificationLog.check_id,
+                NotificationLog.sent_at,
+                NotificationLog.status,
+                NotificationLog.reached,
+                NotificationLog.check_result_timestamp,
+            )
+            .join(Alert, NotificationLog.alert_id == Alert.id)
+            .where(
+                NotificationLog.check_id.is_not(None),
+                NotificationLog.sent_at >= since,
+                NotificationLogCRUD._tells_of_an_outage(),
+            )
+            .order_by(NotificationLog.sent_at.desc())
+            .limit(limit)
+            # A deleted alert's notifications were sent all the same.
+            .execution_options(include_deleted=True)
+        )
+        if check_ids is not None:
+            query = query.where(NotificationLog.check_id.in_(list(check_ids)))
+        return list((await db.execute(query)).all())
 
     @staticmethod
     async def get_log_by_id(db: AsyncSession, log_id: UUID) -> LogRow | None:

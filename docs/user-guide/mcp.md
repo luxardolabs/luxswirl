@@ -109,7 +109,7 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 
 - **The same rules as the admin API.** A tool takes the same body as its route, under the same role and scope. A viewer reads a check's target, connection string and nameserver as their scheme, host and port alone, and free text with its credentials masked ([Admin API](admin-api.md#checks)).
 - **Synthetic checks run code,** so they are an admin's, with a token that grants `checks:admin`, by every tool that could create, change, move or delete one.
-- **A bulk change by filter says how many.** The bulk tools take `list_checks`' filters in place of ids, with `expected_count`, the total `count_checks` gives for them. When another number matches, nothing is done.
+- **A bulk change by filter says how many.** The bulk tools take `list_checks`' filters in place of ids, with `expected_count`, the total `count_checks` gives for them. When another number matches, nothing is done. `bulk_delete_checks` takes no `status` filter, since a check's health changes by itself: name those checks by id.
 - **An update says what changes:** its fields go in `changes`, and a call that leaves it out is refused. `tags` in `update_check` replaces the list; `add_tags` and `remove_tags` do not.
 - **Short answers.** The tools that return checks take `fields`, the names of the fields to send back; without it they return all of them.
 - **Errors name what to do.** A refusal starts `FORBIDDEN:` and names the role or scope it needs; a bad argument, a blocked target or a refused script says what is wrong. An argument a tool does not take is refused by name, with those it does take, and nothing is done.

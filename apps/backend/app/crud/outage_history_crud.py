@@ -35,12 +35,17 @@ _HOURLY = table(
     column("success_rate", Float),
 )
 
+# The most failures one answer is made from: whole hours of them count as one.
+MAX_PIECES = 100_000
+
 _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 
-# Each agent's runs of failures of each check since :since. Results are counted by the
-# hour first, and one by one only in the hours that hold both kinds: an hour with no
-# failure ends a run, and one with nothing else is a run's middle. Ordering every result
-# of the window would outlast the statement timeout.
+# Each agent's runs of failures of each check since :since. Hours that hold nothing else
+# are taken whole; in the others only the failures are read, and each asks the index
+# whether a success of its agent came between it and the one before. Ordering every
+# result of the window would outlast the statement timeout. A run is also cut where its
+# agent was silent, since the check may have been up elsewhere: runs with no success
+# between them are joined again by the reader (`app/core/outage_span.py`).
 _RUNS = """
     WITH counted AS (
         SELECT
@@ -55,50 +60,62 @@ _RUNS = """
         WHERE timestamp >= :since
         GROUP BY 1, 2, 3
     ),
-    hours AS MATERIALIZED (
-        SELECT
-            *,
-            COUNT(*) FILTER (WHERE failed = 0) OVER (
-                PARTITION BY check_id, agent_id ORDER BY hour
-            ) AS clean_before
-        FROM counted
-    ),
     pieces AS (
-        SELECT
-            check_id, agent_id, clean_before, first_at, last_at, results,
-            false AS success
-        FROM hours
+        SELECT check_id, agent_id, first_at, last_at, results
+        FROM counted
         WHERE failed = results
         UNION ALL
-        SELECT
-            r.check_id, r.agent_id, h.clean_before, r.timestamp, r.timestamp, 1,
-            r.success
-        FROM hours h
+        SELECT r.check_id, r.agent_id, r.timestamp, r.timestamp, 1
+        FROM counted h
         JOIN check_results r
             ON r.check_id = h.check_id
             AND r.agent_id = h.agent_id
-            AND r.timestamp >= h.first_at
-            AND r.timestamp <= h.last_at
-        WHERE h.failed > 0 AND h.failed < h.results AND r.timestamp >= :since
+            AND time_bucket(INTERVAL '1 hour', r.timestamp) = h.hour
+        WHERE h.failed > 0 AND h.failed < h.results
+            AND NOT r.success AND r.timestamp >= :since
+    ),
+    newest AS MATERIALIZED (
+        SELECT * FROM pieces ORDER BY last_at DESC LIMIT :most
+    ),
+    linked AS (
+        SELECT
+            *,
+            LAG(last_at) OVER (
+                PARTITION BY check_id, agent_id ORDER BY first_at
+            ) AS before
+        FROM newest
     ),
     numbered AS (
         SELECT
-            *,
-            COUNT(*) FILTER (WHERE success) OVER (
-                PARTITION BY check_id, agent_id ORDER BY first_at
+            l.check_id, l.agent_id, l.first_at, l.last_at, l.results,
+            COUNT(*) FILTER (
+                WHERE l.before IS NULL
+                    OR l.first_at - l.before > make_interval(
+                        secs => 60 + 3 * COALESCE(NULLIF(c.interval_seconds, 0), 60)
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM check_results s
+                        WHERE s.check_id = l.check_id
+                            AND s.agent_id = l.agent_id
+                            AND s.timestamp > l.before
+                            AND s.timestamp < l.first_at
+                            AND s.success
+                    )
+            ) OVER (
+                PARTITION BY l.check_id, l.agent_id ORDER BY l.first_at
             ) AS run
-        FROM pieces
+        FROM linked l
+        JOIN checks c ON c.id = l.check_id
     ),
     runs AS (
         SELECT
             check_id,
             agent_id,
-            MIN(first_at) FILTER (WHERE NOT success) AS started_at,
-            MAX(last_at) FILTER (WHERE NOT success) AS last_failed_at,
-            CAST(SUM(results) FILTER (WHERE NOT success) AS bigint) AS failures
+            MIN(first_at) AS started_at,
+            MAX(last_at) AS last_failed_at,
+            CAST(SUM(results) AS bigint) AS failures
         FROM numbered
-        GROUP BY check_id, agent_id, clean_before, run
-        HAVING BOOL_OR(NOT success)
+        GROUP BY check_id, agent_id, run
     )
 """
 
@@ -109,10 +126,11 @@ class OutageHistoryCRUD:
     @staticmethod
     async def failure_runs(
         db: AsyncSession, since: datetime, *, limit: int
-    ) -> list[AggregateRow]:
-        """The newest `limit` runs of failures since `since`, newest first: check_id,
-        agent_id, started_at, last_failed_at, failures, ended_at (None when nothing
-        ended it yet) and began_earlier (the result before the window failed too).
+    ) -> tuple[list[AggregateRow], bool]:
+        """The newest `limit` runs of failures since `since`, newest first, and whether
+        those are all there were: check_id, agent_id, started_at, last_failed_at,
+        failures, ended_at (None when nothing ended it yet), began_earlier (the result
+        before the window failed too) and behind_seconds (its agent's clock's).
 
         The next success ends a run: the agent's own for a replicate check, whose
         agents each speak for themselves, and any agent's for another, which runs in
@@ -122,23 +140,26 @@ class OutageHistoryCRUD:
                 _RUNS
                 + """
                 SELECT
-                    newest.*,
+                    newest_runs.*,
+                    a.clock_behind_seconds AS behind_seconds,
+                    (SELECT COUNT(*) FROM newest) AS pieces,
                     (
-                        SELECT MIN(n.timestamp) FROM check_results n
-                        WHERE n.check_id = newest.check_id
-                            AND n.timestamp > newest.last_failed_at
+                        SELECT n.timestamp FROM check_results n
+                        WHERE n.check_id = newest_runs.check_id
+                            AND n.timestamp > newest_runs.last_failed_at
                             AND n.success
                             AND (
                                 c.assignment_mode <> 'replicate'
-                                OR n.agent_id = newest.agent_id
+                                OR n.agent_id = newest_runs.agent_id
                             )
+                        ORDER BY n.timestamp LIMIT 1
                     ) AS ended_at,
                     COALESCE((
                         SELECT NOT p.success AND p.timestamp < :since
                         FROM check_results p
-                        WHERE p.check_id = newest.check_id
-                            AND p.agent_id = newest.agent_id
-                            AND p.timestamp < newest.started_at
+                        WHERE p.check_id = newest_runs.check_id
+                            AND p.agent_id = newest_runs.agent_id
+                            AND p.timestamp < newest_runs.started_at
                             AND p.timestamp >= CAST(:since AS timestamptz)
                                 - INTERVAL '1 day'
                         ORDER BY p.timestamp DESC LIMIT 1
@@ -146,34 +167,66 @@ class OutageHistoryCRUD:
                 FROM (
                     SELECT * FROM runs
                     ORDER BY started_at DESC, check_id LIMIT :limit
-                ) newest
-                JOIN checks c ON c.id = newest.check_id
-                ORDER BY newest.started_at DESC, newest.check_id
+                ) newest_runs
+                JOIN checks c ON c.id = newest_runs.check_id
+                JOIN agents a ON a.id = newest_runs.agent_id
+                ORDER BY newest_runs.started_at DESC, newest_runs.check_id
                 """
             ),
-            {"since": since, "limit": limit},
+            {"since": since, "limit": limit, "most": MAX_PIECES},
         )
-        return list(result.all())
+        rows = list(result.all())
+        whole = len(rows) < limit and (not rows or rows[0].pieces < MAX_PIECES)
+        return rows, whole
 
     @staticmethod
-    async def run_counts(db: AsyncSession, since: datetime) -> dict[UUID, int]:
-        """How many runs of failures each check that failed since `since` had: the
-        most any one agent saw."""
+    async def first_failures(
+        db: AsyncSession,
+        begun: Sequence[tuple[UUID, UUID | None, datetime]],
+        since: datetime,
+    ) -> list[datetime]:
+        """When each outage of `begun` (its check, the agent whose it is or None for
+        any, and a failure of it) began: its first failure after the success before,
+        looked for from `since` on. In the order asked."""
+        if not begun:
+            return []
         result = await db.execute(
             text(
-                _RUNS
-                + """
-                SELECT check_id, MAX(seen) AS seen
-                FROM (
-                    SELECT check_id, agent_id, COUNT(*) AS seen
-                    FROM runs GROUP BY check_id, agent_id
-                ) by_agent
-                GROUP BY check_id
                 """
+                SELECT COALESCE(first.timestamp, w.failed_at) AS began
+                FROM unnest(:check_ids, :agent_ids, :failed_at)
+                    WITH ORDINALITY AS w(check_id, agent_id, failed_at, place)
+                LEFT JOIN LATERAL (
+                    SELECT r.timestamp FROM check_results r
+                    WHERE r.check_id = w.check_id AND r.success
+                        AND (w.agent_id IS NULL OR r.agent_id = w.agent_id)
+                        AND r.timestamp >= :since AND r.timestamp < w.failed_at
+                    ORDER BY r.timestamp DESC LIMIT 1
+                ) up ON true
+                LEFT JOIN LATERAL (
+                    SELECT r.timestamp FROM check_results r
+                    WHERE r.check_id = w.check_id AND NOT r.success
+                        AND (w.agent_id IS NULL OR r.agent_id = w.agent_id)
+                        AND r.timestamp >= COALESCE(up.timestamp, :since)
+                        AND r.timestamp <= w.failed_at
+                    ORDER BY r.timestamp LIMIT 1
+                ) first ON true
+                ORDER BY w.place
+                """
+            ).bindparams(
+                _CHECK_IDS,
+                bindparam("agent_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
+                bindparam("failed_at", type_=ARRAY(DateTime(timezone=True))),
+                bindparam("since", type_=DateTime(timezone=True)),
             ),
-            {"since": since},
+            {
+                "check_ids": [check_id for check_id, _, _ in begun],
+                "agent_ids": [agent_id for _, agent_id, _ in begun],
+                "failed_at": [failed_at for _, _, failed_at in begun],
+                "since": since,
+            },
         )
-        return {row.check_id: row.seen for row in result}
+        return list(result.scalars().all())
 
     @staticmethod
     async def results_at(
