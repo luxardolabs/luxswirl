@@ -754,7 +754,10 @@ class AlertCRUD:
     async def load_result_check_and_agent(
         db: AsyncSession, result: CheckResult
     ) -> None:
-        """Load a check result's check and agent for alert evaluation."""
+        """Load a check result's check and agent for alert evaluation; one that is
+        not stored has them already (`CheckResultCRUD.attach_unstored`)."""
+        if result not in db:
+            return
         await db.refresh(result, ["check", "agent"])
 
     @staticmethod

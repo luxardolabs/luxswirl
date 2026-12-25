@@ -16,13 +16,14 @@ an agent that runs it, all committed together. The delivery worker sends the row
 import zlib
 from collections.abc import Collection, Sequence
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.alert_decision_crud import AlertDecisionCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode
@@ -169,12 +170,37 @@ class AlertDecisionCoreService:
         results = await CheckResultCRUD.list_for_check_at(
             db, check_id, list(newest.values())
         )
-        if not results or results[-1].success:
-            return False
-        await AlertEvaluationCoreService.evaluate_check_result(
-            db, results[-1], again=True
+        result = (
+            results[-1]
+            if results
+            else await AlertDecisionCoreService._as_it_stands(db, check)
         )
+        if result is None or result.success:
+            return False
+        await AlertEvaluationCoreService.evaluate_check_result(db, result, again=True)
         return True
+
+    @staticmethod
+    async def _as_it_stands(db: AsyncSession, check: Check) -> CheckResult | None:
+        """A heartbeat's last result as its own row keeps it, once retention has
+        dropped the stored one; never stored again. None for any other check."""
+        heartbeat = await HeartbeatCRUD.get(db, check.id)
+        if (
+            heartbeat is None
+            or heartbeat.last_success is None
+            or heartbeat.last_result_at is None
+        ):
+            return None
+        result = CheckResult(
+            id=uuid4(),
+            check_id=check.id,
+            agent_id=check.agent_id,
+            timestamp=heartbeat.last_result_at,
+            success=heartbeat.last_success,
+            error="The job has not reported a good run since",
+        )
+        CheckResultCRUD.attach_unstored(result, check)
+        return result
 
     @staticmethod
     async def _undecided(

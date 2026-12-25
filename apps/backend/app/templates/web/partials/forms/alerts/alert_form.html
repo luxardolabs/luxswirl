@@ -61,7 +61,7 @@
                         <div>
                             <label class="label">Consecutive Failures <span class="text-red-400">*</span></label>
                             {{ input(id=false, name="trigger_consecutive_failures", type="number", value=alert.trigger_config.consecutive_failures if alert and alert.trigger_config.consecutive_failures else alert_defaults.consecutive_failures, min="1", max="100", required=true, class="input") }}
-                            <p class="text-xs text-dark-text-muted mt-1">Number of consecutive failures before triggering alert</p>
+                            <p class="text-xs text-dark-text-muted mt-1">Number of consecutive failures before triggering alert; a heartbeat triggers it at its first missed call</p>
                         </div>
                     </div>
                     {% elif alert.trigger_type == 'threshold' %}

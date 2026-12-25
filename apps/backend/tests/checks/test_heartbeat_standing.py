@@ -349,7 +349,9 @@ async def test_disabled_in_an_outage_its_recovery_is_told_once(
     assert wire.told() == ["down", "up"]
 
 
-async def test_three_misses_are_told_at_the_third(db: AsyncSession, wire: Wire) -> None:
+async def test_a_miss_is_told_at_once_by_an_alert_that_waits_for_three(
+    db: AsyncSession, wire: Wire
+) -> None:
     await watch_all(
         db, trigger_config={"on_status": ["error"], "consecutive_failures": 3}
     )
@@ -361,7 +363,7 @@ async def test_three_misses_are_told_at_the_third(db: AsyncSession, wire: Wire) 
         assert await minute_pass(db, start + timedelta(days=day, minutes=1 + day))
         await deliver_in(db)
         told.append(len(wire.told()))
-    assert told == [0, 0, 1, 1]
+    assert told == [1, 1, 1, 1]
 
 
 async def test_a_failed_run_then_a_missed_call_is_one_outage(

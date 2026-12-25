@@ -43,7 +43,7 @@ from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import AlertTriggerType, NotificationStatus
+from app.models.enum_model import AlertTriggerType, CheckType, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
@@ -379,7 +379,8 @@ class AlertEvaluationCoreService:
 
         A failed result fires once its agent has failed `consecutive_failures`
         times in a row (each agent of a check several run is counted on its
-        own). A successful one fires a recovery when the check is up across
+        own); a heartbeat's fires at once, since its grace is what a late call is
+        allowed and the next failure is a whole period away. A successful one fires a recovery when the check is up across
         its agents (`view`) and the alert's last word on the check was its
         outage. The result is judged against the results up to it: a report
         carries several results of one check, each evaluated in turn.
@@ -403,7 +404,7 @@ class AlertEvaluationCoreService:
             # of its outage.
             return view.up
 
-        if consecutive_failures > 1:
+        if consecutive_failures > 1 and check.check_type != CheckType.HEARTBEAT:
             recent_results = await AlertCRUD.get_recent_results_for_check(
                 db,
                 check.id,

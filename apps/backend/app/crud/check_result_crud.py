@@ -35,6 +35,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.sql import ColumnElement
 
 from app.core.check_placement import Placement
@@ -1015,6 +1016,13 @@ class CheckResultCRUD:
         )
         result = await db.execute(query)
         return result.scalar_one_or_none()
+
+    @staticmethod
+    def attach_unstored(result: CheckResult, check: Check) -> None:
+        """Give a result that is not to be stored its check and agent, without
+        bringing it into the session."""
+        set_committed_value(result, "check", check)
+        set_committed_value(result, "agent", check.agent)
 
     @staticmethod
     async def list_for_check_at(
