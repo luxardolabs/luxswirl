@@ -1,0 +1,1 @@
+Tell webhook and Home Assistant users: every message now carries `is_test`, true on a test send alone (`data.is_test` for Home Assistant), and a test can carry a real check's failure. An automation that acts on an outage should skip tests; the example in the notifications guide does.
