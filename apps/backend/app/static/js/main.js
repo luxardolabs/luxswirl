@@ -21,6 +21,7 @@ import { init as initJobs } from './jobs.js';
 import { init as initStatusPages } from './status-pages.js';
 import { init as initDependentsManager } from './dependents-manager.js';
 import { init as initNetworkScanDetail } from './network-scan-detail.js';
+import { init as initOwnOrigin } from './own-origin.js';
 
 function initAll() {
     initApp();
@@ -38,6 +39,7 @@ function initAll() {
     initStatusPages();
     initDependentsManager();
     initNetworkScanDetail();
+    initOwnOrigin();
 }
 
 if (document.readyState === 'loading') {

@@ -28,7 +28,9 @@ from app.models.job_model import Job
 from app.models.registration_key_model import RegistrationKey
 from app.models.scheduler_model import JobConfiguration
 from app.models.status_page_model import StatusPage
+from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from fixtures.factories import (
     make_agent,
@@ -58,6 +60,9 @@ async def _seed(session_maker) -> dict[str, Any]:
         await db.flush()
 
         check = make_check(agent_id=agent.id, display_name="route_smoke_check")
+        heartbeat, token = await HeartbeatCoreService.create(
+            db, HeartbeatCreate(display_name="route_smoke_job", period_seconds=3600)
+        )
         provider = make_notification_provider(friendly_name="route-smoke-provider")
         alert = make_alert(name="route-smoke-alert")
         db.add_all([check, provider, alert])
@@ -127,6 +132,8 @@ async def _seed(session_maker) -> dict[str, Any]:
             "agent_id": str(agent.id),
             "agent_name": agent.agent_name,
             "check_id": str(check.id),
+            "heartbeat_id": str(heartbeat.id),
+            "token": token,
             "check_result_id": str(result.id),
             "artifact_id": str(artifact.id),
             "provider_id": str(provider.id),

@@ -8,6 +8,7 @@
 
 {% block content %}
 {% set actions_html %}
+{{ btn_create(label='New Heartbeat', hx_get=dashboard_urls.heartbeat_form, hx_target='#panel-container', hx_swap='innerHTML') }}
 {{ btn_create(label='New Check', hx_get=dashboard_urls.create_form, hx_target='#panel-container', hx_swap='innerHTML') }}
 {% endset %}
 

@@ -1,0 +1,13 @@
+{# The address a job calls, to copy. `heartbeat`: the view service's dict. The
+   server's own address is put in by own-origin.js. #}
+{% from 'macros/form_fields.html' import copy_value %}
+<div class="space-y-3">
+    {% for call in heartbeat.calls %}
+    <div>
+        <p class="text-xs text-dark-text-muted mb-1">{{ call.when }}</p>
+        {% set command %}curl -fsS -X POST <span data-own-origin></span>{{ call.path }}{% endset %}
+        {{ copy_value(command, call.element_id, text_size='text-xs', break_all=true) }}
+    </div>
+    {% endfor %}
+    <p class="text-xs text-dark-text-muted">Anyone with this address can say that the job ran, so keep it as you keep a password. Opening it in a browser does nothing.</p>
+</div>

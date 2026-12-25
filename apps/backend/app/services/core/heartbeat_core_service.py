@@ -47,7 +47,7 @@ FAILED_RUN = "The job reported a failed run"
 _SERVER_STARTED = utc_now()
 
 
-def _span(seconds: float) -> str:
+def span_text(seconds: float) -> str:
     """A length of time as a person says it, in its largest whole unit."""
     minutes = max(1, int(seconds // 60))
     if minutes < 60:
@@ -206,13 +206,13 @@ class HeartbeatCoreService:
             return False
         period = HeartbeatCoreService.period(check)
         since = (
-            f"for {_span((now - heartbeat.last_call_at).total_seconds())}"
+            f"for {span_text((now - heartbeat.last_call_at).total_seconds())}"
             if heartbeat.last_call_at
             else "since it was made"
         )
         await HeartbeatCRUD.move_deadline(db, check_id, now + timedelta(seconds=period))
         await HeartbeatCoreService._store(
-            db, check, now, error=f"No call {since}, expected every {_span(period)}"
+            db, check, now, error=f"No call {since}, expected every {span_text(period)}"
         )
         return True
 

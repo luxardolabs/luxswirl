@@ -1,7 +1,7 @@
 {% from 'macros/cards.html' import card %}
 {% from 'macros/status.html' import status_badge, check_type_icon %}
 {% from 'macros/form_fields.html' import select %}
-{% from 'macros/buttons.html' import icon_btn, icon_edit, delete_icon_button, collapse_toggle, toggle_switch %}
+{% from 'macros/buttons.html' import icon_btn, icon_edit, delete_icon_button, collapse_toggle, confirm_action_btn, toggle_switch %}
 {% from 'macros/tables.html' import data_table %}
 
 <!-- V2 Check detail for split-screen layout - no overlay UI, fully responsive -->
@@ -38,6 +38,7 @@
                                      extra_attrs='hx-on::after-request="htmx.ajax(\'GET\', this.dataset.detailUrl, {target: \'#check-detail-panel\', swap: \'innerHTML\'})"',
                                      attrs={'data-detail-url': check_urls.detail}) }}
 
+                    {% if not heartbeat %}
                     <!-- Clone -->
                     {%- set clone_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-duplicate.svg" %}</span>{%- endset -%}
                     {{ icon_btn(clone_svg, color='purple', title='Clone Check', hx_get=check_urls.clone_form, hx_target='#panel-container', hx_swap='innerHTML') }}
@@ -48,6 +49,7 @@
                     {{ icon_btn(dep_svg, color='brand', title=('Manage dependents (' ~ dependent_count ~ ')') if dependent_count else 'Add dependents', hx_get=check_urls.dependents, hx_target='#panel-container', hx_swap='innerHTML') }}
                     {% endif %}
 
+                    {% endif %}
                     <!-- Edit -->
                     {{ icon_edit(hx_get=check_urls.edit_form, hx_target='#panel-container') }}
 
@@ -65,7 +67,8 @@
                     </span>
                     <span class="text-dark-text-muted">•</span>
                     <span class="px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted">
-                        {{ check.interval_seconds or 60 }}s
+                        {% if heartbeat %}{{ heartbeat.expected }}{% else %}{{ check.interval_seconds or 60 }}s{% endif %}
+
                     </span>
                     {% if parent_check %}
                     <span class="text-dark-text-muted">•</span>
@@ -103,7 +106,7 @@
                     </span>
                     {% endif %}
                     {% endif %}
-                    {% if can_edit and not parent_check and (not dependent_count or dependent_count == 0) %}
+                    {% if can_edit and not heartbeat and not parent_check and (not dependent_count or dependent_count == 0) %}
                     <span class="text-dark-text-muted">•</span>
                     <a hx-get="{{ check_urls.dependents }}"
                        hx-target="#panel-container"
@@ -129,6 +132,23 @@
                 </div>
             </div>
         </div>
+
+        {% if heartbeat %}
+        <div class="card p-5 space-y-4">
+            <div class="flex items-center justify-between gap-4">
+                <div class="text-sm text-dark-text-secondary">
+                    <p>Last call: {{ heartbeat.last_call_at | format_datetime(include_date=true) if heartbeat.last_call_at else 'never' }}</p>
+                    <p>{% if check.enabled %}Down if none comes by {{ heartbeat.due_at | format_datetime(include_date=true) }}{% else %}Disabled: a missed call goes unnoticed{% endif %}</p>
+                </div>
+                {% if heartbeat.calls %}
+                {{ confirm_action_btn(label='New address', color='red', hx_post=heartbeat.replace_url, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the old address') }}
+                {% endif %}
+            </div>
+            {% if heartbeat.calls %}
+            {% include 'partials/panels/heartbeats/heartbeat_address.html' %}
+            {% endif %}
+        </div>
+        {% endif %}
 
         <!-- Status Bar - Visual up/down timeline -->
         <div class="card p-5">

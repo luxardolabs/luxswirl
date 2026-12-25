@@ -1,0 +1,191 @@
+"""
+Heartbeats view service - the heartbeat form, and the address shown for a job.
+"""
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.enum_model import UserRole
+from app.schemas.auth_schema import AuthedUser
+from app.schemas.heartbeat_schema import (
+    DEFAULT_GRACE_SECONDS,
+    HeartbeatCreate,
+    HeartbeatResponse,
+    HeartbeatUpdate,
+)
+from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
+from app.services.views._heartbeat_address import address_calls
+
+# A length of time is typed in the largest unit it is whole in.
+UNITS = {"days": 86_400, "hours": 3_600, "minutes": 60}
+
+
+def _typed(seconds: int) -> tuple[int, str]:
+    for unit, size in UNITS.items():
+        if seconds % size == 0:
+            return seconds // size, unit
+    return max(1, round(seconds / 60)), "minutes"
+
+
+def _seconds(form: dict[str, Any], name: str) -> int:
+    """The field `name` in seconds; a unit the form does not offer is refused."""
+    unit = UNITS.get(form[f"{name}_unit"])
+    if unit is None:
+        raise ValueError("Choose minutes, hours or days")
+    return int(form[name]) * unit
+
+
+class HeartbeatsViewService:
+    """Context and form handling for heartbeats."""
+
+    @staticmethod
+    def _form(
+        action: str, beat: HeartbeatResponse | None, period: int, grace: int
+    ) -> dict[str, Any]:
+        fields = (
+            ("period", "Runs every", period, "How often the job runs"),
+            (
+                "grace",
+                "May be late by",
+                grace,
+                "Longer than the time the job takes varies by",
+            ),
+        )
+        return {
+            "is_edit": beat is not None,
+            "action": action,
+            "display_name": beat.display_name if beat else "",
+            "description": (beat.description if beat else None) or "",
+            "tags": ", ".join(beat.tags) if beat else "",
+            "enabled": beat.enabled if beat else True,
+            "resend_notification_after": (
+                (beat.resend_notification_after if beat else None) or ""
+            ),
+            "units": list(UNITS),
+            "spans": [
+                {
+                    "name": name,
+                    "label": label,
+                    "help": text,
+                    "value": _typed(seconds)[0],
+                    "unit": _typed(seconds)[1],
+                }
+                for name, label, seconds, text in fields
+            ],
+        }
+
+    @staticmethod
+    def build_new_context(request: Request, current_user: AuthedUser) -> dict[str, Any]:
+        """The empty form."""
+        return {
+            "current_user": current_user,
+            "form": HeartbeatsViewService._form(
+                request.url_for("heartbeats.create").path,
+                None,
+                UNITS["days"],
+                DEFAULT_GRACE_SECONDS,
+            ),
+        }
+
+    @staticmethod
+    async def build_edit_context(
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        heartbeat_id: UUID,
+    ) -> dict[str, Any]:
+        """The form of one heartbeat (raises CheckNotFoundException)."""
+        beat = await AdminHeartbeatCoreService.get_heartbeat(
+            db, UserRole.EDITOR, heartbeat_id
+        )
+        return {
+            "current_user": current_user,
+            "form": HeartbeatsViewService._form(
+                request.url_for("heartbeats.update", heartbeat_id=heartbeat_id).path,
+                beat,
+                beat.period_seconds,
+                beat.grace_seconds,
+            ),
+        }
+
+    @staticmethod
+    def _sent(form: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "display_name": form["display_name"],
+            "period_seconds": _seconds(form, "period"),
+            "grace_seconds": _seconds(form, "grace"),
+            "description": form["description"] or None,
+            "tags": [tag.strip() for tag in form["tags"].split(",") if tag.strip()],
+            "enabled": form["enabled"],
+            "resend_notification_after": form["resend_notification_after"] or None,
+        }
+
+    @staticmethod
+    def _ready(
+        current_user: AuthedUser, beat: HeartbeatResponse, title: str, next_step: str
+    ) -> dict[str, Any]:
+        return {
+            "current_user": current_user,
+            "heartbeat": {
+                "title": title,
+                "display_name": beat.display_name,
+                "next_step": next_step,
+                "calls": address_calls(beat.ping_path or "", "heartbeat-new"),
+            },
+        }
+
+    @staticmethod
+    async def create(
+        db: AsyncSession, current_user: AuthedUser, form: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Make it, and say what the job is to call.
+
+        Raises:
+            ValueError: A field is not what a heartbeat takes.
+        """
+        beat = await AdminHeartbeatCoreService.create_heartbeat(
+            db, UserRole.EDITOR, HeartbeatCreate(**HeartbeatsViewService._sent(form))
+        )
+        return HeartbeatsViewService._ready(
+            current_user,
+            beat,
+            "Heartbeat created",
+            "Add the first command to the end of the job, so it runs only when the job "
+            "succeeds. The check stays unknown until its first call.",
+        )
+
+    @staticmethod
+    async def update(
+        db: AsyncSession, heartbeat_id: UUID, form: dict[str, Any]
+    ) -> None:
+        """Save the form.
+
+        Raises:
+            ValueError: A field is not what a heartbeat takes.
+            CheckNotFoundException: No heartbeat has this id.
+        """
+        await AdminHeartbeatCoreService.update_heartbeat(
+            db,
+            UserRole.EDITOR,
+            heartbeat_id,
+            HeartbeatUpdate(**HeartbeatsViewService._sent(form)),
+        )
+
+    @staticmethod
+    async def replace_address(
+        db: AsyncSession, current_user: AuthedUser, heartbeat_id: UUID
+    ) -> dict[str, Any]:
+        """Give it a new address, and show it (raises CheckNotFoundException)."""
+        beat = await AdminHeartbeatCoreService.replace_address(
+            db, UserRole.EDITOR, heartbeat_id
+        )
+        return HeartbeatsViewService._ready(
+            current_user,
+            beat,
+            "New address",
+            "The old address is refused from now on. Put this one in the job before its "
+            "next run, or the check goes down.",
+        )

@@ -17,14 +17,17 @@ from app.core.percent import shown_percent
 from app.core.ssl_expiry import ssl_expiry_fields
 from app.core.synthetic_timings import build_synthetic_view
 from app.core.target_origin import bucket_error, masked_error, masked_metrics
-from app.models.enum_model import UserRole
+from app.models.enum_model import CheckType, UserRole
 from app.schemas.check_result_schema import RecentCheckResult
+from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.heartbeat_core_service import span_text
 from app.services.core.settings_core_service import SettingsCoreService
+from app.services.views._heartbeat_address import address_calls
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.check_detail")
@@ -678,9 +681,34 @@ class CheckDetailViewService:
         # History runs oldest first: the cards show its newest bucket.
         latest = history[-1] if history else None
         latest_metrics = (latest or {}).get("additional_data") or {}
+        check_urls = build_check_urls(request, check_id, hours)
+        heartbeat = None
+        if check.check_type == CheckType.HEARTBEAT:
+            beat = await AdminHeartbeatCoreService.get_heartbeat(db, role, check_id)
+            check_urls["edit_form"] = request.url_for(
+                "heartbeats.edit", heartbeat_id=check_id
+            ).path
+            heartbeat = {
+                "expected": (
+                    f"every {span_text(beat.period_seconds)}, up to "
+                    f"{span_text(beat.grace_seconds)} late"
+                ),
+                "last_call_at": beat.last_call_at,
+                "due_at": beat.due_at,
+                "calls": (
+                    address_calls(beat.ping_path, "heartbeat-now")
+                    if beat.ping_path
+                    else []
+                ),
+                "replace_url": request.url_for(
+                    "heartbeats.replace_address", heartbeat_id=check_id
+                ).path,
+            }
+
         return {
             **build_synthetic_view((latest_metrics or {}).get("synthetic")),
-            "check_urls": build_check_urls(request, check_id, hours),
+            "check_urls": check_urls,
+            "heartbeat": heartbeat,
             # The parent link points at a DIFFERENT check, so it needs its own href.
             "parent_check_url": (
                 f"{request.url_for('checks.show', check_id=dependency_info['parent_check'].id).path}"

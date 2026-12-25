@@ -1,0 +1,72 @@
+{% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
+{% from 'macros/form_fields.html' import checkbox, input, select, textarea %}
+{% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
+
+{% call panel_wrapper(max_width='max-w-3xl') %}
+    {{ panel_header('Edit Heartbeat' if form.is_edit else 'New Heartbeat', subtitle='A job calls LuxSwirl when it ends; the check goes down when it does not') }}
+    <form hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
+    {% call panel_content() %}
+    <div class="space-y-6">
+        <div>
+            <label class="label" for="heartbeat-name">Name</label>
+            {{ input(name='display_name', id='heartbeat-name', required=true, placeholder='nightly_backup', value=form.display_name) }}
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+            {% for span in form.spans %}
+            <div>
+                <label class="label" for="{{ span.name }}">{{ span.label }}</label>
+                <div class="flex gap-2">
+                    {{ input(name=span.name, id=span.name, type='number', min=1, required=true, value=span.value, class='input flex-1') }}
+                    {% call select(name=span.name ~ '_unit', id=span.name ~ '_unit', class='input w-28', attrs={'aria-label': span.label ~ ' unit'}) %}
+                        {% for unit in form.units %}
+                        <option value="{{ unit }}" {% if unit == span.unit %}selected{% endif %}>{{ unit }}</option>
+                        {% endfor %}
+                    {% endcall %}
+                </div>
+                <p class="text-xs text-dark-text-muted mt-1">{{ span.help }}</p>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div>
+            <label class="label" for="heartbeat-tags">Tags</label>
+            {{ input(name='tags', id='heartbeat-tags', placeholder='backup, production', value=form.tags) }}
+            <p class="text-xs text-dark-text-muted mt-1">Separated by commas</p>
+        </div>
+
+        <div>
+            <label class="label" for="heartbeat-description">Description</label>
+            {{ textarea(name='description', id='heartbeat-description', rows='2', class='input', value=form.description) }}
+        </div>
+
+        <div>
+            <label class="label" for="heartbeat-resend">Tell again after</label>
+            {{ input(name='resend_notification_after', id='heartbeat-resend', type='number', min=1, max=100, value=form.resend_notification_after) }}
+            <p class="text-xs text-dark-text-muted mt-1">Missed periods in a row before an outage is told again; blank tells it once</p>
+        </div>
+
+        <div class="card p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <label class="text-sm font-medium text-dark-text-primary" for="heartbeat-enabled">Enable</label>
+                    <p class="text-xs text-dark-text-muted mt-1">When disabled, a missed call goes unnoticed</p>
+                </div>
+                {{ checkbox(name='enabled', id='heartbeat-enabled', checked=form.enabled, class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
+            </div>
+        </div>
+        {% if not form.is_edit %}
+        <p class="text-xs text-dark-text-muted">An alert that covers every check covers it too. Any other is put on it on the Alerts page.</p>
+        {% endif %}
+    </div>
+    {% endcall %}
+    {% call panel_footer() %}
+        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='type="button" data-close-panel') }}
+        {% if form.is_edit %}
+            {{ btn_save(label='Save', extra_classes='flex-1') }}
+        {% else %}
+            {{ btn_create(label='Create Heartbeat', extra_classes='flex-1') }}
+        {% endif %}
+    {% endcall %}
+    </form>
+{% endcall %}

@@ -109,6 +109,14 @@ _READ_APART = (
 )
 
 
+# The types the form makes: a heartbeat has a form of its own.
+_AGENT_TYPE_OPTIONS = [
+    option
+    for option in options_for(CheckType)
+    if option["value"] != CheckType.HEARTBEAT
+]
+
+
 class ChecksViewService:
     """Service for checks page data aggregation."""
 
@@ -299,7 +307,7 @@ class ChecksViewService:
             "eligible_parent_checks": await CheckDependencyCoreService.list_eligible_parent_rows(
                 db
             ),
-            "check_type_options": options_for(CheckType),
+            "check_type_options": _AGENT_TYPE_OPTIONS,
             **(await ChecksViewService.get_form_defaults(db)),
         }
 
@@ -334,7 +342,7 @@ class ChecksViewService:
             "is_new_selector": False,
             "stored_selector": check.agent_selector,
             "selector_names_by": names_agents_by(check.agent_selector),
-            "check_type_options": options_for(CheckType),
+            "check_type_options": _AGENT_TYPE_OPTIONS,
             **(await ChecksViewService.get_form_defaults(db, check)),
         }
 
@@ -372,7 +380,7 @@ class ChecksViewService:
                 check.agent_id,
                 f"{check.display_name[: _MAX_NAME - len(_CLONE)]}{_CLONE}",
             ),
-            "check_type_options": options_for(CheckType),
+            "check_type_options": _AGENT_TYPE_OPTIONS,
             **(await ChecksViewService.get_form_defaults(db, check)),
         }
 

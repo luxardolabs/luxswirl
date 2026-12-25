@@ -377,6 +377,7 @@ class StatusViewService:
         return DashboardUrls(
             page=u("dashboard.index"),
             create_form=u("checks.new"),
+            heartbeat_form=u("heartbeats.new"),
             summary=u("dashboard.summary"),
             bulk_action=u("checks.bulk_action"),
             bulk_modify=u("checks.bulk_modify"),
