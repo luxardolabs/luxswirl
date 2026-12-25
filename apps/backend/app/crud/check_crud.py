@@ -1129,9 +1129,11 @@ class CheckCRUD:
                 name,
                 kind,
                 agent_id if mode == AssignmentMode.MANUAL else None,
-                *standing,
+                owner,
+                last_success,
+                last_result_at,
             )
-            for check_id, name, kind, mode, agent_id, *standing in result
+            for check_id, name, kind, mode, agent_id, owner, last_success, last_result_at in result
         ]
 
     @staticmethod
