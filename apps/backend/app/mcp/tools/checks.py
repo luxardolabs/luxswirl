@@ -161,6 +161,25 @@ TOOLS: list[Tool] = [
         },
     ),
     Tool(
+        name="get_check_result",
+        description=(
+            "One result of a check, whole: what get_check_results lists, with the "
+            "response body (response_data, null for a viewer) and its artifacts' "
+            "names and sizes. Use this to see what the service answered."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                **_CHECK_ID,
+                "result_id": {
+                    "type": "string",
+                    "description": "The result's id, from get_check_results",
+                },
+            },
+            "required": ["check_id", "result_id"],
+        },
+    ),
+    Tool(
         name="get_check_history",
         description=(
             "A check's results over the last hours, bucketed: success rate and latency "
@@ -318,6 +337,17 @@ async def handle_get_check_results(arguments: dict[str, Any]) -> list[TextConten
     )
 
 
+async def handle_get_check_result(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await AdminCheckResultCoreService.get_result(
+            get_db(),
+            principal().user.role,
+            validate_uuid(arguments.get("check_id"), "check_id"),
+            validate_uuid(arguments.get("result_id"), "result_id"),
+        )
+    )
+
+
 def _hours(arguments: dict[str, Any]) -> int:
     return validate_int_range(
         arguments.get("hours"), "hours", default=24, minimum=1, maximum=MAX_HOURS
@@ -422,6 +452,7 @@ HANDLERS = {
     "count_checks": handle_count_checks,
     "get_check": handle_get_check,
     "get_check_results": handle_get_check_results,
+    "get_check_result": handle_get_check_result,
     "get_check_history": handle_get_check_history,
     "get_check_summary": handle_get_check_summary,
     "create_check": handle_create_check,

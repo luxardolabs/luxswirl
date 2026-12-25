@@ -25,6 +25,9 @@ DEFAULT_AGENT_CONFIG = {
     # under {server_url}/api/v1/agent (app/agent/server_api.py). The default is
     # the server's service name in docker-compose.
     "server_url": os.environ.get("LUXSWIRL_SERVER_URL", "http://luxswirl_server:9000"),
+    # The address the server shows for this agent; empty, the one its requests
+    # come from (app/agent/address.py).
+    "ip_address": os.environ.get("LUXSWIRL_IP_ADDRESS", ""),
     # Reporting configuration
     "report_interval": 10,
     "report_batch_size": 5000,

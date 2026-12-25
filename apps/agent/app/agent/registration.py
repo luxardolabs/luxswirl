@@ -14,6 +14,7 @@ from uuid import UUID
 import httpx
 
 from app.agent import server_api
+from app.agent.address import configured_address
 from app.agent.credentials import AgentCredentials
 from app.agent.http_client import (
     is_marked_refusal,
@@ -173,7 +174,7 @@ class AgentRegistration:
         # Build registration payload
         payload = {
             "hostname": self.hostname,
-            "ip_address": self.config.get("ip_address"),
+            "ip_address": configured_address(self.config.get("ip_address")),
             "version": os.getenv("APP_VERSION", "dev"),
             "tags": self.config.get("tags", []),
         }

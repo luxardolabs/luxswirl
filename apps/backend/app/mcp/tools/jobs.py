@@ -9,8 +9,9 @@ from typing import Any
 from mcp.types import TextContent, Tool
 
 from app.mcp.context import get_db
-from app.mcp.formatting import json_response
+from app.mcp.formatting import json_response, text_response
 from app.mcp.tools._base import (
+    DESTRUCTIVE,
     PAGE_PROPERTIES,
     body_schema,
     bool_arg,
@@ -84,6 +85,23 @@ TOOLS: list[Tool] = [
             "agent picks it up on its next heartbeat; poll get_job for the result."
         ),
         inputSchema=body_schema(AdminJobCreate),
+    ),
+    Tool(
+        name="cancel_job",
+        description=(
+            "Cancel an agent job that has not finished; a finished one is refused. A "
+            "job already running is stopped at its agent's next heartbeat. Returns "
+            "the job."
+        ),
+        inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
+    ),
+    Tool(
+        name="delete_job",
+        description=(
+            "Delete an agent job and its result, for good. Checks made from it stay."
+        ),
+        inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
+        annotations=DESTRUCTIVE,
     ),
     Tool(
         name="create_checks_from_job",
@@ -162,6 +180,21 @@ async def handle_create_job(arguments: dict[str, Any]) -> list[TextContent]:
     )
 
 
+async def handle_cancel_job(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await AdminJobCoreService.cancel_job(
+            get_db(), validate_uuid(arguments.get("job_id"), "job_id")
+        )
+    )
+
+
+async def handle_delete_job(arguments: dict[str, Any]) -> list[TextContent]:
+    await AdminJobCoreService.delete_job(
+        get_db(), validate_uuid(arguments.get("job_id"), "job_id")
+    )
+    return text_response("Job deleted")
+
+
 async def handle_create_checks_from_job(arguments: dict[str, Any]) -> list[TextContent]:
     job_id = validate_uuid(arguments.get("job_id"), "job_id")
     data = parse_body(AdminJobChecks, arguments.get("checks") or {})
@@ -196,6 +229,8 @@ HANDLERS = {
     "get_job": handle_get_job,
     "list_job_types": handle_list_job_types,
     "create_job": handle_create_job,
+    "cancel_job": handle_cancel_job,
+    "delete_job": handle_delete_job,
     "create_checks_from_job": handle_create_checks_from_job,
     "get_maintenance_job": handle_get_maintenance_job,
     "cancel_maintenance_job": handle_cancel_maintenance_job,

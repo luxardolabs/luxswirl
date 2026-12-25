@@ -32,7 +32,8 @@ name: luxswirl
 # interpolation and nothing else from that file reaches the container.
 x-agent-environment: &agent-environment
   LUXSWIRL_AGENT_ID: ${LUXSWIRL_AGENT_ID:-docker-agent}
-  LOG__LEVEL: ${LOG__LEVEL:-INFO}
+  LUXSWIRL_IP_ADDRESS: ${LUXSWIRL_IP_ADDRESS:-}
+  LOG__LEVEL:${LOG__LEVEL:-INFO}
   LOG_FORMAT: ${LOG_FORMAT:-json}
   LOG_MODULE_LEVELS: ${LOG_MODULE_LEVELS:-}
   # Testing only (SECURITY.md): "true" lets the agent use plain HTTP to a public

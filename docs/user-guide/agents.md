@@ -57,7 +57,7 @@ This section appears at the top of the Agents page whenever one or more agents a
 - **Agent name** — its hostname until it is given a name, or its id when it reports none.
 - **First Seen** — timestamp of the initial registration request.
 - **Hostname** — server hostname, if provided.
-- **IP Address** — where the agent's requests come from, kept up to date by its heartbeats; an `ip_address` in the agent's configuration file is used as it is. An agent in a container on the server's own Docker network shows its address there, and one behind a proxy the server does not trust shows the proxy's.
+- **IP Address** — where the agent's requests come from, kept up to date by its heartbeats; an address set for the agent (`LUXSWIRL_IP_ADDRESS`, or `ip_address` in its configuration file) is used as it is. An agent in a container on the server's own Docker network shows its address there unless one is set, and one behind a proxy the server does not trust shows the proxy's.
 - **Version** — agent software version (e.g. `1.0.15`).
 - **Tags** — the tags the agent declared for itself. A replicate or distribute check placed by tag runs on every agent holding its tags, so approving the agent starts those checks on it: read them first.
 - **Approving lets it run N checks** — how many enabled checks its name or tags select now; not shown when none does.
