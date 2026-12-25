@@ -89,6 +89,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         decided: Mapping[UUID, datetime] | None = None,
+        again: bool = False,
     ) -> None:
         """
         Evaluate a check result against all applicable alerts.
@@ -100,6 +101,8 @@ class AlertEvaluationCoreService:
             check_result: Check result to evaluate
             decided: How far each agent's results of the check are decided
                 (`CheckOutageCoreService.view`)
+            again: Judge the check's newest result once more, for what is due by
+                the time alone (`AlertDecisionCoreService.judge_again`)
         """
         # Load the check with agent
         await AlertCRUD.load_result_check_and_agent(db, check_result)
@@ -137,7 +140,7 @@ class AlertEvaluationCoreService:
         for alert, held_since in covering:
             if alert.trigger_type in SILENCE_TRIGGER_TYPES:
                 continue
-            if await AlertEvaluationCoreService._already_judged(
+            if not again and await AlertEvaluationCoreService._already_judged(
                 db, alert, check, check_result
             ):
                 continue

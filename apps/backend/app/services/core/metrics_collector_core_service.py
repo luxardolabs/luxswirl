@@ -13,7 +13,7 @@ Performance:
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -26,9 +26,10 @@ from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, seen_live
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
-from app.crud.check_crud import CheckCRUD
+from app.crud.check_crud import CheckCRUD, SeriesName
 from app.crud.check_result_crud import CheckResultCRUD
 from app.models.enum_model import CheckType
+from app.models.heartbeat_model import HEARTBEAT_TARGET
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 
@@ -281,6 +282,21 @@ class _CheckSeries:
     type: str
     target: str
     written: set[_Series] = field(default_factory=set)
+    # When the newest result it shows was stored.
+    at: datetime | None = None
+
+    def export(
+        self, gauge: Gauge, values: tuple[str, ...], reported: object, scale: float = 1
+    ) -> None:
+        """Set one of its series, unless what was reported is no figure."""
+        value = _figure(reported)
+        if value is None:
+            return
+        gauge.labels(*values).set(value / scale)
+        if (gauge, values) not in self.written:
+            self.written.add((gauge, values))
+            writers = _series_writers.get((gauge, values), 0)
+            _series_writers[gauge, values] = writers + 1
 
 
 # By the agent and the check that wrote them, so the series of either go with it.
@@ -432,41 +448,15 @@ class MetricsCollectorCoreService:
         kind = check.check_type
         target = target_origin(check.target)
 
-        key = (agent.id, check.id)
-        series = _check_series.get(key)
         labels = (agent_name, name, kind, target)
-        if series is not None and labels != (
-            series.agent,
-            series.check,
-            series.type,
-            series.target,
-        ):
-            # Renamed, retyped or retargeted since its last result.
-            _drop_check_series(key)
-            series = None
-        if series is None:
-            series = _check_series[key] = _CheckSeries(*labels)
-        written = series.written
-
-        def export(
-            gauge: Gauge, values: tuple[str, ...], reported: object, scale: float = 1
-        ) -> None:
-            value = _figure(reported)
-            if value is None:
-                return
-            gauge.labels(*values).set(value / scale)
-            if (gauge, values) not in written:
-                written.add((gauge, values))
-                writers = _series_writers.get((gauge, values), 0)
-                _series_writers[gauge, values] = writers + 1
-
-        # Core check metrics
-        export(check_success, labels, 1 if result.success else 0)
-        export(check_up, labels, 1)  # Just received result, so it's up
-
-        export(check_latency_seconds, labels, result.latency_ms, scale=1000)
-
-        export(check_last_execution_time, labels, result.timestamp.timestamp())
+        series = MetricsCollectorCoreService._export_run(
+            (agent.id, check.id),
+            labels,
+            success=result.success,
+            latency_ms=result.latency_ms,
+            at=result.timestamp,
+        )
+        written, export = series.written, series.export
 
         # HTTP-specific metrics: the status of this run alone, none when it got none
         if kind == "http":
@@ -507,6 +497,57 @@ class MetricsCollectorCoreService:
                 scale=1000,
             )
             export(check_db_row_count, labels, query.get("row_count"))
+
+    @staticmethod
+    def _export_run(
+        key: tuple[UUID, UUID],
+        labels: tuple[str, str, str, str],
+        *,
+        success: bool,
+        latency_ms: float | None,
+        at: datetime,
+    ) -> _CheckSeries:
+        """Show what every check's result has, for the agent and check of `key`,
+        whose series start again when it was renamed, retyped or retargeted."""
+        series = _check_series.get(key)
+        if series is not None and labels != (
+            series.agent,
+            series.check,
+            series.type,
+            series.target,
+        ):
+            _drop_check_series(key)
+            series = None
+        if series is None:
+            series = _check_series[key] = _CheckSeries(*labels)
+        series.at = at
+        series.export(check_success, labels, 1 if success else 0)
+        series.export(check_up, labels, 1)  # Just received result, so it's up
+        series.export(check_latency_seconds, labels, latency_ms, scale=1000)
+        series.export(check_last_execution_time, labels, at.timestamp())
+        return series
+
+    @staticmethod
+    def _show_heartbeat(
+        row: SeriesName, written: Mapping[tuple[UUID, UUID], _CheckSeries]
+    ) -> None:
+        """Show a heartbeat as its page does: by its last result, however long ago
+        and whatever it was called then, and not at all while it is unknown."""
+        if row.only_agent_id is None or row.owner is None:
+            return
+        key = (row.only_agent_id, row.check_id)
+        series = _check_series.get(key)
+        if row.last_success is None or row.last_result_at is None:
+            if series is not None and written.get(key) is series:
+                _drop_check_series(key)
+        elif series is None or series.at is None or series.at < row.last_result_at:
+            MetricsCollectorCoreService._export_run(
+                key,
+                (row.owner, row.name, row.type, target_origin(HEARTBEAT_TARGET)),
+                success=row.last_success,
+                latency_ms=None,
+                at=row.last_result_at,
+            )
 
     @staticmethod
     def update_agent_status(agent: Agent) -> None:
@@ -624,20 +665,18 @@ class MetricsCollectorCoreService:
                 1 if seen_live(last_seen, interval, now) else 0
             )
 
-        await MetricsCollectorCoreService._drop_gone_checks(db, labels, written)
+        await MetricsCollectorCoreService._follow_checks(db, labels, written)
 
     @staticmethod
-    async def _drop_gone_checks(
+    async def _follow_checks(
         db: AsyncSession,
         agent_labels: Mapping[UUID, str],
         written: Mapping[tuple[UUID, UUID], _CheckSeries],
     ) -> None:
-        """Drop from `written` the series of each check deleted, renamed, retyped or no longer run
+        """Show each heartbeat as it stands, and drop from `written` the series of each check deleted, renamed, retyped or no longer run
         by the agent that wrote them, and those written under a name that is no
         longer that agent's (`agent_labels`, by id). A check given another target
         drops its old one's at its next result."""
-        if not written:
-            return
         stored = {row.check_id: row for row in await CheckCRUD.list_series_names(db)}
         shared = any(
             check_id in stored and stored[check_id].only_agent_id is None
@@ -672,6 +711,9 @@ class MetricsCollectorCoreService:
         for key, series in written.items():
             if _check_series.get(key) is series and is_gone(key, series):
                 _drop_check_series(key)
+        for row in stored.values():
+            if row.type == CheckType.HEARTBEAT:
+                MetricsCollectorCoreService._show_heartbeat(row, written)
 
     @staticmethod
     def update_system_metrics(metrics: dict[str, Any]) -> None:

@@ -10,9 +10,9 @@ import pytest
 from app.core.datetime_utils import utc_now
 from app.core.target_origin import target_origin
 from app.crud.heartbeat_crud import HeartbeatCRUD
+from app.models.heartbeat_model import HEARTBEAT_TARGET
 from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.services.core.heartbeat_core_service import (
-    HEARTBEAT_TARGET,
     HeartbeatCoreService,
 )
 from app.services.core.metrics_collector_core_service import (

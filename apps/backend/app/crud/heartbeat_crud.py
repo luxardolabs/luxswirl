@@ -70,10 +70,11 @@ class HeartbeatCRUD:
         due_at: datetime,
         called_at: datetime | None = None,
     ) -> None:
-        """Set when the next call is missed, and when the job last called."""
+        """Set when the next call is missed, and when the job last called, from
+        when the next is waited for."""
         values = {"due_at": due_at}
         if called_at is not None:
-            values["last_call_at"] = called_at
+            values["last_call_at"] = values["waiting_since"] = called_at
         await db.execute(
             update(Heartbeat).where(Heartbeat.check_id == check_id).values(**values)
         )
@@ -93,6 +94,19 @@ class HeartbeatCRUD:
             .join(Check, Check.id == Heartbeat.check_id)
             .where(Heartbeat.due_at < now, excused < now, Check.enabled.is_(True))
             .order_by(Heartbeat.due_at)
+            .limit(MAX_OVERDUE)
+        )
+        return list(result.scalars())
+
+    @staticmethod
+    async def down(db: AsyncSession) -> list[UUID]:
+        """The enabled heartbeats that are down, the longest since their last
+        result first."""
+        result = await db.execute(
+            select(Heartbeat.check_id)
+            .join(Check, Check.id == Heartbeat.check_id)
+            .where(Heartbeat.last_success.is_(False), Check.enabled.is_(True))
+            .order_by(Heartbeat.last_result_at)
             .limit(MAX_OVERDUE)
         )
         return list(result.scalars())
@@ -136,6 +150,7 @@ class HeartbeatCRUD:
                     func.coalesce(Check.interval_seconds, DEFAULT_PERIOD_SECONDS)
                     + Heartbeat.grace_seconds,
                 ),
+                waiting_since=now,
                 last_success=None,
                 last_result_at=None,
             )

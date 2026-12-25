@@ -40,6 +40,7 @@ from app.models.enum_model import (
     UserRole,
 )
 from app.schemas.insight_schema import (
+    LAST_SUCCESS_DAYS,
     MAX_NOTICES,
     MAX_OTHER_NOTICES,
     AgentInTrouble,
@@ -70,6 +71,9 @@ _MAX_RUNS = 5_000
 _MAX_NEWS = 5_000
 # How long before the window the start of an outage already going on is looked for.
 _START_WITHIN = timedelta(days=7)
+# The same for a check that stores a result less than once a day: it has few.
+_SLOW_START_WITHIN = timedelta(days=365)
+_DAY_SECONDS = 86_400
 # How far back the notifications of one that began before that are read.
 _OLDEST_NEWS = timedelta(days=365)
 # How far the server's clock and an agent's may be apart.
@@ -99,7 +103,7 @@ _USUAL = timedelta(days=7)
 _ENOUGH_RESULTS = 5
 _ENOUGH_HOURS = 6
 # How far back a down check's last success is looked for.
-_LAST_SUCCESS_WITHIN = timedelta(days=30)
+_LAST_SUCCESS_WITHIN = timedelta(days=LAST_SUCCESS_DAYS)
 
 # The longest error or headline an answer quotes: the result, or the log, holds the
 # whole of it.
@@ -278,19 +282,25 @@ class InsightCoreService:
             for span in listed
             for agent_id, failed_at in span.earlier
         ]
-        starts = await OutageHistoryCRUD.first_failures(
-            db,
-            [
-                (span.check.id, agent_id, failed_at)
-                for span, agent_id, failed_at in asked
-            ],
-            since - _START_WITHIN,
-        )
         older: dict[int, OutageSpan] = {}
-        for (span, _, _), (began, found) in zip(asked, starts, strict=True):
-            span.started_at = min(span.started_at, began)
-            if not found:
-                older[id(span)] = span
+        for within, slow in ((_START_WITHIN, False), (_SLOW_START_WITHIN, True)):
+            some = [
+                each
+                for each in asked
+                if ((each[0].check.interval_seconds or 0) > _DAY_SECONDS) is slow
+            ]
+            starts = await OutageHistoryCRUD.first_failures(
+                db,
+                [
+                    (span.check.id, agent_id, failed_at)
+                    for span, agent_id, failed_at in some
+                ],
+                since - within,
+            )
+            for (span, _, _), (began, found) in zip(some, starts, strict=True):
+                span.started_at = min(span.started_at, began)
+                if not found:
+                    older[id(span)] = span
         return list(older.values())
 
     @staticmethod

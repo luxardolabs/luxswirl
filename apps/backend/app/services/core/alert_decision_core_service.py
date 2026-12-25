@@ -141,6 +141,42 @@ class AlertDecisionCoreService:
         return len(queued)
 
     @staticmethod
+    async def judge_again(db: AsyncSession, check_id: UUID) -> bool:
+        """Judge a check's alerts on its newest result once more, in the caller's
+        transaction; whether they were judged.
+
+        For a check that is down and stores its next result long after this one:
+        what depends on the time alone (a resend, an outage a snooze or a
+        provider's rate limit held back) is due before then. A check with results
+        queued, or being decided, is left to the worker.
+        """
+        if not await AlertDecisionCRUD.try_lock_check(
+            db, AlertDecisionCoreService.decision_lock_key(check_id)
+        ):
+            return False
+        if not await CheckCRUD.key_share_existing(db, [check_id]):
+            return False
+        check = await CheckCRUD.get_by_id(db, check_id)
+        if (
+            check is None
+            or not await AlertCoverageCoreService.checks_with_result_alerts(
+                db, {check_id}
+            )
+            or await AlertDecisionCRUD.queued_for_check(db, check_id, 1)
+        ):
+            return False
+        newest = await CheckResultCRUD.newest_result_times(db, [check_id])
+        results = await CheckResultCRUD.list_for_check_at(
+            db, check_id, list(newest.values())
+        )
+        if not results or results[-1].success:
+            return False
+        await AlertEvaluationCoreService.evaluate_check_result(
+            db, results[-1], again=True
+        )
+        return True
+
+    @staticmethod
     async def _undecided(
         db: AsyncSession,
         check: Check,

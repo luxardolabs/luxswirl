@@ -37,6 +37,7 @@ from app.crud._check_search import ids_matching_search
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode, CheckHealthStatus, CheckType
+from app.models.heartbeat_model import Heartbeat
 
 _T = TypeVar("_T")
 
@@ -99,6 +100,10 @@ class SeriesName(NamedTuple):
     type: str
     # The one agent that runs it: a manual check's own, None for a placed one.
     only_agent_id: UUID | None
+    # An enabled heartbeat's last result, and the name of the row that owns it.
+    owner: str | None = None
+    last_success: bool | None = None
+    last_result_at: datetime | None = None
 
 
 class CheckCRUD:
@@ -1106,6 +1111,16 @@ class CheckCRUD:
                 Check.check_type,
                 Check.assignment_mode,
                 Check.agent_id,
+                Agent.agent_name,
+                Heartbeat.last_success,
+                Heartbeat.last_result_at,
+            )
+            .outerjoin(
+                Heartbeat,
+                and_(Heartbeat.check_id == Check.id, Check.enabled.is_(True)),
+            )
+            .outerjoin(
+                Agent, and_(Agent.id == Check.agent_id, Agent.is_server.is_(True))
             )
         )
         return [
@@ -1114,8 +1129,9 @@ class CheckCRUD:
                 name,
                 kind,
                 agent_id if mode == AssignmentMode.MANUAL else None,
+                *standing,
             )
-            for check_id, name, kind, mode, agent_id in result
+            for check_id, name, kind, mode, agent_id, *standing in result
         ]
 
     @staticmethod

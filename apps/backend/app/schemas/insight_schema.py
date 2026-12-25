@@ -81,13 +81,20 @@ class WhatHappened(BaseModel):
     )
 
 
+# How far back a check's last success is looked for: past the longest period and
+# grace a heartbeat takes (31 and 7 days).
+LAST_SUCCESS_DAYS = 40
+
+
 class DownCheck(BaseModel):
     """A check that is down now."""
 
     check_id: UUID
     check_name: str
     last_success_at: datetime | None = Field(
-        None, description="Null when it has not succeeded in the last 30 days"
+        None,
+        description=f"Null when it has not succeeded in the last {LAST_SUCCESS_DAYS} "
+        "days",
     )
 
 

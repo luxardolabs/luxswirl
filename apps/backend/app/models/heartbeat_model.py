@@ -11,6 +11,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.encrypted_types import EncryptedString
 from app.models.base_model import Base, TimestampMixin
 
+# What the check's required target holds: a heartbeat connects to nothing.
+HEARTBEAT_TARGET = "heartbeat"
+
 
 class Heartbeat(TimestampMixin, Base):
     """
@@ -54,6 +57,11 @@ class Heartbeat(TimestampMixin, Base):
     due_at: Mapped[datetime] = mapped_column(
         nullable=False,
         comment="When the next call is missed, its grace included",
+    )
+
+    waiting_since: Mapped[datetime] = mapped_column(
+        nullable=False,
+        comment="What the wait counts from: the last call, or when it was made or enabled",
     )
 
     last_call_at: Mapped[datetime | None] = mapped_column(

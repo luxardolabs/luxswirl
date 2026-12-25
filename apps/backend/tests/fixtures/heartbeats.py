@@ -32,6 +32,7 @@ from app.models.status_page_model import StatusPage
 from app.schemas.check_schema import CheckUpdate
 from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatUpdate
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.services.core.heartbeat_core_service import (
     HeartbeatCoreService,
     check_heartbeats,
@@ -85,11 +86,14 @@ async def minute_pass(db: AsyncSession, now: datetime | None = None) -> list[UUI
     """The minute job's pass at `now`, on this session."""
     now = now or utc_now()
     started = now - timedelta(days=60)
-    return [
+    missed = [
         check_id
         for check_id in await HeartbeatCoreService.overdue(db, now, started_at=started)
         if await HeartbeatCoreService.record_missed(db, check_id, now)
     ]
+    for check_id in await HeartbeatCRUD.down(db):
+        await AlertDecisionCoreService.judge_again(db, check_id)
+    return missed
 
 
 async def count_results(db: AsyncSession, check_id: UUID) -> int:

@@ -8291,7 +8291,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when it has not succeeded in the last 30 days",
+            "description": "Null when it has not succeeded in the last 40 days",
             "title": "Last Success At"
           }
         },

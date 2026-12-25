@@ -7,7 +7,8 @@ heartbeat as they read any check. The results are owned by the built-in agent
 row (`AgentCRUD.get_or_create_server_agent`).
 
 The pass that notices a missed call runs every minute. While a job stays silent
-it stores one failure a period, so the check's current result never goes stale.
+it stores one failure a period; between two of them its alerts are judged again
+every minute, so a resend, or one held back by a snooze, waits for no result.
 """
 
 from datetime import datetime, timedelta
@@ -29,10 +30,15 @@ from app.crud.heartbeat_crud import DEFAULT_PERIOD_SECONDS, HeartbeatCRUD
 from app.db import worker_session
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
-from app.models.heartbeat_model import Heartbeat
+from app.models.heartbeat_model import HEARTBEAT_TARGET, Heartbeat
 from app.schemas.check_schema import CheckUpdate
 from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatUpdate
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
+from app.services.core.alert_evaluation_core_service import (
+    SILENCE_TRIGGER_TYPES,
+    AlertEvaluationCoreService,
+)
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
@@ -41,8 +47,6 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.heartbeat")
 
-# What the check's required target holds: a heartbeat connects to nothing.
-HEARTBEAT_TARGET = "heartbeat"
 FAILED_RUN = "The job reported a failed run"
 
 # When this server process began: before it, no job's call could reach it.
@@ -74,6 +78,7 @@ class HeartbeatCoreService:
             CheckNameTakenException: Another heartbeat has its name.
         """
         token = new_heartbeat_token()
+        now = utc_now()
         check = await CheckCRUD.add_check(
             db,
             Check(
@@ -94,7 +99,8 @@ class HeartbeatCoreService:
                 token_hash=heartbeat_digest(token),
                 token=token,
                 grace_seconds=data.grace_seconds,
-                due_at=utc_now()
+                waiting_since=now,
+                due_at=now
                 + timedelta(seconds=data.period_seconds + data.grace_seconds),
             ),
         )
@@ -103,7 +109,7 @@ class HeartbeatCoreService:
     @staticmethod
     async def update(db: AsyncSession, check_id: UUID, data: HeartbeatUpdate) -> None:
         """Change what `data` sends. A period or grace that differs dates the next
-        deadline from the last call, never sooner than a whole grace from now, so
+        deadline from what the wait counts from, never sooner than a whole grace from now, so
         the change itself never brings the check down, nor, while it is down, than
         a period from now, so it adds no missed one. One it enables is waited for
         afresh.
@@ -127,7 +133,7 @@ class HeartbeatCoreService:
         if (period, grace) == (runs_every, heartbeat.grace_seconds):
             return
         now = utc_now()
-        since = heartbeat.last_call_at or heartbeat.created_at
+        since = heartbeat.waiting_since
         if check.enabled and not was_enabled:
             since = now
         down = heartbeat.last_success is False
@@ -245,7 +251,13 @@ class HeartbeatCoreService:
         db: AsyncSession, check: Check, at: datetime, *, error: str | None
     ) -> None:
         """Store a result, how the check stands by it, and queue it for the check's
-        alerts, in one transaction."""
+        alerts, in one transaction. The first since it was enabled is judged
+        afresh: an outage told before it was disabled says nothing of one now."""
+        heartbeat = await HeartbeatCRUD.get(db, check.id)
+        if heartbeat is not None and heartbeat.last_success is None:
+            for alert, _ in await AlertCoverageCoreService.alerts_on_check(db, check):
+                if alert.trigger_type not in SILENCE_TRIGGER_TYPES:
+                    await AlertEvaluationCoreService.start_afresh(db, alert, [check.id])
         await HeartbeatCRUD.record_standing(db, check.id, success=error is None, at=at)
         stored = await CheckResultCRUD.bulk_insert_idempotent(
             db,
@@ -274,8 +286,9 @@ class HeartbeatCoreService:
 
 
 async def check_heartbeats() -> dict[str, int]:
-    """Scheduler job: store each call that did not come, each in its own
-    transaction, so one that fails keeps none of the others from being told."""
+    """Scheduler job: store each call that did not come, then judge the alerts of
+    each heartbeat that is down again, each in its own transaction, so one that
+    fails keeps none of the others from being told."""
     now = utc_now()
     counts = {"missed": 0, "failed": 0}
     async with worker_session() as db:
@@ -291,6 +304,18 @@ async def check_heartbeats() -> dict[str, int]:
             counts["failed"] += 1
             logger.exception(
                 "A missed heartbeat could not be stored",
+                extra={"check_id": str(check_id)},
+            )
+    async with worker_session() as db:
+        down = await HeartbeatCRUD.down(db)
+    for check_id in down:
+        try:
+            async with worker_session() as db:
+                await AlertDecisionCoreService.judge_again(db, check_id)
+        except Exception:
+            counts["failed"] += 1
+            logger.exception(
+                "The alerts of a heartbeat that is down could not be judged",
                 extra={"check_id": str(check_id)},
             )
     return counts

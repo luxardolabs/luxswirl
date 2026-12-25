@@ -142,7 +142,7 @@ class OutageHistoryCRUD:
         """The newest `limit` runs of failures since `since`, newest first, and whether
         those are all there were: check_id, agent_id, started_at, last_failed_at,
         failures, ended_at (None when nothing ended it yet), began_earlier (the result
-        before the window failed too) and behind_seconds (its agent's clock's).
+        before the window, a day and the check's own interval back at most, failed too) and behind_seconds (its agent's clock's).
 
         The next success ends a run: the agent's own for a replicate check, whose
         agents each speak for themselves, and any agent's for another, which runs in
@@ -176,7 +176,13 @@ class OutageHistoryCRUD:
                             )
                             AND p.timestamp < newest_runs.started_at
                             AND p.timestamp >= CAST(:since AS timestamptz)
+                                - INTERVAL '40 days'
+                            AND p.timestamp >= CAST(:since AS timestamptz)
                                 - INTERVAL '1 day'
+                                - make_interval(secs =>
+                                    COALESCE(c.interval_seconds, 0)
+                                    + COALESCE(b.grace_seconds, 0)
+                                )
                         ORDER BY p.timestamp DESC LIMIT 1
                     ), false) AS began_earlier
                 FROM (
@@ -184,6 +190,7 @@ class OutageHistoryCRUD:
                     ORDER BY started_at DESC, check_id LIMIT :limit
                 ) newest_runs
                 JOIN checks c ON c.id = newest_runs.check_id
+                LEFT JOIN heartbeats b ON b.check_id = c.id
                 JOIN agents a ON a.id = newest_runs.agent_id
                 ORDER BY newest_runs.started_at DESC, newest_runs.check_id
                 """

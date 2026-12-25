@@ -77,6 +77,12 @@ def upgrade() -> None:
             comment="When the next call is missed, its grace included",
         ),
         sa.Column(
+            "waiting_since",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            comment="What the wait counts from: the last call, or when it was made or enabled",
+        ),
+        sa.Column(
             "last_call_at",
             sa.DateTime(timezone=True),
             nullable=True,
