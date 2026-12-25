@@ -10834,7 +10834,7 @@
   "info": {
     "description": "A production-quality SaaS observability monitoring platform for all types of metrics",
     "title": "LuxSwirl Server API",
-    "version": "2026.12.3"
+    "version": "2026.12.4"
   },
   "openapi": "3.1.0",
   "paths": {

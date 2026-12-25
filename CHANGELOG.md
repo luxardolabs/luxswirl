@@ -9,6 +9,7 @@ For the user-facing view of a release, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## Versions
 
+- [2026.12.4](apps/backend/app/change_logs/2026.12.4.md) — AI assistants answer what happened, how everything is and why an alert would tell; job cancel and delete, changes by filter, and a log of what each notification said
 - [2026.12.3](apps/backend/app/change_logs/2026.12.3.md) — notification secrets hidden from the API and AI assistants, alerts that leave a tag out, and richer Home Assistant messages
 - [2026.12.2](apps/backend/app/change_logs/2026.12.2.md) — AI assistants manage everything over MCP, global alerts cover every check, and a third whole-platform security audit
 - [2026.12.1](apps/backend/app/change_logs/2026.12.1.md) — one-command install, upgrade, backup and restore
