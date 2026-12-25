@@ -5,7 +5,17 @@ Agent model - represents monitoring agents.
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, BigInteger, Float, Index, Integer, String, func
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Boolean,
+    Float,
+    Index,
+    Integer,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.datetime_utils import utc_now
@@ -31,6 +41,13 @@ class Agent(UUIDBaseModel):
     __table_args__ = (
         Index("idx_agents_agent_name", "agent_name"),
         Index("idx_agents_last_seen", "last_seen"),
+        # One built-in row at most.
+        Index(
+            "uq_agents_is_server",
+            "is_server",
+            unique=True,
+            postgresql_where=text("is_server"),
+        ),
     )
 
     # Friendly name for the agent (editable, e.g., "london-agent", "production-monitor")
@@ -41,6 +58,16 @@ class Agent(UUIDBaseModel):
         nullable=True,
         index=True,
         comment="Friendly name for the agent (editable, set during approval)",
+    )
+
+    # The built-in row that owns the checks no agent runs. Stored as disabled, so
+    # no key, job or selector reaches it; the lists of agents leave it out.
+    is_server: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="Whether this is the built-in row that owns what the server watches",
     )
 
     # Current run ID (UUID) - changes each time agent restarts

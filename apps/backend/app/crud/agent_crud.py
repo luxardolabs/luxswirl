@@ -4,10 +4,11 @@ Agent CRUD - database queries for agent operations.
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, selectinload
@@ -29,6 +30,9 @@ _KEPT_WHEN_STALE = (
     AgentApprovalStatus.REJECTED,
     AgentApprovalStatus.ARCHIVED,
 )
+
+# What the built-in row (`Agent.is_server`) is called, unless an agent has the name.
+SERVER_AGENT_NAME = "LuxSwirl server"
 
 # Statuses an agent is approved from: until it is, no key is made for it.
 APPROVABLE_STATUSES = (AgentApprovalStatus.PENDING, AgentApprovalStatus.REJECTED)
@@ -66,6 +70,31 @@ class AgentCRUD:
         await _flush_name(db, name)
         await db.refresh(agent)
         return agent
+
+    @staticmethod
+    async def get_or_create_server_agent(db: AsyncSession) -> UUID:
+        """The id of the built-in row that owns the checks no agent runs, made
+        when there is none. Two requests at once make one: the second's insert
+        waits for the first's, then does nothing."""
+        found = select(Agent.id).where(Agent.is_server.is_(True))
+        if (agent_id := await db.scalar(found)) is not None:
+            return agent_id
+        taken = await db.scalar(
+            select(Agent.id).where(Agent.agent_name == SERVER_AGENT_NAME)
+        )
+        name = SERVER_AGENT_NAME if taken is None else f"{SERVER_AGENT_NAME} {uuid4()}"
+        await db.execute(
+            pg_insert(Agent)
+            .values(
+                agent_name=name,
+                is_server=True,
+                approval_status=AgentApprovalStatus.DISABLED,
+            )
+            .on_conflict_do_nothing(
+                index_elements=["is_server"], index_where=text("is_server")
+            )
+        )
+        return (await db.execute(found)).scalar_one()
 
     @staticmethod
     async def save_agent(db: AsyncSession, agent: Agent) -> None:
@@ -387,7 +416,8 @@ class AgentCRUD:
         conditions = [
             Agent.approval_status.in_(only)
             if only
-            else Agent.approval_status != AgentApprovalStatus.ARCHIVED
+            else Agent.approval_status != AgentApprovalStatus.ARCHIVED,
+            Agent.is_server.is_(False),
         ]
         if active_only:
             cutoff_time = utc_now() - timedelta(minutes=active_window_minutes)
@@ -433,7 +463,9 @@ class AgentCRUD:
     @staticmethod
     async def count_all(db: AsyncSession) -> int:
         """Total agent count (all approval states)."""
-        result = await db.execute(select(func.count()).select_from(Agent))
+        result = await db.execute(
+            select(func.count()).select_from(Agent).where(Agent.is_server.is_(False))
+        )
         return result.scalar_one()
 
     @staticmethod
@@ -456,7 +488,10 @@ class AgentCRUD:
         result = await db.execute(
             select(
                 Agent.id, Agent.agent_name, Agent.last_seen, Agent.heartbeat_interval
-            ).where(Agent.approval_status != AgentApprovalStatus.ARCHIVED)
+            ).where(
+                Agent.approval_status != AgentApprovalStatus.ARCHIVED,
+                Agent.is_server.is_(False),
+            )
         )
         return [
             (agent_id, name, last_seen, interval)
@@ -467,14 +502,18 @@ class AgentCRUD:
     async def count_seen_since(db: AsyncSession, cutoff: datetime) -> int:
         """How many agents have a last_seen >= cutoff."""
         result = await db.execute(
-            select(func.count()).select_from(Agent).where(Agent.last_seen >= cutoff)
+            select(func.count())
+            .select_from(Agent)
+            .where(Agent.last_seen >= cutoff, Agent.is_server.is_(False))
         )
         return result.scalar_one()
 
     @staticmethod
     async def list_seen_since(db: AsyncSession, cutoff: datetime) -> list[Agent]:
         """All agents whose last_seen is >= cutoff."""
-        result = await db.execute(select(Agent).where(Agent.last_seen >= cutoff))
+        result = await db.execute(
+            select(Agent).where(Agent.last_seen >= cutoff, Agent.is_server.is_(False))
+        )
         return list(result.scalars().all())
 
     @staticmethod
@@ -573,7 +612,8 @@ class AgentCRUD:
                         AgentApprovalStatus.REJECTED,
                         AgentApprovalStatus.ARCHIVED,
                     ]
-                )
+                ),
+                Agent.is_server.is_(False),
             )
             .order_by(Agent.agent_name)
         )
@@ -593,7 +633,8 @@ class AgentCRUD:
             Number of active agents
         """
         query = select(func.count(Agent.id)).where(
-            Agent.last_seen >= utc_now() - timedelta(minutes=minutes)
+            Agent.last_seen >= utc_now() - timedelta(minutes=minutes),
+            Agent.is_server.is_(False),
         )
         result = await db.execute(query)
         return result.scalar_one()
