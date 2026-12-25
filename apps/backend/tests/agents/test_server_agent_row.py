@@ -5,9 +5,12 @@ from datetime import timedelta
 
 import pytest
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import AgentNotFoundException
 from app.crud.agent_crud import SERVER_AGENT_NAME, AgentCRUD
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus
+from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.check_core_service import CheckCoreService
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,3 +77,22 @@ async def test_the_stale_cleanup_keeps_it(db: AsyncSession) -> None:
 
     assert await AgentCRUD.get_stale_agent_names(db, utc_now()) == []
     assert await AgentCRUD.lock_stale_agents(db, utc_now()) == []
+
+
+async def test_no_one_reads_changes_or_deletes_it(db: AsyncSession) -> None:
+    real = await _real(db)
+    server = await AgentCRUD.get_or_create_server_agent(db)
+
+    # The control: a real disabled agent is found, and enabled.
+    assert (await AgentCoreService.get_agent_by_id(db, real.id)).id == real.id
+    await AgentCoreService.enable_agent(db, real.id)
+
+    with pytest.raises(AgentNotFoundException):
+        await AgentCoreService.get_agent_by_id(db, server)
+    with pytest.raises(AgentNotFoundException):
+        await AgentCoreService.enable_agent(db, server)
+    with pytest.raises(AgentNotFoundException):
+        await AgentCoreService.generate_agent_key(db, server)
+    with pytest.raises(AgentNotFoundException):
+        await CheckCoreService.get_admitted_agent(db, server)
+    assert await AgentCoreService.get_agent_by_name(db, SERVER_AGENT_NAME) is None

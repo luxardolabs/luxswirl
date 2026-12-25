@@ -366,10 +366,11 @@ class AgentCRUD:
 
     @staticmethod
     async def get_by_id_with_checks(db: AsyncSession, agent_id: UUID) -> Agent | None:
-        """Fetch agent by id with checks loaded."""
+        """Fetch agent by id with checks loaded; never the built-in row, so to
+        everything that reads, changes or deletes an agent it does not exist."""
         result = await db.execute(
             select(Agent)
-            .where(Agent.id == agent_id)
+            .where(Agent.id == agent_id, Agent.is_server.is_(False))
             .options(selectinload(Agent.checks))
         )
         return result.scalar_one_or_none()
@@ -378,10 +379,10 @@ class AgentCRUD:
     async def get_by_name_with_checks(
         db: AsyncSession, agent_name: str
     ) -> Agent | None:
-        """Fetch agent by agent_name with checks loaded."""
+        """Fetch agent by agent_name with checks loaded; never the built-in row."""
         result = await db.execute(
             select(Agent)
-            .where(Agent.agent_name == agent_name)
+            .where(Agent.agent_name == agent_name, Agent.is_server.is_(False))
             .options(selectinload(Agent.checks))
         )
         return result.scalar_one_or_none()
