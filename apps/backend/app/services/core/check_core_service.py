@@ -82,6 +82,11 @@ from app.services.core.check_dependency_core_service import (
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
+# The settings a heartbeat shares with a check an agent runs.
+HEARTBEAT_SETTINGS = frozenset(
+    {"display_name", "description", "tags", "enabled", "resend_notification_after"}
+)
+
 logger = get_logger("luxswirl.services.check")
 
 
@@ -476,6 +481,10 @@ class CheckCoreService:
         source = await CheckCoreService.get_check_by_id(
             db, check_id, include_script_code=True
         )
+        if source.check_type == CheckType.HEARTBEAT:
+            raise ValidationException(
+                "A heartbeat is not cloned: make another, with an address of its own"
+            )
         if not source:
             raise CheckNotFoundException("unknown", str(check_id))
 
@@ -546,6 +555,25 @@ class CheckCoreService:
             raise CheckNameTakenException(display_name)
 
     @staticmethod
+    def _require_own_settings(
+        check: Check, changes: Mapping[str, Any], *, moves: bool = False
+    ) -> None:
+        """Refuse a heartbeat a setting of a check an agent runs. Its own period
+        and grace are `HeartbeatCoreService.update`'s to change.
+
+        Raises:
+            ValidationException: It names one, or would move it to an agent.
+        """
+        if check.check_type != CheckType.HEARTBEAT:
+            return
+        others = sorted(set(changes) - HEARTBEAT_SETTINGS)
+        if others or moves:
+            raise ValidationException(
+                f"{check.display_name} is a heartbeat, which no agent runs: it has no "
+                f"{', '.join(others) or 'agent to move to'} to change"
+            )
+
+    @staticmethod
     async def update_check(
         db: AsyncSession,
         check_id: UUID,
@@ -575,6 +603,7 @@ class CheckCoreService:
         check = await CheckCoreService.get_check_by_id(
             db, check_id, include_script_code=True
         )
+        CheckCoreService._require_own_settings(check, update_data)
         CheckCoreService._require_admin_for_synthetic(
             check, update_data, actor_is_admin=actor_is_admin
         )
@@ -1133,6 +1162,9 @@ class CheckCoreService:
                 if not check:
                     raise CheckNotFoundException("unknown", str(check_id))
 
+                CheckCoreService._require_own_settings(
+                    check, changes, moves=new_agent_id is not None
+                )
                 moving = bool(new_agent_id) and new_agent_id != check.agent_id
                 lands_on = new_agent_id if moving else check.agent_id
                 makes_synthetic = (

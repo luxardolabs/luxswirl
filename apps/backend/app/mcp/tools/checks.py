@@ -41,6 +41,7 @@ from app.schemas.admin_check_schema import (
     AdminCheckUpdate,
 )
 from app.schemas.check_schema import CheckResponse
+from app.schemas.check_type_schema import AGENT_CHECK_TYPES
 from app.services.core.admin_check_core_service import AdminCheckCoreService
 from app.services.core.admin_check_result_core_service import (
     MAX_HOURS,
@@ -86,7 +87,7 @@ _FILTERS: dict[str, Any] = {
     },
     "check_type": {
         "type": "string",
-        "enum": [t.value for t in CheckType],
+        "enum": [t.value for t in AGENT_CHECK_TYPES],
         "description": "Only checks of this type",
     },
     "enabled_only": {
@@ -294,6 +295,8 @@ TOOLS: list[Tool] = [
 def _filters(arguments: dict[str, Any]) -> dict[str, Any]:
     """The filters list_checks and count_checks take, as their core calls name them."""
     check_type = choice(arguments.get("check_type"), CheckType, "check_type")
+    if check_type == CheckType.HEARTBEAT:
+        raise MCPValidationError("list_heartbeats lists the heartbeats")
     return {
         "agent_id": validate_optional_uuid(arguments.get("agent_id"), "agent_id"),
         "check_type": check_type.value if check_type else None,

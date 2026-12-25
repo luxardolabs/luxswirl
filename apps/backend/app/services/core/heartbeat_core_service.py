@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import CheckBusyException, CheckNotFoundException
 from app.core.heartbeat_token import (
     heartbeat_digest,
     is_heartbeat_token,
@@ -29,7 +30,10 @@ from app.db import worker_session
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
 from app.models.heartbeat_model import Heartbeat
+from app.schemas.check_schema import CheckUpdate
+from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatUpdate
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
+from app.services.core.check_core_service import CheckCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.heartbeat")
@@ -56,32 +60,103 @@ class HeartbeatCoreService:
     """Makes heartbeats, and records their calls and missed deadlines."""
 
     @staticmethod
-    async def create(
-        db: AsyncSession, *, display_name: str, period_seconds: int, grace_seconds: int
-    ) -> tuple[Check, str]:
-        """A new heartbeat and its token. Its first call is waited for from now."""
+    def period(check: Check) -> int:
+        """How often the job runs, in seconds."""
+        return check.interval_seconds or _DAY
+
+    @staticmethod
+    async def create(db: AsyncSession, data: HeartbeatCreate) -> tuple[Check, str]:
+        """A new heartbeat and its token. Its first call is waited for from now.
+
+        Raises:
+            CheckNameTakenException: Another heartbeat has its name.
+        """
         token = new_heartbeat_token()
         check = await CheckCRUD.add_check(
             db,
             Check(
                 agent_id=await AgentCRUD.get_or_create_server_agent(db),
-                display_name=display_name,
+                display_name=data.display_name,
                 check_type=CheckType.HEARTBEAT,
                 target=HEARTBEAT_TARGET,
-                interval_seconds=period_seconds,
+                description=data.description,
+                interval_seconds=data.period_seconds,
+                tags=data.tags,
+                enabled=data.enabled,
+                resend_notification_after=data.resend_notification_after,
             ),
         )
-        await HeartbeatCRUD.add(
+        await HeartbeatCRUD.save(
             db,
             Heartbeat(
                 check_id=check.id,
                 token_hash=heartbeat_digest(token),
                 token=token,
-                grace_seconds=grace_seconds,
-                due_at=utc_now() + timedelta(seconds=period_seconds + grace_seconds),
+                grace_seconds=data.grace_seconds,
+                due_at=utc_now()
+                + timedelta(seconds=data.period_seconds + data.grace_seconds),
             ),
         )
         return check, token
+
+    @staticmethod
+    async def update(db: AsyncSession, check_id: UUID, data: HeartbeatUpdate) -> None:
+        """Change what `data` sends. A new period or grace dates the next deadline
+        from the last call, never sooner than a whole grace from now, so the change
+        itself never brings the check down.
+
+        Raises:
+            CheckNotFoundException: No heartbeat has this id.
+            CheckNameTakenException: Another heartbeat has the name.
+            CheckBusyException: Another write holds it.
+        """
+        sent = data.model_dump(exclude_unset=True)
+        beat_changes = {k: sent.pop(k) for k in ("grace_seconds",) if k in sent}
+        period = sent.pop("period_seconds", None)
+        check, heartbeat = await HeartbeatCoreService._held_to_write(db, check_id)
+        if sent:
+            check = await CheckCoreService.update_check(
+                db, check_id, CheckUpdate(**sent), guarded=False
+            )
+        if period is None and not beat_changes:
+            return
+        check.interval_seconds = period or check.interval_seconds
+        heartbeat.grace_seconds = beat_changes.get(
+            "grace_seconds", heartbeat.grace_seconds
+        )
+        since = heartbeat.last_call_at or heartbeat.created_at
+        heartbeat.due_at = max(
+            since + HeartbeatCoreService._allowed(check, heartbeat),
+            utc_now() + timedelta(seconds=heartbeat.grace_seconds),
+        )
+        await CheckCRUD.save_check(db, check)
+        await HeartbeatCRUD.save(db, heartbeat)
+
+    @staticmethod
+    async def replace_token(db: AsyncSession, check_id: UUID) -> None:
+        """Give the heartbeat a new token; the old one is no address from then on.
+
+        Raises:
+            CheckNotFoundException: No heartbeat has this id.
+            CheckBusyException: Another write holds it.
+        """
+        _, heartbeat = await HeartbeatCoreService._held_to_write(db, check_id)
+        heartbeat.token = new_heartbeat_token()
+        heartbeat.token_hash = heartbeat_digest(heartbeat.token)
+        await HeartbeatCRUD.save(db, heartbeat)
+
+    @staticmethod
+    async def _held_to_write(
+        db: AsyncSession, check_id: UUID
+    ) -> tuple[Check, Heartbeat]:
+        """The check and its heartbeat, held for a change of both."""
+        held = await CheckCRUD.hold_rows(db, [check_id])
+        if held is None:
+            raise CheckBusyException()
+        heartbeat = await HeartbeatCRUD.lock(db, check_id)
+        if check_id not in held or heartbeat is None:
+            raise CheckNotFoundException("heartbeats", str(check_id))
+        return held[check_id], heartbeat
 
     @staticmethod
     async def is_address(db: AsyncSession, token: str) -> bool:
@@ -129,7 +204,7 @@ class HeartbeatCoreService:
         check, heartbeat = held
         if heartbeat.due_at >= now or not check.enabled:
             return False
-        period = check.interval_seconds or _DAY
+        period = HeartbeatCoreService.period(check)
         since = (
             f"for {_span((now - heartbeat.last_call_at).total_seconds())}"
             if heartbeat.last_call_at
@@ -156,7 +231,7 @@ class HeartbeatCoreService:
     def _allowed(check: Check, heartbeat: Heartbeat) -> timedelta:
         """How long after a call the next is missed."""
         return timedelta(
-            seconds=(check.interval_seconds or _DAY) + heartbeat.grace_seconds
+            seconds=HeartbeatCoreService.period(check) + heartbeat.grace_seconds
         )
 
     @staticmethod

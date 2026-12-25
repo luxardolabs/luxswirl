@@ -23,11 +23,14 @@ from app.core.synthetic_guard import (
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_model import Check
+from app.models.enum_model import CheckType
 from app.schemas.check_schema import (
     CheckInDB,
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
+
+_NO_HEARTBEAT = "A heartbeat depends on no check, and none depends on it"
 
 logger = get_logger("luxswirl.services.check_dependency")
 
@@ -94,6 +97,9 @@ class CheckDependencyCoreService:
             parent = await CheckCRUD.get_as_stored(db, parent_check_id)
         if parent is None:
             raise ValidationException(f"Parent check {parent_check_id} not found")
+        if parent.check_type == CheckType.HEARTBEAT:
+            raise ValidationException(_NO_HEARTBEAT)
+
         if parent.depends_on_check_id is not None:
             raise ValidationException(
                 "Selected parent already has its own parent (single-level only)"
@@ -111,6 +117,8 @@ class CheckDependencyCoreService:
         missing = desired - by_id.keys()
         if missing:
             raise ValidationException(f"Check {next(iter(missing))} not found")
+        if any(by_id[cid].check_type == CheckType.HEARTBEAT for cid in desired):
+            raise ValidationException(_NO_HEARTBEAT)
         already_parents = await CheckCRUD.parents_among(db, list(desired))
         if already_parents:
             name = by_id[next(iter(already_parents))].display_name
@@ -229,6 +237,8 @@ class CheckDependencyCoreService:
         parent = await CheckCRUD.get_as_stored(db, depends_on_check_id)
         if parent is None:
             raise ValidationException(f"Parent check {depends_on_check_id} not found")
+        if parent.check_type == CheckType.HEARTBEAT:
+            raise ValidationException(_NO_HEARTBEAT)
 
         if parent.depends_on_check_id is not None:
             raise ValidationException(

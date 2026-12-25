@@ -1,0 +1,162 @@
+"""
+Admin heartbeat core service - heartbeats as the admin API, MCP and the web serve them.
+
+The address a job calls is a credential, so a viewer is not shown it.
+"""
+
+from collections.abc import Sequence
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.credential_mask import mask_credentials
+from app.core.exceptions import CheckNotFoundException
+from app.core.route_urls import route_path
+from app.crud.heartbeat_crud import HeartbeatCRUD
+from app.models.check_model import Check
+from app.models.enum_model import CheckHealthStatus, CheckType, UserRole
+from app.schemas.heartbeat_schema import (
+    HeartbeatCreate,
+    HeartbeatPage,
+    HeartbeatResponse,
+    HeartbeatUpdate,
+)
+from app.schemas.pagination_schema import build_pagination
+from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.heartbeat_core_service import HeartbeatCoreService
+
+
+class AdminHeartbeatCoreService:
+    """List, read, make, change and delete heartbeats."""
+
+    @staticmethod
+    async def _served(
+        db: AsyncSession,
+        rows: Sequence[tuple[Check, bool | None]],
+        role: UserRole,
+    ) -> list[HeartbeatResponse]:
+        """Each check, with its current result's success, as `role` reads it."""
+        ids = [check.id for check, _ in rows]
+        beats = await HeartbeatCRUD.get_many(db, ids)
+        day = await CheckResultCoreService.get_24h_stats_batch(db, ids)
+        served = []
+        for check, success in rows:
+            beat = beats.get(check.id)
+            if beat is None:
+                continue
+            stats = day.get(check.id)
+            viewer = role == UserRole.VIEWER
+            served.append(
+                HeartbeatResponse(
+                    id=check.id,
+                    display_name=check.display_name,
+                    description=(
+                        mask_credentials(check.description)
+                        if viewer
+                        else check.description
+                    ),
+                    period_seconds=HeartbeatCoreService.period(check),
+                    grace_seconds=beat.grace_seconds,
+                    tags=check.tags or [],
+                    enabled=check.enabled,
+                    resend_notification_after=check.resend_notification_after,
+                    ping_path=None
+                    if viewer
+                    else route_path("api.ping.store", token=beat.token),
+                    last_call_at=beat.last_call_at,
+                    due_at=beat.due_at,
+                    latest_status=(
+                        CheckHealthStatus.UNKNOWN
+                        if success is None
+                        else CheckHealthStatus.UP
+                        if success
+                        else CheckHealthStatus.DOWN
+                    ),
+                    success_rate_24h=(
+                        stats.successful / stats.total * 100
+                        if stats and stats.total
+                        else None
+                    ),
+                    created_at=check.created_at,
+                    updated_at=check.updated_at,
+                )
+            )
+        return served
+
+    @staticmethod
+    async def list_heartbeats(
+        db: AsyncSession,
+        role: UserRole,
+        *,
+        page: int,
+        per_page: int,
+        tag: str | None = None,
+        search: str | None = None,
+        status: CheckHealthStatus | None = None,
+        enabled_only: bool = False,
+    ) -> HeartbeatPage:
+        """One page of heartbeats by name."""
+        page = max(1, page)
+        rows, total = await CheckCoreService.list_checks_with_health(
+            db,
+            check_type=CheckType.HEARTBEAT,
+            tag=tag,
+            search=search,
+            status=status,
+            enabled_only=enabled_only,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+        )
+        return HeartbeatPage.of(
+            await AdminHeartbeatCoreService._served(
+                db, [(check, success) for check, success, _ in rows], role
+            ),
+            build_pagination(page=page, per_page=per_page, total=total),
+        )
+
+    @staticmethod
+    async def get_heartbeat(
+        db: AsyncSession, role: UserRole, check_id: UUID
+    ) -> HeartbeatResponse:
+        """
+        Raises:
+            CheckNotFoundException: No heartbeat has this id.
+        """
+        check = await CheckCoreService.get_check_by_id(db, check_id)
+        current = await CheckResultCoreService.get_current_results_batch(db, [check_id])
+        result = current.get(check_id)
+        served = await AdminHeartbeatCoreService._served(
+            db, [(check, result.success if result else None)], role
+        )
+        if not served:
+            raise CheckNotFoundException("heartbeats", str(check_id))
+        return served[0]
+
+    @staticmethod
+    async def create_heartbeat(
+        db: AsyncSession, role: UserRole, data: HeartbeatCreate
+    ) -> HeartbeatResponse:
+        check, _ = await HeartbeatCoreService.create(db, data)
+        return await AdminHeartbeatCoreService.get_heartbeat(db, role, check.id)
+
+    @staticmethod
+    async def update_heartbeat(
+        db: AsyncSession, role: UserRole, check_id: UUID, data: HeartbeatUpdate
+    ) -> HeartbeatResponse:
+        await HeartbeatCoreService.update(db, check_id, data)
+        return await AdminHeartbeatCoreService.get_heartbeat(db, role, check_id)
+
+    @staticmethod
+    async def replace_address(
+        db: AsyncSession, role: UserRole, check_id: UUID
+    ) -> HeartbeatResponse:
+        """Give the heartbeat a new address; the old one is refused from then on."""
+        await HeartbeatCoreService.replace_token(db, check_id)
+        return await AdminHeartbeatCoreService.get_heartbeat(db, role, check_id)
+
+    @staticmethod
+    async def delete_heartbeat(db: AsyncSession, check_id: UUID) -> None:
+        """Delete the heartbeat and its results."""
+        await AdminHeartbeatCoreService.get_heartbeat(db, UserRole.VIEWER, check_id)
+        await CheckCoreService.delete_check(db, check_id)

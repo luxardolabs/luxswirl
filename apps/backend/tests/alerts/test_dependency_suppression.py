@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 from app.core.exceptions import ValidationException
+from app.models.enum_model import CheckType
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
@@ -229,7 +230,9 @@ async def test_validate_dependency_rejects_missing_parent():
 @pytest.mark.asyncio
 async def test_validate_dependency_rejects_two_level_chain():
     db = AsyncMock()
-    parent = SimpleNamespace(id=uuid4(), depends_on_check_id=uuid4())
+    parent = SimpleNamespace(
+        id=uuid4(), check_type=CheckType.HTTP, depends_on_check_id=uuid4()
+    )
     with (
         patch(
             "app.services.core.check_core_service.CheckCRUD.get_as_stored",
@@ -245,7 +248,9 @@ async def test_validate_dependency_rejects_two_level_chain():
 @pytest.mark.asyncio
 async def test_validate_dependency_accepts_valid_parent():
     db = AsyncMock()
-    parent = SimpleNamespace(id=uuid4(), depends_on_check_id=None)
+    parent = SimpleNamespace(
+        id=uuid4(), check_type=CheckType.HTTP, depends_on_check_id=None
+    )
     with (
         patch(
             "app.services.core.check_core_service.CheckCRUD.get_as_stored",
@@ -265,7 +270,9 @@ async def test_validate_dependency_accepts_valid_parent():
 async def test_validate_dependency_refuses_a_check_that_is_a_parent():
     """Single-level: a check with dependents cannot be given a parent."""
     db = AsyncMock()
-    parent = SimpleNamespace(id=uuid4(), depends_on_check_id=None)
+    parent = SimpleNamespace(
+        id=uuid4(), check_type=CheckType.HTTP, depends_on_check_id=None
+    )
     with (
         patch(
             "app.services.core.check_core_service.CheckCRUD.get_as_stored",

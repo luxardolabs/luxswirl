@@ -281,6 +281,8 @@ async def test_tools_listed_are_those_the_role_and_scopes_allow(
         "get_check_summary",
         "list_check_dependents",
         "count_checks",
+        "list_heartbeats",
+        "get_heartbeat",
     }
 
 

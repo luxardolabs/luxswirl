@@ -24,12 +24,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_placement import Placement
 from app.core.credential_mask import mask_credentials
-from app.core.exceptions import ValidationException
+from app.core.exceptions import CheckNotFoundException, ValidationException
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
 from app.core.target_origin import target_origin
 from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
-from app.models.enum_model import CheckHealthStatus, MaintenanceJobKind, UserRole
+from app.models.enum_model import (
+    CheckHealthStatus,
+    CheckType,
+    MaintenanceJobKind,
+    UserRole,
+)
 from app.schemas.admin_check_schema import (
     BULK_MAX,
     AdminBulkChecks,
@@ -146,10 +151,27 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    async def _an_agents_check(
+        db: AsyncSession, check_id: UUID, *, include_script_code: bool = False
+    ) -> Check:
+        """The check, one an agent runs: a heartbeat has routes of its own, and v1's
+        contract does not know its type.
+
+        Raises:
+            CheckNotFoundException: No such check, or a heartbeat.
+        """
+        check = await CheckCoreService.get_check_by_id(
+            db, check_id, include_script_code=include_script_code
+        )
+        if check.check_type == CheckType.HEARTBEAT:
+            raise CheckNotFoundException("checks", str(check_id))
+        return check
+
+    @staticmethod
     async def _reloaded(
         db: AsyncSession, check_id: UUID, role: UserRole
     ) -> CheckResponse:
-        check = await CheckCoreService.get_check_by_id(
+        check = await AdminCheckCoreService._an_agents_check(
             db, check_id, include_script_code=True
         )
         (response,) = await AdminCheckCoreService._served(db, [check], role)
@@ -259,6 +281,7 @@ class AdminCheckCoreService:
         *,
         actor_is_admin: bool,
     ) -> CheckResponse:
+        await AdminCheckCoreService._an_agents_check(db, check_id)
         await CheckCoreService.update_check(
             db,
             check_id,
@@ -301,7 +324,7 @@ class AdminCheckCoreService:
             TokenScopeException: There are some to copy, and the token may not
                 assign alerts; nothing is made.
         """
-        source = await CheckCoreService.get_check_by_id(db, check_id)
+        source = await AdminCheckCoreService._an_agents_check(db, check_id)
         clone = await CheckCoreService.clone_check(
             db,
             check_id,
@@ -316,6 +339,7 @@ class AdminCheckCoreService:
     async def delete_check(
         db: AsyncSession, check_id: UUID, *, actor_is_admin: bool
     ) -> None:
+        await AdminCheckCoreService._an_agents_check(db, check_id)
         await CheckCoreService.delete_check(db, check_id, actor_is_admin=actor_is_admin)
 
     # ── Bulk ────────────────────────────────────────────────────────────────

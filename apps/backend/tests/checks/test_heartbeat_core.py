@@ -10,6 +10,7 @@ from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import CheckType
+from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.shared.own_credential import HEARTBEAT_TOKEN_PREFIX, mask_own_credentials
 from sqlalchemy import select, update
@@ -25,7 +26,8 @@ STARTED = datetime(2026, 1, 1, tzinfo=utc_now().tzinfo)
 
 async def _heartbeat(db: AsyncSession, name: str = "backup") -> tuple[UUID, str]:
     check, token = await HeartbeatCoreService.create(
-        db, display_name=name, period_seconds=DAY, grace_seconds=HOUR
+        db,
+        HeartbeatCreate(display_name=name, period_seconds=DAY, grace_seconds=HOUR),
     )
     return check.id, token
 

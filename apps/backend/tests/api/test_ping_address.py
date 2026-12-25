@@ -13,6 +13,7 @@ from app.core.heartbeat_token import new_heartbeat_token
 from app.db.defaults.scheduler_templates import DEFAULT_JOB_CONFIGURATIONS
 from app.main import app
 from app.models.check_result_model import CheckResult
+from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.services.core import heartbeat_core_service
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.services.core.scheduler_core_service import SchedulerCoreService
@@ -41,7 +42,10 @@ async def job(db: AsyncSession) -> AsyncIterator[AsyncClient]:
 
 async def _heartbeat(db: AsyncSession) -> tuple[UUID, str]:
     check, token = await HeartbeatCoreService.create(
-        db, display_name="backup", period_seconds=86_400, grace_seconds=3_600
+        db,
+        HeartbeatCreate(
+            display_name="backup", period_seconds=86_400, grace_seconds=3_600
+        ),
     )
     return check.id, token
 

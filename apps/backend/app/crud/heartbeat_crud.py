@@ -2,6 +2,7 @@
 Heartbeat CRUD - database queries for heartbeat checks.
 """
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -19,13 +20,27 @@ class HeartbeatCRUD:
     """Database queries for heartbeats."""
 
     @staticmethod
-    async def add(db: AsyncSession, heartbeat: Heartbeat) -> None:
-        db.add(heartbeat)
-        await db.flush()
-
-    @staticmethod
     async def get(db: AsyncSession, check_id: UUID) -> Heartbeat | None:
         return await db.get(Heartbeat, check_id)
+
+    @staticmethod
+    async def get_many(
+        db: AsyncSession, check_ids: Sequence[UUID]
+    ) -> dict[UUID, Heartbeat]:
+        """Those of `check_ids` that are heartbeats, by check, as stored now."""
+        if not check_ids:
+            return {}
+        rows = await db.execute(
+            select(Heartbeat)
+            .where(Heartbeat.check_id.in_(check_ids))
+            .execution_options(populate_existing=True)
+        )
+        return {row.check_id: row for row in rows.scalars()}
+
+    @staticmethod
+    async def save(db: AsyncSession, heartbeat: Heartbeat) -> None:
+        db.add(heartbeat)
+        await db.flush()
 
     @staticmethod
     async def check_id_of(db: AsyncSession, token_hash: str) -> UUID | None:

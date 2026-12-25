@@ -19,6 +19,7 @@ from app.api.v1.routers import (
     admin_check_result_router,
     admin_check_router,
     admin_check_transfer_router,
+    admin_heartbeat_router,
     admin_identity_router,
     admin_insight_router,
     admin_job_router,
@@ -64,6 +65,7 @@ admin_api_router.include_router(
 # Before the checks, whose `/checks/{check_id}` its fixed paths would fall into.
 admin_api_router.include_router(admin_insight_router.router)
 admin_api_router.include_router(admin_check_router.router)  # Checks
+admin_api_router.include_router(admin_heartbeat_router.router)  # Heartbeats
 admin_api_router.include_router(
     admin_check_transfer_router.router
 )  # An agent's checks: export, import

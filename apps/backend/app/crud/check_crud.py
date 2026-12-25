@@ -887,8 +887,12 @@ class CheckCRUD:
         clauses: list[ColumnElement[bool]] = []
         if agent_id is not None:
             clauses.append(Check.agent_id == agent_id)
-        if check_type:
-            clauses.append(Check.check_type == check_type)
+        # A heartbeat, which no agent runs, is listed only when it is asked for.
+        clauses.append(
+            Check.check_type == check_type
+            if check_type
+            else Check.check_type != CheckType.HEARTBEAT
+        )
         if enabled_only:
             clauses.append(Check.enabled.is_(True))
         if tag:
@@ -1097,7 +1101,10 @@ class CheckCRUD:
         db: AsyncSession, exclude_check_id: UUID | None = None
     ) -> list[Check]:
         """Checks that do not depend on another, optionally excluding one."""
-        query = select(Check).where(Check.depends_on_check_id.is_(None))
+        query = select(Check).where(
+            Check.depends_on_check_id.is_(None),
+            Check.check_type != CheckType.HEARTBEAT,
+        )
         if exclude_check_id is not None:
             query = query.where(Check.id != exclude_check_id)
         result = await db.execute(query)
@@ -1112,7 +1119,11 @@ class CheckCRUD:
             .scalar_subquery()
         )
         result = await db.execute(
-            select(Check).where(Check.id != exclude_check_id, Check.id.not_in(parents))
+            select(Check).where(
+                Check.id != exclude_check_id,
+                Check.id.not_in(parents),
+                Check.check_type != CheckType.HEARTBEAT,
+            )
         )
         return list(result.scalars().all())
 
