@@ -105,9 +105,9 @@ def test_a_result_with_a_kind_reads_as_its_label() -> None:
 
 @pytest.mark.unit
 def test_control_a_result_without_a_kind_reads_masked_text() -> None:
-    """The control: no kind keeps the text, which still quotes the path."""
+    """The control: no kind keeps the text, each URL in it cut to its host."""
     shown = masked_error(TARGET_TEXT, None, ran_synthetic=False, configured=())
-    assert SECRET_PATH in shown
+    assert shown == "Status code 403 != expected 200: see https://api.example.net/..."
 
 
 @pytest.mark.unit

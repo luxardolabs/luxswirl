@@ -19,12 +19,13 @@ from app.core.alert_state import (
     AGENT_ONLINE,
     OUTAGE_TRIGGERS,
     shown_as,
+    told_before,
 )
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
-from app.core.liveness import agent_live
-from app.core.outage_span import OutageSpan, outage_spans
+from app.core.liveness import agent_live, silent_after
+from app.core.outage_span import OutageSpan, going_on_before, outage_spans
 from app.core.target_origin import masked_error
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
@@ -96,6 +97,9 @@ _TELLS_OF = {
     AlertTriggerType.AGENT_OFFLINE: "an agent gone silent",
 }
 
+# The states a row about an agent, not a check, records.
+_AGENT_STATES = {AGENT_OFFLINE, AGENT_ONLINE, told_before(AGENT_OFFLINE)}
+
 # Flapping: this many outages in this long.
 FLAPPING_OUTAGES = 3
 FLAPPING_WINDOW = timedelta(hours=6)
@@ -126,12 +130,12 @@ def _cut(text: str | None) -> str | None:
 
 def _subject_line(entry: NotificationLogEntry) -> str:
     """What a notification with no message kept was about, and the status it had."""
-    deleted = (
-        "agent" if entry.notification_hash in (AGENT_OFFLINE, AGENT_ONLINE) else "check"
-    )
-    subject = entry.display_name or entry.agent_name or f"A deleted {deleted}"
+    kind = "agent" if entry.notification_hash in _AGENT_STATES else "check"
+    subject = entry.display_name or entry.agent_name
     status = shown_as(entry.notification_hash, entry.success)
-    return f"{subject} is {status}" if status else f"About {subject}"
+    if status is None:
+        return f"About {subject or f'a deleted {kind}'}"
+    return f"{subject or f'A deleted {kind}'} is {status}"
 
 
 @dataclass
@@ -183,7 +187,7 @@ class InsightCoreService:
         now = utc_now()
         since = now - timedelta(hours=hours)
         spans, whole = await InsightCoreService._spans(db, since, now)
-        spans |= await InsightCoreService._down_since_before(db, spans.keys(), now)
+        spans |= await InsightCoreService._down_since_before(db, spans, since, now)
         every = [span for of_check in spans.values() for span in of_check]
         every.sort(key=lambda span: (span.until is None, span.started_at), reverse=True)
         listed = every[:limit]
@@ -258,10 +262,14 @@ class InsightCoreService:
 
     @staticmethod
     async def _down_since_before(
-        db: AsyncSession, failed: Collection[UUID], now: datetime
+        db: AsyncSession,
+        spans: Mapping[UUID, list[OutageSpan]],
+        since: datetime,
+        now: datetime,
     ) -> dict[UUID, list[OutageSpan]]:
-        """The checks down now with no failure in the window: ones that run less often
-        than it is long. Each is known by its last failure alone."""
+        """The outages, `spans` taken in, of the checks down now by a failure from before
+        the window: ones that run less often than it is long. Each is known by its last
+        failure alone. Of a replicate check, any of its agents may be the one."""
         down, _ = await CheckCoreService.list_checks_with_health(
             db,
             enabled_only=True,
@@ -269,24 +277,42 @@ class InsightCoreService:
             with_heartbeats=True,
             limit=_MAX_RUNS,
         )
-        missed = {check.id: check for check, _, _ in down if check.id not in failed}
-        current = await CheckResultCoreService.get_current_results_batch(
-            db, list(missed)
-        )
-        return {
-            check_id: [
-                OutageSpan(
-                    check=missed[check_id],
-                    started_at=row.timestamp,
-                    last_failed_at=row.timestamp,
-                    failures=1,
-                    ended_at=None,
-                    until=None,
-                    earlier=[(None, row.timestamp)],
-                )
-            ]
-            for check_id, row in current.items()
+        checks = {check.id: check for check, _, _ in down}
+        replicated = {
+            check.id
+            for check in checks.values()
+            if check.assignment_mode == AssignmentMode.REPLICATE
         }
+        current = await CheckResultCoreService.get_current_results_batch(
+            db, [each for each in checks if each not in replicated | spans.keys()]
+        )
+        failing: list[tuple[UUID, UUID | None, datetime]] = [
+            (check_id, None, row.timestamp) for check_id, row in current.items()
+        ]
+        if replicated:
+            placement = await AgentAssignmentCoreService.placement(db, replicated)
+            failing += [
+                (check_id, agent_id, failed_at)
+                for check_id, agent_id, failed_at in await OutageHistoryCRUD.left_failing(
+                    db,
+                    [
+                        (check_id, agent_id, now - silent_after(interval))
+                        for check_id, agents in placement.items()
+                        for interval in [checks[check_id].interval_seconds]
+                        for agent_id in agents
+                    ],
+                )
+                if failed_at < since or check_id not in spans
+            ]
+        found: dict[UUID, list[OutageSpan]] = {}
+        for check_id, agent_id, failed_at in failing:
+            found[check_id] = going_on_before(
+                checks[check_id],
+                agent_id,
+                failed_at,
+                found.get(check_id) or spans.get(check_id, []),
+            )
+        return found
 
     @staticmethod
     async def _find_starts(
@@ -325,8 +351,9 @@ class InsightCoreService:
         db: AsyncSession, older: Sequence[_Outage], now: datetime
     ) -> int:
         """Add to each outage that began before its start was looked for what alerts
-        decided about it before then: back to the last time one saw the check up. It is
-        dated from the oldest of them, a failure too. How many were read."""
+        decided about it before then: back to the last time the check was up, as a
+        result or one of them says. It is dated from the oldest of them, a failure too.
+        How many were read."""
         if not older:
             return 0
         read = await NotificationLogCoreService.outage_news(
@@ -335,17 +362,43 @@ class InsightCoreService:
             check_ids=[each.span.check.id for each in older],
             limit=_MAX_NEWS,
         )
-        for outage in older:
+        ups = await InsightCoreService._last_up(db, older, read)
+        for outage, up in zip(older, ups, strict=True):
             start = outage.span.started_at
             for news in read:
                 decided_on = news.check_result_timestamp or news.sent_at
                 if news.check_id != outage.span.check.id or decided_on >= start:
                     continue
-                if news.recovery:
+                if news.recovery or (up is not None and decided_on <= up):
                     break
                 outage.news.append(news)
                 outage.span.started_at = min(outage.span.started_at, decided_on)
         return len(read)
+
+    @staticmethod
+    async def _last_up(
+        db: AsyncSession, older: Sequence[_Outage], read: Sequence[NotificationNews]
+    ) -> list[datetime | None]:
+        """When the check of each outage was last up before the start known, back to the
+        oldest of the notifications `read`: of a replicate check's failing agents, the
+        one that was up longest ago. None where no result says."""
+        if not read:
+            return [None] * len(older)
+        asked = [
+            (each.span.check.id, agent_id, each.span.started_at)
+            for each in older
+            for agent_id, _ in each.span.earlier
+        ]
+        found = iter(
+            await OutageHistoryCRUD.last_successes_before(
+                db, asked, min(n.check_result_timestamp or n.sent_at for n in read)
+            )
+        )
+        ups = [[next(found) for _ in each.span.earlier] for each in older]
+        return [
+            None if None in of_agents else min(up for up in of_agents if up)
+            for of_agents in ups
+        ]
 
     @staticmethod
     async def _notices(

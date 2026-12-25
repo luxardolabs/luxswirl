@@ -593,7 +593,7 @@ class NotificationLogCRUD:
                 NotificationLog.check_success.label("success"),
                 NotificationLog.check_latency_ms.label("latency_ms"),
                 Check.id.label("check_id"),
-                Agent.agent_name.label("agent_name"),
+                func.coalesce(Agent.agent_name, Agent.hostname).label("agent_name"),
                 NotificationLog.payload,
                 NotificationLog.notification_hash,
             )

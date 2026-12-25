@@ -109,6 +109,11 @@ def _missed_intervals(alert: Alert) -> int:
     return DEFAULT_MISSED_INTERVALS
 
 
+def _agent_label(agent: Agent) -> str:
+    """What a notification calls an agent."""
+    return agent.agent_name or agent.hostname or str(agent.id)
+
+
 def _ago(delta: timedelta) -> str:
     minutes = int(delta.total_seconds() // 60)
     if minutes < 60:
@@ -366,7 +371,7 @@ class SilenceAlertCoreService:
                 # The agents' silence. An open episode (notified or already
                 # suppressed) stays as it is.
                 if not in_episode:
-                    names = ", ".join(a.agent_name or str(a.id) for a in offline)
+                    names = ", ".join(map(_agent_label, offline))
                     notices.append(
                         _Notice(
                             alert_id=alert.id,
@@ -600,7 +605,7 @@ class SilenceAlertCoreService:
         message: str | None,
         recovered: bool = False,
     ) -> NotificationContext:
-        name = agent.agent_name or str(agent.id)
+        name = _agent_label(agent)
         return NotificationContext(
             check_name=f"Agent {name}",
             check_type="agent",

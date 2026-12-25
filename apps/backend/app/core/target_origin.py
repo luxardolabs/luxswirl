@@ -31,7 +31,7 @@ from collections.abc import Sequence
 from typing import overload
 
 from app.core.check_failure import shown_error_type
-from app.core.credential_mask import mask_credentials, mask_mapping
+from app.core.credential_mask import mask_credentials, mask_mapping, mask_url_paths
 from app.core.synthetic_result import (
     is_synthetic_error,
     shown_failure,
@@ -455,9 +455,10 @@ def masked_error(
     a script did not write its error. Any other's has
     each of `configured` (the check's own target and DNS nameserver) and the
     nameserver its metrics name cut to its origin wherever the error quotes it
-    exactly, then every credential masked. A target or a DNS-over-HTTPS
-    nameserver is a URL whose path can be a token no credential pattern names,
-    and a refusal can quote it whole."""
+    exactly, then every other URL in it cut to its host and every credential
+    masked (`mask_url_paths`): a result outlives the target it was asked for. A
+    target or a DNS-over-HTTPS nameserver is a URL whose path can be a token no
+    credential pattern names, and a refusal can quote it whole."""
     decoded = _decoded(metrics)
     if is_synthetic_result(decoded, error, ran_synthetic=ran_synthetic):
         section = decoded.get(_SYNTHETIC) if isinstance(decoded, dict) else None
@@ -471,7 +472,7 @@ def masked_error(
     quoted = {value for value in (*configured, metrics_nameserver(decoded)) if value}
     for value in sorted(quoted, key=len, reverse=True):
         error = error.replace(value, target_origin(value) or _HIDDEN)
-    return mask_credentials(error)
+    return mask_url_paths(error)
 
 
 def _json_string(literal: str | None) -> str | None:

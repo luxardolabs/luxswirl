@@ -254,6 +254,89 @@ class OutageHistoryCRUD:
         return [(row.began, row.found) for row in result]
 
     @staticmethod
+    async def last_successes_before(
+        db: AsyncSession,
+        begun: Sequence[tuple[UUID, UUID | None, datetime]],
+        since: datetime,
+    ) -> list[datetime | None]:
+        """When each check of `begun` (at the agent named, or at any for None) last
+        succeeded before the time given, looked for from `since` on. None where none
+        is found, among the `MAX_PIECES` results before them all. In the order asked."""
+        if not begun:
+            return []
+        result = await db.execute(
+            text(
+                """
+                SELECT up.timestamp
+                FROM unnest(:check_ids, :agent_ids, :began)
+                    WITH ORDINALITY AS w(check_id, agent_id, began, place)
+                LEFT JOIN LATERAL (
+                    SELECT s.timestamp FROM (
+                        SELECT r.timestamp, r.success FROM check_results r
+                        WHERE r.check_id = w.check_id
+                            AND (w.agent_id IS NULL OR r.agent_id = w.agent_id)
+                            AND r.timestamp >= :since AND r.timestamp < w.began
+                        ORDER BY r.timestamp DESC LIMIT :most
+                    ) s
+                    WHERE s.success
+                    ORDER BY s.timestamp DESC LIMIT 1
+                ) up ON true
+                ORDER BY w.place
+                """
+            ).bindparams(
+                _CHECK_IDS,
+                bindparam("agent_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
+                bindparam("began", type_=ARRAY(DateTime(timezone=True))),
+                bindparam("since", type_=DateTime(timezone=True)),
+            ),
+            {
+                "check_ids": [check_id for check_id, _, _ in begun],
+                "agent_ids": [agent_id for _, agent_id, _ in begun],
+                "began": [began for _, _, began in begun],
+                "since": since,
+                "most": MAX_PIECES // len(begun),
+            },
+        )
+        return [row.timestamp for row in result]
+
+    @staticmethod
+    async def left_failing(
+        db: AsyncSession, run_by: Sequence[tuple[UUID, UUID, datetime]]
+    ) -> list[tuple[UUID, UUID, datetime]]:
+        """The (check, agent, when) of each agent of `run_by` whose latest result of
+        the check failed, no older than the time given with it (its clock's lag
+        before that, for a slow one)."""
+        if not run_by:
+            return []
+        result = await db.execute(
+            text(
+                """
+                SELECT w.check_id, w.agent_id, latest.timestamp
+                FROM unnest(:check_ids, :agent_ids, :since)
+                    AS w(check_id, agent_id, since)
+                JOIN agents a ON a.id = w.agent_id
+                JOIN LATERAL (
+                    SELECT r.timestamp, r.success FROM check_results r
+                    WHERE r.check_id = w.check_id AND r.agent_id = w.agent_id
+                        AND r.timestamp >= w.since
+                            - make_interval(secs => COALESCE(a.clock_behind_seconds, 0))
+                    ORDER BY r.timestamp DESC LIMIT 1
+                ) latest ON NOT latest.success
+                """
+            ).bindparams(
+                _CHECK_IDS,
+                bindparam("agent_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
+                bindparam("since", type_=ARRAY(DateTime(timezone=True))),
+            ),
+            {
+                "check_ids": [check_id for check_id, _, _ in run_by],
+                "agent_ids": [agent_id for _, agent_id, _ in run_by],
+                "since": [since for _, _, since in run_by],
+            },
+        )
+        return [(row.check_id, row.agent_id, row.timestamp) for row in result]
+
+    @staticmethod
     async def results_at(
         db: AsyncSession, moments: Sequence[tuple[UUID, datetime]]
     ) -> dict[tuple[UUID, datetime], AggregateRow]:

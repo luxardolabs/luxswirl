@@ -238,7 +238,7 @@ async def test_a_viewer_reads_no_credential_and_no_response_body(
         assert "tok-abc123" not in resp.text
     assert api_body(one)["response_data"] is None
     assert api_body(one)["error"] == (
-        "connect to postgresql://***@db.internal:5432/app failed"
+        "connect to postgresql://***@db.internal:5432/... failed"
     )
 
 
@@ -810,5 +810,5 @@ async def test_a_viewer_reads_the_checks_own_target_in_an_error_as_its_origin(
         assert LINK_ID not in text, text
     page = await client.get(f"{CHECKS}/{check.id}/results", headers=viewer)
     assert api_body(page)["items"][0]["error"] == (
-        "HTTP 503 from https://hooks.example.com"
+        "HTTP 503 from https://hooks.example.com/..."
     )

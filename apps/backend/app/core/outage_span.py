@@ -93,6 +93,27 @@ def _span(
     )
 
 
+def going_on_before(
+    check: Check, agent_id: UUID | None, failed_at: datetime, since: list[OutageSpan]
+) -> list[OutageSpan]:
+    """A check's outages `since` the window began, newest first, when one was going on
+    before it that nothing has ended: `agent_id` (None for a check that runs in one
+    place) last reported a failure, at `failed_at`. All of them are that one."""
+    span = OutageSpan(
+        check=check,
+        started_at=failed_at,
+        last_failed_at=failed_at,
+        failures=1,
+        ended_at=None,
+        until=None,
+        earlier=[(agent_id, failed_at)],
+    )
+    for each in reversed(since):
+        span.join(each)
+        span.started_at = min(span.started_at, each.started_at)
+    return [span]
+
+
 def outage_spans(
     runs: Sequence[Any], checks: Mapping[UUID, Check], now: datetime
 ) -> dict[UUID, list[OutageSpan]]:
