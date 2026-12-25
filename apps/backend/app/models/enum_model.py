@@ -60,7 +60,8 @@ class NotificationProviderType(StrEnum):
 
 
 class CheckType(StrEnum):
-    """Health check type executed by an agent."""
+    """What a check watches. An agent runs every type but `heartbeat`, whose job
+    calls the server."""
 
     PING = "ping"
     HTTP = "http"
@@ -70,6 +71,7 @@ class CheckType(StrEnum):
     MYSQL = "mysql"
     POSTGRES = "postgres"
     SYNTHETIC = "synthetic"
+    HEARTBEAT = "heartbeat"
 
 
 # The check types whose target a database driver reads.

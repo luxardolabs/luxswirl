@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from app.core.agent_key import new_agent_key
 from app.core.credential_mask import mask_credentials
+from app.core.heartbeat_token import new_heartbeat_token
 from app.core.logging_config import JsonFormatter
 from app.main import app
 from app.schemas.api_token_schema import ApiTokenCreate
@@ -60,6 +61,7 @@ async def _issued(db: AsyncSession) -> list[str]:
     login = user.username
     return [
         token,
+        new_heartbeat_token(),
         new_agent_key(),
         RegistrationKeyCoreService.generate_key(),
         await SettingsCoreService.generate_metrics_token(db),

@@ -35,6 +35,7 @@ from app.models.enum_model import (
     SettingCategory,
     UserRole,
 )
+from app.models.heartbeat_model import Heartbeat
 from app.models.job_model import Job
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.mcp_tool_call_model import MCPToolCall
@@ -57,6 +58,7 @@ __all__ = [
     "Check",
     "CheckArtifact",
     "CheckResult",
+    "Heartbeat",
     "AgentMetric",
     "StatusPage",
     "NotificationProvider",
