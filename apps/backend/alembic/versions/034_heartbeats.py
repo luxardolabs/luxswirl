@@ -6,7 +6,7 @@ stored as disabled, so no key, job or selector ever reaches it, and an earlier
 release reads it as a disabled agent.
 
 `heartbeats` holds what a check of type `heartbeat` has beside its check: the
-address its job calls and when the next call is due. The downgrade deletes those
+address its job calls, when the next call is due and what its last result said. The downgrade deletes those
 checks with their results, since an earlier release cannot read their type.
 
 Revision ID: 5d2c9b7e4f13
@@ -81,6 +81,18 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             nullable=True,
             comment="When the job last called (NULL = never)",
+        ),
+        sa.Column(
+            "last_success",
+            sa.Boolean(),
+            nullable=True,
+            comment="What its last result said (NULL = none since it was made or enabled)",
+        ),
+        sa.Column(
+            "last_result_at",
+            sa.DateTime(timezone=True),
+            nullable=True,
+            comment="When its last result was stored",
         ),
         sa.Column(
             "created_at",

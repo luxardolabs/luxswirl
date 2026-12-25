@@ -17,7 +17,6 @@ class HeartbeatFields:
     grace_unit: Annotated[str, Form()]
     tags: Annotated[str, Form()] = ""
     description: Annotated[str, Form()] = ""
-    resend_notification_after: Annotated[str, Form()] = ""
     enabled: Annotated[bool, Form()] = False
 
     def as_dict(self) -> dict[str, Any]:

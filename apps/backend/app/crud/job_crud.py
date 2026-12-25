@@ -71,9 +71,12 @@ class JobCRUD:
     async def agent_approval_status(
         db: AsyncSession, agent_id: UUID
     ) -> AgentApprovalStatus | None:
-        """The agent's approval status, or None if there is no such agent."""
+        """The agent's approval status, or None if there is no such agent (the
+        built-in row is none)."""
         result = await db.execute(
-            select(Agent.approval_status).where(Agent.id == agent_id)
+            select(Agent.approval_status).where(
+                Agent.id == agent_id, Agent.is_server.is_(False)
+            )
         )
         return result.scalar_one_or_none()
 

@@ -37,6 +37,7 @@ from app.core.synthetic_guard import (
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
+from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import (
@@ -83,9 +84,7 @@ from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
 # The settings a heartbeat shares with a check an agent runs.
-HEARTBEAT_SETTINGS = frozenset(
-    {"display_name", "description", "tags", "enabled", "resend_notification_after"}
-)
+HEARTBEAT_SETTINGS = frozenset({"display_name", "description", "tags", "enabled"})
 
 logger = get_logger("luxswirl.services.check")
 
@@ -725,6 +724,9 @@ class CheckCoreService:
             db, check, {**update_data, "check_type": check_type}
         )
 
+        if update_data.get("enabled") and not check.enabled:
+            await HeartbeatCRUD.wait_afresh(db, [check.id], utc_now())
+
         # Update direct model fields
         for field, value in update_data.items():
             setattr(check, field, value)
@@ -793,11 +795,13 @@ class CheckCoreService:
         search: str | None = None,
         search_full_target: bool = False,
         status: CheckHealthStatus | None = None,
+        with_heartbeats: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[tuple[Check, bool | None, float | None]], int]:
         """`list_checks`' page, each check with its current result's success and
-        latency, read in the statement that filters on `status` (that health)."""
+        latency, read in the statement that filters on `status` (that health);
+        `with_heartbeats` lists those among the others."""
         return await CheckCRUD.list_page_with_health(
             db,
             placement=await AgentAssignmentCoreService.placement(db),
@@ -808,6 +812,7 @@ class CheckCoreService:
             search=search,
             search_full_target=search_full_target,
             status=status,
+            with_heartbeats=with_heartbeats,
             skip=offset,
             limit=limit,
         )
@@ -815,13 +820,13 @@ class CheckCoreService:
     @staticmethod
     async def list_all_checks(db: AsyncSession) -> Sequence[Check]:
         """
-        Get all enabled checks (for alert assignment).
+        Get all enabled checks, heartbeats too (for alert assignment).
 
         Returns:
             List of all enabled checks
         """
-        checks, _ = await CheckCoreService.list_checks(
-            db, enabled_only=True, limit=10000
+        checks, _ = await CheckCRUD.list_paginated(
+            db, enabled_only=True, with_heartbeats=True, limit=10000
         )
         return checks
 
@@ -969,6 +974,9 @@ class CheckCoreService:
                 check_ids, refused = await CheckCoreService._bulk_permitted(
                     db, check_ids, actor_is_admin=actor_is_admin
                 )
+                if enabled:
+                    beats = await CheckCRUD.hold_disabled_heartbeats(db, check_ids)
+                    await HeartbeatCRUD.wait_afresh(db, beats, utc_now())
                 success_count = await CheckCRUD.bulk_set_enabled(db, check_ids, enabled)
                 await CheckCoreService._touch_agents_of(db, check_ids)
         except SQLAlchemyError as e:

@@ -61,9 +61,6 @@ class HeartbeatsViewService:
             "description": (beat.description if beat else None) or "",
             "tags": ", ".join(beat.tags) if beat else "",
             "enabled": beat.enabled if beat else True,
-            "resend_notification_after": (
-                (beat.resend_notification_after if beat else None) or ""
-            ),
             "units": list(UNITS),
             "spans": [
                 {
@@ -120,7 +117,6 @@ class HeartbeatsViewService:
             "description": form["description"] or None,
             "tags": [tag.strip() for tag in form["tags"].split(",") if tag.strip()],
             "enabled": form["enabled"],
-            "resend_notification_after": form["resend_notification_after"] or None,
         }
 
     @staticmethod

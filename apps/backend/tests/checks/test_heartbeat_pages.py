@@ -26,7 +26,6 @@ FORM = {
     "grace_unit": "minutes",
     "tags": "backup, lab",
     "description": "",
-    "resend_notification_after": "",
     "enabled": "true",
 }
 
@@ -61,7 +60,7 @@ async def test_the_form_makes_one_and_shows_its_address(db: AsyncSession) -> Non
 
 @pytest.mark.parametrize(
     "bad",
-    [{"period": "40"}, {"period_unit": "years"}, {"resend_notification_after": "0"}],
+    [{"period": "40"}, {"period_unit": "years"}],
 )
 async def test_what_it_cannot_be_is_said(db: AsyncSession, bad: dict[str, str]) -> None:
     async with web_client_as(db, "editor") as client:

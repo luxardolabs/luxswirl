@@ -18,7 +18,8 @@ class Heartbeat(TimestampMixin, Base):
 
     One row for each check of type `heartbeat`, whose `interval_seconds` is how
     often the job runs. A call and a missed deadline are both stored as ordinary
-    results of the check; this row says only when the next one is late.
+    results of the check; this row says when the next one is late, and what the
+    last one said, which stands until then however old the result is.
     """
 
     __tablename__ = "heartbeats"
@@ -58,4 +59,14 @@ class Heartbeat(TimestampMixin, Base):
     last_call_at: Mapped[datetime | None] = mapped_column(
         nullable=True,
         comment="When the job last called (NULL = never)",
+    )
+
+    last_success: Mapped[bool | None] = mapped_column(
+        nullable=True,
+        comment="What its last result said (NULL = none since it was made or enabled)",
+    )
+
+    last_result_at: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When its last result was stored",
     )

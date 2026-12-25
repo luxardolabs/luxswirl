@@ -3,7 +3,7 @@ Heartbeat CRUD - database queries for heartbeat checks.
 """
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, select, update
@@ -14,6 +14,8 @@ from app.models.heartbeat_model import Heartbeat
 
 # The most missed heartbeats one pass takes; the next takes the rest.
 MAX_OVERDUE = 500
+# How often a job runs whose check has no interval of its own.
+DEFAULT_PERIOD_SECONDS = 86_400
 
 
 class HeartbeatCRUD:
@@ -80,7 +82,7 @@ class HeartbeatCRUD:
     async def overdue(
         db: AsyncSession, now: datetime, *, started_at: datetime
     ) -> list[UUID]:
-        """The heartbeats whose deadline has passed, the longest first. None is
+        """The enabled heartbeats whose deadline has passed, the longest first. None is
         missed before its whole grace has passed since `started_at`: while the
         server was down no call could reach it."""
         excused = started_at + func.make_interval(
@@ -88,20 +90,37 @@ class HeartbeatCRUD:
         )
         result = await db.execute(
             select(Heartbeat.check_id)
-            .where(Heartbeat.due_at < now, excused < now)
+            .join(Check, Check.id == Heartbeat.check_id)
+            .where(Heartbeat.due_at < now, excused < now, Check.enabled.is_(True))
             .order_by(Heartbeat.due_at)
             .limit(MAX_OVERDUE)
         )
         return list(result.scalars())
 
     @staticmethod
-    async def excuse_disabled(db: AsyncSession, now: datetime) -> None:
-        """Move the passed deadlines of disabled checks on by a whole period, so
-        one enabled again is waited for afresh."""
+    async def record_standing(
+        db: AsyncSession, check_id: UUID, *, success: bool, at: datetime
+    ) -> None:
+        """Keep what the check's newest result says."""
+        await db.execute(
+            update(Heartbeat)
+            .where(Heartbeat.check_id == check_id)
+            .values(last_success=success, last_result_at=at)
+        )
+
+    @staticmethod
+    async def wait_afresh(
+        db: AsyncSession, check_ids: Sequence[UUID], now: datetime
+    ) -> None:
+        """Wait a whole period and grace from `now` for those of `check_ids` that
+        are disabled heartbeats, about to be enabled; how they stood before says
+        nothing of now. Their checks are held already, as a delete holds them."""
+        if not check_ids:
+            return
         await db.execute(
             update(Heartbeat)
             .where(
-                Heartbeat.due_at < now,
+                Heartbeat.check_id.in_(check_ids),
                 Heartbeat.check_id == Check.id,
                 Check.enabled.is_(False),
             )
@@ -114,11 +133,11 @@ class HeartbeatCRUD:
                     0,
                     0,
                     0,
-                    func.coalesce(
-                        Check.interval_seconds, int(timedelta(days=1).total_seconds())
-                    )
+                    func.coalesce(Check.interval_seconds, DEFAULT_PERIOD_SECONDS)
                     + Heartbeat.grace_seconds,
-                )
+                ),
+                last_success=None,
+                last_result_at=None,
             )
             .execution_options(synchronize_session=False)
         )

@@ -25,7 +25,7 @@ from app.core.heartbeat_token import (
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
-from app.crud.heartbeat_crud import HeartbeatCRUD
+from app.crud.heartbeat_crud import DEFAULT_PERIOD_SECONDS, HeartbeatCRUD
 from app.db import worker_session
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
@@ -43,7 +43,6 @@ logger = get_logger("luxswirl.services.heartbeat")
 
 # What the check's required target holds: a heartbeat connects to nothing.
 HEARTBEAT_TARGET = "heartbeat"
-_DAY = 86_400
 FAILED_RUN = "The job reported a failed run"
 
 # When this server process began: before it, no job's call could reach it.
@@ -65,7 +64,7 @@ class HeartbeatCoreService:
     @staticmethod
     def period(check: Check) -> int:
         """How often the job runs, in seconds."""
-        return check.interval_seconds or _DAY
+        return check.interval_seconds or DEFAULT_PERIOD_SECONDS
 
     @staticmethod
     async def create(db: AsyncSession, data: HeartbeatCreate) -> tuple[Check, str]:
@@ -86,7 +85,6 @@ class HeartbeatCoreService:
                 interval_seconds=data.period_seconds,
                 tags=data.tags,
                 enabled=data.enabled,
-                resend_notification_after=data.resend_notification_after,
             ),
         )
         await HeartbeatCRUD.save(
@@ -104,9 +102,11 @@ class HeartbeatCoreService:
 
     @staticmethod
     async def update(db: AsyncSession, check_id: UUID, data: HeartbeatUpdate) -> None:
-        """Change what `data` sends. A new period or grace dates the next deadline
-        from the last call, never sooner than a whole grace from now, so the change
-        itself never brings the check down.
+        """Change what `data` sends. A period or grace that differs dates the next
+        deadline from the last call, never sooner than a whole grace from now, so
+        the change itself never brings the check down, nor, while it is down, than
+        a period from now, so it adds no missed one. One it enables is waited for
+        afresh.
 
         Raises:
             CheckNotFoundException: No heartbeat has this id.
@@ -114,23 +114,27 @@ class HeartbeatCoreService:
             CheckBusyException: Another write holds it.
         """
         sent = data.model_dump(exclude_unset=True)
-        beat_changes = {k: sent.pop(k) for k in ("grace_seconds",) if k in sent}
+        grace = sent.pop("grace_seconds", None)
         period = sent.pop("period_seconds", None)
         check, heartbeat = await HeartbeatCoreService._held_to_write(db, check_id)
+        was_enabled = check.enabled
         if sent:
             check = await CheckCoreService.update_check(
                 db, check_id, CheckUpdate(**sent), guarded=False
             )
-        if period is None and not beat_changes:
+        runs_every = HeartbeatCoreService.period(check)
+        period, grace = period or runs_every, grace or heartbeat.grace_seconds
+        if (period, grace) == (runs_every, heartbeat.grace_seconds):
             return
-        check.interval_seconds = period or check.interval_seconds
-        heartbeat.grace_seconds = beat_changes.get(
-            "grace_seconds", heartbeat.grace_seconds
-        )
+        now = utc_now()
         since = heartbeat.last_call_at or heartbeat.created_at
+        if check.enabled and not was_enabled:
+            since = now
+        down = heartbeat.last_success is False
+        check.interval_seconds, heartbeat.grace_seconds = period, grace
         heartbeat.due_at = max(
             since + HeartbeatCoreService._allowed(check, heartbeat),
-            utc_now() + timedelta(seconds=heartbeat.grace_seconds),
+            now + timedelta(seconds=period if down else grace),
         )
         await CheckCRUD.save_check(db, check)
         await HeartbeatCRUD.save(db, heartbeat)
@@ -195,7 +199,6 @@ class HeartbeatCoreService:
         db: AsyncSession, now: datetime, *, started_at: datetime
     ) -> list[UUID]:
         """The enabled heartbeats whose call has not come in time."""
-        await HeartbeatCRUD.excuse_disabled(db, now)
         return await HeartbeatCRUD.overdue(db, now, started_at=started_at)
 
     @staticmethod
@@ -241,7 +244,9 @@ class HeartbeatCoreService:
     async def _store(
         db: AsyncSession, check: Check, at: datetime, *, error: str | None
     ) -> None:
-        """Store a result and queue it for the check's alerts, in one transaction."""
+        """Store a result, how the check stands by it, and queue it for the check's
+        alerts, in one transaction."""
+        await HeartbeatCRUD.record_standing(db, check.id, success=error is None, at=at)
         stored = await CheckResultCRUD.bulk_insert_idempotent(
             db,
             [

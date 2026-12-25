@@ -644,6 +644,7 @@ class CheckCRUD:
         tag: str | None = None,
         search: str | None = None,
         search_full_target: bool = False,
+        with_heartbeats: bool = False,
         skip: int = 0,
         limit: int = 50,
     ) -> tuple[Sequence[Check], int]:
@@ -656,6 +657,7 @@ class CheckCRUD:
             tag=tag,
             search=search,
             search_full_target=search_full_target,
+            with_heartbeats=with_heartbeats,
         )
         total = (
             await db.execute(select(func.count(Check.id)).where(*clauses))
@@ -728,6 +730,7 @@ class CheckCRUD:
         search: str | None = None,
         search_full_target: bool = False,
         status: CheckHealthStatus | None = None,
+        with_heartbeats: bool = False,
         skip: int = 0,
         limit: int = 50,
     ) -> tuple[list[tuple[Check, bool | None, float | None]], int]:
@@ -748,6 +751,7 @@ class CheckCRUD:
             tag=tag,
             search=search,
             search_full_target=search_full_target,
+            with_heartbeats=with_heartbeats,
         )
         if status is not None:
             clauses.append(health_condition(current, status))
@@ -882,17 +886,17 @@ class CheckCRUD:
         tag: str | None,
         search: str | None,
         search_full_target: bool,
+        with_heartbeats: bool = False,
     ) -> list[ColumnElement[bool]]:
         """The WHERE clauses the check lists share."""
         clauses: list[ColumnElement[bool]] = []
         if agent_id is not None:
             clauses.append(Check.agent_id == agent_id)
         # A heartbeat, which no agent runs, is listed only when it is asked for.
-        clauses.append(
-            Check.check_type == check_type
-            if check_type
-            else Check.check_type != CheckType.HEARTBEAT
-        )
+        if check_type:
+            clauses.append(Check.check_type == check_type)
+        elif not with_heartbeats:
+            clauses.append(Check.check_type != CheckType.HEARTBEAT)
         if enabled_only:
             clauses.append(Check.enabled.is_(True))
         if tag:
@@ -1001,6 +1005,24 @@ class CheckCRUD:
             delete(Check).where(Check.id.in_(check_ids)).returning(Check.id)
         )
         return len(result.all())
+
+    @staticmethod
+    async def hold_disabled_heartbeats(
+        db: AsyncSession, check_ids: list[UUID]
+    ) -> Sequence[UUID]:
+        """Which of `check_ids` are disabled heartbeats, all of `check_ids` held in
+        id order first, as `bulk_set_enabled` holds them."""
+        if not check_ids:
+            return []
+        await CheckCRUD._lock_in_id_order(db, Check.id.in_(check_ids), key_share=True)
+        found = await db.execute(
+            select(Check.id).where(
+                Check.id.in_(check_ids),
+                Check.check_type == CheckType.HEARTBEAT,
+                Check.enabled.is_(False),
+            )
+        )
+        return found.scalars().all()
 
     @staticmethod
     async def bulk_set_enabled(

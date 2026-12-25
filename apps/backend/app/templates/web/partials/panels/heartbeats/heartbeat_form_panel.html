@@ -40,12 +40,6 @@
             {{ textarea(name='description', id='heartbeat-description', rows='2', class='input', value=form.description) }}
         </div>
 
-        <div>
-            <label class="label" for="heartbeat-resend">Tell again after</label>
-            {{ input(name='resend_notification_after', id='heartbeat-resend', type='number', min=1, max=100, value=form.resend_notification_after) }}
-            <p class="text-xs text-dark-text-muted mt-1">Missed periods in a row before an outage is told again; blank tells it once</p>
-        </div>
-
         <div class="card p-4">
             <div class="flex items-center justify-between">
                 <div>

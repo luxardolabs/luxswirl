@@ -34,6 +34,7 @@ from app.models.enum_model import (
     AlertTriggerType,
     AssignmentMode,
     CheckHealthStatus,
+    CheckType,
     NotificationStatus,
     OutageState,
     UserRole,
@@ -241,7 +242,11 @@ class InsightCoreService:
         """The checks down now with no failure in the window: ones that run less often
         than it is long. Each is known by its last failure alone."""
         down, _ = await CheckCoreService.list_checks_with_health(
-            db, enabled_only=True, status=CheckHealthStatus.DOWN, limit=_MAX_RUNS
+            db,
+            enabled_only=True,
+            status=CheckHealthStatus.DOWN,
+            with_heartbeats=True,
+            limit=_MAX_RUNS,
         )
         missed = {check.id: check for check, _, _ in down if check.id not in failed}
         current = await CheckResultCoreService.get_current_results_batch(
@@ -399,13 +404,22 @@ class InsightCoreService:
         silent, and the agents in trouble. Each list names at most `_LISTED`."""
         now = utc_now()
         down_rows, down = await CheckCoreService.list_checks_with_health(
-            db, enabled_only=True, status=CheckHealthStatus.DOWN, limit=_LISTED
+            db,
+            enabled_only=True,
+            status=CheckHealthStatus.DOWN,
+            with_heartbeats=True,
+            limit=_LISTED,
         )
+        # A heartbeat with no result yet waits for its first call: it is not silent.
         silent_rows, silent = await CheckCoreService.list_checks_with_health(
             db, enabled_only=True, status=CheckHealthStatus.UNKNOWN, limit=_LISTED
         )
         _, up = await CheckCoreService.list_checks_with_health(
-            db, enabled_only=True, status=CheckHealthStatus.UP, limit=1
+            db,
+            enabled_only=True,
+            status=CheckHealthStatus.UP,
+            with_heartbeats=True,
+            limit=1,
         )
         succeeded = await OutageHistoryCRUD.last_successes(
             db, [check.id for check, _, _ in down_rows], now - _LAST_SUCCESS_WITHIN
@@ -602,6 +616,8 @@ class InsightCoreService:
         held = []
         if not check.enabled:
             held.append("The check is disabled")
+        if check.check_type == CheckType.HEARTBEAT:
+            return held
         runners = await InsightCoreService._runners(db, check)
         if not runners:
             held.append("No active agent runs the check")

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, or_, select, text, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -79,22 +79,21 @@ class AgentCRUD:
         found = select(Agent.id).where(Agent.is_server.is_(True))
         if (agent_id := await db.scalar(found)) is not None:
             return agent_id
-        taken = await db.scalar(
-            select(Agent.id).where(Agent.agent_name == SERVER_AGENT_NAME)
-        )
-        name = SERVER_AGENT_NAME if taken is None else f"{SERVER_AGENT_NAME} {uuid4()}"
-        await db.execute(
-            pg_insert(Agent)
-            .values(
-                agent_name=name,
-                is_server=True,
-                approval_status=AgentApprovalStatus.DISABLED,
+        # A conflict on either unique index, the row's or its name's, does nothing:
+        # the other request made the row, or an agent has the name.
+        for name in (SERVER_AGENT_NAME, f"{SERVER_AGENT_NAME} {uuid4()}"):
+            await db.execute(
+                pg_insert(Agent)
+                .values(
+                    agent_name=name,
+                    is_server=True,
+                    approval_status=AgentApprovalStatus.DISABLED,
+                )
+                .on_conflict_do_nothing()
             )
-            .on_conflict_do_nothing(
-                index_elements=["is_server"], index_where=text("is_server")
-            )
-        )
-        return (await db.execute(found)).scalar_one()
+            if (agent_id := await db.scalar(found)) is not None:
+                return agent_id
+        raise RuntimeError("The built-in agent row could not be made")
 
     @staticmethod
     async def save_agent(db: AsyncSession, agent: Agent) -> None:

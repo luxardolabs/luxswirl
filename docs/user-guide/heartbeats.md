@@ -18,9 +18,8 @@ ______________________________________________________________________
 | **Runs every**            | 1 day   | 1 minute to 31 days                                                                                       |
 | **May be late by**        | 1 hour  | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
 | **Tags**, **Description** | —       | As any check's                                                                                            |
-| **Tell again after**      | —       | Missed periods in a row before an outage is told again; blank tells it once                               |
 
-An alert that covers every check covers a heartbeat too. Put any other on it in **Settings → Alerts**.
+An alert that covers every check covers a heartbeat too. Put any other on it when you make the alert, in **Settings → Alerts**. The alert's resend interval says how often an outage is told again while it lasts.
 
 ## Calling it
 
@@ -69,11 +68,11 @@ Whatever else the job sends is ignored.
 
 - **Up**: the last call came in time.
 - **Down**: no call came by its period and grace ("No call for 26 h, expected every 24 h"), or the job called `/fail`. The next good call brings it up, and sends the recovery.
-- **Unknown**: it was never called and is not late yet, or it is disabled.
+- **Unknown**: it is disabled, or no call has come and none is late yet since it was made or enabled.
 
 A heartbeat's history, uptime, status page entries and notifications work as any check's. Response times stay empty.
 
-- **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. Nor is one missed while it is disabled.
+- **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. Nor is one missed while it is disabled; once enabled again, it is waited for from then.
 - **Changing the period or the grace** never brings it down by itself: the new deadline is at least a whole grace away.
 - **It depends on no other check**, cannot be cloned or moved to an agent, and is in no agent's export. A backup of the server carries it, address included.
 - **Prometheus** shows it from its first call after the server started, with `agent="LuxSwirl server"`.

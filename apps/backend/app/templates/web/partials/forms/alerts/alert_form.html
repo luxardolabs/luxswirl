@@ -149,7 +149,7 @@
                     {% for check in checks %}
                     <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
                         {{ checkbox(name=('check_' ~ (check.id)), value=check.id, class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                        <span class="text-sm">{{ check.agent.id if check.agent else 'unknown' }}:{{ check.display_name }}</span>
+                        <span class="text-sm">{{ 'heartbeat' if check.check_type == 'heartbeat' else check.agent.id if check.agent else 'unknown' }}:{{ check.display_name }}</span>
                     </label>
                     {% endfor %}
                 </div>

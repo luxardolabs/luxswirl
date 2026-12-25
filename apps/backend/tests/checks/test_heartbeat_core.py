@@ -11,6 +11,7 @@ from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import CheckType
 from app.schemas.heartbeat_schema import HeartbeatCreate
+from app.services.core.check_core_service import CheckCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.shared.own_credential import HEARTBEAT_TOKEN_PREFIX, mask_own_credentials
 from sqlalchemy import select, update
@@ -133,15 +134,17 @@ async def test_a_disabled_one_is_not_missed_nor_blamed_once_enabled(
 ) -> None:
     check_id, token = await _heartbeat(db)
     await db.execute(update(Check).where(Check.id == check_id).values(enabled=False))
-    late = utc_now() + timedelta(days=5)
 
-    assert await _miss(db, late) == []
+    assert await _miss(db, utc_now() + timedelta(days=5)) == []
     await HeartbeatCoreService.record_call(db, token, failed=False)
     assert await _results(db, check_id) == []
 
-    await _miss(db, late)
-    await db.execute(update(Check).where(Check.id == check_id).values(enabled=True))
-    assert await _miss(db, late + timedelta(minutes=1)) == []
+    await HeartbeatCRUD.move_deadline(db, check_id, utc_now() - timedelta(days=3))
+    await CheckCoreService.bulk_set_enabled(
+        db, [check_id], enabled=True, actor_is_admin=False
+    )
+    assert await _miss(db, utc_now() + timedelta(seconds=DAY + HOUR - 60)) == []
+    assert await _miss(db, utc_now() + timedelta(seconds=DAY + HOUR + 60)) == [check_id]
 
 
 async def test_a_call_that_beats_the_pass_wins(db: AsyncSession) -> None:

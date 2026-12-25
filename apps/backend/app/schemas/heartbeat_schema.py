@@ -46,13 +46,6 @@ class HeartbeatCreate(BaseModel):
     description: StorableText | None = Field(None, max_length=1000)
     tags: CheckTagList | None = None
     enabled: bool = True
-    resend_notification_after: int | None = Field(
-        None,
-        ge=1,
-        le=100,
-        description="Tell again after this many missed periods in a row; left out, "
-        "an outage is told once",
-    )
 
 
 class HeartbeatUpdate(BaseModel):
@@ -68,7 +61,6 @@ class HeartbeatUpdate(BaseModel):
     description: StorableText | None = Field(None, max_length=1000)
     tags: CheckTagList | None = None
     enabled: bool | None = None
-    resend_notification_after: int | None = Field(None, ge=1, le=100)
 
     @model_validator(mode="after")
     def _required_not_cleared(self) -> Self:
@@ -96,7 +88,6 @@ class HeartbeatResponse(BaseModel):
     grace_seconds: int
     tags: list[str]
     enabled: bool
-    resend_notification_after: int | None
     ping_path: str | None = Field(
         None,
         description="Where on this server the job sends a POST when it ends well, and "

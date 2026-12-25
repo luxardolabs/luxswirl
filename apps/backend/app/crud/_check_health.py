@@ -6,7 +6,8 @@ threshold (app.core.liveness): a check is down while any agent that runs it now
 has a failing latest result, up when every one succeeds, and unknown when none
 has a result within the threshold (it never reported, or has gone silent) or it
 is disabled: nothing runs it, so its last result says nothing of now. A distribute
-check whose agent has none is as its pool's newest result says.
+check whose agent has none is as its pool's newest result says. A heartbeat, which
+no agent runs, is as its last result says until its deadline stores the next one.
 """
 
 from datetime import datetime
@@ -23,8 +24,10 @@ from sqlalchemy import (
     desc,
     func,
     literal,
+    null,
     select,
     true,
+    union_all,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import InstrumentedAttribute
@@ -46,7 +49,9 @@ from app.models.enum_model import (
     AgentApprovalStatus,
     AssignmentMode,
     CheckHealthStatus,
+    CheckType,
 )
+from app.models.heartbeat_model import Heartbeat
 
 
 def _silent_after(
@@ -100,6 +105,9 @@ def current_result(
 
     A slow clock stamps its results old: its lag (`clock_behind_seconds`) widens
     the threshold for its own, and dates them among the others'.
+
+    A heartbeat's is on its own row, dated by its last result: it stands however
+    long ago that was, and after retention dropped it.
     """
     # The agents that run the check first, a distribute check's one, then its
     # stand-ins.
@@ -152,12 +160,12 @@ def current_result(
         .correlate(Check, Agent)
         .lateral("latest_of_agent")
     )
-    return (
+    run_by_agents = (
         select(latest.c.success, latest.c.latency_ms, latest.c.timestamp)
         .select_from(run)
         .join(Agent, Agent.id == cast(run.c.agent_id, Uuid))
         .join(latest, true())
-        .where(Check.enabled.is_(True))
+        .where(Check.enabled.is_(True), Check.check_type != CheckType.HEARTBEAT)
         .order_by(
             stand_in,
             # A failing result decides among the agents that run the check; of the
@@ -169,8 +177,22 @@ def current_result(
         )
         .limit(1)
         .correlate(Check)
-        .lateral("current_result")
     )
+    called_by_a_job = (
+        select(
+            Heartbeat.last_success.label("success"),
+            null().cast(CheckResult.latency_ms.type).label("latency_ms"),
+            Heartbeat.last_result_at.label("timestamp"),
+        )
+        .where(
+            Heartbeat.check_id == Check.id,
+            Heartbeat.last_success.is_not(None),
+            Check.enabled.is_(True),
+            Check.check_type == CheckType.HEARTBEAT,
+        )
+        .correlate(Check)
+    )
+    return union_all(run_by_agents, called_by_a_job).lateral("current_result")
 
 
 def health_condition(
