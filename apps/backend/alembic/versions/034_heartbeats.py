@@ -103,6 +103,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DELETE FROM checks WHERE check_type = 'heartbeat'")
     op.drop_table("heartbeats")
+    # An earlier release has no function for it, and would fail it every minute.
+    op.execute("DELETE FROM job_configurations WHERE job_key = 'check_heartbeats'")
     op.execute("DELETE FROM agents WHERE is_server")
     op.drop_index("uq_agents_is_server", table_name="agents")
     op.drop_column("agents", "is_server")

@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.models.enum_model import CheckHealthStatus, CheckType, ImportMode
+from app.models.enum_model import CheckHealthStatus, ImportMode
 from app.schemas.base_schema import (
     MAX_TAG_LENGTH,
     CheckTagList,
@@ -32,6 +32,7 @@ from app.schemas.check_schema import (
     CheckResponse,
     CheckUpdate,
 )
+from app.schemas.check_type_schema import AgentCheckType
 from app.schemas.import_export_schema import CheckExport
 from app.schemas.paginated_response_schema import PaginatedResponse
 
@@ -141,7 +142,9 @@ class AdminCheckFilters(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_id: UUID | None = Field(None, description="Only this agent's checks")
-    check_type: CheckType | None = Field(None, description="Only checks of this type")
+    check_type: AgentCheckType | None = Field(
+        None, description="Only checks of this type"
+    )
     enabled_only: bool = Field(False, description="Only enabled checks")
     tag: SearchText | None = Field(
         None, max_length=MAX_TAG_LENGTH, description="Only checks with this tag"

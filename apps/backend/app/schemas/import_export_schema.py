@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models.enum_model import AssignmentMode, CheckType, DnsRecordType, HttpMethod
+from app.models.enum_model import AssignmentMode, DnsRecordType, HttpMethod
 from app.schemas.base_schema import CheckTagList, EncryptedText, StorableText
 from app.schemas.check_schema import (
     PORT_DESCRIPTION,
@@ -23,6 +23,7 @@ from app.schemas.check_schema import (
     StoredSelector,
     StoredTags,
 )
+from app.schemas.check_type_schema import AgentCheckType
 
 # The settings an entry may leave out, kept as they are when it does: an export
 # made before they were in it still imports, and changes only what it names. One it
@@ -69,7 +70,7 @@ class CheckExport(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: StorableText
-    check_type: CheckType
+    check_type: AgentCheckType
     target: EncryptedText
     interval: int = Field(default=60, description="Interval in seconds")
     uses_agent_interval: bool = Field(
@@ -222,7 +223,7 @@ class CheckExportEntry(BaseModel):
     import holds it to `CheckExport`, and refuses such an entry by name."""
 
     name: str
-    check_type: CheckType
+    check_type: AgentCheckType
     target: str
     interval: int = Field(description="Interval in seconds")
     uses_agent_interval: bool = Field(

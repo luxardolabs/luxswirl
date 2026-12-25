@@ -1326,7 +1326,19 @@
           "check_type": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CheckType"
+                "description": "Health check type executed by an agent.",
+                "enum": [
+                  "ping",
+                  "http",
+                  "tcp",
+                  "json",
+                  "dns",
+                  "mysql",
+                  "postgres",
+                  "synthetic"
+                ],
+                "title": "CheckType",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -1681,8 +1693,19 @@
             "description": "Assignment mode: manual, replicate, distribute"
           },
           "check_type": {
-            "$ref": "#/components/schemas/CheckType",
-            "description": "Type of check"
+            "description": "Type of check",
+            "enum": [
+              "ping",
+              "http",
+              "tcp",
+              "json",
+              "dns",
+              "mysql",
+              "postgres",
+              "synthetic"
+            ],
+            "title": "CheckType",
+            "type": "string"
           },
           "connection_string": {
             "anyOf": [
@@ -2004,7 +2027,19 @@
           "check_type": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CheckType"
+                "description": "Health check type executed by an agent.",
+                "enum": [
+                  "ping",
+                  "http",
+                  "tcp",
+                  "json",
+                  "dns",
+                  "mysql",
+                  "postgres",
+                  "synthetic"
+                ],
+                "title": "CheckType",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -2443,7 +2478,19 @@
           "check_type": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CheckType"
+                "description": "Health check type executed by an agent.",
+                "enum": [
+                  "ping",
+                  "http",
+                  "tcp",
+                  "json",
+                  "dns",
+                  "mysql",
+                  "postgres",
+                  "synthetic"
+                ],
+                "title": "CheckType",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -2977,7 +3024,19 @@
           "check_type": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CheckType"
+                "description": "Health check type executed by an agent.",
+                "enum": [
+                  "ping",
+                  "http",
+                  "tcp",
+                  "json",
+                  "dns",
+                  "mysql",
+                  "postgres",
+                  "synthetic"
+                ],
+                "title": "CheckType",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -6053,7 +6112,19 @@
             "description": "Where the check runs: manual (on the agent imported onto), replicate or distribute (on the agents its selector reaches)"
           },
           "check_type": {
-            "$ref": "#/components/schemas/CheckType"
+            "description": "Health check type executed by an agent.",
+            "enum": [
+              "ping",
+              "http",
+              "tcp",
+              "json",
+              "dns",
+              "mysql",
+              "postgres",
+              "synthetic"
+            ],
+            "title": "CheckType",
+            "type": "string"
           },
           "connection_string": {
             "anyOf": [
@@ -6410,7 +6481,19 @@
             "description": "Where the check runs: manual (on the agent imported onto), replicate or distribute (on the agents its selector reaches)"
           },
           "check_type": {
-            "$ref": "#/components/schemas/CheckType"
+            "description": "Health check type executed by an agent.",
+            "enum": [
+              "ping",
+              "http",
+              "tcp",
+              "json",
+              "dns",
+              "mysql",
+              "postgres",
+              "synthetic"
+            ],
+            "title": "CheckType",
+            "type": "string"
           },
           "connection_string": {
             "anyOf": [
@@ -6929,7 +7012,7 @@
         "type": "object"
       },
       "CheckResponse": {
-        "description": "Schema for check API responses.",
+        "description": "Schema for check API responses: a check an agent runs.",
         "example": {
           "agent_id": "550e8400-e29b-41d4-a716-446655440001",
           "check_type": "http",
@@ -6986,8 +7069,19 @@
             "default": "manual"
           },
           "check_type": {
-            "$ref": "#/components/schemas/CheckType",
-            "description": "Type of check"
+            "description": "Type of check",
+            "enum": [
+              "ping",
+              "http",
+              "tcp",
+              "json",
+              "dns",
+              "mysql",
+              "postgres",
+              "synthetic"
+            ],
+            "title": "CheckType",
+            "type": "string"
           },
           "connection_string": {
             "anyOf": [
@@ -7440,7 +7534,7 @@
         "type": "object"
       },
       "CheckType": {
-        "description": "Health check type executed by an agent.",
+        "description": "What a check watches. An agent runs every type but `heartbeat`, whose job\ncalls the server.",
         "enum": [
           "ping",
           "http",
@@ -7449,7 +7543,8 @@
           "dns",
           "mysql",
           "postgres",
-          "synthetic"
+          "synthetic",
+          "heartbeat"
         ],
         "title": "CheckType",
         "type": "string"
@@ -7872,6 +7967,18 @@
           "data"
         ],
         "title": "DataResponse[NotificationLogPage]",
+        "type": "object"
+      },
+      "DataResponse_PingAnswer_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PingAnswer"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[PingAnswer]",
         "type": "object"
       },
       "DataResponse_ProviderPage_": {
@@ -8457,7 +8564,19 @@
           "check_type": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CheckType"
+                "description": "Health check type executed by an agent.",
+                "enum": [
+                  "ping",
+                  "http",
+                  "tcp",
+                  "json",
+                  "dns",
+                  "mysql",
+                  "postgres",
+                  "synthetic"
+                ],
+                "title": "CheckType",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -9543,6 +9662,20 @@
         ],
         "title": "OutageState",
         "type": "string"
+      },
+      "PingAnswer": {
+        "description": "The call was taken.",
+        "example": {},
+        "properties": {
+          "received": {
+            "default": true,
+            "description": "The call was recorded",
+            "title": "Received",
+            "type": "boolean"
+          }
+        },
+        "title": "PingAnswer",
+        "type": "object"
       },
       "ProviderPage": {
         "description": "One page of notification providers.",
@@ -19566,6 +19699,152 @@
         "summary": "Recover agent API key",
         "tags": [
           "Agent Operations"
+        ]
+      }
+    },
+    "/api/v1/ping/{token}": {
+      "post": {
+        "description": "The job ended well.",
+        "operationId": "ping_api_v1_ping__token__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PingAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No heartbeat has this address"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Called too often"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Say that the job ran",
+        "tags": [
+          "Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/ping/{token}/fail": {
+      "post": {
+        "description": "The job ran and failed: its check is down at once.",
+        "operationId": "ping_fail_api_v1_ping__token__fail_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PingAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No heartbeat has this address"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Called too often"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Say that the job failed",
+        "tags": [
+          "Heartbeats"
         ]
       }
     },

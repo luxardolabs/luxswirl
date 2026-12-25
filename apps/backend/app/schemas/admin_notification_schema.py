@@ -16,11 +16,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import (
-    CheckType,
     NotificationProviderType,
     NotificationStatus,
     ShownStatus,
 )
+from app.schemas.check_type_schema import AgentCheckTypeOrNone
 from app.schemas.notification_provider_schema import (
     NotificationProviderCreate,
     NotificationProviderUpdate,
@@ -129,7 +129,8 @@ class AdminNotificationLog(BaseModel):
     provider_name: str
     check_id: UUID | None = None
     check_name: str | None = None
-    check_type: CheckType | None = None
+    # None for a heartbeat too, whose type v1 does not know.
+    check_type: AgentCheckTypeOrNone = None
     check_target: str | None = Field(None, description="Credentials masked")
     snoozed_until: datetime | None = None
     message: NotificationMessage | None = Field(

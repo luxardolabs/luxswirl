@@ -370,10 +370,11 @@ class AgentCRUD:
         everything that reads, changes or deletes an agent it does not exist."""
         result = await db.execute(
             select(Agent)
-            .where(Agent.id == agent_id, Agent.is_server.is_(False))
+            .where(Agent.id == agent_id)
             .options(selectinload(Agent.checks))
         )
-        return result.scalar_one_or_none()
+        agent = result.scalar_one_or_none()
+        return None if agent is None or agent.is_server else agent
 
     @staticmethod
     async def get_by_name_with_checks(
@@ -382,10 +383,11 @@ class AgentCRUD:
         """Fetch agent by agent_name with checks loaded; never the built-in row."""
         result = await db.execute(
             select(Agent)
-            .where(Agent.agent_name == agent_name, Agent.is_server.is_(False))
+            .where(Agent.agent_name == agent_name)
             .options(selectinload(Agent.checks))
         )
-        return result.scalar_one_or_none()
+        agent = result.scalar_one_or_none()
+        return None if agent is None or agent.is_server else agent
 
     @staticmethod
     async def list_filtered_paginated(

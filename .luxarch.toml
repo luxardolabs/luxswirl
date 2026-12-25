@@ -78,6 +78,8 @@ deps = [
   "require_api_user",
   "require_api_editor",
   "require_api_admin",
+  # A heartbeat's job: the token in the address it calls (app/api/deps.py).
+  "require_heartbeat_token",
 ]
 
 [target.rbac]

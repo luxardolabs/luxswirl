@@ -495,6 +495,7 @@ _CHECK_TYPE_LABELS: dict[CheckType, str] = {
     CheckType.MYSQL: "MySQL",
     CheckType.POSTGRES: "PostgreSQL",
     CheckType.SYNTHETIC: "Synthetic (Playwright)",
+    CheckType.HEARTBEAT: "Heartbeat",
 }
 
 _ENUM_LABEL_REGISTRY: dict[type[Enum], dict[Any, str]] = {

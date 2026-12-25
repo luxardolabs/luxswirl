@@ -105,6 +105,23 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
     # ==========================================================================
     # ALERTING JOBS
     # ==========================================================================
+    # Heartbeats whose job did not call in time - every 60 seconds. A call that
+    # never came is stored as a failed result, which its alerts then judge.
+    {
+        "job_key": "check_heartbeats",
+        "function_name": "check_heartbeats",
+        "display_name": "Check Heartbeats",
+        "description": "Mark a heartbeat check down when its job has not called in on time",
+        "category": CATEGORY_MONITORING,
+        "enabled": True,
+        "parameters": {},
+        "trigger_type": TRIGGER_INTERVAL,
+        "interval_seconds": 60,
+        "next_run_at": datetime.now(UTC) + timedelta(seconds=60),
+        "max_runtime_seconds": 50,
+        "retry_limit": 0,  # Never auto-disable - alerting is critical
+        "notify_on_failure": True,
+    },
     # Silence alerts (no_data, agent_offline) - every 60 seconds. They fire on
     # the absence of results, so no incoming result can evaluate them.
     {

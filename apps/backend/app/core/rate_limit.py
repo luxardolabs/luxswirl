@@ -347,3 +347,29 @@ admin_token_calls = KeyedLimiter(settings.security.admin_api_rate_limit)
 mcp_token_calls = KeyedLimiter(settings.security.admin_api_rate_limit)
 # Password resets one API token may make over /mcp: the admin API route's own limit.
 mcp_password_resets = KeyedLimiter(settings.security.password_reset_rate_limit)
+
+
+# A heartbeat's address, a minute: how many calls one takes, each a stored result
+# (a job calls once a run, and may try again), and how many wrong ones a client may
+# try. Only wrong ones count against a client, so a guesser behind one address never
+# keeps the jobs behind it from being heard.
+PING_CALLS = 30
+PING_GUESSES = 30
+_ping_calls = KeyedLimiter(f"{PING_CALLS}/minute")
+_ping_guesses = KeyedLimiter(f"{PING_GUESSES}/minute")
+
+
+def count_ping(token_digest: str) -> int | None:
+    """Count one call of a heartbeat's address; seconds to wait past its limit."""
+    return _ping_calls.retry_after("ping", token_digest)
+
+
+def count_ping_guess(client: str) -> int | None:
+    """Count one call of no heartbeat's address; seconds to wait past the limit."""
+    return _ping_guesses.retry_after("ping-guess", client)
+
+
+def reset_ping_limits() -> None:
+    """Forget every count of the ping addresses."""
+    _ping_calls.storage.reset()
+    _ping_guesses.storage.reset()

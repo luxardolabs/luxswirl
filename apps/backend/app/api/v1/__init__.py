@@ -6,6 +6,8 @@ Each surface of the JSON API has its own prefix and its own credential:
 the agent's own check list, result reports, job results and artifact uploads),
 authenticated by the registration key or the agent's own key. `/api/v1/admin`
 is the admin API, authenticated by a user's API token with that user's role.
+`/api/v1/ping` takes the
+calls of heartbeats' jobs, each authenticated by the token in its own address.
 Nothing is mounted on `/api/v1` itself.
 """
 
@@ -32,6 +34,7 @@ from app.api.v1.routers import (
     artifact_router,
     check_router,
     job_router,
+    ping_router,
     result_router,
 )
 
@@ -84,5 +87,6 @@ admin_api_router.include_router(
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(agent_api_router)
 api_router.include_router(admin_api_router)
+api_router.include_router(ping_router.router)  # Heartbeats' jobs
 
 __all__ = ["api_router"]

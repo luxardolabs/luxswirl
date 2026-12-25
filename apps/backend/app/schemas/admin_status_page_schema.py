@@ -14,8 +14,8 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from app.models.enum_model import CheckType
 from app.schemas.base_schema import NoteText, PlainText, StorableText, Tag
+from app.schemas.check_type_schema import AgentCheckType
 from app.schemas.paginated_response_schema import PaginatedResponse
 from app.schemas.status_page_schema import StatusBarMinutes
 
@@ -69,7 +69,7 @@ class GroupFilter(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_id: UUID | None = None
-    check_type: CheckType | None = None
+    check_type: AgentCheckType | None = None
     tags: list[Tag] = Field(
         default_factory=list,
         max_length=50,

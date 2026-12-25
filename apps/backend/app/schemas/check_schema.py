@@ -37,6 +37,7 @@ from app.schemas.base_schema import (
     TimestampSchema,
     upper_or_none,
 )
+from app.schemas.check_type_schema import AgentCheckType
 from app.shared.accepted_status import AcceptedStatuses
 
 # Accept the case a client sent (`get`, `aaaa`) and an empty form value.
@@ -130,6 +131,7 @@ class CheckCreate(CheckBase, OneStatusRule):
     display_name: DisplayName = Field(
         ..., min_length=1, max_length=255, description="Display name of the check"
     )
+    check_type: AgentCheckType = Field(..., description="Type of check")
     # What is written must fit the encrypted column; a stored row is read as it is.
     target: EncryptedText = Field(
         ..., min_length=1, max_length=512, description="Check target"
@@ -238,7 +240,7 @@ class CheckUpdate(OneStatusRule):
     """Schema for updating a check."""
 
     display_name: DisplayName | None = Field(None, min_length=1, max_length=255)
-    check_type: CheckType | None = None
+    check_type: AgentCheckType | None = None
     # The create limits: past them the column refuses the value as a database
     # error (the target is stored encrypted, which makes it longer).
     target: EncryptedText | None = Field(None, min_length=1, max_length=512)
@@ -346,7 +348,9 @@ class CheckView(CheckInDB):
 
 
 class CheckResponse(CheckInDB):
-    """Schema for check API responses."""
+    """Schema for check API responses: a check an agent runs."""
+
+    check_type: AgentCheckType = Field(..., description="Type of check")
 
     fully_qualified_name: str = Field(
         ..., description="Fully qualified check name (agent:check)"

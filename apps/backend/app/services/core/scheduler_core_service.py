@@ -38,6 +38,7 @@ from app.services.core.cleanup_core_service import (
     cleanup_old_sessions,
     cleanup_stale_agents,
 )
+from app.services.core.heartbeat_core_service import check_heartbeats
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.monitoring_core_service import (
     collect_database_metrics,
@@ -95,6 +96,7 @@ class SchedulerCoreService:
             "collect_database_metrics": collect_database_metrics,
             "collect_operational_metrics": collect_operational_metrics,
             # Alerting jobs
+            "check_heartbeats": check_heartbeats,
             "evaluate_silence_alerts": evaluate_silence_alerts,
         }
 

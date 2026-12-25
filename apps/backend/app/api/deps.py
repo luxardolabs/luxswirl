@@ -30,10 +30,13 @@ from app.core.api_credential import bearer_value, refusal
 from app.core.authorization import scope_grants
 from app.core.config import settings
 from app.core.exceptions import AgentNotFoundException
+from app.core.heartbeat_token import heartbeat_digest
 from app.core.query_params import TestedCheckFilter
 from app.core.rate_limit import (
     CredentialAttempt,
     admin_token_calls,
+    count_ping,
+    count_ping_guess,
     limiter,
     registration_rate_limit,
     reserve_key_recovery_attempt,
@@ -54,6 +57,7 @@ from app.schemas.check_artifact_schema import CheckArtifactCreate
 from app.schemas.check_result_schema import AgentReportSubmission
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.services.core.job_core_service import JobCoreService
 
 # ── The agent protocol: the agent's own key, or the registration key ─────────
@@ -517,3 +521,43 @@ ScopedTestedCheck = Annotated[UUID | None, Depends(require_tested_check_scope)]
 ScopedBulkCreate = Annotated[AdminBulkCreate, Depends(require_bulk_create_scopes)]
 # A bulk modify whose alert, if any, the token may assign.
 ScopedBulkModify = Annotated[AdminBulkModify, Depends(require_bulk_modify_scopes)]
+
+
+def unknown_heartbeat() -> HTTPException:
+    """The one answer to every address that is no heartbeat's."""
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="No heartbeat has this address"
+    )
+
+
+async def require_heartbeat_token(
+    token: str,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> str:
+    """The token of the address called, once it is a heartbeat's: the whole
+    credential of a job's call.
+
+    Only a wrong one counts against the caller's address, so a guesser never
+    keeps the jobs behind the same address from being heard; a right one has its
+    own count, since each call is a stored result.
+    """
+    known = await HeartbeatCoreService.is_address(db, token)
+    wait = (
+        count_ping(heartbeat_digest(token))
+        if known
+        else count_ping_guess(client_ip_from_request(request))
+    )
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Called too often",
+            headers={"Retry-After": str(wait)},
+        )
+    if not known:
+        raise unknown_heartbeat()
+    return token
+
+
+# The token in the address a heartbeat's job calls (path parameter token).
+HeartbeatToken = Annotated[str, Depends(require_heartbeat_token)]

@@ -10,8 +10,9 @@ from uuid import UUID
 
 from pydantic import BeforeValidator, Field, field_validator
 
-from app.models.enum_model import CheckErrorType, CheckFailureKind, CheckType
+from app.models.enum_model import CheckErrorType, CheckFailureKind
 from app.schemas.base_schema import BaseSchema, StorableMetrics, StorableText
+from app.schemas.check_type_schema import AgentCheckType
 
 # A result's metrics, measured as the JSON text that is stored (`metrics_json`).
 # The agent fits what it sends to this (`apps/agent/app/agent/result_limits.py`).
@@ -101,7 +102,9 @@ class CheckResultCreate(CheckResultBase):
     # Check metadata
     # "internal" is an older agent's self-monitoring result: refused per result
     # (counted failed) in processing, not by failing the whole report here.
-    check_type: CheckType | Literal["internal"] = Field(..., description="Check type")
+    check_type: AgentCheckType | Literal["internal"] = Field(
+        ..., description="Check type"
+    )
     target: StorableText = Field(..., max_length=512, description="Check target")
 
     error_type: CheckErrorType | None = Field(None, description="Error type/category")

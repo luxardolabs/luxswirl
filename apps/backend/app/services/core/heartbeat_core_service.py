@@ -16,11 +16,16 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.heartbeat_token import heartbeat_digest, new_heartbeat_token
+from app.core.heartbeat_token import (
+    heartbeat_digest,
+    is_heartbeat_token,
+    new_heartbeat_token,
+)
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
+from app.db import worker_session
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
 from app.models.heartbeat_model import Heartbeat
@@ -33,6 +38,9 @@ logger = get_logger("luxswirl.services.heartbeat")
 HEARTBEAT_TARGET = "heartbeat"
 _DAY = 86_400
 FAILED_RUN = "The job reported a failed run"
+
+# When this server process began: before it, no job's call could reach it.
+_SERVER_STARTED = utc_now()
 
 
 def _span(seconds: float) -> str:
@@ -74,6 +82,14 @@ class HeartbeatCoreService:
             ),
         )
         return check, token
+
+    @staticmethod
+    async def is_address(db: AsyncSession, token: str) -> bool:
+        """Whether `token` is in the address of a heartbeat."""
+        return (
+            is_heartbeat_token(token)
+            and await HeartbeatCRUD.check_id_of(db, heartbeat_digest(token)) is not None
+        )
 
     @staticmethod
     async def record_call(db: AsyncSession, token: str, *, failed: bool) -> bool:
@@ -164,3 +180,26 @@ class HeartbeatCoreService:
         await AlertDecisionCoreService.queue_report_results(
             db, [(result.check_id, result.timestamp) for result in stored]
         )
+
+
+async def check_heartbeats() -> dict[str, int]:
+    """Scheduler job: store each call that did not come, each in its own
+    transaction, so one that fails keeps none of the others from being told."""
+    now = utc_now()
+    counts = {"missed": 0, "failed": 0}
+    async with worker_session() as db:
+        overdue = await HeartbeatCoreService.overdue(
+            db, now, started_at=_SERVER_STARTED
+        )
+    for check_id in overdue:
+        try:
+            async with worker_session() as db:
+                if await HeartbeatCoreService.record_missed(db, check_id, now):
+                    counts["missed"] += 1
+        except Exception:
+            counts["failed"] += 1
+            logger.exception(
+                "A missed heartbeat could not be stored",
+                extra={"check_id": str(check_id)},
+            )
+    return counts
