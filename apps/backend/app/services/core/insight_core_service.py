@@ -69,6 +69,8 @@ _MAX_RUNS = 5_000
 _MAX_NEWS = 5_000
 # How long before the window the start of an outage already going on is looked for.
 _START_WITHIN = timedelta(days=7)
+# How far back the notifications of one that began before that are read.
+_OLDEST_NEWS = timedelta(days=365)
 # How far the server's clock and an agent's may be apart.
 _CLOCKS_APART = timedelta(minutes=5)
 # The most checks or agents each list of the fleet's health names.
@@ -163,7 +165,7 @@ class InsightCoreService:
         every = [span for of_check in spans.values() for span in of_check]
         every.sort(key=lambda span: (span.until is None, span.started_at), reverse=True)
         listed = every[:limit]
-        await InsightCoreService._find_starts(db, listed, since)
+        older = await InsightCoreService._find_starts(db, listed, since)
         by_check = {
             check_id: [_Outage(span) for span in of_check]
             for check_id, of_check in spans.items()
@@ -181,6 +183,12 @@ class InsightCoreService:
         for news in about:
             if (outage := _told_of(by_check[news.check_id], news)) is not None:
                 outage.news.append(news)
+        outages = {
+            id(each.span): each for of_check in by_check.values() for each in of_check
+        }
+        told_before = await InsightCoreService._tell_older(
+            db, [outages[id(span)] for span in older], now
+        )
         recent = await NotificationLogCoreService.outage_news(
             db, since, limit=_MAX_NEWS
         )
@@ -190,9 +198,6 @@ class InsightCoreService:
             if _told_of(by_check.get(news.check_id, []), news) is None
         ][:MAX_OTHER_NOTICES]
 
-        outages = {
-            id(each.span): each for of_check in by_check.values() for each in of_check
-        }
         shown = [outages[id(span)] for span in listed]
         notices = await InsightCoreService._notices(
             db,
@@ -214,7 +219,7 @@ class InsightCoreService:
             since=since,
             outage_count=len(every),
             checks_affected=len(spans),
-            counted_all=whole and max(len(about), len(recent)) < _MAX_NEWS,
+            counted_all=whole and max(len(about), len(recent), told_before) < _MAX_NEWS,
             outages=[
                 InsightCoreService._outage(
                     each,
@@ -246,13 +251,12 @@ class InsightCoreService:
             check_id: [
                 OutageSpan(
                     check=missed[check_id],
-                    agent_id=None,
                     started_at=row.timestamp,
                     last_failed_at=row.timestamp,
                     failures=1,
-                    began_earlier=True,
                     ended_at=None,
                     until=None,
+                    earlier=[(None, row.timestamp)],
                 )
             ]
             for check_id, row in current.items()
@@ -261,16 +265,55 @@ class InsightCoreService:
     @staticmethod
     async def _find_starts(
         db: AsyncSession, listed: Sequence[OutageSpan], since: datetime
-    ) -> None:
-        """Set where each listed outage that was already going on really began."""
-        earlier = [span for span in listed if span.began_earlier]
+    ) -> list[OutageSpan]:
+        """Date each listed outage that was already going on from its first failure, the
+        earliest of its agents'. The ones found to begin before that is looked for."""
+        asked = [
+            (span, agent_id, failed_at)
+            for span in listed
+            for agent_id, failed_at in span.earlier
+        ]
         starts = await OutageHistoryCRUD.first_failures(
             db,
-            [(span.check.id, span.agent_id, span.started_at) for span in earlier],
+            [
+                (span.check.id, agent_id, failed_at)
+                for span, agent_id, failed_at in asked
+            ],
             since - _START_WITHIN,
         )
-        for span, began in zip(earlier, starts, strict=True):
-            span.started_at = began
+        older: dict[int, OutageSpan] = {}
+        for (span, _, _), (began, found) in zip(asked, starts, strict=True):
+            span.started_at = min(span.started_at, began)
+            if not found:
+                older[id(span)] = span
+        return list(older.values())
+
+    @staticmethod
+    async def _tell_older(
+        db: AsyncSession, older: Sequence[_Outage], now: datetime
+    ) -> int:
+        """Add to each outage that began before its start was looked for what alerts
+        decided about it before then: back to the last time one saw the check up. It is
+        dated from the oldest of them, a failure too. How many were read."""
+        if not older:
+            return 0
+        read = await NotificationLogCoreService.outage_news(
+            db,
+            now - _OLDEST_NEWS,
+            check_ids=[each.span.check.id for each in older],
+            limit=_MAX_NEWS,
+        )
+        for outage in older:
+            start = outage.span.started_at
+            for news in read:
+                decided_on = news.check_result_timestamp or news.sent_at
+                if news.check_id != outage.span.check.id or decided_on >= start:
+                    continue
+                if news.recovery:
+                    break
+                outage.news.append(news)
+                outage.span.started_at = min(outage.span.started_at, decided_on)
+        return len(read)
 
     @staticmethod
     async def _notices(
@@ -605,6 +648,8 @@ class InsightCoreService:
             held.append(
                 f"No outage triggers it: it tells of {_TELLS_OF[alert.trigger_type]}"
             )
+        elif "error" not in (alert.trigger_config or {}).get("on_status", ["error"]):
+            held.append("It is not set to fire on a failure")
         if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
             held.append(
                 f"Snoozed for this check until {mapping.snoozed_until.isoformat()}"
@@ -644,7 +689,10 @@ class InsightCoreService:
             db, alert_id
         ):
             provider = mapping.notification_provider
-            if provider.is_enabled:
+            held_by: str | None
+            if provider.provider_type is None:
+                held_by = "This release does not know its type"
+            elif provider.is_enabled:
                 # No row is being judged, so none is left out of the count.
                 _, held_by = await NotificationCoreService.check_rate_limit(
                     db, provider, now=now, log_id=uuid4()

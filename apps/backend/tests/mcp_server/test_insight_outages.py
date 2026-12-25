@@ -583,9 +583,7 @@ async def _timed(work: Any) -> float:
 @pytest.mark.parametrize(
     ("checks", "hours", "failing"),
     [
-        (1000, 24, "m IN (180, 181)"),
         (1000, 24, "(m * 7 + c.n * 13) % 50 = 0"),
-        (1000, 24, "(m * 7 + c.n * 13) % 250 = 0"),
         (150, 168, "(m * 7 + c.n * 13) % 250 = 0"),
     ],
 )

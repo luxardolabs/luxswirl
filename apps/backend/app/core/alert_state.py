@@ -51,7 +51,7 @@ _CHECK_STATE_NAMES = {
     AlertTriggerType.REPEATED_FAILURE: "repeated_failure",
 }
 _CHECK_DOWN = frozenset(f"{name}:down" for name in _CHECK_STATE_NAMES.values())
-_CHECK_UP = frozenset(f"{name}:up" for name in _CHECK_STATE_NAMES.values())
+CHECK_UP = frozenset(f"{name}:up" for name in _CHECK_STATE_NAMES.values())
 
 # The outage each recovery ends.
 ENDED_OUTAGES = {
@@ -84,14 +84,14 @@ def by_own_name(trigger_type: AlertTriggerType | None, state: str) -> str:
     """A check's recorded state as an alert of `trigger_type` names it; any other
     state, or any other trigger's, as it is."""
     name = _CHECK_STATE_NAMES.get(trigger_type) if trigger_type else None
-    if name is None or state not in _CHECK_DOWN | _CHECK_UP:
+    if name is None or state not in _CHECK_DOWN | CHECK_UP:
         return state
     return f"{name}:{'down' if state in _CHECK_DOWN else 'up'}"
 
 
 # Every state a row about a check's own outage records: down, up, kept quiet by its
 # parent, or told of before the alert was switched on again.
-OUTAGE_NEWS = _CHECK_DOWN | _CHECK_UP | {PARENT_DOWN, told_before("status:down")}
+OUTAGE_NEWS = _CHECK_DOWN | CHECK_UP | {PARENT_DOWN, told_before("status:down")}
 # The triggers that tell of one.
 OUTAGE_TRIGGERS = frozenset(_CHECK_STATE_NAMES)
 

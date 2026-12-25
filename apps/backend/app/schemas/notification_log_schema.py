@@ -42,5 +42,7 @@ class NotificationNews(BaseSchema):
     sent_at: datetime
     status: NotificationStatus
     reached: bool | None
+    # It says the check is up again.
+    recovery: bool
     # The result it was decided on; None for one about missing data.
     check_result_timestamp: datetime | None

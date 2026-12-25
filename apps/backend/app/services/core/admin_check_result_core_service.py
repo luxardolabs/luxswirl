@@ -57,6 +57,7 @@ DEFAULT_WINDOW = timedelta(hours=24)
 MAX_WINDOW = timedelta(days=31)
 # How far back a history or summary reads.
 MAX_HOURS = 720
+_LATE = timedelta(minutes=5)
 
 
 def _metrics(raw: str | None) -> dict[str, Any] | None:
@@ -120,7 +121,8 @@ def _window(since: datetime | None, hours: int) -> tuple[datetime, timedelta]:
     if since is None:
         return now - timedelta(hours=hours), timedelta(hours=hours)
     start = _utc(since, "since")
-    if not timedelta(0) < now - start <= timedelta(hours=MAX_HOURS):
+    # A caller reckons "30 days ago" a moment before it is read here.
+    if not timedelta(0) < now - start <= timedelta(hours=MAX_HOURS) + _LATE:
         raise ValidationException(
             f"`since` must be in the past, at most {MAX_HOURS // 24} days ago"
         )

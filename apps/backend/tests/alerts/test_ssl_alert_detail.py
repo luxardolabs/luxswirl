@@ -63,6 +63,8 @@ def _result(cert: dict[str, Any], *, success: bool = True) -> SimpleNamespace:
         timestamp=datetime(2026, 10, 25, tzinfo=UTC),
         error=None,
         error_type=None,
+        error_kind=None,
+        metrics=None,
         http_status_code=200,
     )
     r.get_metrics = lambda: {"response": {"ssl_certificate": cert}}
@@ -78,7 +80,12 @@ def _cert(days: int) -> dict[str, Any]:
 
 def _check() -> SimpleNamespace:
     return SimpleNamespace(
-        id=uuid4(), display_name="shop", check_type="http", target="https://shop.test"
+        id=uuid4(),
+        display_name="shop",
+        check_type="http",
+        target="https://shop.test",
+        nameserver=None,
+        ran_synthetic=False,
     )
 
 

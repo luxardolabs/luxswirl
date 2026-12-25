@@ -43,7 +43,9 @@ _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 # Each agent's runs of failures of each check since :since. Hours that hold nothing else
 # are taken whole; in the others only the failures are read, and each asks the index
 # whether a success of its agent came between it and the one before. Ordering every
-# result of the window would outlast the statement timeout. A run is also cut where its
+# result of the window would outlast the statement timeout. An hour in which a check that
+# runs in one place ran at two agents is read so too: it may have been up at the other
+# while the first had nothing but failures. A run is also cut where its
 # agent was silent, since the check may have been up elsewhere: runs with no success
 # between them are joined again by the reader (`app/core/outage_span.py`).
 _RUNS = """
@@ -60,18 +62,28 @@ _RUNS = """
         WHERE timestamp >= :since
         GROUP BY 1, 2, 3
     ),
+    hours AS (
+        SELECT
+            h.*,
+            failed = results AND (
+                c.assignment_mode = 'replicate'
+                OR COUNT(*) OVER (PARTITION BY h.check_id, h.hour) = 1
+            ) AS whole
+        FROM counted h
+        JOIN checks c ON c.id = h.check_id
+    ),
     pieces AS (
         SELECT check_id, agent_id, first_at, last_at, results
-        FROM counted
-        WHERE failed = results
+        FROM hours
+        WHERE whole
         UNION ALL
         SELECT r.check_id, r.agent_id, r.timestamp, r.timestamp, 1
-        FROM counted h
+        FROM hours h
         JOIN check_results r
             ON r.check_id = h.check_id
             AND r.agent_id = h.agent_id
             AND time_bucket(INTERVAL '1 hour', r.timestamp) = h.hour
-        WHERE h.failed > 0 AND h.failed < h.results
+        WHERE h.failed > 0 AND NOT h.whole
             AND NOT r.success AND r.timestamp >= :since
     ),
     newest AS MATERIALIZED (
@@ -158,7 +170,10 @@ class OutageHistoryCRUD:
                         SELECT NOT p.success AND p.timestamp < :since
                         FROM check_results p
                         WHERE p.check_id = newest_runs.check_id
-                            AND p.agent_id = newest_runs.agent_id
+                            AND (
+                                c.assignment_mode <> 'replicate'
+                                OR p.agent_id = newest_runs.agent_id
+                            )
                             AND p.timestamp < newest_runs.started_at
                             AND p.timestamp >= CAST(:since AS timestamptz)
                                 - INTERVAL '1 day'
@@ -184,16 +199,19 @@ class OutageHistoryCRUD:
         db: AsyncSession,
         begun: Sequence[tuple[UUID, UUID | None, datetime]],
         since: datetime,
-    ) -> list[datetime]:
+    ) -> list[tuple[datetime, bool]]:
         """When each outage of `begun` (its check, the agent whose it is or None for
         any, and a failure of it) began: its first failure after the success before,
-        looked for from `since` on. In the order asked."""
+        looked for from `since` on, and whether that
+        success was found: without one it began earlier still. In the order asked."""
         if not begun:
             return []
         result = await db.execute(
             text(
                 """
-                SELECT COALESCE(first.timestamp, w.failed_at) AS began
+                SELECT
+                    COALESCE(first.timestamp, w.failed_at) AS began,
+                    up.timestamp IS NOT NULL AS found
                 FROM unnest(:check_ids, :agent_ids, :failed_at)
                     WITH ORDINALITY AS w(check_id, agent_id, failed_at, place)
                 LEFT JOIN LATERAL (
@@ -226,7 +244,7 @@ class OutageHistoryCRUD:
                 "since": since,
             },
         )
-        return list(result.scalars().all())
+        return [(row.began, row.found) for row in result]
 
     @staticmethod
     async def results_at(

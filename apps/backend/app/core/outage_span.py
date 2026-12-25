@@ -8,7 +8,7 @@ wherever it runs, and one that goes on through a move is one.
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -29,22 +29,26 @@ class OutageSpan:
     is part of it, and none means that nothing has ended it."""
 
     check: Check
-    # Whose failures began it, for a replicate check; None for any other.
-    agent_id: UUID | None
     started_at: datetime
     last_failed_at: datetime
     failures: int
-    began_earlier: bool
     ended_at: datetime | None
     until: datetime | None
+    # Whose failures, already going on before the window, it began with (None for a check
+    # that runs in one place), and each one's first in the window.
+    earlier: list[tuple[UUID | None, datetime]] = field(default_factory=list)
     # Another outage of the check came after it.
     followed: bool = False
+
+    @property
+    def began_earlier(self) -> bool:
+        return bool(self.earlier)
 
     def join(self, run: OutageSpan) -> None:
         """Take in a run that began before this outage was over."""
         self.last_failed_at = max(self.last_failed_at, run.last_failed_at)
         self.failures += run.failures
-        self.began_earlier |= run.began_earlier
+        self.earlier += run.earlier
         self.until = _later(self.until, run.until)
         ends = [end for end in (self.ended_at, run.ended_at) if end is not None]
         last = max(ends) if ends and self.until is not None else None
@@ -76,13 +80,16 @@ def _span(
             until = next_start or run.last_failed_at
     return OutageSpan(
         check=check,
-        agent_id=run.agent_id if replicate else None,
         started_at=run.started_at,
         last_failed_at=run.last_failed_at,
         failures=run.failures,
-        began_earlier=run.began_earlier,
         ended_at=run.ended_at,
         until=until,
+        earlier=(
+            [(run.agent_id if replicate else None, run.started_at)]
+            if run.began_earlier
+            else []
+        ),
     )
 
 

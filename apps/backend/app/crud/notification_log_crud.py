@@ -27,6 +27,7 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.sql import ColumnElement
 
 from app.core.alert_state import (
+    CHECK_UP,
     OUTAGE_NEWS,
     OUTAGE_TRIGGERS,
     PARENT_DOWN,
@@ -734,6 +735,9 @@ class NotificationLogCRUD:
                 NotificationLog.sent_at,
                 NotificationLog.status,
                 NotificationLog.reached,
+                func.coalesce(
+                    NotificationLog.notification_hash.in_(CHECK_UP), false()
+                ).label("recovery"),
                 NotificationLog.check_result_timestamp,
             )
             .join(Alert, NotificationLog.alert_id == Alert.id)

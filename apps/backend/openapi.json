@@ -9504,7 +9504,7 @@
             "type": "array"
           },
           "started_at": {
-            "description": "Its first failure, looked for up to 7 days before the window",
+            "description": "Its first failure, looked for up to 7 days before the window, or its first notification when that was sent earlier still",
             "format": "date-time",
             "title": "Started At",
             "type": "string"
