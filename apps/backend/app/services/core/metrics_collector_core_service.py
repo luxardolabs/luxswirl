@@ -28,6 +28,7 @@ from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.models.enum_model import CheckType
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 
@@ -40,7 +41,6 @@ if TYPE_CHECKING:
     from app.models.agent_model import Agent
     from app.models.check_model import Check
     from app.models.check_result_model import CheckResult
-from app.models.enum_model import CheckType
 
 logger = get_logger("luxswirl.services.metrics_collector")
 
