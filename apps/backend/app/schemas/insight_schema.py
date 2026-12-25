@@ -32,7 +32,10 @@ class SentNotice(BaseModel):
     alert_name: str
     provider_name: str
     status: NotificationStatus
-    headline: str | None = Field(None, description="What it said, in one line")
+    headline: str = Field(
+        description="What it said, in one line; of one whose message was not kept, "
+        "or never written, what it was about and the status it had"
+    )
     why_not_sent: str | None = None
 
 

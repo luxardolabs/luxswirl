@@ -93,6 +93,10 @@ def bool_arg(value: Any, field_name: str, *, default: bool) -> bool:
     return value
 
 
+def optional_bool_arg(value: Any, field_name: str) -> bool | None:
+    return None if value is None else bool_arg(value, field_name, default=False)
+
+
 def body_schema(schema: type[BaseModel]) -> dict[str, Any]:
     """The JSON Schema of an admin-API body, as a tool's input schema or part of one.
 

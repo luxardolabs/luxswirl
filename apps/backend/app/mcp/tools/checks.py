@@ -21,6 +21,7 @@ from app.mcp.tools._base import (
     choice,
     fields_arg,
     fields_property,
+    optional_bool_arg,
     page_args,
     principal,
     text_arg,
@@ -151,7 +152,8 @@ TOOLS: list[Tool] = [
         name="get_check_results",
         description=(
             "One page of a check's raw results, newest first, in a since/until window "
-            "(the last 24 hours by default, at most 31 days)."
+            "(the last 24 hours by default, at most 31 days). success false lists "
+            "the failed ones alone."
         ),
         inputSchema={
             "type": "object",
@@ -163,6 +165,10 @@ TOOLS: list[Tool] = [
                     "type": "string",
                     "description": "ISO 8601 end; now if absent",
                 },
+                "success": {
+                    "type": "boolean",
+                    "description": "false: failed results alone; true: passed ones",
+                },
             },
             "required": ["check_id"],
         },
@@ -170,9 +176,10 @@ TOOLS: list[Tool] = [
     Tool(
         name="get_check_result",
         description=(
-            "One result of a check, whole: what get_check_results lists, with the "
-            "response body (response_data, null for a viewer) and its artifacts' "
-            "names and sizes. Use this to see what the service answered."
+            "One result of a check, whole: what get_check_results lists, with its "
+            "artifacts' names and sizes. LuxSwirl's checks keep no response body, so "
+            "response_data is null: error, error_kind, http_status_code and metrics "
+            "say what the service answered."
         ),
         inputSchema={
             "type": "object",
@@ -353,6 +360,7 @@ async def handle_get_check_results(arguments: dict[str, Any]) -> list[TextConten
             validate_uuid(arguments.get("check_id"), "check_id"),
             since=_when(arguments.get("since"), "since"),
             until=_when(arguments.get("until"), "until"),
+            success=optional_bool_arg(arguments.get("success"), "success"),
             page=page,
             per_page=per_page,
         )

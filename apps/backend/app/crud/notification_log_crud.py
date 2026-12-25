@@ -595,6 +595,7 @@ class NotificationLogCRUD:
                 Check.id.label("check_id"),
                 Agent.agent_name.label("agent_name"),
                 NotificationLog.payload,
+                NotificationLog.notification_hash,
             )
             .select_from(NotificationLog)
             .join(Alert, NotificationLog.alert_id == Alert.id)

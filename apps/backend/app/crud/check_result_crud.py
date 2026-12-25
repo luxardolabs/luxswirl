@@ -977,15 +977,18 @@ class CheckResultCRUD:
         since: datetime,
         until: datetime,
         *,
+        success: bool | None = None,
         skip: int,
         limit: int,
     ) -> tuple[list[CheckResult], int]:
         """One page of `check_id`'s results in [since, until], newest first, and
-        how many the window holds. `response_data` is left unloaded."""
+        how many there are: those that passed or failed alone, by `success`.
+        `response_data` is left unloaded."""
         window = and_(
             CheckResult.check_id == check_id,
             CheckResult.timestamp >= since,
             CheckResult.timestamp <= until,
+            true() if success is None else CheckResult.success.is_(success),
         )
         total = await db.scalar(
             select(func.count()).select_from(CheckResult).where(window)

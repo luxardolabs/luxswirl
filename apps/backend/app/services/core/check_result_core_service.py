@@ -822,13 +822,14 @@ class CheckResultCoreService:
         since: datetime,
         until: datetime,
         *,
+        success: bool | None = None,
         skip: int,
         limit: int,
     ) -> tuple[list[CheckResult], int]:
         """One page of the check's results in [since, until], newest first, and
-        the window's count. Delegates to CRUD."""
+        how many there are, by `success` when given. Delegates to CRUD."""
         return await CheckResultCRUD.list_page_for_check(
-            db, check_id, since, until, skip=skip, limit=limit
+            db, check_id, since, until, success=success, skip=skip, limit=limit
         )
 
     @staticmethod

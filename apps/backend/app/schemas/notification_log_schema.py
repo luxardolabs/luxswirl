@@ -30,8 +30,11 @@ class NotificationLogEntry(BaseSchema):
     latency_ms: float | None
     check_id: UUID | None
     agent_name: str | None = None
-    # What it said (`notification_from_payload`); None on a row an older release ended.
+    # What it said (`notification_from_payload`); None on one held back when it
+    # was decided, and on a row an older release ended.
     payload: dict[str, Any] | None = None
+    # The state its alert was in (`app.core.alert_state`).
+    notification_hash: str | None = None
 
 
 class NotificationNews(BaseSchema):

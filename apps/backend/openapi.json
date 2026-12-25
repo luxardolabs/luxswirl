@@ -2260,7 +2260,7 @@
         "type": "object"
       },
       "AdminCheckResultDetail": {
-        "description": "One result whole: its response body (not for a viewer) and its artifacts.",
+        "description": "One result whole, with its artifacts.",
         "properties": {
           "agent_id": {
             "format": "uuid",
@@ -2393,6 +2393,7 @@
                 "type": "null"
               }
             ],
+            "description": "What the agent sent of the answer, never shown to a viewer. LuxSwirl's own checks send none, so it is null for them",
             "title": "Response Data"
           },
           "success": {
@@ -10851,16 +10852,9 @@
             "type": "string"
           },
           "headline": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What it said, in one line",
-            "title": "Headline"
+            "description": "What it said, in one line; of one whose message was not kept, or never written, what it was about and the status it had",
+            "title": "Headline",
+            "type": "string"
           },
           "provider_name": {
             "title": "Provider Name",
@@ -10891,7 +10885,8 @@
           "sent_at",
           "alert_name",
           "provider_name",
-          "status"
+          "status",
+          "headline"
         ],
         "title": "SentNotice",
         "type": "object"
@@ -15255,7 +15250,7 @@
     },
     "/api/v1/admin/checks/{check_id}/results": {
       "get": {
-        "description": "One page of the check's results, newest first: the last 24 hours unless\n`since`/`until` say otherwise (at most 31 days).",
+        "description": "One page of the check's results, newest first: the last 24 hours unless\n`since`/`until` say otherwise (at most 31 days). `success=false` keeps the\nfailed ones alone.",
         "operationId": "admin_list_check_results_api_v1_admin_checks__check_id__results_get",
         "parameters": [
           {
@@ -15304,6 +15299,24 @@
               ],
               "description": "Up to this time (ISO 8601; no zone is UTC)",
               "title": "Until"
+            }
+          },
+          {
+            "description": "Failed results alone (false), or passed ones (true)",
+            "in": "query",
+            "name": "success",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Failed results alone (false), or passed ones (true)",
+              "title": "Success"
             }
           },
           {
@@ -15387,7 +15400,7 @@
     },
     "/api/v1/admin/checks/{check_id}/results/{result_id}": {
       "get": {
-        "description": "One result of the check, with its response body and artifacts' metadata.",
+        "description": "One result of the check, whole, with its artifacts' metadata.",
         "operationId": "admin_get_check_result_api_v1_admin_checks__check_id__results__result_id__get",
         "parameters": [
           {

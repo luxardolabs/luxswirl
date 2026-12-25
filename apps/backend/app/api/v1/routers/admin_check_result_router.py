@@ -14,7 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ApiUser, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
-from app.core.query_params import MaxPointsFilter, SinceFilter, UntilFilter
+from app.core.query_params import (
+    MaxPointsFilter,
+    SinceFilter,
+    SuccessFilter,
+    UntilFilter,
+)
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.admin_check_result_schema import (
@@ -56,11 +61,13 @@ async def admin_list_check_results(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     since: SinceFilter = None,
     until: UntilFilter = None,
+    success: SuccessFilter = None,
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> DataResponse[CheckResultPage]:
     """One page of the check's results, newest first: the last 24 hours unless
-    `since`/`until` say otherwise (at most 31 days)."""
+    `since`/`until` say otherwise (at most 31 days). `success=false` keeps the
+    failed ones alone."""
     return DataResponse(
         data=await AdminCheckResultCoreService.list_results(
             db,
@@ -68,6 +75,7 @@ async def admin_list_check_results(
             check_id,
             since=since,
             until=until,
+            success=success,
             page=page,
             per_page=per_page,
         )
@@ -87,7 +95,7 @@ async def admin_get_check_result(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminCheckResultDetail]:
-    """One result of the check, with its response body and artifacts' metadata."""
+    """One result of the check, whole, with its artifacts' metadata."""
     return DataResponse(
         data=await AdminCheckResultCoreService.get_result(
             db, principal.user.role, check_id, result_id

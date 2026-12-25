@@ -45,7 +45,7 @@ async def _delivered(
 ) -> UUID:
     """A notification about a check, taken through delivery; the check's id."""
     agent, check = await setup_agent_with_check(db, target=TARGET, **check_fields)
-    agent.hostname = "edge-1"
+    agent.agent_name = "edge-1"
     alert = make_alert()
     provider = make_notification_provider(is_enabled=enabled)
     db.add_all([alert, provider])

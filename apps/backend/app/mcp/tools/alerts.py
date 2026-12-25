@@ -17,12 +17,12 @@ from app.mcp.tools._base import (
     PAGE_PROPERTIES,
     body_schema,
     inlined_schema,
+    optional_bool_arg,
     page_args,
     principal,
 )
 from app.mcp.tools._changes import changes_arg, changes_schema
 from app.mcp.validators import (
-    MCPValidationError,
     parse_body,
     validate_int_range,
     validate_uuid,
@@ -87,14 +87,6 @@ def _ids(description: str, most: int) -> dict[str, Any]:
         "maxItems": most,
         "description": description,
     }
-
-
-def _optional_bool(value: Any, field_name: str) -> bool | None:
-    if value is None:
-        return None
-    if not isinstance(value, bool):
-        raise MCPValidationError(f"{field_name} must be true or false")
-    return value
 
 
 TOOLS: list[Tool] = [
@@ -255,8 +247,8 @@ async def handle_list_alerts(arguments: dict[str, Any]) -> list[TextContent]:
             get_db(),
             page=page,
             per_page=per_page,
-            is_enabled=_optional_bool(arguments.get("is_enabled"), "is_enabled"),
-            is_global=_optional_bool(arguments.get("is_global"), "is_global"),
+            is_enabled=optional_bool_arg(arguments.get("is_enabled"), "is_enabled"),
+            is_global=optional_bool_arg(arguments.get("is_global"), "is_global"),
         )
     )
 

@@ -30,6 +30,8 @@ claude mcp add --transport http luxswirl https://luxswirl.example.com/mcp --head
 
 ## Tools
 
+A client reads the tools and what each takes when it connects, and may keep them: after an upgrade, start the client again, and a new tool or argument shows up. An argument this page names that the client does not offer is one it has not read yet.
+
 Call `whoami` first: it names the token's user, role and scopes, and the tools it may call.
 
 **Questions** (each answers in one call what would take many)
@@ -42,17 +44,17 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 
 **Checks**
 
-| Tool                                                                              | Scope                         | Role        | Does                                                                                                                                                            |
-| --------------------------------------------------------------------------------- | ----------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_checks`, `get_check`, `count_checks`                                        | `checks:read`                 | any         | Checks with their health, filtered by agent, type, tag, enabled, health or search; how many match, and their tags                                               |
-| `get_check_results`, `get_check_result`, `get_check_history`, `get_check_summary` | `checks:read`                 | any         | A check's raw results, one of them whole with its response body, or bucketed or counted over the last hours or since a time; `max_points` keeps a history short |
-| `create_check`, `update_check`, `clone_check`, `enable_check`, `disable_check`    | `checks:write`                | editor      | Make, change or copy one check; copying one with alerts needs `alerts:write` too                                                                                |
-| `delete_check` ⚠                                                                  | `checks:write`                | editor      | Delete a check and its history                                                                                                                                  |
-| `list_check_dependents`, `set_check_dependents`                                   | `checks:read`, `checks:write` | any, editor | The checks that stay quiet while this one is down                                                                                                               |
-| `bulk_create_checks`                                                              | `checks:write`                | editor      | Many checks from a list of URLs; attaching alerts needs `alerts:write` too                                                                                      |
-| `bulk_enable_checks`, `bulk_disable_checks`, `bulk_update_checks`                 | `checks:write`                | editor      | Change up to 10,000 checks in one call, `add_tags` and `remove_tags` among them; assigning an alert needs `alerts:write` too                                    |
-| `bulk_delete_checks` ⚠                                                            | `checks:write`                | editor      | Delete many checks                                                                                                                                              |
-| `export_checks`, `import_checks` ⚠                                                | `checks:read`, `checks:admin` | admin       | Copy an agent's checks to another agent or server, whole                                                                                                        |
+| Tool                                                                              | Scope                         | Role        | Does                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------- | ----------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_checks`, `get_check`, `count_checks`                                        | `checks:read`                 | any         | Checks with their health, filtered by agent, type, tag, enabled, health or search; how many match, and their tags                                                                     |
+| `get_check_results`, `get_check_result`, `get_check_history`, `get_check_summary` | `checks:read`                 | any         | A check's raw results (`success: false` for the failed ones alone), one of them whole, or bucketed or counted over the last hours or since a time; `max_points` keeps a history short |
+| `create_check`, `update_check`, `clone_check`, `enable_check`, `disable_check`    | `checks:write`                | editor      | Make, change or copy one check; copying one with alerts needs `alerts:write` too                                                                                                      |
+| `delete_check` ⚠                                                                  | `checks:write`                | editor      | Delete a check and its history                                                                                                                                                        |
+| `list_check_dependents`, `set_check_dependents`                                   | `checks:read`, `checks:write` | any, editor | The checks that stay quiet while this one is down                                                                                                                                     |
+| `bulk_create_checks`                                                              | `checks:write`                | editor      | Many checks from a list of URLs; attaching alerts needs `alerts:write` too                                                                                                            |
+| `bulk_enable_checks`, `bulk_disable_checks`, `bulk_update_checks`                 | `checks:write`                | editor      | Change up to 10,000 checks in one call, `add_tags` and `remove_tags` among them; assigning an alert needs `alerts:write` too                                                          |
+| `bulk_delete_checks` ⚠                                                            | `checks:write`                | editor      | Delete many checks                                                                                                                                                                    |
+| `export_checks`, `import_checks` ⚠                                                | `checks:read`, `checks:admin` | admin       | Copy an agent's checks to another agent or server, whole                                                                                                                              |
 
 **Heartbeats** (checks whose job calls the server; see [Heartbeats](heartbeats.md))
 

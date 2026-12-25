@@ -203,6 +203,11 @@ ActiveFilter = Annotated[
     BeforeValidator(empty_to_none),
     Query(description="Filter by active status"),
 ]
+SuccessFilter = Annotated[
+    bool | None,
+    BeforeValidator(empty_to_none),
+    Query(description="Failed results alone (false), or passed ones (true)"),
+]
 SinceFilter = Annotated[
     datetime | None,
     BeforeValidator(empty_to_none),

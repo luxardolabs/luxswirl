@@ -14,7 +14,12 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.alert_state import OUTAGE_TRIGGERS
+from app.core.alert_state import (
+    AGENT_OFFLINE,
+    AGENT_ONLINE,
+    OUTAGE_TRIGGERS,
+    shown_as,
+)
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
@@ -110,11 +115,23 @@ _LAST_SUCCESS_WITHIN = timedelta(days=LAST_SUCCESS_DAYS)
 _TEXT_LENGTH = 300
 
 
-def _cut(text: str | None) -> str | None:
+def _shortened(text: str) -> str:
     """`text` cut to what an answer quotes."""
-    if text is None or len(text) <= _TEXT_LENGTH:
-        return text
-    return text[:_TEXT_LENGTH] + "..."
+    return text if len(text) <= _TEXT_LENGTH else text[:_TEXT_LENGTH] + "..."
+
+
+def _cut(text: str | None) -> str | None:
+    return None if text is None else _shortened(text)
+
+
+def _subject_line(entry: NotificationLogEntry) -> str:
+    """What a notification with no message kept was about, and the status it had."""
+    deleted = (
+        "agent" if entry.notification_hash in (AGENT_OFFLINE, AGENT_ONLINE) else "check"
+    )
+    subject = entry.display_name or entry.agent_name or f"A deleted {deleted}"
+    status = shown_as(entry.notification_hash, entry.success)
+    return f"{subject} is {status}" if status else f"About {subject}"
 
 
 @dataclass
@@ -400,7 +417,9 @@ class InsightCoreService:
             alert_name=shown.alert_name,
             provider_name=shown.provider_name,
             status=shown.status,
-            headline=_cut(shown.message.headline) if shown.message else None,
+            headline=_shortened(
+                shown.message.headline if shown.message else _subject_line(entry)
+            ),
             why_not_sent=(
                 None if shown.status == NotificationStatus.SENT else shown.error_message
             ),

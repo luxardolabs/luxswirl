@@ -8,7 +8,7 @@ status_change and repeated_failure are one trigger by two names: each records a
 check's state under its own name, and reads the other's as its own.
 """
 
-from app.models.enum_model import AlertTriggerType
+from app.models.enum_model import AlertTriggerType, ShownStatus
 
 # A threshold alert's two states. They name no value, so an edit of the
 # threshold during a breach leaves the breach the alert announced.
@@ -94,6 +94,18 @@ def by_own_name(trigger_type: AlertTriggerType | None, state: str) -> str:
 OUTAGE_NEWS = _CHECK_DOWN | CHECK_UP | {PARENT_DOWN, told_before("status:down")}
 # The triggers that tell of one.
 OUTAGE_TRIGGERS = frozenset(_CHECK_STATE_NAMES)
+
+
+def shown_as(state: str | None, success: bool | None) -> ShownStatus | None:
+    """The status a notification of `state` told or would have told a person, `success`
+    being whether its check passed; None on one that says neither."""
+    if state in (CHECK_SILENT, CHECK_SUPPRESSED):
+        return ShownStatus.NO_DATA
+    if state == AGENT_OFFLINE:
+        return ShownStatus.OFFLINE
+    if success is None:
+        return None
+    return ShownStatus.UP if success else ShownStatus.DOWN
 
 
 def same_trigger(one: AlertTriggerType | None, other: AlertTriggerType | None) -> bool:

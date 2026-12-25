@@ -110,7 +110,7 @@ def check_notification(check: Check, result: CheckResult) -> NotificationContext
         check_type=check.check_type,
         target=mask_credentials(check.target),
         agent_id=agent.id if agent else None,
-        agent_name=(agent.hostname or agent.agent_name) if agent else None,
+        agent_name=(agent.agent_name or agent.hostname) if agent else None,
         status="success" if result.success else "error",
         success=result.success,
         latency_ms=result.latency_ms,

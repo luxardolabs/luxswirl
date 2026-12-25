@@ -242,7 +242,7 @@ Subjects and messages support `{{VARIABLE}}` substitution:
 
 | Variable              | Value                                 |     | Variable          | Value            |
 | --------------------- | ------------------------------------- | --- | ----------------- | ---------------- |
-| `{{NAME}}`            | Check display name                    |     | `{{AGENT}}`       | Agent name/ID    |
+| `{{NAME}}`            | Check display name                    |     | `{{AGENT}}`       | The agent's name |
 | `{{HOSTNAME_OR_URL}}` | Check target                          |     | `{{TIMESTAMP}}`   | Execution time   |
 | `{{STATUS}}`          | "UP" / "DOWN" / "NO DATA" / "OFFLINE" |     | `{{TYPE}}`        | Check type       |
 | `{{LATENCY}}`         | Response time                         |     | `{{ALERT}}`       | Alert name       |

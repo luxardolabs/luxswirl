@@ -185,10 +185,12 @@ class AdminCheckResultCoreService:
         *,
         since: datetime | None,
         until: datetime | None,
+        success: bool | None = None,
         page: int,
         per_page: int,
     ) -> CheckResultPage:
-        """One page of the check's results in [since, until], newest first.
+        """One page of the check's results in [since, until], newest first: the
+        failed ones alone with `success` False, the passed ones with True.
 
         `until` defaults to now and `since` to 24 hours before it; the window
         must run forward, span at most 31 days and start in 1970 or later.
@@ -207,7 +209,13 @@ class AdminCheckResultCoreService:
             end += RESULT_CLOCK_TOLERANCE
         page = max(1, page)
         rows, total = await CheckResultCoreService.list_results_page(
-            db, check_id, start, end, skip=(page - 1) * per_page, limit=per_page
+            db,
+            check_id,
+            start,
+            end,
+            success=success,
+            skip=(page - 1) * per_page,
+            limit=per_page,
         )
         return CheckResultPage.of(
             [AdminCheckResultCoreService._result(row, role, check) for row in rows],

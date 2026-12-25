@@ -2,7 +2,7 @@
 Pydantic schemas for a check's results on the admin API.
 
 A result is read in three shapes: a page of raw results, one result whole
-(with the response body and its artifacts' metadata), and the time-bucketed
+(with its artifacts' metadata), and the time-bucketed
 series and summary the check detail panel draws.
 """
 
@@ -60,9 +60,13 @@ class AdminCheckResult(BaseModel):
 
 
 class AdminCheckResultDetail(AdminCheckResult):
-    """One result whole: its response body (not for a viewer) and its artifacts."""
+    """One result whole, with its artifacts."""
 
-    response_data: str | None = None
+    response_data: str | None = Field(
+        None,
+        description="What the agent sent of the answer, never shown to a viewer. "
+        "LuxSwirl's own checks send none, so it is null for them",
+    )
     artifacts: list[CheckArtifactResponse] = Field(default_factory=list)
 
 

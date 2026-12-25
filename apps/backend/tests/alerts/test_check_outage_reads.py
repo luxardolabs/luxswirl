@@ -138,7 +138,7 @@ async def test_breach_context_names_the_breaching_sibling(
     """Replicate A,B on latency > 100. A's 900 ms is stored; B's 500 ms is
     judged first (A's result read only by the lateral, relations unloaded).
     The breach is told of A's 900 ms, by A."""
-    owners = [make_agent(hostname="host-a"), make_agent(hostname="host-b")]
+    owners = [make_agent(agent_name="host-a"), make_agent(agent_name="host-b")]
     db.add_all(owners)
     await db.flush()
     check = await _alerted_check(
