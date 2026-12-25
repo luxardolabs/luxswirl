@@ -117,7 +117,7 @@ nginx/                               # the published front (site made from luxsw
 tests/install/                       # installs from the README on a clean clone (make install-test)
 ```
 
-Each component is its own deployable: `apps/backend/app/` and `apps/agent/app/` are both the **`app` package**, so imports are **`app.`-prefixed** (`from app.models.foo import ...`). Shared code is imported as **`app.shared.*`**: each leg carries the 0-byte placeholder package `app/shared/` (its `__init__.py`), and the real `apps/shared` (the `[shared]` SSOT in `.luxarch.toml` and `.luxlint.toml`) is overlaid on it, baked by both images (each Dockerfile's `code` stage copies it to `app/shared` at 644/755, and production copies the code from there root-owned) and mounted by `make lint`'s mypy run and `make test` (the Makefile's `shared_overlay`). Modules inside `apps/shared` import each other relatively. Because both components use the name `app`, they have separate pyprojects/pytest configs and **cannot** share one test run. One Dockerfile per component.
+Each component is its own deployable: `apps/backend/app/` and `apps/agent/app/` are both the **`app` package**, so imports are **`app.`-prefixed** (`from app.models.foo import ...`). Shared code is imported as **`app.shared.*`**: each leg carries the 0-byte placeholder package `app/shared/` (its `__init__.py`), and the real `apps/shared` (the `[shared]` SSOT in `.luxarch.toml` and `.luxlint.toml`) is overlaid on it, baked by both images (each Dockerfile's `code` stage copies it to `app/shared` at 644/755, and production copies the code from there root-owned) and mounted by `make mypy` and `make test` (the Makefile's `shared_overlay`). Modules inside `apps/shared` import each other relatively. Because both components use the name `app`, they have separate pyprojects/pytest configs and **cannot** share one test run. One Dockerfile per component.
 
 ### Layering chain (enforced)
 
@@ -335,7 +335,8 @@ Publishing is the luxarch **image block** (v21, `IMAGES = backend agent`): one `
 ### Quality & tests (all dockerized)
 
 ```bash
-make lint          # ruff check + format-check + mypy for BOTH components (fresh Dockerfile.lint images)
+make lint          # luxlint: ruff, format, tests and docs rules for BOTH components (no types)
+make mypy          # types, for BOTH components
 make test          # backend suite: fresh test image + its own TimescaleDB per run, coverage ratchet
 make arch          # architecture conformance (luxarch guard + import-linter contracts)
 make api-contract  # the committed apps/backend/openapi.json is what the code generates; v1 breaks nothing in openapi/v1.json

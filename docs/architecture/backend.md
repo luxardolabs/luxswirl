@@ -35,7 +35,7 @@ Files starting with `_` (e.g. `_dashboard_render.py`) are **shared helpers** and
 
 ## Imports
 
-`apps/backend/app/` and `apps/agent/app/` are both the `app` package, so imports are **`app.`-prefixed within each component** (`from app.models.foo import ...`, `from app.crud.bar import ...`). Shared code is `app.shared.*`: each leg carries the 0-byte placeholder package `app/shared/`, and the real `apps/shared` is overlaid on it (baked by the images, mounted by `make lint`'s mypy run and `make test`). Modules inside `apps/shared` import each other relatively. Top-of-file imports are enforced by a PreToolUse hook — use `TYPE_CHECKING` for circular deps.
+`apps/backend/app/` and `apps/agent/app/` are both the `app` package, so imports are **`app.`-prefixed within each component** (`from app.models.foo import ...`, `from app.crud.bar import ...`). Shared code is `app.shared.*`: each leg carries the 0-byte placeholder package `app/shared/`, and the real `apps/shared` is overlaid on it (baked by the images, mounted by `make mypy` and `make test`). Modules inside `apps/shared` import each other relatively. Top-of-file imports are enforced by a PreToolUse hook — use `TYPE_CHECKING` for circular deps.
 
 ## Where business logic vs. HTTP plumbing lives
 
@@ -58,13 +58,14 @@ Files starting with `_` (e.g. `_dashboard_render.py`) are **shared helpers** and
 Everything runs in Docker via the Makefile (the only host requirements are `make` + `docker`):
 
 ```bash
-make arch       # architecture guards: grep tests + import-linter contracts
-make lint       # ruff check + format-check + mypy for both components
+make arch       # architecture guards: luxarch + import-linter contracts
+make lint       # ruff, format, tests and docs rules for both components (no types)
+make mypy       # types, for both components
 make test       # backend test suite against an isolated test DB
 make compileall # fast byte-compile syntax check
 ```
 
-Run `make arch` (or `make check`, which is lint + test) after every multi-file refactor before pushing.
+Run `make arch` (or `make check`, which runs every check) after every multi-file refactor before pushing.
 
 ## Adding a new feature: where does it go?
 
