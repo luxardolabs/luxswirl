@@ -254,64 +254,53 @@ class OutageHistoryCRUD:
         return [(row.began, row.found) for row in result]
 
     @staticmethod
-    async def last_successes_before(
+    async def before_failures(
         db: AsyncSession,
         begun: Sequence[tuple[UUID, UUID | None, datetime, datetime]],
-    ) -> list[datetime | None]:
-        """When each check of `begun` (at the agent named, or at any for None) was last
-        not failing before the second time given, looked for from the first on: its last
-        success, or just before the first result ever of an agent that came to the check
-        later than others. None where neither is found, among the `MAX_PIECES` results
-        before. In the order asked."""
+        *,
+        most: int,
+    ) -> list[AggregateRow]:
+        """The `most` results of each check of `begun` (at the agent named, or at any for
+        None) before the second time given, and none before the first: up_at (the last
+        success among them), oldest_at, how many (results), and first_seen, when the
+        agent named first registered. In the order asked."""
         result = await db.execute(
             text(
                 """
-                SELECT COALESCE(
-                    up.timestamp,
-                    CASE WHEN of_check.timestamp < of_agent.timestamp - INTERVAL '1 day'
-                        THEN of_agent.timestamp - INTERVAL '1 microsecond' END
-                ) AS up_at
-                FROM unnest(:check_ids, :agent_ids, :since, :began)
-                    WITH ORDINALITY AS w(check_id, agent_id, since, began, place)
-                LEFT JOIN LATERAL (
-                    SELECT s.timestamp FROM (
+                SELECT past.up_at, past.oldest_at, past.results, a.first_seen
+                FROM unnest(:check_ids, :agent_ids, :since, :before)
+                    WITH ORDINALITY AS w(check_id, agent_id, since, before, place)
+                LEFT JOIN agents a ON a.id = w.agent_id
+                CROSS JOIN LATERAL (
+                    SELECT
+                        MAX(s.timestamp) FILTER (WHERE s.success) AS up_at,
+                        MIN(s.timestamp) AS oldest_at,
+                        COUNT(*) AS results
+                    FROM (
                         SELECT r.timestamp, r.success FROM check_results r
                         WHERE r.check_id = w.check_id
                             AND (w.agent_id IS NULL OR r.agent_id = w.agent_id)
-                            AND r.timestamp >= w.since AND r.timestamp < w.began
+                            AND r.timestamp >= w.since AND r.timestamp < w.before
                         ORDER BY r.timestamp DESC LIMIT :most
                     ) s
-                    WHERE s.success
-                    ORDER BY s.timestamp DESC LIMIT 1
-                ) up ON true
-                LEFT JOIN LATERAL (
-                    SELECT r.timestamp FROM check_results r
-                    WHERE up.timestamp IS NULL
-                        AND r.check_id = w.check_id AND r.agent_id = w.agent_id
-                    ORDER BY r.timestamp LIMIT 1
-                ) of_agent ON true
-                LEFT JOIN LATERAL (
-                    SELECT r.timestamp FROM check_results r
-                    WHERE of_agent.timestamp IS NOT NULL AND r.check_id = w.check_id
-                    ORDER BY r.timestamp LIMIT 1
-                ) of_check ON true
+                ) past
                 ORDER BY w.place
                 """
             ).bindparams(
                 _CHECK_IDS,
                 bindparam("agent_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
                 bindparam("since", type_=ARRAY(DateTime(timezone=True))),
-                bindparam("began", type_=ARRAY(DateTime(timezone=True))),
+                bindparam("before", type_=ARRAY(DateTime(timezone=True))),
             ),
             {
                 "check_ids": [check_id for check_id, _, _, _ in begun],
                 "agent_ids": [agent_id for _, agent_id, _, _ in begun],
                 "since": [since for _, _, since, _ in begun],
-                "began": [began for _, _, _, began in begun],
-                "most": MAX_PIECES,
+                "before": [before for _, _, _, before in begun],
+                "most": most,
             },
         )
-        return [row.up_at for row in result]
+        return list(result.all())
 
     @staticmethod
     async def left_failing(

@@ -151,13 +151,16 @@ _BOT_PATH = re.compile(r"(?i)(?<!//bot)(?<=/bot)\d++:(?!\d++(?:[/?#\s]|\Z))[\w-]
 # Text with none of these holds no form above, and most of what a document holds is such.
 _MAY_HOLD_A_CREDENTIAL = re.compile(r"[=/@]")
 
-# The rest of a URL in free text: up to a space, or a quote that closes one, which no
-# word, slash or escape follows. A path may hold a quote of its own.
-URL_REST = r"(?:[^\s'\"<>]|['\"](?=[\w/%]))*+"
+# The rest of a URL in free text: up to a space, or a quote or bracket that closes what
+# holds it. One of the path's own is followed by more of it: `Users('bob')/x`, `a'b`.
+_URL_REST = (
+    r"(?:\([^()\s]*+\)|[^\s'\"<>]|<[^<>\s]{0,200}>(?=/)"
+    r"|['\"](?=['\"]{0,2}(?:[\w/%&=~+$@(*#-]|\.\w)))*+"
+)
 # A URL in free text: its scheme and host, then its rest.
 # The scheme is read from where its run of characters starts, so text run into it
 # still leaves the URL cut.
-_URL = re.compile(r"(?i)(?<![a-z0-9+.-])([a-z0-9+.-]+://[^/\s'\"<>?#]+)" + URL_REST)
+_URL = re.compile(r"(?i)(?<![a-z0-9+.-])([a-z0-9+.-]+://[^/\s'\"<>?#]+)" + _URL_REST)
 
 
 def _without_userinfo(value: str) -> str:

@@ -374,29 +374,34 @@ class InsightCoreService:
             check_ids=[each.span.check.id for each in older],
             limit=_MAX_NEWS,
         )
-        # By the result each was decided on: one an agent buffered is told of late.
-        by_check: dict[UUID, list[NotificationNews]] = defaultdict(list)
-        for news in sorted(read, key=_decided_on, reverse=True):
-            by_check[news.check_id].append(news)
-        before = {
-            place: [n for n in by_check[each.span.check.id] if _decided_on(n) < start]
-            for place, each in enumerate(older)
-            for start in [each.span.started_at]
-        }
+        before = [
+            [
+                news
+                for news in read
+                if news.check_id == each.span.check.id
+                and _decided_on(news) < each.span.started_at
+            ]
+            for each in older
+        ]
         ups = await InsightCoreService._last_up(
             db,
             {
-                place: (older[place].span, _decided_on(news[-1]))
-                for place, news in before.items()
+                place: (older[place].span, min(map(_decided_on, news)))
+                for place, news in enumerate(before)
                 if news
             },
         )
         for place, outage in enumerate(older):
             up = ups.get(place)
             for news in before[place]:
+                if news.recovery:
+                    if up is None:
+                        break
+                    # Another agent's outage ended, within this one.
+                    continue
                 decided_on = _decided_on(news)
-                if news.recovery or (up is not None and decided_on <= up):
-                    break
+                if up is not None and decided_on <= up:
+                    continue
                 outage.news.append(news)
                 outage.span.started_at = min(outage.span.started_at, decided_on)
         return len(read)
@@ -407,31 +412,37 @@ class InsightCoreService:
     ) -> dict[int, datetime | None]:
         """When the check of each outage was last up before the start known, looked for
         back to the time given with it: of a replicate check's failing agents, the one
-        that was up longest ago. None where no result says, or past `_UP_READS` reads,
-        each of about as many results as one may hold."""
-        reads: list[list[tuple[int, tuple[UUID, UUID | None, datetime, datetime]]]] = []
-        room = 0.0
-        for place, (span, since) in asked.items():
-            seconds = (span.started_at - since).total_seconds()
-            results = seconds / (span.check.interval_seconds or 60) + 1
-            for agent_id, _ in span.earlier:
-                if results > room:
-                    reads.append([])
-                    room = float(MAX_PIECES)
-                room -= results
-                reads[-1].append(
-                    (place, (span.check.id, agent_id, since, span.started_at))
-                )
-        found: dict[int, list[datetime | None]] = {place: [] for place in asked}
-        for read in reads[:_UP_READS]:
-            ups = await OutageHistoryCRUD.last_successes_before(
-                db, [w for _, w in read]
+        that was up longest ago. One that never was, was not down before it registered.
+        None where no result says, as after `_UP_READS` reads."""
+        found: dict[int, list[datetime | None]] = defaultdict(list)
+        left = [
+            (place, span.check.id, agent_id, since, span.started_at)
+            for place, (span, since) in asked.items()
+            for agent_id, _ in span.earlier
+        ]
+        for _ in range(_UP_READS):
+            if not left:
+                break
+            most = max(1, MAX_PIECES // len(left))
+            rows = await OutageHistoryCRUD.before_failures(
+                db, [each[1:] for each in left], most=most
             )
-            for (place, _), up in zip(read, ups, strict=True):
-                found[place].append(up)
-        for read in reads[_UP_READS:]:
-            for place, _ in read:
-                found[place].append(None)
+            further = []
+            for (place, check_id, agent_id, since, before), row in zip(
+                left, rows, strict=True
+            ):
+                if row.up_at is not None:
+                    found[place].append(row.up_at)
+                elif row.results == most:
+                    further.append((place, check_id, agent_id, since, row.oldest_at))
+                elif row.first_seen is not None:
+                    began = min(row.first_seen, row.oldest_at or before)
+                    found[place].append(began - timedelta(microseconds=1))
+                else:
+                    found[place].append(None)
+            left = further
+        for place, *_ in left:
+            found[place].append(None)
         return {
             place: None if None in of_agents else min(up for up in of_agents if up)
             for place, of_agents in found.items()

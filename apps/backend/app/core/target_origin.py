@@ -32,7 +32,6 @@ from typing import overload
 
 from app.core.check_failure import shown_error_type
 from app.core.credential_mask import (
-    URL_REST,
     mask_credentials,
     mask_mapping,
     mask_url_paths,
@@ -344,6 +343,8 @@ def _known_scheme(text: str) -> str | None:
     return scheme
 
 
+_HAS_PATH = re.compile(r"://[^/?#]*+[/?#]")
+
 _HOLDERS = frozenset({UserRole.ADMIN, UserRole.EDITOR})
 
 
@@ -476,12 +477,18 @@ def masked_error(
         return error
     quoted = {value for value in (*configured, metrics_nameserver(decoded)) if value}
     for value in sorted(quoted, key=len, reverse=True):
-        origin = target_origin(value) or _HIDDEN
-        # A longer URL that starts as this one is cut with it.
-        rest = URL_REST if "://" in value else ""
-        shown = origin.replace("\\", r"\\")
-        error = re.sub(re.escape(value) + rest, shown, error)
+        error = without_target(error, value)
     return mask_url_paths(error)
+
+
+def without_target(text: str, target: str) -> str:
+    """`text` with `target` cut to its origin wherever it is quoted. One with a path
+    says so (`https://ha.lan/...`), and what a longer URL goes on with stays part of
+    a path, which `mask_url_paths` cuts."""
+    origin = target_origin(target) or _HIDDEN
+    if _HAS_PATH.search(target):
+        origin += "/..."
+    return text.replace(target, origin)
 
 
 def _json_string(literal: str | None) -> str | None:

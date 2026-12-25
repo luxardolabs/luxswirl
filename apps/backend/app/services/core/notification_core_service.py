@@ -26,7 +26,7 @@ from app.core.credential_mask import mask_credentials, mask_url_paths
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.http_header import HeaderRefusedError
-from app.core.target_origin import masked_error, target_origin
+from app.core.target_origin import masked_error, target_origin, without_target
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
@@ -83,7 +83,7 @@ def kept_payload(context: NotificationContext) -> dict[str, Any]:
 
     def without_paths(text: str | None) -> str | None:
         if text and context.target:
-            text = text.replace(context.target, origin)
+            text = without_target(text, context.target)
         return mask_url_paths(text)
 
     return notification_payload(
