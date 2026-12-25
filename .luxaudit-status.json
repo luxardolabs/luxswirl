@@ -18,14 +18,14 @@
   "by_public_version": [],
   "warnings": [],
   "image": {
-    "ref": "ghcr.io/luxardolabs/luxswirl-backend:2026.12.3, ghcr.io/luxardolabs/luxswirl-agent:2026.12.3",
+    "ref": "ghcr.io/luxardolabs/luxswirl-backend:2026.12.4, ghcr.io/luxardolabs/luxswirl-agent:2026.12.4",
     "inert": false,
     "inert_reason": "",
     "error": "",
     "not_released": [],
     "os": [
       {
-        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.12.3",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2026.12.4",
         "declared": "ghcr.io/luxardolabs/luxswirl-backend:{version}",
         "title": "LuxSwirl Backend",
         "family": "debian",
@@ -33,7 +33,7 @@
         "eosl": false
       },
       {
-        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.3",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2026.12.4",
         "declared": "ghcr.io/luxardolabs/luxswirl-agent:{version}",
         "title": "LuxSwirl Agent",
         "family": "debian",
@@ -49,6 +49,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "ae089cb92580b1beddadd369b9b88a8620e2c642",
-  "generated_at": "2026-12-25T04:52:39Z"
+  "commit": "1f4f1f8c41258b6cd5bc9dc08d5fd01ce5ec26ff",
+  "generated_at": "2026-12-25T15:59:51Z"
 }

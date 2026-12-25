@@ -796,7 +796,9 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "unjudged": [],
+          "unjudged": [
+            "apps/backend/app/crud/check_result_crud.py:200"
+          ],
           "fix": "",
           "example": ""
         },
@@ -2535,8 +2537,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:357",
-            "apps/backend/app/main.py:391"
+            "apps/backend/app/main.py:358",
+            "apps/backend/app/main.py:392"
           ],
           "fix": "",
           "example": ""
@@ -4171,6 +4173,6 @@
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "ae089cb92580b1beddadd369b9b88a8620e2c642",
-  "generated_at": "2026-12-25T04:52:39Z"
+  "commit": "1f4f1f8c41258b6cd5bc9dc08d5fd01ce5ec26ff",
+  "generated_at": "2026-12-25T15:59:51Z"
 }
