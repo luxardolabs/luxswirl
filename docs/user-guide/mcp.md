@@ -54,6 +54,15 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 | `bulk_delete_checks` ⚠                                                            | `checks:write`                | editor      | Delete many checks                                                                                                                                              |
 | `export_checks`, `import_checks` ⚠                                                | `checks:read`, `checks:admin` | admin       | Copy an agent's checks to another agent or server, whole                                                                                                        |
 
+**Heartbeats** (checks whose job calls the server; see [Heartbeats](heartbeats.md))
+
+| Tool                                   | Scope          | Role   | Does                                                                                                                                                |
+| -------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_heartbeats`, `get_heartbeat`     | `checks:read`  | any    | Each heartbeat, its health, its last call and when the next is missed; the address its job calls for an editor alone. `list_checks` leaves them out |
+| `create_heartbeat`, `update_heartbeat` | `checks:write` | editor | Make one, with the address its job is to call, or change it                                                                                         |
+| `replace_heartbeat_address` ⚠          | `checks:write` | editor | A new address, for one that leaked; the old one is refused at once                                                                                  |
+| `delete_heartbeat` ⚠                   | `checks:write` | editor | Delete one and its history                                                                                                                          |
+
 **Alerts and notifications**
 
 | Tool                                                                                                                          | Scope                 | Role   | Does                                                                                                                                             |

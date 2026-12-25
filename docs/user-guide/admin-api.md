@@ -222,6 +222,25 @@ Each result carries `success`, `latency_ms`, `error`, `error_type`, `error_kind`
 
 A synthetic check's results are read differently, since what its script reports is text about the pages it opened, and a page's URL can carry a credential in its path (a password-reset link) in forms no mask can find. A viewer's token reads its `error` as the type of what failed alone: `Synthetic check failed: Page.goto` (the Playwright call that failed), `Synthetic check failed: TimeoutError` (the exception's class, which the agent reports in the result's `synthetic.error_type`), or `Synthetic check failed`. A name is shown only from a fixed vocabulary (Python's built-in exception classes, Playwright's error classes and calls), never a word read out of the script's text. This holds for every result of a check that is or has ever been synthetic, and for any result whose metrics carry a `synthetic` section or whose error starts as the agent writes a synthetic run's failure (`Script execution failed: `, `Script execution timed out after `, ...), whatever the check's type is now: a check retyped from synthetic keeps its old runs, as does one an agent ran before it reloaded. A result whose metrics the agent cut to its size note (`metrics_truncated`), with nothing left to say what wrote its error, reads as `Check failed` or `Check failed: <type>` from the same vocabulary. The same holds in `/history`. Its `synthetic` metrics are figures alone: `status` (`success`, `failure` or `unknown`), the run's durations (`script_execution_time_ms`, `total_execution_time_ms`, `browser_load_time_ms`), the browser's `browser_timing` marks, and each step's duration and marks under `Step 1`, `Step 2`, ... in `track_durations` and `track_timings`. Errors, console errors, failed requests, step names and the script's own fields are left out. An editor's or an admin's token reads every result as stored.
 
+## Heartbeats
+
+A [heartbeat](heartbeats.md) is a check whose job calls the server. It has routes of its own, and the check routes above do not list it, make it or change it: their answers hold the types an agent runs. Its results, history, summary, alerts and status page items are read and set by its `id`, as any check's. Reading needs `checks:read`; the rest needs an editor and `checks:write`.
+
+| Method   | Path                                            | Does                                                                 |
+| -------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/heartbeats`                      | One page, by name; filters `tag`, `search`, `status`, `enabled_only` |
+| `GET`    | `/api/v1/admin/heartbeats/{id}`                 | One, with its health, `last_call_at` and `due_at`                    |
+| `POST`   | `/api/v1/admin/heartbeats`                      | Make one (`201`)                                                     |
+| `PATCH`  | `/api/v1/admin/heartbeats/{id}`                 | Change the fields sent                                               |
+| `POST`   | `/api/v1/admin/heartbeats/{id}/replace-address` | A new address; the old one is refused at once                        |
+| `DELETE` | `/api/v1/admin/heartbeats/{id}`                 | Delete it and its results (`204`)                                    |
+
+```json
+{"display_name": "nightly_backup", "period_seconds": 86400, "grace_seconds": 3600}
+```
+
+`ping_path` in the answer is where on this server the job sends its `POST`; it is a credential, and `null` for a viewer. Two heartbeats never share a name (`409`).
+
 ## Agents
 
 An agent is addressed by its own id. Reads take any token; every change takes an editor's or an admin's, as in the web UI. A change that moves a synthetic check to another host (a rename or retag into or out of its selector, an approval it already matches) or removes one (deleting the agent that runs it) is an admin's (`403`).

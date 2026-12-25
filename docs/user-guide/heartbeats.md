@@ -1,0 +1,90 @@
+# Heartbeats
+
+A heartbeat watches a job that LuxSwirl cannot look at: a nightly backup, a cron job, a certificate renewal. The job calls an address of its own when it ends. When no call comes in time, the check goes down, and its alerts say so.
+
+**Access:** **Status** in the sidebar, then **New Heartbeat**. Making and changing one takes an editor.
+
+______________________________________________________________________
+
+## Setting one up
+
+1. Choose **New Heartbeat**. Say how often the job runs, and how late it may be.
+1. Copy the command it shows, and add it to the end of the job.
+1. Run the job once. The check goes from unknown to up.
+
+| Field                     | Default | Notes                                                                                                     |
+| ------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| **Name**                  | —       | One of a kind among heartbeats                                                                            |
+| **Runs every**            | 1 day   | 1 minute to 31 days                                                                                       |
+| **May be late by**        | 1 hour  | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
+| **Tags**, **Description** | —       | As any check's                                                                                            |
+| **Tell again after**      | —       | Missed periods in a row before an outage is told again; blank tells it once                               |
+
+An alert that covers every check covers a heartbeat too. Put any other on it in **Settings → Alerts**.
+
+## Calling it
+
+Send a `POST` to the address when the job ends well, and to the address with `/fail` after it when it does not.
+
+**cron**
+
+```bash
+0 2 * * * /opt/backup.sh && curl -fsS -m 10 --retry 5 -X POST https://luxswirl.example.com/api/v1/ping/<token>
+```
+
+**A script that also reports its failures at once**
+
+```bash
+#!/bin/sh
+address=https://luxswirl.example.com/api/v1/ping/<token>
+if /opt/backup.sh; then end=""; else end="/fail"; fi
+curl -fsS -m 10 --retry 5 -X POST "$address$end"
+```
+
+**systemd**, in the job's service:
+
+```ini
+[Service]
+Type=oneshot
+ExecStart=/opt/backup.sh
+ExecStartPost=/usr/bin/curl -fsS -m 10 --retry 5 -X POST https://luxswirl.example.com/api/v1/ping/<token>
+```
+
+**Windows Task Scheduler**, as the last line of a PowerShell script:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri https://luxswirl.example.com/api/v1/ping/<token>
+```
+
+| Answer | Means                                                                                                                        |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `200`  | The call is recorded                                                                                                         |
+| `404`  | No heartbeat has this address: it is wrong, or was replaced or deleted                                                       |
+| `405`  | The call was not a `POST`. Opening the address in a browser does nothing, so a chat's link preview never says that a job ran |
+| `429`  | More than 30 calls in a minute                                                                                               |
+
+Whatever else the job sends is ignored.
+
+## What it shows
+
+- **Up**: the last call came in time.
+- **Down**: no call came by its period and grace ("No call for 26 h, expected every 24 h"), or the job called `/fail`. The next good call brings it up, and sends the recovery.
+- **Unknown**: it was never called and is not late yet, or it is disabled.
+
+A heartbeat's history, uptime, status page entries and notifications work as any check's. Response times stay empty.
+
+- **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. Nor is one missed while it is disabled.
+- **Changing the period or the grace** never brings it down by itself: the new deadline is at least a whole grace away.
+- **It depends on no other check**, cannot be cloned or moved to an agent, and is in no agent's export. A backup of the server carries it, address included.
+- **Prometheus** shows it from its first call after the server started, with `agent="LuxSwirl server"`.
+
+## Keeping the address private
+
+Anyone who has the address can say that the job ran, and nothing else. A viewer is not shown it, it is stored encrypted, and LuxSwirl hides it in its logs. A proxy in front of the server may log the addresses it serves.
+
+If it leaks, choose **New address** in the check's panel, and put the new one in the job. The old one is refused at once.
+
+## Related
+
+- [Alerts](alerts.md) — who is told, and when
+- [Admin API](admin-api.md#heartbeats) and [MCP server](mcp.md) — making and reading heartbeats from scripts and AI assistants

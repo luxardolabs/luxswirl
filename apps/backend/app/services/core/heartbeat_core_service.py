@@ -34,6 +34,9 @@ from app.schemas.check_schema import CheckUpdate
 from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatUpdate
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.metrics_collector_core_service import (
+    MetricsCollectorCoreService,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.heartbeat")
@@ -252,6 +255,14 @@ class HeartbeatCoreService:
                 }
             ],
         )
+        for result in stored:
+            try:
+                MetricsCollectorCoreService.update_check_result(
+                    result, check, check.agent
+                )
+            # swallowed-exceptions: a gauge; the result is stored, and must be told.
+            except Exception:
+                logger.exception("Error updating Prometheus metrics")
         await AlertDecisionCoreService.queue_report_results(
             db, [(result.check_id, result.timestamp) for result in stored]
         )

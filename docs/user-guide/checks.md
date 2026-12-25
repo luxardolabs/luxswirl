@@ -1,6 +1,6 @@
 # Health Checks
 
-Health checks are the core monitoring configurations in LuxSwirl. Each check defines what to monitor (target), how to monitor it (check type), how often to run (interval), and where to run it (agent assignment), plus validation rules and optional alerts. LuxSwirl supports 8 check types covering network, application, database, and synthetic monitoring. Checks are stored centrally; agents pull their assigned checks on each sync, run them on interval, report results to the server, which stores them in TimescaleDB and evaluates alerts.
+Health checks are the core monitoring configurations in LuxSwirl. Each check defines what to monitor (target), how to monitor it (check type), how often to run (interval), and where to run it (agent assignment), plus validation rules and optional alerts. LuxSwirl supports 8 check types that agents run, covering network, application, database, and synthetic monitoring, and [heartbeats](heartbeats.md), for backups and scheduled jobs that no agent can look at. Checks are stored centrally; agents pull their assigned checks on each sync, run them on interval, report results to the server, which stores them in TimescaleDB and evaluates alerts.
 
 **Access:** **Checks** in the sidebar, or `/checks`.
 
@@ -397,6 +397,7 @@ ______________________________________________________________________
 
 ## Related
 
+- [Heartbeats](heartbeats.md) — be told when a backup or a scheduled job stops running
 - [Dashboard](dashboard.md) — viewing check results and status
 - [Agents](agents.md) — managing the agents that execute checks
 - [Alerts](alerts.md) — notifications for failed checks, and the **Depends On** dependency

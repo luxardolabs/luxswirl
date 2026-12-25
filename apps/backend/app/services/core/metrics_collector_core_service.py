@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from app.models.agent_model import Agent
     from app.models.check_model import Check
     from app.models.check_result_model import CheckResult
+from app.models.enum_model import CheckType
 
 logger = get_logger("luxswirl.services.metrics_collector")
 
@@ -654,7 +655,12 @@ class MetricsCollectorCoreService:
             check = stored.get(check_id)
             return (
                 check is None
-                or series.agent != agent_labels.get(agent_id)
+                or (
+                    # A heartbeat's results belong to the built-in row, which is no
+                    # agent, so its label is never among the agents'.
+                    check.type != CheckType.HEARTBEAT
+                    and series.agent != agent_labels.get(agent_id)
+                )
                 or (series.check, series.type) != (check.name, check.type)
                 or (
                     key not in running

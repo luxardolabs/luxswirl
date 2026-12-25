@@ -14,6 +14,7 @@ The user guide covers every UI feature, one document per area:
 - [Dashboard](user-guide/dashboard.md)
 - [Agents](user-guide/agents.md)
 - [Checks](user-guide/checks.md)
+- [Heartbeats](user-guide/heartbeats.md)
 - [Jobs](user-guide/jobs.md)
 - [Status Pages](user-guide/status-pages.md)
 - [Alerts](user-guide/alerts.md)
