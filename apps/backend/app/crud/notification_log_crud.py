@@ -590,6 +590,7 @@ class NotificationLogCRUD:
                 NotificationLog.check_latency_ms.label("latency_ms"),
                 Check.id.label("check_id"),
                 Agent.agent_name.label("agent_name"),
+                NotificationLog.payload,
             )
             .select_from(NotificationLog)
             .join(Alert, NotificationLog.alert_id == Alert.id)
@@ -642,6 +643,7 @@ class NotificationLogCRUD:
         alert_id: UUID | None = None,
         notification_provider_id: UUID | None = None,
         search: str | None = None,
+        since: datetime | None = None,
         limit: int = 25,
         skip: int = 0,
     ) -> tuple[list[LogRow], int]:
@@ -663,6 +665,8 @@ class NotificationLogCRUD:
             conditions.append(
                 NotificationLog.notification_provider_id == notification_provider_id
             )
+        if since:
+            conditions.append(NotificationLog.sent_at >= since)
         if search:
             pattern = contains_pattern(search)
             conditions.append(

@@ -10,6 +10,7 @@ from uuid import UUID
 
 import httpx
 
+from app.models.enum_model import ShownStatus
 from app.notifications.config_fields import ConfigFieldError, read_config
 from app.schemas.setting_schema import NetworkProtection
 
@@ -86,14 +87,30 @@ class NotificationContext:
     # The notification's own id, the same at every attempt to deliver it; none on
     # a test send.
     notification_id: UUID | None = None
+    # Sent by a person trying a provider out: nothing happened to the check.
+    is_test: bool = False
 
     @property
-    def status_label(self) -> str:
-        """The status a person reads: UP, DOWN, NO DATA or OFFLINE."""
-        if self.success:
-            return "UP"
-        return {"no_data": "NO DATA", "offline": "OFFLINE"}.get(self.status, "DOWN")
+    def headline(self) -> str:
+        """The news in one line: the check, its status, and why."""
+        news = self.detail or self.error_message
+        return f"{self.check_name} is {self.status_label}" + (
+            f": {news}" if news else ""
+        )
 
+    @property
+    def status_label(self) -> ShownStatus:
+        """The status a person reads."""
+        if self.success:
+            return ShownStatus.UP
+        return {
+            "no_data": ShownStatus.NO_DATA,
+            "offline": ShownStatus.OFFLINE,
+        }.get(self.status, ShownStatus.DOWN)
+
+
+# What a person reads in a test send.
+TEST_NOTE = "This is a test notification: no alert was triggered."
 
 # A check that went down, for `example_payload`.
 EXAMPLE_CONTEXT = NotificationContext(

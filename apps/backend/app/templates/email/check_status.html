@@ -19,6 +19,9 @@
             <h2 style="margin: 0;">{{ status_text }} {{ check_name }}</h2>
         </div>
         <div class="content">
+            {% if note %}
+            <div class="field"><strong>{{ note }}</strong></div>
+            {% endif %}
             {% for label, value, color in fields %}
             <div class="field">
                 <span class="label">{{ label }}:</span>

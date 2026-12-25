@@ -85,8 +85,8 @@ async def test_each_provider_gets_its_row_in_the_order_asked(db: AsyncSession) -
         (disabled.id, NotificationStatus.SUPPRESSED),
         (enabled.id, NotificationStatus.SENT),
     ]
-    # Delivery ended: the payload is not kept.
-    assert [r.payload for r in rows] == [None, None]
+    # Delivery ended, and each row still says what it was about.
+    assert [r.payload and r.payload["check_name"] for r in rows] == ["web", "web"]
     assert all(r.delivered_at is not None for r in rows)
 
 

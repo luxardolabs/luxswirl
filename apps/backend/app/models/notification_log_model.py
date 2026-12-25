@@ -167,7 +167,7 @@ class NotificationLog(Base, TimestampMixin, TableNameMixin, SerializerMixin):
     payload: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB,
         nullable=True,
-        comment="The notification to deliver (NotificationContext) while it awaits delivery; cleared once delivery ends",
+        comment="The notification (NotificationContext): what to deliver, then, once delivery ends, what it said, each address in it cut to its host",
     )
 
     attempts: Mapped[int] = mapped_column(

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ApiUser, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
-from app.core.query_params import SinceFilter, UntilFilter
+from app.core.query_params import MaxPointsFilter, SinceFilter, UntilFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.admin_check_result_schema import (
@@ -26,6 +26,7 @@ from app.schemas.admin_check_result_schema import (
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.envelope_schema import DataResponse
 from app.services.core.admin_check_result_core_service import (
+    MAX_HOURS,
     AdminCheckResultCoreService,
 )
 
@@ -39,7 +40,7 @@ router = APIRouter(
 LIMIT = settings.security.admin_api_rate_limit
 
 # How far back a history or summary reads: an hour to 30 days.
-Hours = Annotated[int, Query(ge=1, le=720)]
+Hours = Annotated[int, Query(ge=1, le=MAX_HOURS)]
 
 
 @router.get(
@@ -106,11 +107,19 @@ async def admin_get_check_history(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     hours: Hours = 24,
+    since: SinceFilter = None,
+    max_points: MaxPointsFilter = None,
 ) -> DataResponse[CheckHistory]:
-    """The check's results over the last `hours`, in time buckets."""
+    """The check's results over the last `hours`, in time buckets. `since`, at most
+    30 days ago, takes the place of `hours`."""
     return DataResponse(
         data=await AdminCheckResultCoreService.history(
-            db, principal.user.role, check_id, hours
+            db,
+            principal.user.role,
+            check_id,
+            hours,
+            since=since,
+            max_points=max_points,
         )
     )
 
@@ -127,10 +136,12 @@ async def admin_get_check_summary(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     hours: Hours = 24,
+    since: SinceFilter = None,
 ) -> DataResponse[CheckSummary]:
-    """Counts, uptime and latency over the last `hours`, and the latest result."""
+    """Counts, uptime and latency over the last `hours`, and the latest result.
+    `since`, at most 30 days ago, takes the place of `hours`."""
     return DataResponse(
         data=await AdminCheckResultCoreService.summary(
-            db, principal.user.role, check_id, hours
+            db, principal.user.role, check_id, hours, since=since
         )
     )

@@ -4,7 +4,7 @@ CheckResult service - business logic for check result operations and analytics.
 
 import math
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -744,9 +744,14 @@ class CheckResultCoreService:
         db: AsyncSession,
         check_id: UUID,
         hours: int,
+        *,
+        since: datetime | None = None,
+        width: timedelta | None = None,
     ) -> list[AggregateRow]:
         """Get time-bucketed history. Delegates to CRUD."""
-        return await CheckResultCRUD.get_bucketed_history(db, check_id, hours)
+        return await CheckResultCRUD.get_bucketed_history(
+            db, check_id, hours, since=since, width=width
+        )
 
     @staticmethod
     async def get_raw_results_for_status_bar(
@@ -767,9 +772,14 @@ class CheckResultCoreService:
         db: AsyncSession,
         check_id: UUID,
         hours: int,
+        *,
+        since: datetime | None = None,
     ) -> AggregateRow:
-        """(total, successful, avg_latency, min_latency, max_latency) over `hours`."""
-        return await CheckResultCRUD.get_check_detail_stats(db, check_id, hours)
+        """(total, successful, avg_latency, min_latency, max_latency) since `since`,
+        or over `hours`."""
+        return await CheckResultCRUD.get_check_detail_stats(
+            db, check_id, hours, since=since
+        )
 
     @staticmethod
     async def get_latest_result_for_check(

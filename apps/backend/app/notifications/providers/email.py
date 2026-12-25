@@ -21,6 +21,7 @@ from app.core.mail_address import read_addresses
 from app.notifications.config_fields import require_fields
 from app.notifications.email_templates import render_email
 from app.notifications.providers.base import (
+    TEST_NOTE,
     BaseNotificationProvider,
     Handover,
     NotificationContext,
@@ -220,9 +221,8 @@ class EmailNotificationProvider(BaseNotificationProvider):
         )
         # A header is one line: a break in the text put in it (an error's, a
         # target's) becomes a space.
-        msg["Subject"] = " ".join(
-            self.format_subject(context, subject_template).split()
-        )
+        subject = " ".join(self.format_subject(context, subject_template).split())
+        msg["Subject"] = f"[TEST] {subject}" if context.is_test else subject
 
         # Body - plain text
         text_template = (
@@ -231,6 +231,8 @@ class EmailNotificationProvider(BaseNotificationProvider):
             or self.get_default_message_template()
         )
         text_body = self.format_message(context, text_template)
+        if context.is_test:
+            text_body = f"{TEST_NOTE}\n\n{text_body}"
 
         # Body - HTML (enhanced version)
         html_body = self._build_html_body(context)
@@ -267,6 +269,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             status_color=status_color,
             status_text=status_text,
             check_name=context.check_name,
+            note=TEST_NOTE if context.is_test else None,
             # (label, value, colour or None)
             fields=[
                 ("Check Name", context.check_name, None),

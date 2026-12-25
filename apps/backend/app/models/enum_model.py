@@ -76,6 +76,28 @@ class CheckType(StrEnum):
 DATABASE_CHECK_TYPES = frozenset({CheckType.MYSQL, CheckType.POSTGRES})
 
 
+class ShownStatus(StrEnum):
+    """The status a person reads in a notification. Not stored on its own: read from
+    what the notification says (`NotificationContext.status_label`)."""
+
+    UP = "UP"
+    DOWN = "DOWN"
+    NO_DATA = "NO DATA"
+    OFFLINE = "OFFLINE"
+
+
+class OutageState(StrEnum):
+    """How a past outage stands now. Not stored: read from a check's results.
+
+    ``over`` (a success ended it), ``ongoing`` (the check is down now), ``unknown``
+    (its last result failed, and nothing has reported since).
+    """
+
+    OVER = "over"
+    ONGOING = "ongoing"
+    UNKNOWN = "unknown"
+
+
 class CheckHealthStatus(StrEnum):
     """Derived health of a check, used by the status dashboard filter.
 

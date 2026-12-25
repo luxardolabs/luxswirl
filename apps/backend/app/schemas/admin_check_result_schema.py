@@ -80,18 +80,21 @@ class CheckHistoryPoint(BaseModel):
 
 
 class CheckHistory(BaseModel):
-    """A check's results over the last `hours`, in time buckets (at most 500)."""
+    """A check's results since a moment, in time buckets (at most 500)."""
 
     check_id: UUID
-    hours: int
+    hours: int = Field(description="The window's length, rounded up to whole hours")
+    since: datetime = Field(description="Where the window starts")
+    bucket_seconds: int = Field(description="How long one point covers")
     points: list[CheckHistoryPoint]
 
 
 class CheckSummary(BaseModel):
-    """A check's results over the last `hours`, counted, and its latest result."""
+    """A check's results since a moment, counted, and its latest result."""
 
     check_id: UUID
-    hours: int
+    hours: int = Field(description="The window's length, rounded up to whole hours")
+    since: datetime = Field(description="Where the window starts")
     total: int
     successful: int
     uptime_percent: float | None = Field(

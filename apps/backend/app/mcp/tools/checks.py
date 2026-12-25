@@ -10,6 +10,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from app.core.history_window import MAX_POINTS, MIN_POINTS
 from app.core.query_params import empty_to_none
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response, selected_response
@@ -42,18 +43,23 @@ from app.schemas.admin_check_schema import (
 from app.schemas.check_schema import CheckResponse
 from app.services.core.admin_check_core_service import AdminCheckCoreService
 from app.services.core.admin_check_result_core_service import (
+    MAX_HOURS,
     AdminCheckResultCoreService,
 )
 
-# The history and summary window, as on the admin API.
-MAX_HOURS = 720
-
 _CHECK_ID = {"check_id": {"type": "string", "description": "Check UUID"}}
-_HOURS = {
+_WINDOW = {
     "hours": {
         "type": "integer",
         "description": f"How many hours back, 1-{MAX_HOURS}. Defaults to 24.",
-    }
+    },
+    "since": {
+        "type": "string",
+        "description": (
+            "ISO 8601 start, in place of hours, at most "
+            f"{MAX_HOURS // 24} days ago: since a deploy, say"
+        ),
+    },
 }
 
 
@@ -182,24 +188,37 @@ TOOLS: list[Tool] = [
     Tool(
         name="get_check_history",
         description=(
-            "A check's results over the last hours, bucketed: success rate and latency "
-            "per bucket. Use this for trends ('was it flapping overnight?')."
+            "A check's results over the last hours, or since a time, in time buckets: "
+            "whether every result in each passed, its mean latency and its error. Use "
+            "this for trends ('was it flapping overnight?'). Up to 500 points; pass "
+            "max_points for a short reply."
         ),
         inputSchema={
             "type": "object",
-            "properties": {**_CHECK_ID, **_HOURS},
+            "properties": {
+                **_CHECK_ID,
+                **_WINDOW,
+                "max_points": {
+                    "type": "integer",
+                    "description": (
+                        f"At most this many points, {MIN_POINTS}-{MAX_POINTS}: the "
+                        "buckets widen to fit. bucket_seconds says how wide."
+                    ),
+                },
+            },
             "required": ["check_id"],
         },
     ),
     Tool(
         name="get_check_summary",
         description=(
-            "A check's results over the last hours, counted (up, down, uptime, latency), "
-            "and its latest result. Use this to answer 'is it up, and how has it been?'."
+            "A check's results over the last hours, or since a time, counted (up, down, "
+            "uptime, latency), and its latest result. Use this to answer 'is it up, and "
+            "how has it been?'."
         ),
         inputSchema={
             "type": "object",
-            "properties": {**_CHECK_ID, **_HOURS},
+            "properties": {**_CHECK_ID, **_WINDOW},
             "required": ["check_id"],
         },
     ),
@@ -355,12 +374,23 @@ def _hours(arguments: dict[str, Any]) -> int:
 
 
 async def handle_get_check_history(arguments: dict[str, Any]) -> list[TextContent]:
+    max_points = arguments.get("max_points")
     return json_response(
         await AdminCheckResultCoreService.history(
             get_db(),
             principal().user.role,
             validate_uuid(arguments.get("check_id"), "check_id"),
             _hours(arguments),
+            since=_when(arguments.get("since"), "since"),
+            max_points=None
+            if max_points is None
+            else validate_int_range(
+                max_points,
+                "max_points",
+                default=MAX_POINTS,
+                minimum=MIN_POINTS,
+                maximum=MAX_POINTS,
+            ),
         )
     )
 
@@ -372,6 +402,7 @@ async def handle_get_check_summary(arguments: dict[str, Any]) -> list[TextConten
             principal().user.role,
             validate_uuid(arguments.get("check_id"), "check_id"),
             _hours(arguments),
+            since=_when(arguments.get("since"), "since"),
         )
     )
 

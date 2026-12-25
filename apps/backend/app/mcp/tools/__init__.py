@@ -15,6 +15,7 @@ from app.mcp.tools import (
     alerts,
     check_bulk,
     checks,
+    insights,
     jobs,
     meta,
     notifications,
@@ -28,6 +29,7 @@ from app.mcp.tools._base import ToolError
 
 _MODULES = [
     meta,
+    insights,
     checks,
     check_bulk,
     agents,

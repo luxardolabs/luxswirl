@@ -842,22 +842,44 @@
       },
       "AdminBulkChecks": {
         "additionalProperties": false,
-        "description": "The checks a bulk action applies to, by id.",
+        "description": "The checks a bulk action applies to: by id, or every one `filters` match, with\nhow many the caller expects, so that a filter never reaches further than meant.",
         "properties": {
           "check_ids": {
+            "description": "The checks, by id; not with `filters`",
             "items": {
               "format": "uuid",
               "type": "string"
             },
             "maxItems": 10000,
-            "minItems": 1,
             "title": "Check Ids",
             "type": "array"
+          },
+          "expected_count": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required with `filters`: how many checks they match. With any other number matching, nothing is done",
+            "title": "Expected Count"
+          },
+          "filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminCheckFilters"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In place of check_ids: every check these match, as in the list"
           }
         },
-        "required": [
-          "check_ids"
-        ],
         "title": "AdminBulkChecks",
         "type": "object"
       },
@@ -1134,14 +1156,39 @@
             "title": "Alert Id"
           },
           "check_ids": {
+            "description": "The checks, by id; not with `filters`",
             "items": {
               "format": "uuid",
               "type": "string"
             },
             "maxItems": 10000,
-            "minItems": 1,
             "title": "Check Ids",
             "type": "array"
+          },
+          "expected_count": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required with `filters`: how many checks they match. With any other number matching, nothing is done",
+            "title": "Expected Count"
+          },
+          "filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminCheckFilters"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In place of check_ids: every check these match, as in the list"
           },
           "interval_seconds": {
             "anyOf": [
@@ -1217,9 +1264,6 @@
             "title": "Timeout Seconds"
           }
         },
-        "required": [
-          "check_ids"
-        ],
         "title": "AdminBulkModify",
         "type": "object"
       },
@@ -1938,6 +1982,83 @@
           }
         },
         "title": "AdminCheckDependents",
+        "type": "object"
+      },
+      "AdminCheckFilters": {
+        "additionalProperties": false,
+        "description": "The filters a list of checks takes, naming the checks a bulk action is for. A\nfilter the list does not take is refused: one not read would widen the selection.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this agent's checks",
+            "title": "Agent Id"
+          },
+          "check_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only checks of this type"
+          },
+          "enabled_only": {
+            "default": false,
+            "description": "Only enabled checks",
+            "title": "Enabled Only",
+            "type": "boolean"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Match the check's name or target",
+            "title": "Search"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckHealthStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only checks of this health"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only checks with this tag",
+            "title": "Tag"
+          }
+        },
+        "title": "AdminCheckFilters",
         "type": "object"
       },
       "AdminCheckImport": {
@@ -2879,6 +3000,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationMessage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it said, or was to say; null on one whose delivery ended before the server kept messages"
           },
           "provider_name": {
             "title": "Provider Name",
@@ -4382,6 +4514,52 @@
           }
         },
         "title": "AgentHeartbeatResponse",
+        "type": "object"
+      },
+      "AgentInTrouble": {
+        "description": "An agent that needs a look, and why.",
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_id",
+          "problems"
+        ],
+        "title": "AgentInTrouble",
         "type": "object"
       },
       "AgentKey": {
@@ -6554,14 +6732,20 @@
         "type": "string"
       },
       "CheckHistory": {
-        "description": "A check's results over the last `hours`, in time buckets (at most 500).",
+        "description": "A check's results since a moment, in time buckets (at most 500).",
         "properties": {
+          "bucket_seconds": {
+            "description": "How long one point covers",
+            "title": "Bucket Seconds",
+            "type": "integer"
+          },
           "check_id": {
             "format": "uuid",
             "title": "Check Id",
             "type": "string"
           },
           "hours": {
+            "description": "The window's length, rounded up to whole hours",
             "title": "Hours",
             "type": "integer"
           },
@@ -6571,11 +6755,19 @@
             },
             "title": "Points",
             "type": "array"
+          },
+          "since": {
+            "description": "Where the window starts",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
           }
         },
         "required": [
           "check_id",
           "hours",
+          "since",
+          "bucket_seconds",
           "points"
         ],
         "title": "CheckHistory",
@@ -7155,7 +7347,7 @@
         "type": "object"
       },
       "CheckSummary": {
-        "description": "A check's results over the last `hours`, counted, and its latest result.",
+        "description": "A check's results since a moment, counted, and its latest result.",
         "properties": {
           "avg_latency_ms": {
             "anyOf": [
@@ -7174,6 +7366,7 @@
             "type": "string"
           },
           "hours": {
+            "description": "The window's length, rounded up to whole hours",
             "title": "Hours",
             "type": "integer"
           },
@@ -7209,6 +7402,12 @@
             ],
             "title": "Min Latency Ms"
           },
+          "since": {
+            "description": "Where the window starts",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
           "successful": {
             "title": "Successful",
             "type": "integer"
@@ -7233,6 +7432,7 @@
         "required": [
           "check_id",
           "hours",
+          "since",
           "total",
           "successful"
         ],
@@ -7578,6 +7778,30 @@
         "title": "DataResponse[DependentsChange]",
         "type": "object"
       },
+      "DataResponse_ExplainedAlerts_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExplainedAlerts"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[ExplainedAlerts]",
+        "type": "object"
+      },
+      "DataResponse_FleetHealth_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FleetHealth"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[FleetHealth]",
+        "type": "object"
+      },
       "DataResponse_JobChecksCreated_": {
         "properties": {
           "data": {
@@ -7770,6 +7994,18 @@
         "title": "DataResponse[UserResponse]",
         "type": "object"
       },
+      "DataResponse_WhatHappened_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WhatHappened"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[WhatHappened]",
+        "type": "object"
+      },
       "DataResponse_list_AdminSetting__": {
         "properties": {
           "data": {
@@ -7902,6 +8138,39 @@
         "title": "DnsRecordType",
         "type": "string"
       },
+      "DownCheck": {
+        "description": "A check that is down now.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it has not succeeded in the last 30 days",
+            "title": "Last Success At"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name"
+        ],
+        "title": "DownCheck",
+        "type": "object"
+      },
       "ErrorResponse": {
         "description": "Every error body of the JSON API, at every status.",
         "properties": {
@@ -7939,6 +8208,124 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "ExplainedAlert": {
+        "description": "One alert that covers a check, and what stands between the two now.",
+        "properties": {
+          "alert_id": {
+            "format": "uuid",
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "alert_name": {
+            "title": "Alert Name",
+            "type": "string"
+          },
+          "held_by": {
+            "description": "What holds its notifications back now",
+            "items": {
+              "type": "string"
+            },
+            "title": "Held By",
+            "type": "array"
+          },
+          "is_global": {
+            "title": "Is Global",
+            "type": "boolean"
+          },
+          "last_notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentNotice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest it decided about this check"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/NotifiedProvider"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "trigger_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertTriggerType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for one this release does not know, which never fires"
+          },
+          "would_tell": {
+            "description": "A new outage that meets the alert's trigger would reach a provider",
+            "title": "Would Tell",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alert_id",
+          "alert_name",
+          "trigger_type",
+          "is_global",
+          "would_tell",
+          "held_by",
+          "providers"
+        ],
+        "title": "ExplainedAlert",
+        "type": "object"
+      },
+      "ExplainedAlerts": {
+        "description": "The alerts that cover a check, and whether an outage of it would be told.",
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/ExplainedAlert"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "not_covering": {
+            "description": "Alerts that do not cover it though they are set for it, and why",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Covering",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckHealthStatus"
+          },
+          "would_tell": {
+            "description": "Whether any alert here would tell someone",
+            "title": "Would Tell",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "status",
+          "would_tell",
+          "alerts",
+          "not_covering"
+        ],
+        "title": "ExplainedAlerts",
+        "type": "object"
+      },
       "FieldError": {
         "description": "One invalid field of a rejected request: where it is and what kind of error, never its value.",
         "properties": {
@@ -7956,6 +8343,99 @@
           "type"
         ],
         "title": "FieldError",
+        "type": "object"
+      },
+      "FlappingCheck": {
+        "description": "A check that keeps failing and recovering.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "outages": {
+            "title": "Outages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "outages"
+        ],
+        "title": "FlappingCheck",
+        "type": "object"
+      },
+      "FleetHealth": {
+        "description": "How the fleet is now. Each list holds at most 100; its count is in `counts`.",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInTrouble"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "down": {
+            "items": {
+              "$ref": "#/components/schemas/DownCheck"
+            },
+            "title": "Down",
+            "type": "array"
+          },
+          "flapping": {
+            "items": {
+              "$ref": "#/components/schemas/FlappingCheck"
+            },
+            "title": "Flapping",
+            "type": "array"
+          },
+          "healthy": {
+            "description": "Nothing below needs a look",
+            "title": "Healthy",
+            "type": "boolean"
+          },
+          "server_version": {
+            "title": "Server Version",
+            "type": "string"
+          },
+          "silent": {
+            "items": {
+              "$ref": "#/components/schemas/SilentCheck"
+            },
+            "title": "Silent",
+            "type": "array"
+          },
+          "slow": {
+            "items": {
+              "$ref": "#/components/schemas/SlowCheck"
+            },
+            "title": "Slow",
+            "type": "array"
+          }
+        },
+        "required": [
+          "server_version",
+          "healthy",
+          "counts",
+          "down",
+          "flapping",
+          "slow",
+          "silent",
+          "agents"
+        ],
+        "title": "FleetHealth",
         "type": "object"
       },
       "GroupFilter": {
@@ -8766,6 +9246,129 @@
         "title": "NotificationLogPage",
         "type": "object"
       },
+      "NotificationMessage": {
+        "description": "What a notification said, or was to say. Each kind of provider lays it out its\nown way.",
+        "properties": {
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "custom_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The alert's own text",
+            "title": "Custom Message"
+          },
+          "custom_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The alert's own subject",
+            "title": "Custom Subject"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A certificate alert's finding",
+            "title": "Detail"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each URL in it cut to its host",
+            "title": "Error"
+          },
+          "headline": {
+            "description": "The check, its status and why, in one line",
+            "title": "Headline",
+            "type": "string"
+          },
+          "http_status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status Code"
+          },
+          "is_recovery": {
+            "title": "Is Recovery",
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShownStatus"
+          },
+          "target": {
+            "description": "Its scheme, host and port alone",
+            "title": "Target",
+            "type": "string"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the check ran",
+            "title": "Timestamp"
+          }
+        },
+        "required": [
+          "headline",
+          "status",
+          "is_recovery",
+          "target"
+        ],
+        "title": "NotificationMessage",
+        "type": "object"
+      },
       "NotificationProviderType": {
         "description": "Built-in notification delivery channels.",
         "enum": [
@@ -8789,6 +9392,144 @@
           "suppressed"
         ],
         "title": "NotificationStatus",
+        "type": "string"
+      },
+      "NotifiedProvider": {
+        "description": "A provider an alert sends through.",
+        "properties": {
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it would be sent nothing now; null when it would be",
+            "title": "Held By"
+          },
+          "provider_id": {
+            "format": "uuid",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "provider_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationProviderType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "provider_id",
+          "provider_name"
+        ],
+        "title": "NotifiedProvider",
+        "type": "object"
+      },
+      "Outage": {
+        "description": "A check's failing results in a row, across the agents that run it.",
+        "properties": {
+          "began_earlier": {
+            "description": "It was failing before the window too",
+            "title": "Began Earlier",
+            "type": "boolean"
+          },
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "check_type": {
+            "$ref": "#/components/schemas/CheckType"
+          },
+          "duration_seconds": {
+            "description": "Until it ended, or its last failure",
+            "title": "Duration Seconds",
+            "type": "integer"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The success that ended it",
+            "title": "Ended At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its newest failure's",
+            "title": "Error"
+          },
+          "failed_results": {
+            "title": "Failed Results",
+            "type": "integer"
+          },
+          "notices": {
+            "description": "What alerts sent about it",
+            "items": {
+              "$ref": "#/components/schemas/SentNotice"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "started_at": {
+            "description": "Its first failure in the window",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OutageState"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "check_type",
+          "started_at",
+          "began_earlier",
+          "state",
+          "duration_seconds",
+          "failed_results",
+          "notices"
+        ],
+        "title": "Outage",
+        "type": "object"
+      },
+      "OutageState": {
+        "description": "How a past outage stands now. Not stored: read from a check's results.\n\n``over`` (a success ended it), ``ongoing`` (the check is down now), ``unknown``\n(its last result failed, and nothing has reported since).",
+        "enum": [
+          "over",
+          "ongoing",
+          "unknown"
+        ],
+        "title": "OutageState",
         "type": "string"
       },
       "ProviderPage": {
@@ -9623,6 +10364,59 @@
         "title": "SchedulerTriggerType",
         "type": "string"
       },
+      "SentNotice": {
+        "description": "One notification: who it was for, what it said and what became of it.",
+        "properties": {
+          "alert_name": {
+            "title": "Alert Name",
+            "type": "string"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it said, in one line",
+            "title": "Headline"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "sent_at": {
+            "description": "When it was decided",
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NotificationStatus"
+          },
+          "why_not_sent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not Sent"
+          }
+        },
+        "required": [
+          "sent_at",
+          "alert_name",
+          "provider_name",
+          "status"
+        ],
+        "title": "SentNotice",
+        "type": "object"
+      },
       "SettingCategory": {
         "description": "Top-level grouping for runtime settings.",
         "enum": [
@@ -9677,6 +10471,80 @@
         ],
         "title": "SettingValueType",
         "type": "string"
+      },
+      "ShownStatus": {
+        "description": "The status a person reads in a notification. Not stored on its own: read from\nwhat the notification says (`NotificationContext.status_label`).",
+        "enum": [
+          "UP",
+          "DOWN",
+          "NO DATA",
+          "OFFLINE"
+        ],
+        "title": "ShownStatus",
+        "type": "string"
+      },
+      "SilentCheck": {
+        "description": "An enabled check with no current result.",
+        "properties": {
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name"
+        ],
+        "title": "SilentCheck",
+        "type": "object"
+      },
+      "SlowCheck": {
+        "description": "A check that answers slower than it usually does.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "recent_ms": {
+            "description": "Its mean over the last hour",
+            "title": "Recent Ms",
+            "type": "number"
+          },
+          "usual_ms": {
+            "description": "Its mean over the week before",
+            "title": "Usual Ms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "recent_ms",
+          "usual_ms"
+        ],
+        "title": "SlowCheck",
+        "type": "object"
       },
       "StatusPagePage": {
         "description": "One page of status pages.",
@@ -9899,6 +10767,55 @@
         ],
         "title": "UserRole",
         "type": "string"
+      },
+      "WhatHappened": {
+        "description": "The outages since a moment, newest first, and what else alerts sent.",
+        "properties": {
+          "checks_affected": {
+            "title": "Checks Affected",
+            "type": "integer"
+          },
+          "counted_all": {
+            "description": "False when there were too many to read: the counts are of the newest",
+            "title": "Counted All",
+            "type": "boolean"
+          },
+          "other_notices": {
+            "description": "Notifications about no outage here: a silent check or agent, a certificate, slow answers",
+            "items": {
+              "$ref": "#/components/schemas/SentNotice"
+            },
+            "title": "Other Notices",
+            "type": "array"
+          },
+          "outage_count": {
+            "description": "How many there were; `outages` may be fewer",
+            "title": "Outage Count",
+            "type": "integer"
+          },
+          "outages": {
+            "items": {
+              "$ref": "#/components/schemas/Outage"
+            },
+            "title": "Outages",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "outage_count",
+          "checks_affected",
+          "counted_all",
+          "outages",
+          "other_notices"
+        ],
+        "title": "WhatHappened",
+        "type": "object"
       }
     }
   },
@@ -12944,6 +13861,150 @@
         ]
       }
     },
+    "/api/v1/admin/checks/fleet-health": {
+      "get": {
+        "description": "What needs a look now: the checks down, flapping, slower than usual or silent,\nand the agents in trouble.",
+        "operationId": "admin_fleet_health_api_v1_admin_checks_fleet_health_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_FleetHealth_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Fleet Health",
+        "tags": [
+          "Admin API: Insights"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/outages": {
+      "get": {
+        "description": "The outages of the last `hours`, newest first: when each began, how long it\nlasted, whether it is over, and what alerts sent about it.",
+        "operationId": "admin_what_happened_api_v1_admin_checks_outages_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_WhatHappened_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin What Happened",
+        "tags": [
+          "Admin API: Insights"
+        ]
+      }
+    },
     "/api/v1/admin/checks/{check_id}": {
       "delete": {
         "operationId": "admin_delete_check_api_v1_admin_checks__check_id__delete",
@@ -13147,6 +14208,76 @@
         "summary": "Admin Update Check",
         "tags": [
           "Admin API: Checks"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/{check_id}/alerts": {
+      "get": {
+        "description": "The alerts that cover the check, what holds each back now, who it would tell,\nand how its last notification went.",
+        "operationId": "admin_explain_alerts_api_v1_admin_checks__check_id__alerts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ExplainedAlerts_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Explain Alerts",
+        "tags": [
+          "Admin API: Insights"
         ]
       }
     },
@@ -13524,7 +14655,7 @@
     },
     "/api/v1/admin/checks/{check_id}/history": {
       "get": {
-        "description": "The check's results over the last `hours`, in time buckets.",
+        "description": "The check's results over the last `hours`, in time buckets. `since`, at most\n30 days ago, takes the place of `hours`.",
         "operationId": "admin_get_check_history_api_v1_admin_checks__check_id__history_get",
         "parameters": [
           {
@@ -13547,6 +14678,45 @@
               "minimum": 1,
               "title": "Hours",
               "type": "integer"
+            }
+          },
+          {
+            "description": "From this time (ISO 8601; no zone is UTC)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From this time (ISO 8601; no zone is UTC)",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "At most this many points: the time buckets widen to fit",
+            "in": "query",
+            "name": "max_points",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "At most this many points: the time buckets widen to fit",
+              "ge": 2,
+              "le": 500,
+              "title": "Max Points"
             }
           },
           {
@@ -13818,7 +14988,7 @@
     },
     "/api/v1/admin/checks/{check_id}/summary": {
       "get": {
-        "description": "Counts, uptime and latency over the last `hours`, and the latest result.",
+        "description": "Counts, uptime and latency over the last `hours`, and the latest result.\n`since`, at most 30 days ago, takes the place of `hours`.",
         "operationId": "admin_get_check_summary_api_v1_admin_checks__check_id__summary_get",
         "parameters": [
           {
@@ -13841,6 +15011,25 @@
               "minimum": 1,
               "title": "Hours",
               "type": "integer"
+            }
+          },
+          {
+            "description": "From this time (ISO 8601; no zone is UTC)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From this time (ISO 8601; no zone is UTC)",
+              "title": "Since"
             }
           },
           {
@@ -15411,7 +16600,7 @@
     },
     "/api/v1/admin/notification-providers/{provider_id}/test": {
       "post": {
-        "description": "Send the provider a test notification now.",
+        "description": "Send the provider a test notification now, marked as one. With `check_id` it\ncarries that check's latest result, which needs `checks:read` too.",
         "operationId": "admin_test_provider_api_v1_admin_notification_providers__provider_id__test_post",
         "parameters": [
           {
@@ -15422,6 +16611,25 @@
               "format": "uuid",
               "title": "Provider Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Send this check's latest result, not made-up news",
+            "in": "query",
+            "name": "check_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Send this check's latest result, not made-up news",
+              "title": "Check Id"
             }
           },
           {

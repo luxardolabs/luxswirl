@@ -18,6 +18,7 @@ its metrics carry a synthetic section, whatever the check's type is now.
 """
 
 import json
+import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -28,8 +29,14 @@ from app.core.check_failure import stored_kind
 from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
+from app.core.history_window import bucket_width
 from app.core.percent import shown_percent
-from app.core.target_origin import bucket_error, masked_error, masked_metrics
+from app.core.target_origin import (
+    bucket_error,
+    is_synthetic_result,
+    masked_error,
+    masked_metrics,
+)
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import UserRole
@@ -48,6 +55,8 @@ from app.services.core.check_result_core_service import CheckResultCoreService
 # The window a results page reads when none is given, and the widest allowed.
 DEFAULT_WINDOW = timedelta(hours=24)
 MAX_WINDOW = timedelta(days=31)
+# How far back a history or summary reads.
+MAX_HOURS = 720
 
 
 def _metrics(raw: str | None) -> dict[str, Any] | None:
@@ -98,6 +107,28 @@ def _utc(moment: datetime, name: str) -> datetime:
     if aware < EARLIEST:
         raise ValidationException(f"`{name}` must be in 1970 or later")
     return aware
+
+
+def _window(since: datetime | None, hours: int) -> tuple[datetime, timedelta]:
+    """Where a history or summary starts, and its length: `since`,
+    which takes the place of `hours`, or that many hours ago.
+
+    Raises:
+        ValidationException: `since` is not in the last MAX_HOURS hours
+    """
+    now = utc_now()
+    if since is None:
+        return now - timedelta(hours=hours), timedelta(hours=hours)
+    start = _utc(since, "since")
+    if not timedelta(0) < now - start <= timedelta(hours=MAX_HOURS):
+        raise ValidationException(
+            f"`since` must be in the past, at most {MAX_HOURS // 24} days ago"
+        )
+    return start, now - start
+
+
+def _whole_hours(window: timedelta) -> int:
+    return math.ceil(window / timedelta(hours=1))
 
 
 class AdminCheckResultCoreService:
@@ -190,8 +221,16 @@ class AdminCheckResultCoreService:
         row = await CheckResultCoreService.get_result_of_check(db, check_id, result_id)
         if row is None:
             raise NotFoundException(f"Check {check_id} has no result {result_id}")
-        artifacts = await CheckResultCoreService.get_artifacts_for_result(
-            db, check_id, row.id, row.timestamp
+        # A synthetic run's screenshots and traces are an editor's.
+        hidden = role == UserRole.VIEWER and is_synthetic_result(
+            row.metrics, row.error, ran_synthetic=check.ran_synthetic
+        )
+        artifacts = (
+            []
+            if hidden
+            else await CheckResultCoreService.get_artifacts_for_result(
+                db, check_id, row.id, row.timestamp
+            )
         )
         return AdminCheckResultDetail(
             **AdminCheckResultCoreService._result(row, role, check).model_dump(),
@@ -201,14 +240,27 @@ class AdminCheckResultCoreService:
 
     @staticmethod
     async def history(
-        db: AsyncSession, role: UserRole, check_id: UUID, hours: int
+        db: AsyncSession,
+        role: UserRole,
+        check_id: UUID,
+        hours: int,
+        *,
+        since: datetime | None = None,
+        max_points: int | None = None,
     ) -> CheckHistory:
-        """The check's results over the last `hours`, bucketed as the panel draws them."""
+        """The check's results since `since`, or over the last `hours`, bucketed as
+        the panel draws them, or wider so that they are at most `max_points`."""
         check = await CheckCoreService.get_check_by_id(db, check_id)
-        rows = await CheckResultCoreService.get_bucketed_history(db, check_id, hours)
+        start, window = _window(since, hours)
+        width = bucket_width(window, max_points)
+        rows = await CheckResultCoreService.get_bucketed_history(
+            db, check_id, hours, since=start, width=width
+        )
         return CheckHistory(
             check_id=check_id,
-            hours=hours,
+            hours=_whole_hours(window),
+            since=start,
+            bucket_seconds=int(width.total_seconds()),
             points=[
                 CheckHistoryPoint(
                     bucket_time=row.bucket_time,
@@ -231,17 +283,27 @@ class AdminCheckResultCoreService:
 
     @staticmethod
     async def summary(
-        db: AsyncSession, role: UserRole, check_id: UUID, hours: int
+        db: AsyncSession,
+        role: UserRole,
+        check_id: UUID,
+        hours: int,
+        *,
+        since: datetime | None = None,
     ) -> CheckSummary:
-        """The check's results over the last `hours`, counted, and its latest."""
+        """The check's results since `since`, or over the last `hours`, counted, and
+        its latest."""
         check = await CheckCoreService.get_check_by_id(db, check_id)
-        stats = await CheckResultCoreService.get_check_detail_stats(db, check_id, hours)
+        start, window = _window(since, hours)
+        stats = await CheckResultCoreService.get_check_detail_stats(
+            db, check_id, hours, since=start
+        )
         latest = await CheckResultCoreService.get_latest_result_row(db, check_id)
         total = int(stats.total or 0)
         successful = int(stats.successful or 0)
         return CheckSummary(
             check_id=check_id,
-            hours=hours,
+            hours=_whole_hours(window),
+            since=start,
             total=total,
             successful=successful,
             uptime_percent=(

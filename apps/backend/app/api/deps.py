@@ -30,6 +30,7 @@ from app.core.api_credential import bearer_value, refusal
 from app.core.authorization import scope_grants
 from app.core.config import settings
 from app.core.exceptions import AgentNotFoundException
+from app.core.query_params import TestedCheckFilter
 from app.core.rate_limit import (
     CredentialAttempt,
     admin_token_calls,
@@ -497,6 +498,21 @@ async def require_bulk_modify_scopes(
     return data
 
 
+async def require_tested_check_scope(
+    principal: Annotated[ApiPrincipal, Depends(require_api_user)],
+    check_id: TestedCheckFilter = None,
+) -> UUID | None:
+    """The check a test send is to carry, once the token may also read checks."""
+    if check_id is not None and not scope_grants(principal.scopes, "checks:read"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This API token's scopes do not grant checks:read",
+        )
+    return check_id
+
+
+# The check a test send carries, if any, which the token may read.
+ScopedTestedCheck = Annotated[UUID | None, Depends(require_tested_check_scope)]
 # A bulk create whose alerts, if any, the token may assign.
 ScopedBulkCreate = Annotated[AdminBulkCreate, Depends(require_bulk_create_scopes)]
 # A bulk modify whose alert, if any, the token may assign.

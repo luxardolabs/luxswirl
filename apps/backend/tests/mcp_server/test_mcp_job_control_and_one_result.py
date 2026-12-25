@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from app.core.datetime_utils import utc_now
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from fixtures.factories import (
@@ -53,6 +55,37 @@ async def test_cancel_job_stops_an_unfinished_job_and_refuses_a_finished_one(
     assert (cancelled["id"], cancelled["status"]) == (str(waiting), "cancelled")
     assert str(done) in refused
     assert await _status(db, done) == JobStatus.COMPLETED
+
+
+async def test_a_history_since_a_time_fits_the_points_asked_for(
+    db: AsyncSession,
+) -> None:
+    agent, check = await setup_agent_with_check(db)
+    now = utc_now()
+    db.add_all(
+        make_check_result(
+            check_id=check.id,
+            agent_id=agent.id,
+            timestamp=now - timedelta(minutes=minutes),
+        )
+        for minutes in range(120)
+    )
+    await db.flush()
+    window = {
+        "check_id": str(check.id),
+        "since": (now - timedelta(minutes=59, seconds=30)).isoformat(),
+    }
+    token = (await make_mcp_token(db, "viewer", ["checks:read"]))[1]
+
+    async with mcp_client(token) as mcp:
+        history = await mcp.call("get_check_history", {**window, "max_points": 5})
+        summary = await mcp.call("get_check_summary", window)
+        too_few = await mcp.refused("get_check_history", {**window, "max_points": 1})
+
+    assert 0 < len(history["points"]) <= 5
+    assert history["bucket_seconds"] == 1800
+    assert summary["total"] == 60
+    assert "max_points" in too_few
 
 
 async def test_delete_job_removes_the_job(db: AsyncSession) -> None:

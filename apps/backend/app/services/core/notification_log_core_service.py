@@ -2,6 +2,7 @@
 NotificationLog service - business logic for notification log operations.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +25,7 @@ class NotificationLogCoreService:
         alert_id: UUID | None = None,
         notification_provider_id: UUID | None = None,
         search: str | None = None,
+        since: datetime | None = None,
         limit: int = 25,
         offset: int = 0,
     ) -> tuple[list[NotificationLogEntry], int]:
@@ -36,6 +38,7 @@ class NotificationLogCoreService:
             alert_id: Filter by alert ID
             notification_provider_id: Filter by provider ID
             search: Search in alert/provider/check names
+            since: Only those decided from this moment on
             limit: Page size
             offset: Pagination offset
 
@@ -48,6 +51,7 @@ class NotificationLogCoreService:
             alert_id=alert_id,
             notification_provider_id=notification_provider_id,
             search=search,
+            since=since,
             limit=limit,
             skip=offset,
         )

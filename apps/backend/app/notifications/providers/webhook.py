@@ -169,6 +169,7 @@ class WebhookNotificationProvider(BaseNotificationProvider):
             "alert_description": context.alert_description,
             "is_recovery": context.is_recovery,
             "consecutive_failures": context.consecutive_failures,
+            "is_test": context.is_test,
         }
 
     def _build_headers(self, preset: str) -> dict[str, str]:

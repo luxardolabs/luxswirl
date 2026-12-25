@@ -1,6 +1,7 @@
 """Notification log schemas."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from app.models.enum_model import CheckType, NotificationStatus
@@ -29,3 +30,5 @@ class NotificationLogEntry(BaseSchema):
     latency_ms: float | None
     check_id: UUID | None
     agent_name: str | None = None
+    # What it said (`notification_from_payload`); None on a row an older release ended.
+    payload: dict[str, Any] | None = None

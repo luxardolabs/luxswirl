@@ -40,14 +40,15 @@ A synthetic check runs its script on an agent, so everything only an admin may d
 
 A call that reaches another family's data needs that family's scope as well:
 
-| Call                                                       | Also needs                     | Why                                                                                    |
-| ---------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
-| `POST /api/v1/admin/jobs/{id}/checks`                      | `checks:write`                 | It creates checks                                                                      |
-| `POST /api/v1/admin/checks/bulk/create` with `alert_ids`   | `alerts:write`                 | It assigns the alerts                                                                  |
-| `POST /api/v1/admin/checks/bulk/modify` with `alert_id`    | `alerts:write`                 | It assigns the alert                                                                   |
-| `POST /api/v1/admin/checks/{id}/clone` of one with alerts  | `alerts:write`                 | The copy is assigned the check's alerts; one with none to copy needs no more           |
-| `DELETE /api/v1/admin/agents/{id}`                         | `checks:write`                 | The agent's checks are deleted with it                                                 |
-| `POST /api/v1/admin/agents/{id}/key`, `.../key/regenerate` | `agents:admin`, `checks:admin` | An agent key reads the agent's checks, credentials included, and reports their results |
+| Call                                                                  | Also needs                     | Why                                                                                    |
+| --------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
+| `POST /api/v1/admin/jobs/{id}/checks`                                 | `checks:write`                 | It creates checks                                                                      |
+| `POST /api/v1/admin/checks/bulk/create` with `alert_ids`              | `alerts:write`                 | It assigns the alerts                                                                  |
+| `POST /api/v1/admin/checks/bulk/modify` with `alert_id`               | `alerts:write`                 | It assigns the alert                                                                   |
+| `POST /api/v1/admin/notification-providers/{id}/test` with `check_id` | `checks:read`                  | It sends the check's latest result                                                     |
+| `POST /api/v1/admin/checks/{id}/clone` of one with alerts             | `alerts:write`                 | The copy is assigned the check's alerts; one with none to copy needs no more           |
+| `DELETE /api/v1/admin/agents/{id}`                                    | `checks:write`                 | The agent's checks are deleted with it                                                 |
+| `POST /api/v1/admin/agents/{id}/key`, `.../key/regenerate`            | `agents:admin`, `checks:admin` | An agent key reads the agent's checks, credentials included, and reports their results |
 
 The **Access** choice when creating a token sets its scopes:
 
@@ -144,7 +145,13 @@ A viewer's token reads `target`, `connection_string` and a DNS check's `nameserv
 
 ### Bulk actions
 
-Each takes `{"check_ids": [...]}`, 1 to 10,000 ids; a modify adds the fields to change.
+Each takes `{"check_ids": [...]}`, 1 to 10,000 ids; a modify adds the fields to change. In place of ids, `filters` names every check the list would show for them (`agent_id`, `check_type`, `enabled_only`, `tag`, `search`, `status`), and `expected_count`, which it needs, how many that is:
+
+```json
+{"filters": {"tag": "lab", "status": "down"}, "expected_count": 12}
+```
+
+When another number matches, nothing is done and the `422` says how many do.
 
 | Method | Path                                | Role   | Does                                                                                                                                                                                              |
 | ------ | ----------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -202,12 +209,12 @@ A replacement refuses a parent that has its own parent, a dependent that is itse
 
 Any token reads them.
 
-| Method | Path                                         | Returns                                                                                             |
-| ------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/v1/admin/checks/{id}/results`          | One page of the check's results, newest first, in the page envelope                                 |
-| `GET`  | `/api/v1/admin/checks/{id}/results/{result}` | One result whole: its `response_data` and its artifacts' metadata (name, type, size, not the bytes) |
-| `GET`  | `/api/v1/admin/checks/{id}/history`          | `points`: the results over the last `hours` (default 24), in time buckets, at most 500              |
-| `GET`  | `/api/v1/admin/checks/{id}/summary`          | `total`, `successful`, `uptime_percent` and latency over the last `hours`, and the `latest` result  |
+| Method | Path                                         | Returns                                                                                                                                                                   |
+| ------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/admin/checks/{id}/results`          | One page of the check's results, newest first, in the page envelope                                                                                                       |
+| `GET`  | `/api/v1/admin/checks/{id}/results/{result}` | One result whole: its `response_data` and its artifacts' metadata (name, type, size, not the bytes)                                                                       |
+| `GET`  | `/api/v1/admin/checks/{id}/history`          | `points`: the results over the last `hours` (default 24) in time buckets of `bucket_seconds`, at most 500, or `max_points` (2-500): the buckets widen to fit              |
+| `GET`  | `/api/v1/admin/checks/{id}/summary`          | `total`, `successful`, `uptime_percent` and latency over the last `hours`, and the `latest` result. Both take `since` (ISO 8601, at most 30 days ago) in place of `hours` |
 
 The results page reads the last 24 hours unless `since` and `until` (ISO 8601; a time with no zone is UTC) say otherwise; with no `until` it also holds results a fast agent clock stamped up to 5 minutes ahead. The window must run forward, span at most 31 days and start in 1970 or later (`422`). It takes `page` and `per_page` (1-200, default 50). `hours` runs from 1 to 720. A result is read through its own check: one of another check is a `404`.
 
@@ -303,18 +310,30 @@ A snooze, however often repeated, ends at most a day from now; each one is logge
 
 Where alerts send their notifications. Reads take any token; every change takes an editor's, as in the web UI.
 
-| Method   | Path                                                           | Role   | Does                                                                                           |
-| -------- | -------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| `GET`    | `/api/v1/admin/notification-providers`                         | any    | One page of providers; `provider_type`                                                         |
-| `GET`    | `/api/v1/admin/notification-providers/types`                   | any    | Each provider type, the `config` fields it takes, and an `example_payload` where it posts JSON |
-| `GET`    | `/api/v1/admin/notification-providers/{id}`                    | any    | One provider                                                                                   |
-| `POST`   | `/api/v1/admin/notification-providers`                         | editor | `{"provider_type", "friendly_name", "config", ...}`; `201`                                     |
-| `PATCH`  | `/api/v1/admin/notification-providers/{id}`                    | editor | Change the fields sent; a `config` sent replaces the stored one whole                          |
-| `DELETE` | `/api/v1/admin/notification-providers/{id}`                    | editor | Delete it: it is sent nothing again; `204`                                                     |
-| `POST`   | `/api/v1/admin/notification-providers/{id}/enable`, `/disable` | editor | Turn it on or off                                                                              |
-| `POST`   | `/api/v1/admin/notification-providers/{id}/test`               | editor | Send it a test notification now; returns `{"success", "error"}`                                |
+| Method   | Path                                                           | Role   | Does                                                                                                                                    |
+| -------- | -------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/notification-providers`                         | any    | One page of providers; `provider_type`                                                                                                  |
+| `GET`    | `/api/v1/admin/notification-providers/types`                   | any    | Each provider type, the `config` fields it takes, and an `example_payload` where it posts JSON                                          |
+| `GET`    | `/api/v1/admin/notification-providers/{id}`                    | any    | One provider                                                                                                                            |
+| `POST`   | `/api/v1/admin/notification-providers`                         | editor | `{"provider_type", "friendly_name", "config", ...}`; `201`                                                                              |
+| `PATCH`  | `/api/v1/admin/notification-providers/{id}`                    | editor | Change the fields sent; a `config` sent replaces the stored one whole                                                                   |
+| `DELETE` | `/api/v1/admin/notification-providers/{id}`                    | editor | Delete it: it is sent nothing again; `204`                                                                                              |
+| `POST`   | `/api/v1/admin/notification-providers/{id}/enable`, `/disable` | editor | Turn it on or off                                                                                                                       |
+| `POST`   | `/api/v1/admin/notification-providers/{id}/test`               | editor | Send it a test notification now, marked as one; with `?check_id=` it carries that check's latest result; returns `{"success", "error"}` |
 
 A provider's `config` holds its credentials: an SMTP password, a webhook URL whose path can itself be the credential, request headers. A viewer's token reads every provider with `config` set to `null`; an editor's reads each value that can hold a secret as `***`, and a webhook URL as its scheme and host with `/***` for the rest. Send a hidden value back in a `PATCH` and the stored one is kept, so a config can be read, edited and sent whole; one that also changes `post_url`, `hostname`, `port`, `security` or a `Host` header, or turns certificate checks off, must send every secret in full (`422`), so a kept password never goes to another server. A `config` that does not fit its type is refused, and a field cannot be set to `null`. A `rate_limit_count` needs a `rate_limit_window_minutes`: an update that would leave a count with a null window is a `422`. A failed test's `error` names the HTTP status, never the endpoint's URL.
+
+## Insights
+
+Answers that read across checks, agents and alerts, for any token whose scopes grant each family it reads.
+
+| Method | Path                                | Needs                                              | Returns                                                                                                                                                                                                                                               |
+| ------ | ----------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/admin/checks/outages`      | `checks:read`, `notifications:read`                | The outages of the last `hours` (1-168, default 24), the newest `limit` (1-200, default 50): when each began and ended, its `state` (`over`, `ongoing`, or `unknown` when nothing has reported since), its error, and the notifications sent about it |
+| `GET`  | `/api/v1/admin/checks/fleet-health` | `checks:read`, `agents:read`                       | What needs a look now: the checks down, flapping, slower than usual or silent, and the agents in trouble, each list at most 100, with `counts` of all                                                                                                 |
+| `GET`  | `/api/v1/admin/checks/{id}/alerts`  | `checks:read`, `alerts:read`, `notifications:read` | Each alert that covers the check, whether it would tell of an outage now (`would_tell`), what holds it back, its providers and its last notification                                                                                                  |
+
+An outage is a check's failing results in a row. A replicate check's agents each speak for themselves, and their failures that overlap are one outage. A viewer reads an outage's error as they do a result's.
 
 ## Notification logs
 
@@ -322,7 +341,7 @@ A provider's `config` holds its credentials: an SMTP password, a webhook URL who
 | ------ | --------------------------------- | ---- | ----------------------------------------------- |
 | `GET`  | `/api/v1/admin/notification-logs` | any  | One page of notification attempts, newest first |
 
-Filters: `status` (`pending`, `sending`, `retrying`, `sent`, `failed`, `rate_limited`, `deduplicated`, `suppressed`; the first three are awaiting delivery), `alert_id`, `notification_provider_id`, and `search` over alert, provider and check names. Each row's `error_message` has every URL in it cut to its host, and its `check_target` is shown as the token's role reads a target: an editor's with any credential masked, a viewer's as its scheme, host and port.
+Filters: `status` (`pending`, `sending`, `retrying`, `sent`, `failed`, `rate_limited`, `deduplicated`, `suppressed`; the first three are awaiting delivery), `alert_id`, `notification_provider_id`, and `search` over alert, provider and check names. Each row's `error_message` has every URL in it cut to its host, and its `check_target` is shown as the token's role reads a target: an editor's with any credential masked, a viewer's as its scheme, host and port. `message` is what the notification said, or was to say: its `headline`, status, error and the alert's own text, every address in it cut to its host. It is null on one sent before the server kept messages.
 
 ## Status pages
 

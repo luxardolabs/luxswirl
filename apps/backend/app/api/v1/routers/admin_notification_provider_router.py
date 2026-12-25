@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import ApiEditor, ApiUser, require_scope
+from app.api.deps import ApiEditor, ApiUser, ScopedTestedCheck, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import ProviderTypeFilter
@@ -204,8 +204,10 @@ async def admin_test_provider(
     request: Request,
     provider_id: UUID,
     principal: ApiEditor,
+    check_id: ScopedTestedCheck,
 ) -> DataResponse[ProviderTestResult]:
-    """Send the provider a test notification now."""
+    """Send the provider a test notification now, marked as one. With `check_id` it
+    carries that check's latest result, which needs `checks:read` too."""
     return DataResponse(
-        data=await AdminNotificationCoreService.test_provider(provider_id)
+        data=await AdminNotificationCoreService.test_provider(provider_id, check_id)
     )

@@ -44,7 +44,9 @@ _READ_THE_JOB = (
     "get_maintenance_job with its id says how it ended (counts and first errors)."
 )
 _WHOLE_SELECTION = (
-    "Takes 1 to 10,000 check ids. An unknown id refuses the whole call, and so does a "
+    "Name the checks by check_ids, 1 to 10,000, or by `filters` (list_checks' own) with "
+    "expected_count, the total count_checks gives for them: any other number matching "
+    "refuses the call. An unknown id refuses the whole call too, and so does a "
     "synthetic check unless the caller is an admin whose token grants checks:admin."
 )
 # /mcp reads at most 1 MiB of a request (`MCP_MAX_BODY`).

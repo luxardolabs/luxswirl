@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     Row,
+    Select,
     String,
     and_,
     cast,
@@ -783,22 +784,19 @@ class CheckCRUD:
     ) -> tuple[int, list[tuple[str, int]]]:
         """How many checks `list_page_with_health` would list in all, and how many
         of them carry each tag, most used first."""
-        clauses = await CheckCRUD._list_filters(
-            db,
-            agent_id=agent_id,
-            check_type=check_type,
-            enabled_only=enabled_only,
-            tag=tag,
-            search=search,
-            search_full_target=search_full_target,
-        )
-        matching = select(Check.id, Check.tags).where(*clauses)
-        if status is not None:
-            current = current_result(placement)
-            matching = matching.outerjoin(current, true()).where(
-                health_condition(current, status)
+        found = (
+            await CheckCRUD._matching(
+                db,
+                placement=placement,
+                agent_id=agent_id,
+                check_type=check_type,
+                enabled_only=enabled_only,
+                tag=tag,
+                search=search,
+                search_full_target=search_full_target,
+                status=status,
             )
-        found = matching.cte("found")
+        ).cte("found")
         total = (await db.execute(select(func.count()).select_from(found))).scalar_one()
         carried = select(found.c.id, func.unnest(found.c.tags).label("tag")).subquery(
             "carried"
@@ -810,6 +808,69 @@ class CheckCRUD:
             .order_by(count.desc(), carried.c.tag)
         )
         return total, [(name, number) for name, number in tags.all()]
+
+    @staticmethod
+    async def matching_ids(
+        db: AsyncSession,
+        *,
+        limit: int,
+        placement: Placement,
+        agent_id: UUID | None = None,
+        check_type: str | None = None,
+        enabled_only: bool = False,
+        tag: str | None = None,
+        search: str | None = None,
+        search_full_target: bool = False,
+        status: CheckHealthStatus | None = None,
+    ) -> list[UUID]:
+        """The id of every check `list_page_with_health` would list in all, in its
+        order, at most `limit`."""
+        matching = await CheckCRUD._matching(
+            db,
+            placement=placement,
+            agent_id=agent_id,
+            check_type=check_type,
+            enabled_only=enabled_only,
+            tag=tag,
+            search=search,
+            search_full_target=search_full_target,
+            status=status,
+        )
+        rows = await db.execute(
+            matching.order_by(Check.agent_id, Check.display_name).limit(limit)
+        )
+        return [check_id for check_id, _ in rows.all()]
+
+    @staticmethod
+    async def _matching(
+        db: AsyncSession,
+        *,
+        placement: Placement,
+        agent_id: UUID | None,
+        check_type: str | None,
+        enabled_only: bool,
+        tag: str | None,
+        search: str | None,
+        search_full_target: bool,
+        status: CheckHealthStatus | None,
+    ) -> Select[UUID, list[str] | None]:
+        """The id and tags of every check `list_page_with_health` would list."""
+        clauses = await CheckCRUD._list_filters(
+            db,
+            agent_id=agent_id,
+            check_type=check_type,
+            enabled_only=enabled_only,
+            tag=tag,
+            search=search,
+            search_full_target=search_full_target,
+        )
+        matching = select(Check.id, Check.tags).where(*clauses)
+        if status is None:
+            return matching
+        current = current_result(placement)
+        return matching.outerjoin(current, true()).where(
+            health_condition(current, status)
+        )
 
     @staticmethod
     async def _list_filters(

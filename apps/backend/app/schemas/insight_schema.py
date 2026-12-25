@@ -1,0 +1,165 @@
+"""
+Pydantic schemas for the answers that read across checks, agents and alerts: what
+happened, how the fleet is now, and why an alert would or would not tell anyone.
+"""
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.models.enum_model import (
+    AlertTriggerType,
+    CheckHealthStatus,
+    CheckType,
+    NotificationProviderType,
+    NotificationStatus,
+    OutageState,
+)
+
+# How far back an answer about outages reads, a week, and the most it lists.
+MAX_HOURS = 168
+MAX_OUTAGES = 200
+
+
+class SentNotice(BaseModel):
+    """One notification: who it was for, what it said and what became of it."""
+
+    sent_at: datetime = Field(description="When it was decided")
+    alert_name: str
+    provider_name: str
+    status: NotificationStatus
+    headline: str | None = Field(None, description="What it said, in one line")
+    why_not_sent: str | None = None
+
+
+class Outage(BaseModel):
+    """A check's failing results in a row, across the agents that run it."""
+
+    check_id: UUID
+    check_name: str
+    check_type: CheckType
+    started_at: datetime = Field(description="Its first failure in the window")
+    began_earlier: bool = Field(description="It was failing before the window too")
+    ended_at: datetime | None = Field(None, description="The success that ended it")
+    state: OutageState
+    duration_seconds: int = Field(description="Until it ended, or its last failure")
+    failed_results: int
+    error: str | None = Field(None, description="Its newest failure's")
+    notices: list[SentNotice] = Field(description="What alerts sent about it")
+
+
+class WhatHappened(BaseModel):
+    """The outages since a moment, newest first, and what else alerts sent."""
+
+    since: datetime
+    outage_count: int = Field(description="How many there were; `outages` may be fewer")
+    checks_affected: int
+    counted_all: bool = Field(
+        description="False when there were too many to read: the counts are of the newest"
+    )
+    outages: list[Outage]
+    other_notices: list[SentNotice] = Field(
+        description="Notifications about no outage here: a silent check or agent, a "
+        "certificate, slow answers"
+    )
+
+
+class DownCheck(BaseModel):
+    """A check that is down now."""
+
+    check_id: UUID
+    check_name: str
+    last_success_at: datetime | None = Field(
+        None, description="Null when it has not succeeded in the last 30 days"
+    )
+
+
+class FlappingCheck(BaseModel):
+    """A check that keeps failing and recovering."""
+
+    check_id: UUID
+    check_name: str
+    outages: int
+
+
+class SlowCheck(BaseModel):
+    """A check that answers slower than it usually does."""
+
+    check_id: UUID
+    check_name: str
+    recent_ms: float = Field(description="Its mean over the last hour")
+    usual_ms: float = Field(description="Its mean over the week before")
+
+
+class SilentCheck(BaseModel):
+    """An enabled check with no current result."""
+
+    check_id: UUID
+    check_name: str
+    agent_name: str | None = None
+
+
+class AgentInTrouble(BaseModel):
+    """An agent that needs a look, and why."""
+
+    agent_id: UUID
+    agent_name: str | None = None
+    last_seen: datetime | None = None
+    problems: list[str]
+
+
+class FleetHealth(BaseModel):
+    """How the fleet is now. Each list holds at most 100; its count is in `counts`."""
+
+    server_version: str
+    healthy: bool = Field(description="Nothing below needs a look")
+    counts: dict[str, int]
+    down: list[DownCheck]
+    flapping: list[FlappingCheck]
+    slow: list[SlowCheck]
+    silent: list[SilentCheck]
+    agents: list[AgentInTrouble]
+
+
+class NotifiedProvider(BaseModel):
+    """A provider an alert sends through."""
+
+    provider_id: UUID
+    provider_name: str
+    provider_type: NotificationProviderType | None = None
+    held_by: str | None = Field(
+        None, description="Why it would be sent nothing now; null when it would be"
+    )
+
+
+class ExplainedAlert(BaseModel):
+    """One alert that covers a check, and what stands between the two now."""
+
+    alert_id: UUID
+    alert_name: str
+    trigger_type: AlertTriggerType | None = Field(
+        description="Null for one this release does not know, which never fires"
+    )
+    is_global: bool
+    would_tell: bool = Field(
+        description="A new outage that meets the alert's trigger would reach a provider"
+    )
+    held_by: list[str] = Field(description="What holds its notifications back now")
+    providers: list[NotifiedProvider]
+    last_notice: SentNotice | None = Field(
+        None, description="The newest it decided about this check"
+    )
+
+
+class ExplainedAlerts(BaseModel):
+    """The alerts that cover a check, and whether an outage of it would be told."""
+
+    check_id: UUID
+    check_name: str
+    status: CheckHealthStatus
+    would_tell: bool = Field(description="Whether any alert here would tell someone")
+    alerts: list[ExplainedAlert]
+    not_covering: list[str] = Field(
+        description="Alerts that do not cover it though they are set for it, and why"
+    )

@@ -133,13 +133,11 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
         Returns:
             Payload dictionary optimized for Home Assistant
         """
-        news = context.detail or context.error_message
         payload = {
             "event_type": "luxswirl_monitor_alert",
             "name": context.check_name,
             "status": "up" if context.success else "down",
-            "msg": f"{context.check_name} is {context.status_label}"
-            + (f": {news}" if news else ""),
+            "msg": ("TEST: " if context.is_test else "") + context.headline,
             "data": {
                 # Check information
                 "check": {
@@ -182,6 +180,7 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
                 },
                 # Metadata
                 "timestamp": context.timestamp,
+                "is_test": context.is_test,
             },
         }
 

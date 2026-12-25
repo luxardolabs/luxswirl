@@ -38,6 +38,7 @@ from app.services.core.alert_coverage_core_service import AlertCoverageCoreServi
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.notification_core_service import (
     NotificationCoreService,
+    kept_payload,
     notification_from_payload,
 )
 from app.services.core.settings_core_service import SettingsCoreService
@@ -271,11 +272,15 @@ class NotificationDeliveryCoreService:
         error: str | None,
         now: datetime,
     ) -> None:
-        """Close a claimed row's delivery with `status`."""
+        """Close a claimed row's delivery with `status`, keeping what it was to say
+        (`kept_payload`), if this release can read it."""
         row.status = status
         row.error_message = error
         row.delivered_at = now
-        row.payload = None
+        unsent = NotificationDeliveryCoreService._read(row)
+        row.payload = (
+            kept_payload(unsent) if isinstance(unsent, NotificationContext) else None
+        )
         row.next_attempt_at = None
         row.lease_expires_at = None
 
@@ -311,7 +316,7 @@ class NotificationDeliveryCoreService:
         """
         done: dict[str, Any] = {
             "delivered_at": now,
-            "payload": None,
+            "payload": kept_payload(claimed.context),
             "next_attempt_at": None,
             "lease_expires_at": None,
         }

@@ -31,11 +31,13 @@ from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import CheckHealthStatus, MaintenanceJobKind, UserRole
 from app.schemas.admin_check_schema import (
+    BULK_MAX,
     AdminBulkChecks,
     AdminBulkModify,
     AdminCheckClone,
     AdminCheckCreate,
     AdminCheckDependents,
+    AdminCheckFilters,
     AdminCheckUpdate,
     BulkCheckResult,
     CheckCounts,
@@ -319,10 +321,56 @@ class AdminCheckCoreService:
     # ── Bulk ────────────────────────────────────────────────────────────────
 
     @staticmethod
-    async def _judge_selection(
-        db: AsyncSession, check_ids: list[UUID], *, actor_is_admin: bool
-    ) -> None:
-        """Refuse the whole selection when any of it may not be acted on."""
+    async def _matching_ids(
+        db: AsyncSession, filters: AdminCheckFilters, expected: int
+    ) -> list[UUID]:
+        """Every check `filters` list, an editor's search reading whole targets.
+
+        Raises:
+            ValidationException: Not `expected` checks match
+        """
+        found = await CheckCRUD.matching_ids(
+            db,
+            limit=BULK_MAX + 1,
+            placement=(
+                await AgentAssignmentCoreService.placement(db)
+                if filters.status
+                else Placement()
+            ),
+            agent_id=filters.agent_id,
+            check_type=filters.check_type,
+            enabled_only=filters.enabled_only,
+            tag=filters.tag,
+            search=filters.search,
+            search_full_target=True,
+            status=filters.status,
+        )
+        if len(found) != expected:
+            matched = (
+                f"more than {BULK_MAX:,}"
+                if len(found) > BULK_MAX
+                else f"{len(found):,}"
+            )
+            raise ValidationException(
+                f"The filters match {matched} check(s) and expected_count is "
+                f"{expected:,}, so nothing was done. List them with the same filters, "
+                "then send the count you mean"
+            )
+        return found
+
+    @staticmethod
+    async def _judged_selection(
+        db: AsyncSession, data: AdminBulkChecks, *, actor_is_admin: bool
+    ) -> list[UUID]:
+        """The checks `data` selects, the whole selection refused when any of it may
+        not be acted on."""
+        check_ids = (
+            data.ids
+            if data.filters is None
+            else await AdminCheckCoreService._matching_ids(
+                db, data.filters, data.expected_count or 0
+            )
+        )
         checks = await CheckCoreService.get_checks_by_ids(db, check_ids)
         found = {check.id for check in checks}
         missing = [check_id for check_id in check_ids if check_id not in found]
@@ -331,6 +379,7 @@ class AdminCheckCoreService:
             raise ValidationException(f"No check has the id {missing[0]}{more}")
         if any(check.check_type == SYNTHETIC for check in checks):
             require_admin_actor(actor_is_admin=actor_is_admin)
+        return check_ids
 
     @staticmethod
     async def bulk_set_enabled(
@@ -341,9 +390,8 @@ class AdminCheckCoreService:
         actor_is_admin: bool,
     ) -> BulkCheckResult:
         """Enable or disable the checks now: an in-place change, safe in a request."""
-        ids = data.ids
-        await AdminCheckCoreService._judge_selection(
-            db, ids, actor_is_admin=actor_is_admin
+        ids = await AdminCheckCoreService._judged_selection(
+            db, data, actor_is_admin=actor_is_admin
         )
         result = await CheckCoreService.bulk_set_enabled(
             db, ids, enabled=enabled, actor_is_admin=actor_is_admin
@@ -363,9 +411,8 @@ class AdminCheckCoreService:
         actor_is_admin: bool,
     ) -> MaintenanceJobResponse:
         """Delete the checks and their results in the maintenance worker."""
-        ids = data.ids
-        await AdminCheckCoreService._judge_selection(
-            db, ids, actor_is_admin=actor_is_admin
+        ids = await AdminCheckCoreService._judged_selection(
+            db, data, actor_is_admin=actor_is_admin
         )
         return await MaintenanceJobCoreService.enqueue(
             db,
@@ -385,9 +432,8 @@ class AdminCheckCoreService:
         actor_is_admin: bool,
     ) -> MaintenanceJobResponse:
         """Change, move or alert the checks in the maintenance worker."""
-        ids = data.ids
-        await AdminCheckCoreService._judge_selection(
-            db, ids, actor_is_admin=actor_is_admin
+        ids = await AdminCheckCoreService._judged_selection(
+            db, data, actor_is_admin=actor_is_admin
         )
         if data.agent_id is not None:
             await CheckCoreService.get_admitted_agent(db, data.agent_id)

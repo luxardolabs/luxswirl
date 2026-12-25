@@ -1,0 +1,108 @@
+"""Insight tools: one call that answers a question, where the others read one thing.
+
+Each wraps the call the matching /api/v1/admin/checks route makes, with the caller's
+role, so a viewer reads every error as they do a check's results.
+"""
+
+from typing import Any
+
+from mcp.types import TextContent, Tool
+
+from app.mcp.context import get_db
+from app.mcp.formatting import json_response
+from app.mcp.tools._base import principal
+from app.mcp.validators import validate_int_range, validate_uuid
+from app.schemas.insight_schema import MAX_HOURS, MAX_OUTAGES
+from app.services.core.insight_core_service import InsightCoreService
+
+TOOLS: list[Tool] = [
+    Tool(
+        name="what_happened",
+        description=(
+            "The outages of the last hours across every check, newest first: when each "
+            "began, how long it lasted, whether it is over, ongoing or unknown (nothing "
+            "has reported since), its error, and which notifications went out about it. "
+            "Use this for 'what happened overnight?'. other_notices are the "
+            "notifications about anything else, a silent check or agent among them."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "hours": {
+                    "type": "integer",
+                    "description": f"How many hours back, 1-{MAX_HOURS}. Defaults to 24.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": (
+                        f"The most outages to list, 1-{MAX_OUTAGES}. Defaults to 50; "
+                        "outage_count counts them all."
+                    ),
+                },
+            },
+        },
+    ),
+    Tool(
+        name="fleet_health",
+        description=(
+            "What needs a look now, in one call: the checks that are down, flapping (3 "
+            "or more outages in 6 hours), answering slower than usual (twice the past "
+            "week's mean) or silent, and the agents that are offline, unapproved, on "
+            "another version than the server, off the clock or losing reports. healthy "
+            "is true when there is none. Start here."
+        ),
+        inputSchema={"type": "object", "properties": {}},
+    ),
+    Tool(
+        name="explain_alerts",
+        description=(
+            "Whether an outage of one check would be told, and to whom: each alert that "
+            "covers it, what holds it back now (off, snoozed, the check it depends on "
+            "down, no provider, a rate limit), its providers, and how its last "
+            "notification about the check went. not_covering says which alerts leave "
+            "it out and why. Use this for 'why was nobody told?'."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "check_id": {"type": "string", "description": "Check UUID"},
+            },
+            "required": ["check_id"],
+        },
+    ),
+]
+
+
+async def handle_what_happened(arguments: dict[str, Any]) -> list[TextContent]:
+    hours = validate_int_range(
+        arguments.get("hours"), "hours", default=24, minimum=1, maximum=MAX_HOURS
+    )
+    limit = validate_int_range(
+        arguments.get("limit"), "limit", default=50, minimum=1, maximum=MAX_OUTAGES
+    )
+    return json_response(
+        await InsightCoreService.what_happened(
+            get_db(), principal().user.role, hours, limit=limit
+        )
+    )
+
+
+async def handle_fleet_health(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(await InsightCoreService.fleet_health(get_db()))
+
+
+async def handle_explain_alerts(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await InsightCoreService.explain_alerts(
+            get_db(),
+            principal().user.role,
+            validate_uuid(arguments.get("check_id"), "check_id"),
+        )
+    )
+
+
+HANDLERS = {
+    "what_happened": handle_what_happened,
+    "fleet_health": handle_fleet_health,
+    "explain_alerts": handle_explain_alerts,
+}

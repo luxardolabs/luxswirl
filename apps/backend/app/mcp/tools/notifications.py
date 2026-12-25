@@ -11,6 +11,7 @@ from uuid import UUID
 
 from mcp.types import TextContent, Tool
 
+from app.mcp.authorization import require_tool_scope
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response, text_response
 from app.mcp.tools._base import (
@@ -139,13 +140,26 @@ TOOLS: list[Tool] = [
         "disable_notification_provider",
         "Turn a notification provider off: alerts send nothing through it.",
     ),
-    _provider_tool(
-        "test_notification_provider",
-        (
-            "Send a real test notification through a provider now. Returns success, "
-            "and when it is false, error says why (SMTP 535 is a refused username or "
-            "password)."
+    Tool(
+        name="test_notification_provider",
+        description=(
+            "Send a real test notification through a provider now, marked as a test "
+            "(is_test in what it posts, [TEST] in an email's subject). Pass check_id "
+            "to send that check's latest result, as an alert would, which needs "
+            "checks:read too. Returns success, and when it is false, error says why "
+            "(SMTP 535 is a refused username or password)."
         ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                **_PROVIDER_ID,
+                "check_id": {
+                    "type": "string",
+                    "description": "Send this check's latest result",
+                },
+            },
+            "required": ["provider_id"],
+        },
     ),
     Tool(
         name="delete_notification_provider",
@@ -161,8 +175,8 @@ TOOLS: list[Tool] = [
         name="list_notification_logs",
         description=(
             "One page of the notifications alerts decided to send, newest first: the "
-            "alert, provider and check, the status, and error_message when it was "
-            "not sent. pending, sending and retrying are still on their way; sent "
+            "alert, provider and check, the status, `message` (what it said), and "
+            "error_message when it was not sent. pending, sending and retrying are still on their way; sent "
             "arrived; failed gave up; rate_limited, deduplicated and suppressed were "
             "held back. A test send is not logged."
         ),
@@ -267,8 +281,13 @@ async def handle_disable_provider(arguments: dict[str, Any]) -> list[TextContent
 
 
 async def handle_test_provider(arguments: dict[str, Any]) -> list[TextContent]:
+    provider_id = _provider_id(arguments)
+    check_id = validate_optional_uuid(arguments.get("check_id"), "check_id")
+    # As on the route (`ScopedTestedCheck`): what it sends is the check's.
+    if check_id is not None:
+        require_tool_scope(principal(), "test_notification_provider", "checks:read")
     return json_response(
-        await AdminNotificationCoreService.test_provider(_provider_id(arguments))
+        await AdminNotificationCoreService.test_provider(provider_id, check_id)
     )
 
 

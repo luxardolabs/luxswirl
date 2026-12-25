@@ -2,7 +2,6 @@
 CheckResult CRUD - database queries for check result operations.
 """
 
-import math
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
@@ -41,6 +40,7 @@ from sqlalchemy.sql import ColumnElement
 from app.core.check_placement import Placement
 from app.core.clock_lead import CLOCK_LAG_MARGIN
 from app.core.datetime_utils import utc_now
+from app.core.history_window import MAX_POINTS, bucket_width
 from app.crud._check_health import (
     agent_reporting,
     current_result,
@@ -836,18 +836,18 @@ class CheckResultCRUD:
 
     @staticmethod
     async def get_bucketed_history(
-        db: AsyncSession, check_id: UUID, hours: int
+        db: AsyncSession,
+        check_id: UUID,
+        hours: int,
+        *,
+        since: datetime | None = None,
+        width: timedelta | None = None,
     ) -> list[AggregateRow]:
         """
         Get time-bucketed check result history using TimescaleDB time_bucket.
 
-        Bucket sizes vary by time range:
-        - <= 4h: 1-minute buckets
-        - <= 8h: 2-minute buckets
-        - <= 24h: 5-minute buckets
-        - <= 72h: 30-minute buckets
-        - > 72h: 1-hour buckets, wider from 499 hours so the whole range fits
-          the 500-bucket cap
+        It holds the results since `since`, or of the last `hours`, in buckets of
+        `width`, or of the range's usual one (`bucket_width`): at most MAX_POINTS.
 
         Returns:
             List of result rows with bucket_time, success, latency_ms, `errors`
@@ -860,22 +860,6 @@ class CheckResultCRUD:
             them apart and carries what judging them reads, never more than one
             copy of a value however many results hold it.
         """
-        cutoff = utc_now() - timedelta(hours=hours)
-
-        if hours <= 4:
-            bucket = timedelta(minutes=1)
-        elif hours <= 8:
-            bucket = timedelta(minutes=2)
-        elif hours <= 24:
-            bucket = timedelta(minutes=5)
-        elif hours <= 72:
-            bucket = timedelta(minutes=30)
-        else:
-            # The hour beyond is for a window that starts inside a bucket and for
-            # results stamped ahead within the clock tolerance: the cap below
-            # keeps the oldest buckets, so one bucket too many drops the newest.
-            bucket = timedelta(hours=math.ceil((hours + 1) / 499))
-
         history_query = text(
             """
             SELECT
@@ -900,15 +884,16 @@ class CheckResultCRUD:
                 AND timestamp >= :cutoff
             GROUP BY bucket_time, check_id
             ORDER BY bucket_time ASC
-            LIMIT 500
+            LIMIT :max_points
             """
         )
         result = await db.execute(
             history_query,
             {
                 "check_id": check_id,
-                "cutoff": cutoff,
-                "bucket": bucket,
+                "cutoff": since or utc_now() - timedelta(hours=hours),
+                "bucket": width or bucket_width(timedelta(hours=hours)),
+                "max_points": MAX_POINTS,
                 "nameserver_value": _NAMESERVER_VALUE,
             },
         )
@@ -940,15 +925,16 @@ class CheckResultCRUD:
 
     @staticmethod
     async def get_check_detail_stats(
-        db: AsyncSession, check_id: UUID, hours: int
+        db: AsyncSession, check_id: UUID, hours: int, *, since: datetime | None = None
     ) -> AggregateRow:
         """
-        Get stats for check detail panel (count, success, latencies).
+        Get stats for check detail panel (count, success, latencies) since `since`,
+        or over the last `hours`.
 
         Returns:
             Row with total, successful, avg_latency, min_latency, max_latency
         """
-        cutoff = utc_now() - timedelta(hours=hours)
+        cutoff = since or utc_now() - timedelta(hours=hours)
         query = select(
             func.count(CheckResult.id).label("total"),
             func.sum(func.cast(CheckResult.success, Integer)).label("successful"),

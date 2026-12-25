@@ -1,0 +1,96 @@
+"""
+Admin API insight router - answers that read across checks, agents and alerts.
+
+Every route only reads, so any API token may call one whose scopes grant each family
+it reads; a viewer's reads are masked by the core services.
+"""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import ApiUser, require_scope, require_scopes
+from app.core.config import settings
+from app.core.openapi_operations import HandlerNamedRoute
+from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.db import get_db
+from app.schemas.envelope_schema import DataResponse
+from app.schemas.insight_schema import (
+    MAX_HOURS,
+    MAX_OUTAGES,
+    ExplainedAlerts,
+    FleetHealth,
+    WhatHappened,
+)
+from app.services.core.insight_core_service import InsightCoreService
+
+router = APIRouter(
+    route_class=HandlerNamedRoute,
+    prefix="/checks",
+    tags=["Admin API: Insights"],
+    dependencies=[Depends(require_scope("checks"))],
+)
+
+LIMIT = settings.security.admin_api_rate_limit
+
+
+@router.get(
+    "/outages",
+    response_model=DataResponse[WhatHappened],
+    name="api.admin.insights.outages",
+    dependencies=[Depends(require_scopes("notifications:read"))],
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_what_happened(
+    request: Request,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    hours: Annotated[int, Query(ge=1, le=MAX_HOURS)] = 24,
+    limit: Annotated[int, Query(ge=1, le=MAX_OUTAGES)] = 50,
+) -> DataResponse[WhatHappened]:
+    """The outages of the last `hours`, newest first: when each began, how long it
+    lasted, whether it is over, and what alerts sent about it."""
+    return DataResponse(
+        data=await InsightCoreService.what_happened(
+            db, principal.user.role, hours, limit=limit
+        )
+    )
+
+
+@router.get(
+    "/fleet-health",
+    response_model=DataResponse[FleetHealth],
+    name="api.admin.insights.fleet_health",
+    dependencies=[Depends(require_scopes("agents:read"))],
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_fleet_health(
+    request: Request,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> DataResponse[FleetHealth]:
+    """What needs a look now: the checks down, flapping, slower than usual or silent,
+    and the agents in trouble."""
+    return DataResponse(data=await InsightCoreService.fleet_health(db))
+
+
+@router.get(
+    "/{check_id}/alerts",
+    response_model=DataResponse[ExplainedAlerts],
+    name="api.admin.insights.explain_alerts",
+    dependencies=[Depends(require_scopes("alerts:read", "notifications:read"))],
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_explain_alerts(
+    request: Request,
+    check_id: UUID,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> DataResponse[ExplainedAlerts]:
+    """The alerts that cover the check, what holds each back now, who it would tell,
+    and how its last notification went."""
+    return DataResponse(
+        data=await InsightCoreService.explain_alerts(db, principal.user.role, check_id)
+    )

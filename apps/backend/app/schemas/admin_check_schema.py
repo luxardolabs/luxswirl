@@ -7,13 +7,25 @@ refused (422), never silently dropped, and a field every check must have
 cannot be set to null.
 """
 
-from typing import Self
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
-from app.models.enum_model import ImportMode
-from app.schemas.base_schema import CheckTagList, TagList
+from app.models.enum_model import CheckHealthStatus, CheckType, ImportMode
+from app.schemas.base_schema import (
+    MAX_TAG_LENGTH,
+    CheckTagList,
+    TagList,
+    refuse_search_controls,
+)
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckCreate,
@@ -116,13 +128,67 @@ class CheckPage(PaginatedResponse[CheckResponse]):
 # The most checks one bulk request names.
 BULK_MAX = 10_000
 
+# One line of text a filter matches; a blank one is refused, not read as no filter.
+SearchText = Annotated[
+    str, StringConstraints(min_length=1), AfterValidator(refuse_search_controls)
+]
 
-class AdminBulkChecks(BaseModel):
-    """The checks a bulk action applies to, by id."""
+
+class AdminCheckFilters(BaseModel):
+    """The filters a list of checks takes, naming the checks a bulk action is for. A
+    filter the list does not take is refused: one not read would widen the selection."""
 
     model_config = ConfigDict(extra="forbid")
 
-    check_ids: list[UUID] = Field(..., min_length=1, max_length=BULK_MAX)
+    agent_id: UUID | None = Field(None, description="Only this agent's checks")
+    check_type: CheckType | None = Field(None, description="Only checks of this type")
+    enabled_only: bool = Field(False, description="Only enabled checks")
+    tag: SearchText | None = Field(
+        None, max_length=MAX_TAG_LENGTH, description="Only checks with this tag"
+    )
+    search: SearchText | None = Field(
+        None, max_length=255, description="Match the check's name or target"
+    )
+    status: CheckHealthStatus | None = Field(
+        None, description="Only checks of this health"
+    )
+
+
+class AdminBulkChecks(BaseModel):
+    """The checks a bulk action applies to: by id, or every one `filters` match, with
+    how many the caller expects, so that a filter never reaches further than meant."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    check_ids: list[UUID] = Field(
+        default_factory=list,
+        max_length=BULK_MAX,
+        description="The checks, by id; not with `filters`",
+    )
+    filters: AdminCheckFilters | None = Field(
+        None,
+        description="In place of check_ids: every check these match, as in the list",
+    )
+    expected_count: int | None = Field(
+        None,
+        ge=1,
+        le=BULK_MAX,
+        description="Required with `filters`: how many checks they match. With any "
+        "other number matching, nothing is done",
+    )
+
+    @model_validator(mode="after")
+    def _selected_one_way(self) -> Self:
+        if self.filters is None:
+            if self.expected_count is not None:
+                raise ValueError("expected_count goes with filters")
+            if not self.check_ids:
+                raise ValueError("Name the checks: check_ids, or filters")
+        elif self.check_ids:
+            raise ValueError("Send check_ids or filters, not both")
+        elif self.expected_count is None:
+            raise ValueError("filters need expected_count: how many checks they match")
+        return self
 
     @property
     def ids(self) -> list[UUID]:
@@ -141,11 +207,10 @@ class AdminBulkModify(AdminBulkChecks, TagChange):
 
     @model_validator(mode="after")
     def _changes_something(self) -> Self:
-        if not self.model_fields_set - {"check_ids"}:
+        changed = self.model_fields_set - AdminBulkChecks.model_fields.keys()
+        if not changed:
             raise ValueError("A bulk modify needs at least one field to change")
-        cleared = [
-            f for f in self.model_fields_set - {"check_ids"} if getattr(self, f) is None
-        ]
+        cleared = [f for f in changed if getattr(self, f) is None]
         if cleared:
             raise ValueError(f"These fields cannot be null: {', '.join(cleared)}")
         return self

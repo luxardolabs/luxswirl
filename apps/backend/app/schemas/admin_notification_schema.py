@@ -19,6 +19,7 @@ from app.models.enum_model import (
     CheckType,
     NotificationProviderType,
     NotificationStatus,
+    ShownStatus,
 )
 from app.schemas.notification_provider_schema import (
     NotificationProviderCreate,
@@ -96,6 +97,24 @@ class ProviderTestResult(BaseModel):
     error: str | None = None
 
 
+class NotificationMessage(BaseModel):
+    """What a notification said, or was to say. Each kind of provider lays it out its
+    own way."""
+
+    headline: str = Field(description="The check, its status and why, in one line")
+    status: ShownStatus
+    is_recovery: bool
+    target: str = Field(description="Its scheme, host and port alone")
+    agent_name: str | None = None
+    timestamp: str | None = Field(None, description="When the check ran")
+    latency_ms: float | None = None
+    http_status_code: int | None = None
+    error: str | None = Field(None, description="Each URL in it cut to its host")
+    detail: str | None = Field(None, description="A certificate alert's finding")
+    custom_subject: str | None = Field(None, description="The alert's own subject")
+    custom_message: str | None = Field(None, description="The alert's own text")
+
+
 class AdminNotificationLog(BaseModel):
     """One notification attempt: which alert, provider and check, and its outcome."""
 
@@ -113,6 +132,11 @@ class AdminNotificationLog(BaseModel):
     check_type: CheckType | None = None
     check_target: str | None = Field(None, description="Credentials masked")
     snoozed_until: datetime | None = None
+    message: NotificationMessage | None = Field(
+        None,
+        description="What it said, or was to say; null on one whose delivery ended "
+        "before the server kept messages",
+    )
 
 
 class NotificationLogPage(PaginatedResponse[AdminNotificationLog]):

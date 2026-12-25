@@ -92,10 +92,11 @@ async def queue_and_deliver(
     context: NotificationContext,
     *,
     alert_id: UUID,
+    check_id: UUID | None = None,
 ) -> list[NotificationLog]:
-    """Attach these providers to the alert, queue one notification for them,
-    deliver it once, and read back each provider's row, in `provider_ids`
-    order."""
+    """Attach these providers to the alert, queue one notification for them
+    (about `check_id`, when named), deliver it once, and read back each
+    provider's row, in `provider_ids` order."""
     await attach_providers(db, alert_id, provider_ids)
     queued = await NotificationCoreService.queue_notifications(
         db,
@@ -104,6 +105,7 @@ async def queue_and_deliver(
         alert_id=alert_id,
         check_result_id=None,
         check_result_timestamp=None,
+        check_id=check_id,
     )
     await deliver_in(db)
     ids = [row.id for row in queued]

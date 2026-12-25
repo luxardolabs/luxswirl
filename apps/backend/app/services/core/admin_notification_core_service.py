@@ -9,15 +9,19 @@ host, and its check target is shown with any credential masked, as the web
 UI's log page shows them to anyone signed in.
 """
 
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credential_mask import mask_url_paths
 from app.core.exceptions import ValidationException
 from app.core.http_header import without_framing
 from app.core.provider_config_mask import shown_provider_config, with_stored_secrets
+from app.core.synthetic_guard import SYNTHETIC
+from app.core.synthetic_result import is_synthetic_error, shown_synthetic_error
 from app.core.target_origin import shown_target
 from app.models.enum_model import NotificationStatus, UserRole
 from app.schemas.admin_notification_schema import (
@@ -26,6 +30,7 @@ from app.schemas.admin_notification_schema import (
     AdminProviderCreate,
     AdminProviderUpdate,
     NotificationLogPage,
+    NotificationMessage,
     ProviderPage,
     ProviderTestResult,
     ProviderTypeInfo,
@@ -37,7 +42,11 @@ from app.schemas.notification_provider_schema import (
     NotificationProviderUpdate,
 )
 from app.schemas.pagination_schema import build_pagination
-from app.services.core.notification_core_service import NotificationCoreService
+from app.services.core.notification_core_service import (
+    NotificationCoreService,
+    kept_payload,
+    notification_from_payload,
+)
 from app.services.core.notification_log_core_service import NotificationLogCoreService
 
 # Where a provider connects: a secret kept from the stored config goes only there.
@@ -214,13 +223,55 @@ class AdminNotificationCoreService:
         await NotificationCoreService.delete_provider(db, provider_id)
 
     @staticmethod
-    async def test_provider(provider_id: UUID) -> ProviderTestResult:
-        """Send the provider a test notification; its outcome, no URL in the error."""
-        success, error = await NotificationCoreService.test_provider(provider_id)
+    async def test_provider(
+        provider_id: UUID, check_id: UUID | None = None
+    ) -> ProviderTestResult:
+        """Send the provider a test notification, of the check's latest result when
+        one is named; its outcome, no URL in the error."""
+        success, error = await NotificationCoreService.test_provider(
+            provider_id, check_id=check_id
+        )
         return ProviderTestResult(success=success, error=mask_url_paths(error))
 
     @staticmethod
-    def _log(entry: NotificationLogEntry, role: UserRole) -> AdminNotificationLog:
+    def _message(
+        payload: dict[str, Any] | None, role: UserRole
+    ) -> NotificationMessage | None:
+        """What a logged notification says, as `role` reads it: a viewer reads a
+        synthetic run's failure as the type of what failed alone. One still on its way
+        is shown as its row will keep it. None when this release cannot read it."""
+        if payload is None:
+            return None
+        try:
+            said = notification_from_payload(
+                kept_payload(notification_from_payload(payload))
+            )
+        except ValidationError:
+            return None
+        if role == UserRole.VIEWER and (
+            said.check_type == SYNTHETIC or is_synthetic_error(said.error_message)
+        ):
+            said = replace(
+                said, error_message=shown_synthetic_error(said.error_message)
+            )
+        return NotificationMessage(
+            headline=said.headline,
+            status=said.status_label,
+            is_recovery=said.is_recovery,
+            target=said.target,
+            agent_name=said.agent_name,
+            timestamp=said.timestamp,
+            latency_ms=said.latency_ms,
+            http_status_code=said.http_status_code,
+            error=said.error_message,
+            detail=said.detail,
+            custom_subject=said.custom_subject,
+            custom_message=said.custom_message,
+        )
+
+    @staticmethod
+    def log_entry(entry: NotificationLogEntry, role: UserRole) -> AdminNotificationLog:
+        """One row of the notification log, as `role` reads it."""
         return AdminNotificationLog(
             id=entry.id,
             sent_at=entry.sent_at,
@@ -234,6 +285,7 @@ class AdminNotificationCoreService:
             check_type=entry.check_type,
             check_target=shown_target(entry.target, role),
             snoozed_until=entry.snoozed_until,
+            message=AdminNotificationCoreService._message(entry.payload, role),
         )
 
     @staticmethod
@@ -260,6 +312,6 @@ class AdminNotificationCoreService:
             offset=(page - 1) * per_page,
         )
         return NotificationLogPage.of(
-            [AdminNotificationCoreService._log(e, role) for e in entries],
+            [AdminNotificationCoreService.log_entry(e, role) for e in entries],
             build_pagination(page=page, per_page=per_page, total=total),
         )

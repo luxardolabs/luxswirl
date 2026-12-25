@@ -96,6 +96,10 @@ REGISTRY: dict[str, ToolGate] = {
     "list_checks": ToolGate(("checks:read",)),
     "set_check_dependents": ToolGate(("checks:write",), _EDITOR),
     "update_check": ToolGate(("checks:write",), _EDITOR),
+    # --- Insights (each reads across families, and needs every one it reads) --
+    "explain_alerts": ToolGate(("checks:read", "alerts:read", "notifications:read")),
+    "fleet_health": ToolGate(("checks:read", "agents:read")),
+    "what_happened": ToolGate(("checks:read", "notifications:read")),
     # --- Jobs ---------------------------------------------------------------
     "cancel_job": ToolGate(("jobs:write",), _EDITOR),
     "cancel_maintenance_job": ToolGate(("jobs:write",), _EDITOR),

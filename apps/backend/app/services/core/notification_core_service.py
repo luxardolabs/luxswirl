@@ -7,6 +7,7 @@ import errno
 import os
 import ssl
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Any
@@ -21,12 +22,18 @@ from app.core.check_target_validator import (
     CheckTargetBlockedError,
     validate_check_target,
 )
+from app.core.credential_mask import mask_credentials, mask_url_paths
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.http_header import HeaderRefusedError
+from app.core.target_origin import target_origin
+from app.crud.check_crud import CheckCRUD
+from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.db import worker_session
+from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
 from app.models.enum_model import NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
@@ -66,6 +73,48 @@ def notification_payload(context: NotificationContext) -> dict[str, Any]:
 def notification_from_payload(payload: dict[str, Any]) -> NotificationContext:
     """The notification a `notification_logs.payload` holds."""
     return _CONTEXT.validate_python(payload)
+
+
+def kept_payload(context: NotificationContext) -> dict[str, Any]:
+    """A notification as its row keeps it once its delivery ended, for the log to say
+    what it said: every address in it cut to its host, since a path can be a token no
+    credential pattern names and the row is kept, unencrypted, for as long as the log."""
+    origin = target_origin(context.target)
+
+    def without_paths(text: str | None) -> str | None:
+        if text and context.target:
+            text = text.replace(context.target, origin)
+        return mask_url_paths(text)
+
+    return notification_payload(
+        replace(
+            context,
+            target=origin,
+            error_message=without_paths(context.error_message),
+            detail=without_paths(context.detail),
+        )
+    )
+
+
+def check_notification(check: Check, result: CheckResult) -> NotificationContext:
+    """What a notification says of a check and its `result`, before any alert's own
+    words. What the agent wrote is masked as the target is: an error can quote the
+    target, its credentials included."""
+    agent = result.agent
+    return NotificationContext(
+        check_name=check.display_name,
+        check_type=check.check_type,
+        target=mask_credentials(check.target),
+        agent_id=agent.id if agent else None,
+        agent_name=(agent.hostname or agent.agent_name) if agent else None,
+        status="success" if result.success else "error",
+        success=result.success,
+        latency_ms=result.latency_ms,
+        timestamp=result.timestamp.isoformat(),
+        error_message=mask_credentials(result.error),
+        error_type=result.error_type,
+        http_status_code=result.http_status_code,
+    )
 
 
 # The failures the app names itself, in words that quote nothing sent or received,
@@ -389,35 +438,51 @@ class NotificationCoreService:
         )
 
     @staticmethod
+    async def _checks_own_news(db: AsyncSession, check_id: UUID) -> NotificationContext:
+        """What a notification about the check's latest result says.
+
+        Raises:
+            NotFoundException: If there is no such check
+            ValidationException: If it has no result yet
+        """
+        check = await CheckCRUD.get_by_id(db, check_id)
+        if check is None:
+            raise NotFoundException(f"Check {check_id} not found")
+        result = await CheckResultCRUD.get_latest_result_for_check(db, check_id)
+        if result is None:
+            raise ValidationException(
+                f"Check {check.display_name} has no result yet to send"
+            )
+        return check_notification(check, result)
+
+    @staticmethod
     async def test_provider(
         provider_id: UUID,
         test_message: str | None = None,
+        *,
+        check_id: UUID | None = None,
     ) -> tuple[bool, str | None]:
         """
-        Send a test notification through a provider.
+        Send a test notification through a provider: made-up news, or, with
+        `check_id`, that check's latest result. Each says that it is a test.
 
-        The provider is read in a session of its own, closed before the send, so
+        What it sends is read in a session of its own, closed before the send, so
         an endpoint that never answers holds no database connection. A caller
         holds none either: it has run no statement in a session still open.
 
         Args:
             provider_id: Provider ID
             test_message: Custom test message
+            check_id: The check whose latest result to send
 
         Returns:
             Tuple of (success, error_message)
 
         Raises:
-            NotFoundException: If provider not found
+            NotFoundException: If provider or check not found
+            ValidationException: If the check has no result yet
         """
-        async with worker_session() as db:
-            provider = await NotificationCoreService.get_provider_by_id(db, provider_id)
-            network = await SettingsCoreService.get_network_protection(db)
-        if provider.provider_type is None:
-            return False, "Unknown notification provider type"
-
-        # Create test notification context
-        context = NotificationContext(
+        news = NotificationContext(
             check_name="Test Check",
             check_type="test",
             target="test.example.com",
@@ -427,9 +492,21 @@ class NotificationCoreService:
             success=True,
             latency_ms=123.45,
             timestamp=utc_now().isoformat(),
+        )
+        async with worker_session() as db:
+            provider = await NotificationCoreService.get_provider_by_id(db, provider_id)
+            network = await SettingsCoreService.get_network_protection(db)
+            if check_id is not None:
+                news = await NotificationCoreService._checks_own_news(db, check_id)
+        if provider.provider_type is None:
+            return False, "Unknown notification provider type"
+
+        context = replace(
+            news,
             alert_name="Test Alert",
             alert_description="This is a test notification",
             custom_message=test_message,
+            is_test=True,
         )
 
         try:

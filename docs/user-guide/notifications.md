@@ -122,11 +122,12 @@ Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ `
   "alert_name": "API Down",
   "alert_description": "Alerts when production API fails",
   "is_recovery": false,
-  "consecutive_failures": 3
+  "consecutive_failures": 3,
+  "is_test": false
 }
 ```
 
-`detail` is what the alert found when its news is not the check's status (an SSL Certificate Expiry alert: "SSL certificate expires in 5 days"), else null. `status` is `success`, `error`, `no_data` (a No Data alert: the check stopped reporting) or `offline` (an Agent Offline alert, whose `check_name` is `Agent <name>` and `check_type` is `agent`).
+`detail` is what the alert found when its news is not the check's status (an SSL Certificate Expiry alert: "SSL certificate expires in 5 days"), else null. `status` is `success`, `error`, `no_data` (a No Data alert: the check stopped reporting) or `offline` (an Agent Offline alert, whose `check_name` is `Agent <name>` and `check_type` is `agent`). `is_test` is true on a test send alone, so an automation that acts on an outage can leave tests out.
 
 **Slack, Discord and PagerDuty do not take this payload.** Each accepts only its own message shape, so a webhook pointed straight at one fails on every send, usually with an HTTP 400. Two ways that work:
 
@@ -161,14 +162,15 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
     "performance": { "latency_ms": 2345.67, "http_status_code": null },
     "error":   { "message": "Connection timeout after 30 seconds", "type": "timeout_error" },
     "alert":   { "name": "API Down", "description": "Alerts when production API fails", "detail": null, "consecutive_failures": 3 },
-    "timestamp": "2024-01-15T14:32:01Z"
+    "timestamp": "2024-01-15T14:32:01Z",
+    "is_test": false
   }
 }
 ```
 
 `name`, `status` (`up` or `down`) and `msg` are the short form, for an automation that reads top-level fields; `data` has the whole of it. `error` is null when there is no error message (a recovery), and `alert.detail` is the webhook payload's `detail`.
 
-`data.status.current` is one of the webhook payload's four words, never `up` or `down`. **Test** posts a check named `Test Check` of type `test`, with `success` true, no agent id, and nothing in the notification log.
+`data.status.current` is one of the webhook payload's four words, never `up` or `down`. **Test** posts a check named `Test Check` of type `test`, with `success` true and no agent id; a test sent over the API or MCP can carry a real check's latest result instead. Either has `data.is_test` true and a `msg` that starts `TEST: `, and nothing in the notification log.
 
 **Automation example:** a push for each alert, and a notification in Home Assistant that clears itself when the check recovers. Paste it into `automations.yaml`, or into the editor's YAML mode without the leading `- `.
 
@@ -184,7 +186,8 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
   variables:
     d: "{{ trigger.json.data }}"
     state: >-
-      {% if d.status.is_recovery %}🟩 UP
+      {% if d.is_test %}🧪 TEST
+      {% elif d.status.is_recovery %}🟩 UP
       {% elif d.status.success %}ℹ️ NOTE
       {% else %}🟥 {{ {'no_data': 'NO DATA', 'offline': 'OFFLINE'}.get(d.status.current, 'DOWN') }}
       {% endif %}
@@ -202,7 +205,7 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
             - action: persistent_notification.dismiss
               data:
                 notification_id: "luxswirl_{{ d.check.name | slugify }}"
-        - conditions: "{{ not d.status.success }}"
+        - conditions: "{{ not d.status.success and not d.is_test }}"
           sequence:
             - action: persistent_notification.create
               data:
@@ -211,7 +214,7 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
                 notification_id: "luxswirl_{{ d.check.name | slugify }}"
 ```
 
-NOTE is news that is no outage: a certificate near its expiry, or a test send. The Post URL is `https://your-ha.com:8123/api/webhook/` and the `webhook_id`. That id is the only secret: anyone who has it can post here, so make it long and random.
+NOTE is news that is no outage: a certificate near its expiry. The Post URL is `https://your-ha.com:8123/api/webhook/` and the `webhook_id`. That id is the only secret: anyone who has it can post here, so make it long and random.
 
 ______________________________________________________________________
 

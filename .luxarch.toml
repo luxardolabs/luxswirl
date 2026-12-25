@@ -17,6 +17,7 @@ declared = [
   "CheckArtifactType", "CheckErrorType", "CheckFailureKind", "CheckHealthStatus", "CheckType", "ClockState",
   "DnsRecordType", "HttpMethod", "ImportMode", "JobStatus", "MCPDenialCode", "JobType", "MaintenanceJobKind",
   "MaintenanceJobStatus", "NotificationProviderType", "NotificationStatus",
+  "OutageState", "ShownStatus",
   "RegistrationKeyStatus", "ScanCheckKind", "SchedulerExecutionStatus", "SchedulerJobCategory",
   "SchedulerTriggerType", "SettingCategory", "SettingValueType", "UserRole",
 ]

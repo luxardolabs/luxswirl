@@ -13,6 +13,7 @@ the notification log (`notification_logs`), a notification to send as a
 
 import hashlib
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -51,7 +52,10 @@ from app.services.core.alert_coverage_core_service import AlertCoverageCoreServi
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.check_outage_core_service import CheckOutageCoreService
-from app.services.core.notification_core_service import NotificationCoreService
+from app.services.core.notification_core_service import (
+    NotificationCoreService,
+    check_notification,
+)
 from app.shared.logger import get_logger
 
 # notification_logs.notification_hash is String(64).
@@ -708,26 +712,9 @@ class AlertEvaluationCoreService:
         *,
         is_recovery: bool,
     ) -> NotificationContext:
-        """The provider-neutral payload every notification for this fire carries.
-        What the agent wrote is masked as the target is: an error can quote the
-        target, its credentials included."""
-        return NotificationContext(
-            check_name=check.display_name,
-            check_type=check.check_type,
-            target=mask_credentials(check.target),
-            agent_id=check_result.agent.id if check_result.agent else None,
-            agent_name=(
-                (check_result.agent.hostname or check_result.agent.agent_name)
-                if check_result.agent
-                else None
-            ),
-            status="success" if check_result.success else "error",
-            success=check_result.success,
-            latency_ms=check_result.latency_ms,
-            timestamp=check_result.timestamp.isoformat(),
-            error_message=mask_credentials(check_result.error),
-            error_type=check_result.error_type,
-            http_status_code=check_result.http_status_code,
+        """The provider-neutral payload every notification for this fire carries."""
+        return replace(
+            check_notification(check, check_result),
             alert_name=alert.name,
             alert_description=alert.description,
             is_recovery=is_recovery,

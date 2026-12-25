@@ -23,6 +23,7 @@ from uuid import UUID
 from fastapi import Query
 from pydantic import AfterValidator, BeforeValidator, StringConstraints
 
+from app.core.history_window import MAX_POINTS, MIN_POINTS
 from app.core.storable_text import storable_text
 from app.models.enum_model import (
     AuditOutcome,
@@ -126,6 +127,11 @@ AlertIdFilter = Annotated[
 AgentIdFilter = Annotated[
     UUID | None, BeforeValidator(empty_to_none), Query(description="Filter by agent id")
 ]
+TestedCheckFilter = Annotated[
+    UUID | None,
+    BeforeValidator(empty_to_none),
+    Query(description="Send this check's latest result, not made-up news"),
+]
 UserIdFilter = Annotated[
     UUID | None, BeforeValidator(empty_to_none), Query(description="Filter by user id")
 ]
@@ -157,6 +163,15 @@ HistoryHoursFilter = Annotated[
     int | None,
     BeforeValidator(empty_to_none),
     Query(ge=1, le=168, description="Hours of history to show (defaults to setting)"),
+]
+MaxPointsFilter = Annotated[
+    int | None,
+    BeforeValidator(empty_to_none),
+    Query(
+        ge=MIN_POINTS,
+        le=MAX_POINTS,
+        description="At most this many points: the time buckets widen to fit",
+    ),
 ]
 TimeRangeFilter = Annotated[
     int | None,
