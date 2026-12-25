@@ -190,7 +190,7 @@ def test_a_non_synthetic_error_keeps_its_credentials_masked() -> None:
     error = "connect to postgresql://monitor:pw@db.internal:5432/app failed"
 
     assert masked_error(error, None, ran_synthetic=False, configured=()) == (
-        "connect to postgresql://***@db.internal:5432/app failed"
+        "connect to postgresql://***@db.internal:5432/... failed"
     )
 
 
