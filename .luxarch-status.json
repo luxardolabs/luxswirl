@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.390.0",
+  "guard_version": "0.391.0",
   "repo": "/repo",
   "targets": [
     {
@@ -2772,7 +2772,7 @@
         "XPASS": 0,
         "INERT": 26
       },
-      "unrendered_bodies": 207
+      "unrendered_bodies": 204
     },
     {
       "kind": "collector",
@@ -3819,15 +3819,15 @@
       },
       {
         "rule": "repo.front_upstream_pinned",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.390.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
         "unjudged": [],
-        "fix": "Pin the app on a network only it and its front join (`<app>_front`, the app at `.11`, the front at `.10`), proxy to that address, and take the front off any shared network it does not need. The form: --doc FLEET-BUILD-DEPLOY-STANDARD, \"The front network\". --playbook compose-hygiene",
+        "fix": "",
         "example": ""
       },
       {
@@ -4159,20 +4159,20 @@
       }
     ],
     "summary": {
-      "PASS": 86,
-      "FAIL": 1,
+      "PASS": 87,
+      "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
       "INERT": 6
     }
   },
   "summary": {
-    "PASS": 279,
-    "FAIL": 2,
+    "PASS": 280,
+    "FAIL": 1,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "1f4f1f8c41258b6cd5bc9dc08d5fd01ce5ec26ff",
-  "generated_at": "2026-12-25T15:59:51Z"
+  "commit": "4c9c4e7ca5ab3a34a52b94d08f1135b6ab33965f",
+  "generated_at": "2026-12-25T22:44:08Z"
 }
