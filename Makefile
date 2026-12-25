@@ -185,13 +185,14 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # (tests/install/install_test.sh). The parts share nothing, so they run at once; each
 # one's log stays in .install-test/. The image tag is this checkout's, so two worktrees never
 # install each other's build.
+# A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
 INSTALL_TEST_PARTS := readme proxy operate change neighbours settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \
 for part in $(INSTALL_TEST_PARTS); do \
-  { $(1) timeout 600 tests/install/install_test.sh $$part > .install-test/$$part.log 2>&1; echo $$? > .install-test/$$part.exit; } & \
+  { $(1) timeout 1200 tests/install/install_test.sh $$part > .install-test/$$part.log 2>&1; echo $$? > .install-test/$$part.exit; } & \
 done; wait; red=0; \
 for part in $(INSTALL_TEST_PARTS); do \
   if [ "$$(cat .install-test/$$part.exit)" = 0 ]; then tail -n 1 .install-test/$$part.log; \
