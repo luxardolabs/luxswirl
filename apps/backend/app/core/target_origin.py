@@ -31,7 +31,12 @@ from collections.abc import Sequence
 from typing import overload
 
 from app.core.check_failure import shown_error_type
-from app.core.credential_mask import mask_credentials, mask_mapping, mask_url_paths
+from app.core.credential_mask import (
+    URL_REST,
+    mask_credentials,
+    mask_mapping,
+    mask_url_paths,
+)
 from app.core.synthetic_result import (
     is_synthetic_error,
     shown_failure,
@@ -471,7 +476,11 @@ def masked_error(
         return error
     quoted = {value for value in (*configured, metrics_nameserver(decoded)) if value}
     for value in sorted(quoted, key=len, reverse=True):
-        error = error.replace(value, target_origin(value) or _HIDDEN)
+        origin = target_origin(value) or _HIDDEN
+        # A longer URL that starts as this one is cut with it.
+        rest = URL_REST if "://" in value else ""
+        shown = origin.replace("\\", r"\\")
+        error = re.sub(re.escape(value) + rest, shown, error)
     return mask_url_paths(error)
 
 

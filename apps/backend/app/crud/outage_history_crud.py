@@ -256,48 +256,62 @@ class OutageHistoryCRUD:
     @staticmethod
     async def last_successes_before(
         db: AsyncSession,
-        begun: Sequence[tuple[UUID, UUID | None, datetime]],
-        since: datetime,
+        begun: Sequence[tuple[UUID, UUID | None, datetime, datetime]],
     ) -> list[datetime | None]:
-        """When each check of `begun` (at the agent named, or at any for None) last
-        succeeded before the time given, looked for from `since` on. None where none
-        is found, among the `MAX_PIECES` results before them all. In the order asked."""
-        if not begun:
-            return []
+        """When each check of `begun` (at the agent named, or at any for None) was last
+        not failing before the second time given, looked for from the first on: its last
+        success, or just before the first result ever of an agent that came to the check
+        later than others. None where neither is found, among the `MAX_PIECES` results
+        before. In the order asked."""
         result = await db.execute(
             text(
                 """
-                SELECT up.timestamp
-                FROM unnest(:check_ids, :agent_ids, :began)
-                    WITH ORDINALITY AS w(check_id, agent_id, began, place)
+                SELECT COALESCE(
+                    up.timestamp,
+                    CASE WHEN of_check.timestamp < of_agent.timestamp - INTERVAL '1 day'
+                        THEN of_agent.timestamp - INTERVAL '1 microsecond' END
+                ) AS up_at
+                FROM unnest(:check_ids, :agent_ids, :since, :began)
+                    WITH ORDINALITY AS w(check_id, agent_id, since, began, place)
                 LEFT JOIN LATERAL (
                     SELECT s.timestamp FROM (
                         SELECT r.timestamp, r.success FROM check_results r
                         WHERE r.check_id = w.check_id
                             AND (w.agent_id IS NULL OR r.agent_id = w.agent_id)
-                            AND r.timestamp >= :since AND r.timestamp < w.began
+                            AND r.timestamp >= w.since AND r.timestamp < w.began
                         ORDER BY r.timestamp DESC LIMIT :most
                     ) s
                     WHERE s.success
                     ORDER BY s.timestamp DESC LIMIT 1
                 ) up ON true
+                LEFT JOIN LATERAL (
+                    SELECT r.timestamp FROM check_results r
+                    WHERE up.timestamp IS NULL
+                        AND r.check_id = w.check_id AND r.agent_id = w.agent_id
+                    ORDER BY r.timestamp LIMIT 1
+                ) of_agent ON true
+                LEFT JOIN LATERAL (
+                    SELECT r.timestamp FROM check_results r
+                    WHERE of_agent.timestamp IS NOT NULL AND r.check_id = w.check_id
+                    ORDER BY r.timestamp LIMIT 1
+                ) of_check ON true
                 ORDER BY w.place
                 """
             ).bindparams(
                 _CHECK_IDS,
                 bindparam("agent_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
+                bindparam("since", type_=ARRAY(DateTime(timezone=True))),
                 bindparam("began", type_=ARRAY(DateTime(timezone=True))),
-                bindparam("since", type_=DateTime(timezone=True)),
             ),
             {
-                "check_ids": [check_id for check_id, _, _ in begun],
-                "agent_ids": [agent_id for _, agent_id, _ in begun],
-                "began": [began for _, _, began in begun],
-                "since": since,
-                "most": MAX_PIECES // len(begun),
+                "check_ids": [check_id for check_id, _, _, _ in begun],
+                "agent_ids": [agent_id for _, agent_id, _, _ in begun],
+                "since": [since for _, _, since, _ in begun],
+                "began": [began for _, _, _, began in begun],
+                "most": MAX_PIECES,
             },
         )
-        return [row.timestamp for row in result]
+        return [row.up_at for row in result]
 
     @staticmethod
     async def left_failing(

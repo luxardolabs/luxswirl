@@ -7,6 +7,7 @@ check would be told, to whom, and what holds it back. Each only reads, and shows
 caller what their role may read: a viewer reads an error as they do a check's results.
 """
 
+from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -30,7 +31,11 @@ from app.core.target_origin import masked_error
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
-from app.crud.outage_history_crud import AggregateRow, OutageHistoryCRUD
+from app.crud.outage_history_crud import (
+    MAX_PIECES,
+    AggregateRow,
+    OutageHistoryCRUD,
+)
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
@@ -82,6 +87,8 @@ _SLOW_START_WITHIN = timedelta(days=365)
 _DAY_SECONDS = 86_400
 # How far back the notifications of one that began before that are read.
 _OLDEST_NEWS = timedelta(days=365)
+# The most reads that look for the last time their checks were up.
+_UP_READS = 5
 # How far the server's clock and an agent's may be apart.
 _CLOCKS_APART = timedelta(minutes=5)
 # The most checks or agents each list of the fleet's health names.
@@ -153,10 +160,15 @@ class _Outage:
         return [*self.news[: MAX_NOTICES - 1], self.news[-1]]
 
 
+def _decided_on(news: NotificationNews) -> datetime:
+    """When the result a notification was decided on was taken."""
+    return news.check_result_timestamp or news.sent_at
+
+
 def _told_of(outages: Sequence[_Outage], news: NotificationNews) -> _Outage | None:
     """Which of a check's outages, newest first, a notification is about: the last one
     begun by the result it was decided on, whenever that reached the server."""
-    decided_on = news.check_result_timestamp or news.sent_at
+    decided_on = _decided_on(news)
     return next((each for each in outages if each.span.started_at <= decided_on), None)
 
 
@@ -362,13 +374,27 @@ class InsightCoreService:
             check_ids=[each.span.check.id for each in older],
             limit=_MAX_NEWS,
         )
-        ups = await InsightCoreService._last_up(db, older, read)
-        for outage, up in zip(older, ups, strict=True):
-            start = outage.span.started_at
-            for news in read:
-                decided_on = news.check_result_timestamp or news.sent_at
-                if news.check_id != outage.span.check.id or decided_on >= start:
-                    continue
+        # By the result each was decided on: one an agent buffered is told of late.
+        by_check: dict[UUID, list[NotificationNews]] = defaultdict(list)
+        for news in sorted(read, key=_decided_on, reverse=True):
+            by_check[news.check_id].append(news)
+        before = {
+            place: [n for n in by_check[each.span.check.id] if _decided_on(n) < start]
+            for place, each in enumerate(older)
+            for start in [each.span.started_at]
+        }
+        ups = await InsightCoreService._last_up(
+            db,
+            {
+                place: (older[place].span, _decided_on(news[-1]))
+                for place, news in before.items()
+                if news
+            },
+        )
+        for place, outage in enumerate(older):
+            up = ups.get(place)
+            for news in before[place]:
+                decided_on = _decided_on(news)
                 if news.recovery or (up is not None and decided_on <= up):
                     break
                 outage.news.append(news)
@@ -377,28 +403,39 @@ class InsightCoreService:
 
     @staticmethod
     async def _last_up(
-        db: AsyncSession, older: Sequence[_Outage], read: Sequence[NotificationNews]
-    ) -> list[datetime | None]:
-        """When the check of each outage was last up before the start known, back to the
-        oldest of the notifications `read`: of a replicate check's failing agents, the
-        one that was up longest ago. None where no result says."""
-        if not read:
-            return [None] * len(older)
-        asked = [
-            (each.span.check.id, agent_id, each.span.started_at)
-            for each in older
-            for agent_id, _ in each.span.earlier
-        ]
-        found = iter(
-            await OutageHistoryCRUD.last_successes_before(
-                db, asked, min(n.check_result_timestamp or n.sent_at for n in read)
+        db: AsyncSession, asked: Mapping[int, tuple[OutageSpan, datetime]]
+    ) -> dict[int, datetime | None]:
+        """When the check of each outage was last up before the start known, looked for
+        back to the time given with it: of a replicate check's failing agents, the one
+        that was up longest ago. None where no result says, or past `_UP_READS` reads,
+        each of about as many results as one may hold."""
+        reads: list[list[tuple[int, tuple[UUID, UUID | None, datetime, datetime]]]] = []
+        room = 0.0
+        for place, (span, since) in asked.items():
+            seconds = (span.started_at - since).total_seconds()
+            results = seconds / (span.check.interval_seconds or 60) + 1
+            for agent_id, _ in span.earlier:
+                if results > room:
+                    reads.append([])
+                    room = float(MAX_PIECES)
+                room -= results
+                reads[-1].append(
+                    (place, (span.check.id, agent_id, since, span.started_at))
+                )
+        found: dict[int, list[datetime | None]] = {place: [] for place in asked}
+        for read in reads[:_UP_READS]:
+            ups = await OutageHistoryCRUD.last_successes_before(
+                db, [w for _, w in read]
             )
-        )
-        ups = [[next(found) for _ in each.span.earlier] for each in older]
-        return [
-            None if None in of_agents else min(up for up in of_agents if up)
-            for of_agents in ups
-        ]
+            for (place, _), up in zip(read, ups, strict=True):
+                found[place].append(up)
+        for read in reads[_UP_READS:]:
+            for place, _ in read:
+                found[place].append(None)
+        return {
+            place: None if None in of_agents else min(up for up in of_agents if up)
+            for place, of_agents in found.items()
+        }
 
     @staticmethod
     async def _notices(
