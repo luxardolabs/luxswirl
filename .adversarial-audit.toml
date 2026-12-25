@@ -525,3 +525,17 @@ commit = "53ef0066"
 date = "2026-12-24"
 epic = "LUXSWIRL-657"
 findings = ["a82a26ef", "23b6eab6", "d340e1a3", "5f750798", "c93b38b8", "b185d9fa", "6a1bb7c0", "4942507c", "141f647d", "6baf74ec", "bc3b4957"]
+
+[slices."apps/backend/app:mcp/tools/insights"]
+fingerprint = "96acc82b50b7fac953c0f8b99ad504f69dd706123c7b21411c6509a890fbdd5d"
+commit = "1fe10dd1"
+date = "2026-12-25"
+epic = "LUXSWIRL-674"
+findings = ["a891cef3", "a57acb84", "7602ce45", "1fe10dd1"]
+
+[slices."apps/backend/app:api/v1/routers/admin_insight_router"]
+fingerprint = "4fea9da533e59afb074be9e6f2915c4508fca5f815722973d0882a4ca05a63c1"
+commit = "1fe10dd1"
+date = "2026-12-25"
+epic = "LUXSWIRL-674"
+findings = ["a891cef3", "a57acb84", "7602ce45", "1fe10dd1"]
