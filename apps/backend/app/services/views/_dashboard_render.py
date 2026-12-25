@@ -458,28 +458,6 @@ class DashboardRender:
         return matches
 
     @staticmethod
-    async def generate_status_bars(
-        db: AsyncSession,
-        check_id: UUID,
-        minutes: int = 30,
-    ) -> list[dict[str, Any]]:
-        """
-        Generate status bars (one bar per minute) for a configurable time range.
-
-        Args:
-            db: Database session
-            check_id: Check UUID
-            minutes: Number of minutes to show (default 30)
-
-        Returns:
-            List of minute bars with status and counts
-        """
-        results = await CheckResultCoreService.get_raw_results_for_status_bar(
-            db, check_id, minutes=minutes + 2
-        )
-        return minute_bars(results, utc_now(), minutes)
-
-    @staticmethod
     async def calculate_checks_uptime_bulk(
         db: AsyncSession,
         check_ids: list[UUID],

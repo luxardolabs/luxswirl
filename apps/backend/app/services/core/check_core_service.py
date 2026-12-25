@@ -797,35 +797,6 @@ class CheckCoreService:
         return checks
 
     @staticmethod
-    async def list_check_rows(
-        db: AsyncSession,
-        agent_id: UUID | None = None,
-        check_type: str | None = None,
-        enabled_only: bool = False,
-        tag: str | None = None,
-        search: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> tuple[list[CheckInDB], int]:
-        """The paginated check list as the web seam holds it — schemas, not rows.
-
-        The signature mirrors list_checks rather than forwarding **kwargs: an
-        untyped passthrough would need a type: ignore, which is the checker
-        being silenced at the boundary it exists to hold.
-        """
-        checks, total = await CheckCoreService.list_checks(
-            db,
-            agent_id=agent_id,
-            check_type=check_type,
-            enabled_only=enabled_only,
-            tag=tag,
-            search=search,
-            limit=limit,
-            offset=offset,
-        )
-        return [CheckInDB.model_validate(c) for c in checks], total
-
-    @staticmethod
     async def check_counts_by_agent(
         db: AsyncSession, agent_ids: Sequence[UUID]
     ) -> dict[UUID, AgentCheckCounts]:
