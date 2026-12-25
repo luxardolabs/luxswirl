@@ -591,6 +591,8 @@ class NotificationLogCRUD:
                 Check.id.label("check_id"),
                 Agent.agent_name.label("agent_name"),
                 NotificationLog.payload,
+                NotificationLog.check_result_timestamp,
+                Alert.trigger_type,
             )
             .select_from(NotificationLog)
             .join(Alert, NotificationLog.alert_id == Alert.id)
@@ -644,6 +646,7 @@ class NotificationLogCRUD:
         notification_provider_id: UUID | None = None,
         search: str | None = None,
         since: datetime | None = None,
+        check_ids: Collection[UUID] | None = None,
         limit: int = 25,
         skip: int = 0,
     ) -> tuple[list[LogRow], int]:
@@ -665,6 +668,8 @@ class NotificationLogCRUD:
             conditions.append(
                 NotificationLog.notification_provider_id == notification_provider_id
             )
+        if check_ids is not None:
+            conditions.append(NotificationLog.check_id.in_(list(check_ids)))
         if since:
             conditions.append(NotificationLog.sent_at >= since)
         if search:

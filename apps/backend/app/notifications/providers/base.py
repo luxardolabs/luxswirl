@@ -89,6 +89,9 @@ class NotificationContext:
     notification_id: UUID | None = None
     # Sent by a person trying a provider out: nothing happened to the check.
     is_test: bool = False
+    # `error_message` as a viewer reads it, decided where the result is known: the
+    # message is read later, when nothing says any more what its error may quote.
+    viewer_error: str | None = None
 
     @property
     def headline(self) -> str:

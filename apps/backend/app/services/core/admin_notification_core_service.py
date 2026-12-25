@@ -20,8 +20,7 @@ from app.core.credential_mask import mask_url_paths
 from app.core.exceptions import ValidationException
 from app.core.http_header import without_framing
 from app.core.provider_config_mask import shown_provider_config, with_stored_secrets
-from app.core.synthetic_guard import SYNTHETIC
-from app.core.synthetic_result import is_synthetic_error, shown_synthetic_error
+from app.core.synthetic_result import UNREAD_FAILED
 from app.core.target_origin import shown_target
 from app.models.enum_model import NotificationStatus, UserRole
 from app.schemas.admin_notification_schema import (
@@ -69,6 +68,60 @@ def _host_header(settings: dict[str, Any]) -> list[str]:
 def _checks_certificate(settings: dict[str, Any]) -> bool:
     return bool(settings.get("verify_ssl", True)) and not settings.get(
         "ignore_tls_error", False
+    )
+
+
+def _message(
+    payload: dict[str, Any] | None, role: UserRole
+) -> NotificationMessage | None:
+    """What a logged notification says, as `role` reads it: a viewer reads its
+    error as they read the result's (`viewer_error`), and one written without that
+    by an older release as a failure. One still on its way is shown as its row will
+    keep it. None when this release cannot read it."""
+    if payload is None:
+        return None
+    try:
+        said = notification_from_payload(
+            kept_payload(notification_from_payload(payload))
+        )
+    except ValidationError:
+        return None
+    if role == UserRole.VIEWER and said.error_message:
+        said = replace(said, error_message=said.viewer_error or UNREAD_FAILED)
+    return NotificationMessage(
+        headline=said.headline,
+        status=said.status_label,
+        is_recovery=said.is_recovery,
+        target=said.target,
+        agent_name=said.agent_name,
+        timestamp=said.timestamp,
+        latency_ms=said.latency_ms,
+        http_status_code=said.http_status_code,
+        error=said.error_message,
+        detail=said.detail,
+        custom_subject=said.custom_subject,
+        custom_message=said.custom_message,
+    )
+
+
+def shown_log_entry(
+    entry: NotificationLogEntry, role: UserRole
+) -> AdminNotificationLog:
+    """One row of the notification log, as `role` reads it."""
+    return AdminNotificationLog(
+        id=entry.id,
+        sent_at=entry.sent_at,
+        status=entry.status,
+        error_message=mask_url_paths(entry.error_message),
+        alert_id=entry.alert_id,
+        alert_name=entry.alert_name,
+        provider_name=entry.provider_name,
+        check_id=entry.check_id,
+        check_name=entry.display_name,
+        check_type=entry.check_type,
+        check_target=shown_target(entry.target, role),
+        snoozed_until=entry.snoozed_until,
+        message=_message(entry.payload, role),
     )
 
 
@@ -234,61 +287,6 @@ class AdminNotificationCoreService:
         return ProviderTestResult(success=success, error=mask_url_paths(error))
 
     @staticmethod
-    def _message(
-        payload: dict[str, Any] | None, role: UserRole
-    ) -> NotificationMessage | None:
-        """What a logged notification says, as `role` reads it: a viewer reads a
-        synthetic run's failure as the type of what failed alone. One still on its way
-        is shown as its row will keep it. None when this release cannot read it."""
-        if payload is None:
-            return None
-        try:
-            said = notification_from_payload(
-                kept_payload(notification_from_payload(payload))
-            )
-        except ValidationError:
-            return None
-        if role == UserRole.VIEWER and (
-            said.check_type == SYNTHETIC or is_synthetic_error(said.error_message)
-        ):
-            said = replace(
-                said, error_message=shown_synthetic_error(said.error_message)
-            )
-        return NotificationMessage(
-            headline=said.headline,
-            status=said.status_label,
-            is_recovery=said.is_recovery,
-            target=said.target,
-            agent_name=said.agent_name,
-            timestamp=said.timestamp,
-            latency_ms=said.latency_ms,
-            http_status_code=said.http_status_code,
-            error=said.error_message,
-            detail=said.detail,
-            custom_subject=said.custom_subject,
-            custom_message=said.custom_message,
-        )
-
-    @staticmethod
-    def log_entry(entry: NotificationLogEntry, role: UserRole) -> AdminNotificationLog:
-        """One row of the notification log, as `role` reads it."""
-        return AdminNotificationLog(
-            id=entry.id,
-            sent_at=entry.sent_at,
-            status=entry.status,
-            error_message=mask_url_paths(entry.error_message),
-            alert_id=entry.alert_id,
-            alert_name=entry.alert_name,
-            provider_name=entry.provider_name,
-            check_id=entry.check_id,
-            check_name=entry.display_name,
-            check_type=entry.check_type,
-            check_target=shown_target(entry.target, role),
-            snoozed_until=entry.snoozed_until,
-            message=AdminNotificationCoreService._message(entry.payload, role),
-        )
-
-    @staticmethod
     async def list_logs(
         db: AsyncSession,
         role: UserRole,
@@ -312,6 +310,6 @@ class AdminNotificationCoreService:
             offset=(page - 1) * per_page,
         )
         return NotificationLogPage.of(
-            [AdminNotificationCoreService.log_entry(e, role) for e in entries],
+            [shown_log_entry(e, role) for e in entries],
             build_pagination(page=page, per_page=per_page, total=total),
         )

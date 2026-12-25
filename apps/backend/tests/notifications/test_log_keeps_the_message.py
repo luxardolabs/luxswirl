@@ -11,9 +11,14 @@ from uuid import UUID, uuid4
 import pytest
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
+from app.services.core.notification_core_service import (
+    check_notification,
+    notification_payload,
+)
 from fixtures.factories import (
     make_alert,
     make_alert_check_mapping,
+    make_check_result,
     make_notification_log,
     make_notification_provider,
     setup_agent_with_check,
@@ -39,7 +44,8 @@ async def _delivered(
     db: AsyncSession, *, enabled: bool = True, **check_fields: Any
 ) -> UUID:
     """A notification about a check, taken through delivery; the check's id."""
-    _, check = await setup_agent_with_check(db, target=TARGET, **check_fields)
+    agent, check = await setup_agent_with_check(db, target=TARGET, **check_fields)
+    agent.hostname = "edge-1"
     alert = make_alert()
     provider = make_notification_provider(is_enabled=enabled)
     db.add_all([alert, provider])
@@ -47,17 +53,17 @@ async def _delivered(
     db.add(make_alert_check_mapping(alert_id=alert.id, check_id=check.id))
     await db.flush()
     check_id: UUID = check.id
-    context = NotificationContext(
-        check_name=check.display_name,
-        check_type=check.check_type,
-        target=TARGET,
-        agent_id=None,
-        agent_name="edge-1",
-        status="error",
+    failed = make_check_result(
+        check_id=check_id,
+        agent_id=agent.id,
+        success=False,
         latency_ms=12.0,
-        timestamp="2026-12-24T10:00:00+00:00",
-        error_message=f"GET {TARGET} refused",
+        error=f"GET {TARGET} refused",
     )
+    db.add(failed)
+    await db.flush()
+    await db.refresh(failed, ["agent"])
+    context = check_notification(check, failed)
     with patch(SEND, _sent):
         await queue_and_deliver(
             db, [provider.id], context, alert_id=alert.id, check_id=check_id
@@ -118,6 +124,41 @@ async def test_a_viewer_reads_a_synthetic_runs_failure_by_its_type(
 
     assert row["message"]["error"] == "Synthetic check failed"
     assert PATH_SECRET not in str(row)
+
+
+async def test_a_viewer_reads_an_older_releases_error_as_a_failure(
+    db: AsyncSession,
+) -> None:
+    """One queued before the message said what a viewer may read of its error."""
+    alert, provider = make_alert(), make_notification_provider()
+    db.add_all([alert, provider])
+    await db.flush()
+    queued = notification_payload(
+        NotificationContext(
+            check_name="web",
+            check_type="json",
+            target=TARGET,
+            agent_id=None,
+            status="error",
+            error_message="Value 'body-text' does not equal expected 'ok'",
+        )
+    )
+    del queued["viewer_error"], queued["is_test"]
+    db.add(
+        make_notification_log(
+            alert_id=alert.id,
+            notification_provider_id=provider.id,
+            check_result_id=uuid4(),
+            check_result_timestamp=None,
+            payload=queued,
+        )
+    )
+    await db.flush()
+
+    assert (await _log(db, "viewer"))["message"]["headline"] == (
+        "web is DOWN: Check failed"
+    )
+    assert "body-text" in (await _log(db, "editor"))["message"]["headline"]
 
 
 @pytest.mark.parametrize("payload", [None, {"written": "by another release"}])

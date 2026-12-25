@@ -26,7 +26,7 @@ from app.core.credential_mask import mask_credentials, mask_url_paths
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.http_header import HeaderRefusedError
-from app.core.target_origin import target_origin
+from app.core.target_origin import masked_error, target_origin
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
@@ -92,6 +92,10 @@ def kept_payload(context: NotificationContext) -> dict[str, Any]:
             target=origin,
             error_message=without_paths(context.error_message),
             detail=without_paths(context.detail),
+            viewer_error=without_paths(context.viewer_error),
+            alert_description=mask_url_paths(context.alert_description),
+            custom_subject=mask_url_paths(context.custom_subject),
+            custom_message=mask_url_paths(context.custom_message),
         )
     )
 
@@ -114,6 +118,13 @@ def check_notification(check: Check, result: CheckResult) -> NotificationContext
         error_message=mask_credentials(result.error),
         error_type=result.error_type,
         http_status_code=result.http_status_code,
+        viewer_error=masked_error(
+            result.error,
+            result.metrics,
+            ran_synthetic=check.ran_synthetic,
+            configured=(check.target, check.nameserver),
+            error_kind=result.error_kind,
+        ),
     )
 
 

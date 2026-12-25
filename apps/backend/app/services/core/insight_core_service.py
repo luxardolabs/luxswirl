@@ -8,7 +8,7 @@ caller what their role may read: a viewer reads an error as they do a check's re
 """
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
@@ -18,8 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
-from app.core.liveness import agent_live
+from app.core.liveness import agent_live, silent_after
 from app.core.target_origin import masked_error
+from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.outage_history_crud import AggregateRow, OutageHistoryCRUD
@@ -29,6 +30,8 @@ from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.enum_model import (
     AgentApprovalStatus,
+    AlertTriggerType,
+    AssignmentMode,
     CheckHealthStatus,
     NotificationStatus,
     OutageState,
@@ -49,9 +52,8 @@ from app.schemas.insight_schema import (
     WhatHappened,
 )
 from app.schemas.notification_log_schema import NotificationLogEntry
-from app.services.core.admin_notification_core_service import (
-    AdminNotificationCoreService,
-)
+from app.services.core.admin_notification_core_service import shown_log_entry
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -69,10 +71,16 @@ _LISTED = 100
 # The most alerts judged against one check.
 _MAX_ALERTS = 1_000
 
-# A notification is about the newest outage begun before it, by the server's clock and
-# an agent's a little apart, and about none long over.
-_CLOCKS_APART = timedelta(minutes=1)
-_TOLD_WITHIN = timedelta(hours=1)
+# The triggers an outage fires, and what each of the others tells of instead.
+_OUTAGE_TRIGGERS = frozenset(
+    {AlertTriggerType.STATUS_CHANGE, AlertTriggerType.REPEATED_FAILURE}
+)
+_TELLS_OF = {
+    AlertTriggerType.THRESHOLD: "slow answers",
+    AlertTriggerType.SSL_CERT_EXPIRY: "a certificate near its expiry",
+    AlertTriggerType.NO_DATA: "a check that stopped reporting",
+    AlertTriggerType.AGENT_OFFLINE: "an agent gone silent",
+}
 
 # Flapping: this many outages in this long.
 FLAPPING_OUTAGES = 3
@@ -94,67 +102,79 @@ _ERROR_LENGTH = 300
 
 @dataclass
 class _Span:
-    """An outage as it is put together from the runs of its agents."""
+    """An outage as it is put together from the runs of its agents. `until` is what
+    a later run is joined to it by: None while an agent still reports failures."""
 
-    check_id: UUID
+    check: Check
     started_at: datetime
-    ended_at: datetime | None
     last_failed_at: datetime
     failures: int
     began_earlier: bool
-    newest: AggregateRow
+    ended_at: datetime | None
+    until: datetime | None
     notices: list[SentNotice] = field(default_factory=list)
 
+    def join(self, run: _Span) -> None:
+        """Take in a run that began before this outage was over."""
+        self.last_failed_at = max(self.last_failed_at, run.last_failed_at)
+        self.failures += run.failures
+        self.began_earlier |= run.began_earlier
+        self.until = _later(self.until, run.until)
+        ends = [end for end in (self.ended_at, run.ended_at) if end is not None]
+        self.ended_at = max(ends) if ends and self.until is not None else None
 
-def _spans(runs: Sequence[AggregateRow]) -> list[_Span]:
-    """The outages `runs` make up, newest first: the runs of a replicate check's
-    agents that overlap are one, over when the last of them is."""
-    spans: dict[UUID, list[_Span]] = defaultdict(list)
-    for run in sorted(runs, key=lambda r: r.started_at):
-        of_check = spans[run.check_id]
-        open_span = of_check[-1] if of_check else None
-        if open_span is not None and (
-            open_span.ended_at is None or run.started_at <= open_span.ended_at
-        ):
-            if run.last_failed_at >= open_span.last_failed_at:
-                open_span.last_failed_at = run.last_failed_at
-                open_span.newest = run
-            open_span.ended_at = (
-                None
-                if open_span.ended_at is None or run.ended_at is None
-                else max(open_span.ended_at, run.ended_at)
-            )
-            open_span.failures += run.failures
-            open_span.began_earlier |= run.began_earlier
-        else:
-            of_check.append(
-                _Span(
-                    check_id=run.check_id,
-                    started_at=run.started_at,
-                    ended_at=run.ended_at,
-                    last_failed_at=run.last_failed_at,
-                    failures=run.failures,
-                    began_earlier=run.began_earlier,
-                    newest=run,
-                )
-            )
-    return sorted(
-        (span for of_check in spans.values() for span in of_check),
-        key=lambda span: span.started_at,
-        reverse=True,
+
+def _later(one: datetime | None, other: datetime | None) -> datetime | None:
+    """The later of two ends, none being later than any."""
+    return None if one is None or other is None else max(one, other)
+
+
+def _run_span(run: AggregateRow, check: Check, now: datetime) -> _Span:
+    """One agent's run of failures. One nothing ended goes on only while its agent
+    may still report: an agent retired, or cut off, while failing left it there."""
+    silent = silent_after(check.interval_seconds) + timedelta(
+        seconds=check.agent.clock_behind_seconds or 0
+    )
+    goes_on = run.ended_at is None and now - run.last_failed_at <= silent
+    return _Span(
+        check=check,
+        started_at=run.started_at,
+        last_failed_at=run.last_failed_at,
+        failures=run.failures,
+        began_earlier=run.began_earlier,
+        ended_at=run.ended_at,
+        until=None if goes_on else run.ended_at or run.last_failed_at,
     )
 
 
-def _span_told(spans: Sequence[_Span], sent_at: datetime) -> _Span | None:
-    """Which of a check's outages, newest first, a notification decided at `sent_at`
-    is about."""
-    for span in spans:
-        if span.started_at <= sent_at + _CLOCKS_APART:
-            over_long = (
-                span.ended_at is not None and sent_at > span.ended_at + _TOLD_WITHIN
-            )
-            return None if over_long else span
-    return None
+def _spans(
+    runs: Sequence[AggregateRow], checks: Mapping[UUID, Check], now: datetime
+) -> dict[UUID, list[_Span]]:
+    """Each check's outages, newest first: runs of its agents that overlap are one."""
+    spans: dict[UUID, list[_Span]] = defaultdict(list)
+    for run in sorted(runs, key=lambda r: r.started_at):
+        check = checks.get(run.check_id)
+        if check is None:
+            continue
+        span = _run_span(run, check, now)
+        of_check = spans[check.id]
+        if of_check and (
+            of_check[0].until is None or span.started_at <= of_check[0].until
+        ):
+            of_check[0].join(span)
+        else:
+            of_check.insert(0, span)
+    return spans
+
+
+def _span_told(spans: Sequence[_Span], entry: NotificationLogEntry) -> _Span | None:
+    """Which of a check's outages, newest first, a notification is about: the last one
+    begun by the result it was decided on, whenever that reached the server. None for
+    an alert that tells of something else (`_OUTAGE_TRIGGERS`)."""
+    if entry.trigger_type not in _OUTAGE_TRIGGERS:
+        return None
+    decided_on = entry.check_result_timestamp or entry.sent_at
+    return next((span for span in spans if span.started_at <= decided_on), None)
 
 
 class InsightCoreService:
@@ -167,74 +187,125 @@ class InsightCoreService:
         db: AsyncSession, role: UserRole, hours: int, *, limit: int
     ) -> WhatHappened:
         """The outages of the last `hours`, the newest `limit` of them listed, and
-        what alerts sent meanwhile."""
-        since = utc_now() - timedelta(hours=hours)
+        what alerts sent about each and besides."""
+        now = utc_now()
+        since = now - timedelta(hours=hours)
         runs = await OutageHistoryCRUD.failure_runs(db, since, limit=_MAX_RUNS)
-        spans = _spans(runs)
-        by_check: dict[UUID, list[_Span]] = defaultdict(list)
-        for span in spans:
-            by_check[span.check_id].append(span)
-
-        others: list[SentNotice] = []
-        entries, _ = await NotificationLogCoreService.get_logs_paginated(
-            db, since=since, limit=_MAX_NOTICES
-        )
-        for entry in entries:
-            notice = InsightCoreService._notice(entry, role)
-            about = (
-                _span_told(by_check.get(entry.check_id, ()), entry.sent_at)
-                if entry.check_id
-                else None
-            )
-            (others if about is None else about.notices).append(notice)
-
-        listed = spans[:limit]
-        ids = list({span.check_id for span in listed})
+        failed = {run.check_id for run in runs}
         checks = {
             check.id: check
-            for check in await CheckCoreService.get_checks_by_ids(db, ids)
+            for check in await CheckCoreService.get_checks_by_ids(db, list(failed))
         }
+        by_check = _spans(runs, checks, now)
+        for span in await InsightCoreService._down_since_before(db, failed, now):
+            by_check[span.check.id] = [span]
+        spans = sorted(
+            (span for of_check in by_check.values() for span in of_check),
+            key=lambda span: span.started_at,
+            reverse=True,
+        )
+        listed = spans[:limit]
+        ids = list({span.check.id for span in listed})
+
+        # Those of the listed outages are read apart, so none is lost in a flood.
+        about, told = await NotificationLogCoreService.get_logs_paginated(
+            db, since=since, check_ids=ids, limit=_MAX_RUNS
+        )
+        for entry in about:
+            of_check = by_check.get(entry.check_id, []) if entry.check_id else []
+            if (outage := _span_told(of_check, entry)) is not None:
+                outage.notices.append(InsightCoreService._notice(entry, role))
+        newest, _ = await NotificationLogCoreService.get_logs_paginated(
+            db, since=since, limit=_MAX_NOTICES
+        )
+        others = [
+            InsightCoreService._notice(entry, role)
+            for entry in newest
+            if entry.check_id is None
+            or _span_told(by_check.get(entry.check_id, []), entry) is None
+        ]
+
         current = await CheckResultCoreService.get_current_results_batch(db, ids)
+        failures = await OutageHistoryCRUD.results_at(
+            db, [(span.check.id, span.last_failed_at) for span in listed]
+        )
         return WhatHappened(
             since=since,
             outage_count=len(spans),
             checks_affected=len(by_check),
-            counted_all=len(runs) < _MAX_RUNS,
+            counted_all=len(runs) < _MAX_RUNS and told <= _MAX_RUNS,
             outages=[
                 InsightCoreService._outage(
-                    span, checks[span.check_id], role, current.get(span.check_id)
+                    span,
+                    role,
+                    current.get(span.check.id),
+                    failures.get((span.check.id, span.last_failed_at)),
+                    now,
                 )
                 for span in listed
-                if span.check_id in checks
             ],
             other_notices=others[:_MAX_OTHER_NOTICES],
         )
 
     @staticmethod
+    async def _down_since_before(
+        db: AsyncSession, failed: Collection[UUID], now: datetime
+    ) -> list[_Span]:
+        """The checks down now with no failure in the window: ones that run less often
+        than it is long. Each is known by its last failure alone."""
+        down, _ = await CheckCoreService.list_checks_with_health(
+            db, enabled_only=True, status=CheckHealthStatus.DOWN, limit=_MAX_RUNS
+        )
+        missed = {check.id: check for check, _, _ in down if check.id not in failed}
+        current = await CheckResultCoreService.get_current_results_batch(
+            db, list(missed)
+        )
+        return [
+            _Span(
+                check=missed[check_id],
+                started_at=row.timestamp,
+                last_failed_at=row.timestamp,
+                failures=1,
+                began_earlier=True,
+                ended_at=None,
+                until=None,
+            )
+            for check_id, row in current.items()
+        ]
+
+    @staticmethod
     def _outage(
-        span: _Span, check: Check, role: UserRole, current: AggregateRow | None
+        span: _Span,
+        role: UserRole,
+        current: AggregateRow | None,
+        failure: AggregateRow | None,
+        now: datetime,
     ) -> Outage:
-        if span.ended_at is not None:
-            state = OutageState.OVER
-        elif current is not None and not current.success:
+        down = current is not None and not current.success
+        up = current is not None and current.success
+        if span.until is None and down:
             state = OutageState.ONGOING
+        elif span.ended_at is not None or up:
+            state = OutageState.OVER
         else:
             state = OutageState.UNKNOWN
-        until = {
-            OutageState.OVER: span.ended_at,
-            OutageState.ONGOING: utc_now(),
-        }.get(state) or span.last_failed_at
+        until = now if state == OutageState.ONGOING else None
+        until = until or span.ended_at or span.last_failed_at
         return Outage(
-            check_id=check.id,
-            check_name=check.display_name,
-            check_type=check.check_type,
+            check_id=span.check.id,
+            check_name=span.check.display_name,
+            check_type=span.check.check_type,
             started_at=span.started_at,
             began_earlier=span.began_earlier,
             ended_at=span.ended_at,
             state=state,
             duration_seconds=max(0, int((until - span.started_at).total_seconds())),
             failed_results=span.failures,
-            error=InsightCoreService._error(span.newest, check, role),
+            error=(
+                InsightCoreService._error(failure, span.check, role)
+                if failure is not None
+                else None
+            ),
             notices=span.notices,
         )
 
@@ -256,7 +327,7 @@ class InsightCoreService:
 
     @staticmethod
     def _notice(entry: NotificationLogEntry, role: UserRole) -> SentNotice:
-        shown = AdminNotificationCoreService.log_entry(entry, role)
+        shown = shown_log_entry(entry, role)
         return SentNotice(
             sent_at=shown.sent_at,
             alert_name=shown.alert_name,
@@ -485,6 +556,11 @@ class InsightCoreService:
         held = []
         if not check.enabled:
             held.append("The check is disabled")
+        runners = await InsightCoreService._runners(db, check)
+        if not runners:
+            held.append("No active agent runs the check")
+        elif not any(agent_live(agent, utc_now()) for agent in runners):
+            held.append("Every agent that runs the check is offline")
         parent_id = check.depends_on_check_id
         if parent_id is not None:
             parent = await CheckCoreService.get_check_by_id(db, parent_id)
@@ -492,6 +568,20 @@ class InsightCoreService:
             if parent.enabled and result is not None and not result.success:
                 held.append(f"The check it depends on, {parent.display_name}, is down")
         return held
+
+    @staticmethod
+    async def _runners(db: AsyncSession, check: Check) -> list[Agent]:
+        """The active agents that run the check now."""
+        if check.assignment_mode == AssignmentMode.MANUAL:
+            owner = check.agent
+            active = owner.approval_status == AgentApprovalStatus.ACTIVE
+            return [owner] if active else []
+        running = set(await AgentAssignmentCoreService.agents_running(db, check))
+        return [
+            agent
+            for agent in await AgentCRUD.list_active_unloaded(db)
+            if agent.id in running
+        ]
 
     @staticmethod
     async def _explain(
@@ -508,6 +598,10 @@ class InsightCoreService:
             held.append("The alert is off")
         if alert.trigger_type is None:
             held.append("This release does not know its trigger")
+        elif alert.trigger_type not in _OUTAGE_TRIGGERS:
+            held.append(
+                f"No outage triggers it: it tells of {_TELLS_OF[alert.trigger_type]}"
+            )
         if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
             held.append(
                 f"Snoozed for this check until {mapping.snoozed_until.isoformat()}"

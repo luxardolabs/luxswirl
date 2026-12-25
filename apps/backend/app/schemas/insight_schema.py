@@ -41,7 +41,11 @@ class Outage(BaseModel):
     check_type: CheckType
     started_at: datetime = Field(description="Its first failure in the window")
     began_earlier: bool = Field(description="It was failing before the window too")
-    ended_at: datetime | None = Field(None, description="The success that ended it")
+    ended_at: datetime | None = Field(
+        None,
+        description="The success that ended it; null on one over whose agent stopped "
+        "reporting it",
+    )
     state: OutageState
     duration_seconds: int = Field(description="Until it ended, or its last failure")
     failed_results: int
@@ -56,7 +60,8 @@ class WhatHappened(BaseModel):
     outage_count: int = Field(description="How many there were; `outages` may be fewer")
     checks_affected: int
     counted_all: bool = Field(
-        description="False when there were too many to read: the counts are of the newest"
+        description="False when there were too many to read: the counts and the "
+        "notices are of the newest"
     )
     outages: list[Outage]
     other_notices: list[SentNotice] = Field(

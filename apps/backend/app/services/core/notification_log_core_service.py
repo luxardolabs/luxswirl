@@ -2,6 +2,7 @@
 NotificationLog service - business logic for notification log operations.
 """
 
+from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
@@ -26,6 +27,7 @@ class NotificationLogCoreService:
         notification_provider_id: UUID | None = None,
         search: str | None = None,
         since: datetime | None = None,
+        check_ids: Collection[UUID] | None = None,
         limit: int = 25,
         offset: int = 0,
     ) -> tuple[list[NotificationLogEntry], int]:
@@ -39,6 +41,7 @@ class NotificationLogCoreService:
             notification_provider_id: Filter by provider ID
             search: Search in alert/provider/check names
             since: Only those decided from this moment on
+            check_ids: Only those about these checks
             limit: Page size
             offset: Pagination offset
 
@@ -52,6 +55,7 @@ class NotificationLogCoreService:
             notification_provider_id=notification_provider_id,
             search=search,
             since=since,
+            check_ids=check_ids,
             limit=limit,
             skip=offset,
         )
