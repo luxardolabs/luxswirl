@@ -52,6 +52,7 @@ class CheckApiCoreService:
             enabled=check.enabled,
             expected_status=check.expected_status,
             accepted_statuses=check.accepted_statuses,
+            assertions=check.assertions,
             http_method=check.http_method,
             verify_ssl=check.verify_ssl,
             json_path=check.json_path,

@@ -19,9 +19,16 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
+from app.core.agent_features import listed, needed_features
 from app.core.encrypted_types import EncryptedJSON, EncryptedString
 from app.models.base_model import UUIDBaseModel, str_enum
-from app.models.enum_model import AssignmentMode, CheckType, DnsRecordType, HttpMethod
+from app.models.enum_model import (
+    ANSWER_CHECK_TYPES,
+    AssignmentMode,
+    CheckType,
+    DnsRecordType,
+    HttpMethod,
+)
 
 if TYPE_CHECKING:
     from app.models.agent_model import Agent
@@ -296,6 +303,25 @@ class Check(UUIDBaseModel):
     def accepted_statuses(self) -> list[str] | None:
         value = self.get_config("accepted_statuses")
         return [str(entry) for entry in value] if isinstance(value, list) else None
+
+    @property
+    def assertions(self) -> list[dict[str, Any]] | None:
+        """What the check asserts of an answer (`app.shared.check_assertion`). An
+        entry of another shape is an empty one, which an agent refuses: the check
+        fails, where one left out would pass unjudged."""
+        if self.check_type not in ANSWER_CHECK_TYPES:
+            return None
+        return [
+            dict(entry) if isinstance(entry, dict) else {}
+            for entry in listed(self.check_config, "assertions")
+        ] or None
+
+    @property
+    def needed_features(self) -> frozenset[str]:
+        """What an agent needs to judge this check."""
+        if self.check_type not in ANSWER_CHECK_TYPES:
+            return frozenset()
+        return needed_features(self.check_config)
 
     @property
     def json_path(self) -> str | None:

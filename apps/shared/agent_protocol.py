@@ -51,8 +51,10 @@ AGENT_UNKNOWN_STATUS = 404
 
 # Judges an HTTP answer by `accepted_statuses` (app.shared.accepted_status).
 FEATURE_ACCEPTED_STATUSES = "accepted-statuses"
+# Judges what an answer holds by `assertions` (app.shared.check_assertion).
+FEATURE_ASSERTIONS = "assertions"
 # What an agent of this release can do.
-AGENT_FEATURES = (FEATURE_ACCEPTED_STATUSES,)
+AGENT_FEATURES = (FEATURE_ACCEPTED_STATUSES, FEATURE_ASSERTIONS)
 
 
 def response_data(body: object) -> dict[str, Any]:

@@ -23,7 +23,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from app.core.exceptions import ValidationException
 from app.schemas.check_schema import CheckCreate, CheckUpdate, CheckView
+from app.shared.check_assertion import require_assertions_of
 
 if TYPE_CHECKING:
     from app.models.check_model import Check
@@ -32,7 +34,13 @@ if TYPE_CHECKING:
 # rather than stored as columns. A check type absent from this map has no
 # type-specific config.
 TYPE_FIELDS: dict[str, tuple[str, ...]] = {
-    "http": ("http_method", "verify_ssl", "expected_status", "accepted_statuses"),
+    "http": (
+        "http_method",
+        "verify_ssl",
+        "expected_status",
+        "accepted_statuses",
+        "assertions",
+    ),
     "json": (
         "http_method",
         "verify_ssl",
@@ -167,6 +175,34 @@ def merged_config(
         {**(current or {}), **updates, **_replaced_status(updates)}, check_type
     )
     return {field: value for field, value in merged.items() if _is_set(value)}
+
+
+def require_judgeable(config: Mapping[str, Any], check_type: str) -> None:
+    """Refuse a `check_config` whose assertions a check of `check_type` cannot judge,
+    once a change is merged into it.
+
+    Raises:
+        ValidationException: It says what the type takes.
+    """
+    try:
+        require_assertions_of(
+            check_type, config.get("assertions"), config.get("http_method")
+        )
+    except ValueError as e:
+        raise ValidationException(str(e)) from e
+
+
+def cloned_assertions(
+    source: Check, overrides: Mapping[str, Any]
+) -> list[dict[str, Any]] | None:
+    """What a clone of `source` asserts: what its source does, unless `overrides`
+    says, or makes it a check of another type."""
+    if "assertions" in overrides:
+        named: list[dict[str, Any]] | None = overrides["assertions"]
+        return named
+    if overrides.get("check_type", source.check_type) != source.check_type:
+        return None
+    return source.assertions
 
 
 def clone_overrides(overrides: CheckCreate | CheckUpdate | None) -> dict[str, Any]:

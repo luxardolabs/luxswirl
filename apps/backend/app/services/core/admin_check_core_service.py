@@ -7,7 +7,8 @@ admin whose token grants `checks:admin`), and goes through CheckCoreService,
 which refuses a synthetic check to anyone else and every address the SSRF
 policy refuses. A viewer is shown a check through `mask_credentials` in
 `target`, `connection_string`, a database check's `query` (SQL can carry a
-connection string, as dblink does) and the free-text `description`, and
+connection string, as dblink does), the text of its `assertions` and the free-text
+`description`, and
 without the synthetic `script_code`.
 
 A bulk action is judged whole before anything runs or is enqueued: an id no
@@ -18,6 +19,7 @@ again when they run.
 """
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,6 +70,21 @@ from app.services.core.maintenance_job_core_service import MaintenanceJobCoreSer
 type CheckWithCurrent = tuple[Check, bool | None, float | None]
 
 
+def _masked_assertions(
+    assertions: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]] | None:
+    """What a check asserts, with every credential in its text masked."""
+    if assertions is None:
+        return None
+    return [
+        {
+            key: mask_credentials(text) if isinstance(text, str) else text
+            for key, text in entry.items()
+        }
+        for entry in assertions
+    ]
+
+
 class AdminCheckCoreService:
     """List, read, create, change, clone and delete checks for the admin API."""
 
@@ -85,6 +102,7 @@ class AdminCheckCoreService:
                     "nameserver": target_origin(response.nameserver),
                     "query": mask_credentials(response.query),
                     "description": mask_credentials(response.description),
+                    "assertions": _masked_assertions(response.assertions),
                     "script_code": None,
                 }
             )

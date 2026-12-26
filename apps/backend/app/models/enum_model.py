@@ -76,6 +76,8 @@ class CheckType(StrEnum):
 
 # The check types whose target a database driver reads.
 DATABASE_CHECK_TYPES = frozenset({CheckType.MYSQL, CheckType.POSTGRES})
+# The check types judged by the HTTP answer they get.
+ANSWER_CHECK_TYPES = frozenset({CheckType.HTTP, CheckType.JSON})
 
 
 class ShownStatus(StrEnum):

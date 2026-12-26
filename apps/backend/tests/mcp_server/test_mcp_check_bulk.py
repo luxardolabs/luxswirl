@@ -616,7 +616,7 @@ async def test_the_sizes_the_descriptions_give_are_true(db: AsyncSession) -> Non
     response = await _post(token, "export_checks", {"agent_id": str(agent_id)})
     (entry,) = _payload(response)["checks"]
     shown = len(_result(response)["content"][0]["text"])
-    assert 300 < shown < 600
+    assert 300 < shown < 700
 
     item = {
         "url": "https://web-server-01.example.test/health",
@@ -811,6 +811,7 @@ async def test_an_export_without_nulls_imports_as_the_whole_one(
         "resend_notification_after",
         "expected_status",
         "accepted_statuses",
+        "assertions",
         "http_method",
         "verify_ssl",
     }

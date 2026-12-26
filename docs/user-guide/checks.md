@@ -82,7 +82,7 @@ Interval: 60s  Timeout: 2s  Retries: 2
 
 ### 2. HTTP / HTTPS
 
-Monitor web endpoints, APIs, and HTTP services by the status they answer. **Use for:** API health checks, website availability, SSL-certificate expiry tracking, response-time monitoring, status-code validation. To check what an answer says, use a [JSON](#4-json) check.
+Monitor web endpoints, APIs, and HTTP services by the status they answer and what their page holds. **Use for:** API health checks, website availability, telling a site from a login, firewall or maintenance page that also answers 200, SSL-certificate expiry tracking, response-time monitoring. To check a value in a JSON answer, use a [JSON](#4-json) check.
 
 **Fields:**
 
@@ -94,15 +94,41 @@ Monitor web endpoints, APIs, and HTTP services by the status they answer. **Use 
 
   Several statuses need an agent that can judge them. While an agent that would run the check is too old, setting them is refused and the message names the agents to update. An agent that comes to the check later (a new tag, an older version put back) is not sent it until it is updated: the other agents its selector matches run it, and with none that can, nothing does, which a No Data alert tells you.
 
+- **Page Assertions** (optional): what the page must hold, at most 20, described [below](#page-assertions).
+
 - **Verify SSL** (optional): the create form pre-checks this, so new HTTP/JSON checks verify SSL by default. The global `check.default_verify_ssl` setting (Settings → Checks) ships seeded **false** — it's the form that defaults a new check to on, not the global setting. Uncheck to allow self-signed certs (not recommended for production).
 
 The request is sent with no body and no headers of your own, and redirects (301, 302, ...) are always followed. To be told of a slow answer, use a [Latency Threshold alert](alerts.md).
 
+#### Page assertions
+
+A page can answer 200 and be the wrong one: a firewall's block page, a login form, a maintenance notice. Each assertion says something of the page's **Title** or **Body**, and every one must hold, beside the status, or the check fails.
+
+| Operator             | Holds when                                                       |
+| -------------------- | ---------------------------------------------------------------- |
+| **contains**         | The text is in it                                                |
+| **does not contain** | The text is not in it                                            |
+| **matches regex**    | The Python regular expression is found anywhere in it (`v\d+\.`) |
+
+Upper and lower case count; a regular expression that starts with `(?i)` ignores them. A failure names each assertion that does not hold by its place in the list: `Assertion 2: the title does not contain "Shop": it is "Access denied"`. Editors, admins and an alert's recipients read that text; a viewer reads `Response did not match what the check expects`.
+
+What is read:
+
+- **The last answer**, after any redirects, whatever its status.
+- **The title** is the page's first `<title>`, as a browser shows it: `Fish &amp; Chips` in the page is `Fish & Chips`, line breaks and runs of spaces are one space, and it is cut at 4,096 characters. A page with none holds nothing in it.
+- **The body** is the text as sent, markup included: `&amp;` stays `&amp;`, and what a script would add to the page is not there. To see a page as a browser draws it, use a [synthetic](#8-synthetic) check.
+- **The charset** is the one the answer's headers name, else the one the page declares in its `<meta>`, else UTF-8. Bytes it cannot read are replaced.
+- **An empty body** contains nothing, so a `does not contain` holds on it. Beside each `does not contain`, assert something the right page does contain.
+
+An answer to `HEAD` has no body, so a `HEAD` check takes no assertions. Past the size limit below, the check fails before any is judged.
+
+Assertions need an agent of this release or later: while an agent that would run the check is too old, setting them is refused and the message names it, and a check with some is never sent to such an agent. If the server is put back to a release from before them, they stay stored but are not judged, and the check passes on its status alone until the server is upgraded again.
+
 **Response size.** The agent reads at most **32 MiB** of an answer, counted as decompressed, for HTTP and JSON checks alike. A compressed answer is also refused when what any one of its layers unpacks to is larger. Past the limit the check fails with "The response is larger than 32 MiB": point it at a status endpoint rather than a download, or use the `HEAD` method.
 
-**Costly queries.** A JSON query that could run long, or one over a large answer, runs in a separate process on the agent, which is ended at the check's timeout, so it never holds up the agent's other checks. At most four run at once, and at most two for one target host, so one slow target never holds up the checks of the others; a check waiting for its turn is still held to its own timeout. One that needs more than 1 GiB of memory fails the check with "The response takes over 1024 MiB of memory to read".
+**Costly queries.** A JSON query or a regular expression that could run long, or one over a large answer, runs in a separate process on the agent, which is ended at the check's timeout, so it never holds up the agent's other checks. At most four run at once, and at most two for one target host, so one slow target never holds up the checks of the others; a check waiting for its turn is still held to its own timeout. One that needs more than 1 GiB of memory fails the check with "The response takes over 1024 MiB of memory to read".
 
-**Succeeds** when the status matches, the response arrives within the timeout, and it is within the size limit. **Reports** latency, status code, response size, and — for HTTPS — SSL certificate info (subject, issuer, expiration date, days until expiry, expiring/expired warnings), which feed SSL-expiry alerts. **Common issues:** SSL errors (expired/mismatched/self-signed cert), timeout, wrong status code.
+**Succeeds** when the status matches, every assertion holds, the response arrives within the timeout, and it is within the size limit. **Reports** latency, status code, response size, and — for HTTPS — SSL certificate info (subject, issuer, expiration date, days until expiry, expiring/expired warnings), which feed SSL-expiry alerts. **Common issues:** SSL errors (expired/mismatched/self-signed cert), timeout, wrong status code.
 
 ```
 Display Name: Production API Health

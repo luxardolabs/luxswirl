@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 from sqlalchemy.orm import selectinload, undefer
 from sqlalchemy.sql import ColumnElement
 
+from app.core.agent_features import needed_features
 from app.core.check_placement import Placement
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNameTakenException
@@ -40,7 +41,12 @@ from app.crud._check_health import current_result, health_condition
 from app.crud._check_search import ids_matching_search
 from app.models.agent_model import Agent
 from app.models.check_model import Check
-from app.models.enum_model import AssignmentMode, CheckHealthStatus, CheckType
+from app.models.enum_model import (
+    ANSWER_CHECK_TYPES,
+    AssignmentMode,
+    CheckHealthStatus,
+    CheckType,
+)
 from app.models.heartbeat_model import Heartbeat
 
 _T = TypeVar("_T")
@@ -53,7 +59,7 @@ class PlacedCheck:
     id: UUID
     assignment_mode: str
     agent_selector: dict[str, Any] | None
-    accepted_statuses: list[str] | None = None
+    needed_features: frozenset[str] = frozenset()
 
 
 # The first key of the two-key advisory lock that keeps the writers choosing
@@ -781,22 +787,22 @@ class CheckCRUD:
         return list(result.scalars().all())
 
     @staticmethod
-    async def accepted_statuses_of(
+    async def needed_features_of(
         db: AsyncSession, check_ids: Collection[UUID]
-    ) -> dict[UUID, list[str]]:
-        """The accepted statuses of each of these checks that lists some. Each
-        config read is decrypted, so ask only when an agent cannot judge them."""
+    ) -> dict[UUID, frozenset[str]]:
+        """What each of these checks needs of an agent, for those that need any
+        (`app.core.agent_features`). Each config read is decrypted, so ask only when
+        an agent lacks a feature."""
         result = await db.execute(
             select(Check.id, Check.check_config).where(
                 Check.id.in_(list(check_ids)),
-                Check.check_type.in_([CheckType.HTTP, CheckType.JSON]),
+                Check.check_type.in_(ANSWER_CHECK_TYPES),
             )
         )
-        found: dict[UUID, list[str]] = {}
+        found: dict[UUID, frozenset[str]] = {}
         for check_id, config in result.all():
-            statuses = (config or {}).get("accepted_statuses")
-            if isinstance(statuses, list) and statuses:
-                found[check_id] = [str(entry) for entry in statuses]
+            if needed := needed_features(config):
+                found[check_id] = needed
         return found
 
     @staticmethod

@@ -22,6 +22,7 @@ from app.checks._ssrf_http import MAX_BODY_BYTES
 from app.checks.http import HTTPCheck
 from app.checks.json import JSONCheck
 from app.shared.check_error import CheckFailureKind
+from test_http_assertions import matching
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("closing")]
 
@@ -166,7 +167,7 @@ async def test_a_large_honest_answer_is_read_whole(coding: str) -> None:
             _cfg("json", port, json_path="snow", expected_value="\u2603")
         ).run()
         sized = await HTTPCheck(
-            _cfg("http", port, content_regex="printer-199999")
+            _cfg("http", port, assertions=matching("printer-199999"))
         ).run()
 
     assert read["success"] is True, read["error"]
@@ -275,7 +276,7 @@ async def test_a_charset_that_is_none_is_read_as_utf_8(charset: str) -> None:
     body = zlib.compress(bytes(40 * MB)) + b"a" * 400_000 + "- \u2603".encode()
     async with _answering(body, kind=f"text/plain; charset={charset}") as (port, _):
         pause, result = await _longest_pause(
-            HTTPCheck(_cfg("http", port, content_regex="a- \u2603")).run()
+            HTTPCheck(_cfg("http", port, assertions=matching("a- \u2603"))).run()
         )
 
     assert result["success"] is True, result.get("error")
@@ -285,7 +286,9 @@ async def test_a_charset_that_is_none_is_read_as_utf_8(charset: str) -> None:
 async def test_a_charset_the_answer_names_is_used() -> None:
     body = "caf\u00e9".encode("utf-16")
     async with _answering(body, kind="text/plain; charset=utf-16") as (port, _):
-        result = await HTTPCheck(_cfg("http", port, content_regex="caf\u00e9")).run()
+        result = await HTTPCheck(
+            _cfg("http", port, assertions=matching("caf\u00e9"))
+        ).run()
 
     assert result["success"] is True, result.get("error")
 

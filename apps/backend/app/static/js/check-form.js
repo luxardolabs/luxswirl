@@ -70,6 +70,7 @@ function updateFormFields() {
     if (!checkType) return;
 
     const httpFields = document.getElementById('http-fields');
+    const pageAssertions = document.getElementById('page-assertions');
     const jsonFields = document.getElementById('json-fields');
     const dnsFields = document.getElementById('dns-fields');
     const mysqlFields = document.getElementById('mysql-fields');
@@ -90,7 +91,7 @@ function updateFormFields() {
     showSection(document.getElementById('assignment-field'), oneCheck);
 
     // Hide all type-specific fields
-    [httpFields, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
+    [httpFields, pageAssertions, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
         .forEach((section) => showSection(section, false));
     if (verifySslField) verifySslField.classList.add('hidden');
 
@@ -114,6 +115,7 @@ function updateFormFields() {
             if (targetInput) targetInput.placeholder = 'https://example.com/api/health';
             if (targetHint) targetHint.textContent = 'Full URL including protocol (http:// or https://)';
             showSection(httpFields, true);
+            showSection(pageAssertions, true);
             if (verifySslField) verifySslField.classList.remove('hidden');
             break;
         case 'http-bulk':
@@ -128,6 +130,7 @@ function updateFormFields() {
             }
             showSection(bulkFields, true);
             showSection(httpFields, true);
+            showSection(pageAssertions, true);
             if (verifySslField) verifySslField.classList.remove('hidden');
             break;
         case 'tcp':

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import AssignmentMode, DnsRecordType, HttpMethod
 from app.schemas.base_schema import CheckTagList, EncryptedText, StorableText
+from app.schemas.check_assertion_schema import AssertionsField, StoredAssertions
 from app.schemas.check_schema import (
     PORT_DESCRIPTION,
     AcceptedStatusesField,
@@ -32,6 +33,7 @@ OPTIONAL_SETTINGS = (
     "http_method",
     "expected_status",
     "accepted_statuses",
+    "assertions",
     "json_path",
     "expected_value",
     "retry_interval_seconds",
@@ -85,6 +87,7 @@ class CheckExport(BaseModel):
     http_method: HttpMethodField = None
     expected_status: int | None = None
     accepted_statuses: AcceptedStatusesField = None
+    assertions: AssertionsField = None
     json_path: StorableText | None = None
     expected_value: StorableText | None = None
     tags: CheckTagList | None = None
@@ -237,6 +240,7 @@ class CheckExportEntry(BaseModel):
     http_method: HttpMethod | None
     expected_status: int | None
     accepted_statuses: list[str] | None
+    assertions: StoredAssertions
     json_path: str | None
     expected_value: str | None
     tags: StoredTags | None

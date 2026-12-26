@@ -45,6 +45,7 @@ There are two surfaces with slightly different key names:
 | `verify_ssl`        | bool     | http, json      |                                                                                           |
 | `expected_status`   | int      | http, json      | 100–599                                                                                   |
 | `accepted_statuses` | list     | http, json      | Several statuses in place of `expected_status`: `["200", "401", "2xx"]`, at most 20       |
+| `assertions`        | list     | http            | What the page must hold: `{"on", "op", "value"}`, at most 20                              |
 | `json_path`         | string   | json            | JSONata expression                                                                        |
 | `expected_value`    | string   | json            | Compared against `json_path` result                                                       |
 | `record_type`       | string   | dns             | `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `PTR`, `SOA`, `SRV`, `CAA`                       |
@@ -55,7 +56,7 @@ There are two surfaces with slightly different key names:
 | `query`             | string   | mysql, postgres | Default `SELECT 1`                                                                        |
 | `script_code`       | string   | synthetic       | Python/Playwright script                                                                  |
 
-**Import/Export JSON** — uses `name` plus `interval`/`timeout` (instead of `display_name`/`interval_seconds`/`timeout_seconds`). Supported keys: `name`, `check_type`, `target`, `interval`, `timeout`, `retry_attempts`, `enabled`, `description`, `http_method`, `expected_status`, `accepted_statuses`, `json_path`, `expected_value`, `tags`.
+**Import/Export JSON** — uses `name` plus `interval`/`timeout` (instead of `display_name`/`interval_seconds`/`timeout_seconds`). Supported keys: `name`, `check_type`, `target`, `interval`, `timeout`, `retry_attempts`, `enabled`, `description`, `http_method`, `expected_status`, `accepted_statuses`, `assertions`, `json_path`, `expected_value`, `tags`.
 
 > **Note on JSON comparisons:** a JSON check compares for equality only (see [Checks → JSON](../user-guide/checks.md#4-json) for what each kind of value equals). For any other comparison, put it in `json_path` and expect `"true"`, such as `queue.depth < 100`.
 

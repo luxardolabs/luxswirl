@@ -14,9 +14,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import attributes
 
+from app.core.agent_features import needed_features
 from app.core.check_config import (
     merged_config,
     pack_config,
+    require_judgeable,
     take_config_updates,
 )
 from app.core.check_placement import require_selector
@@ -48,7 +50,7 @@ from app.models.enum_model import (
     CheckHealthStatus,
     CheckType,
 )
-from app.schemas.check_judging_schema import Judging
+from app.schemas.check_judging_schema import Judging, judging_rules
 from app.schemas.check_schema import (
     AgentCheckCounts,
     BulkCheckCreateRequest,
@@ -344,7 +346,8 @@ class CheckCoreService:
         await require_judged(
             db,
             Judging(
-                statuses=frozenset(check_config.get("accepted_statuses") or ()),
+                rules=judging_rules(check_config),
+                needed=needed_features(check_config),
                 agent=agent,
                 mode=data.assignment_mode,
                 selector=data.agent_selector,
@@ -676,6 +679,8 @@ class CheckCoreService:
             # Only a synthetic check keeps a script.
             update_data["script_code"] = None
 
+        # Named for a check that takes none, they are refused, never dropped.
+        require_judgeable(update_data, check_type)
         # Pops every config name out of update_data, so what is left is columns.
         config_updates = take_config_updates(update_data, check_type)
 
@@ -697,6 +702,7 @@ class CheckCoreService:
             )
             # Force SQLAlchemy to detect the JSONB change
             attributes.flag_modified(check, "check_config")
+            require_judgeable(check.check_config, check_type)
         if "connection_string" in config_updates or (
             type_changes and check.check_type not in DATABASE_CHECK_TYPES
         ):

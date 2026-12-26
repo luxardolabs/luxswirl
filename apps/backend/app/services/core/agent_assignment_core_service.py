@@ -14,7 +14,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent_features import can_judge
+from app.core.agent_features import CHECK_FEATURES, can_judge
 from app.core.check_placement import Placement, selects, unreadable
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException, CheckBusyException
@@ -29,9 +29,6 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent_assignment")
 
-# A list of accepted statuses, for whether an agent can judge by one at all.
-_ANY_STATUS = ("2xx",)
-
 
 class _Placed(Protocol):
     """What says where a check runs: a check row, or its `PlacedCheck`."""
@@ -41,7 +38,7 @@ class _Placed(Protocol):
     @property
     def agent_selector(self) -> dict[str, Any] | None: ...
     @property
-    def accepted_statuses(self) -> list[str] | None: ...
+    def needed_features(self) -> frozenset[str]: ...
 
 
 class AgentAssignmentCoreService:
@@ -195,7 +192,7 @@ class AgentAssignmentCoreService:
         matched = AgentAssignmentCoreService.filter_agents_by_selector(
             active_agents, check.agent_selector
         )
-        able = [a for a in matched if can_judge(a.features, check.accepted_statuses)]
+        able = [a for a in matched if can_judge(a.features, check.needed_features)]
         return able or list(matched)
 
     @staticmethod
@@ -520,19 +517,21 @@ class AgentAssignmentCoreService:
         if not placed:
             return running
         active_agents = await AgentCRUD.list_active_unloaded(db)
-        if not all(can_judge(agent.features, _ANY_STATUS) for agent in active_agents):
-            statuses = await CheckCRUD.accepted_statuses_of(
+        if not all(
+            can_judge(agent.features, CHECK_FEATURES) for agent in active_agents
+        ):
+            needed = await CheckCRUD.needed_features_of(
                 db, [check.id for check in placed]
             )
             placed = [
-                replace(check, accepted_statuses=statuses.get(check.id))
+                replace(check, needed_features=needed.get(check.id, frozenset()))
                 for check in placed
             ]
         now = utc_now()
         online = {agent.id for agent in active_agents if not handed_off(agent, now)}
         pools: dict[str, tuple[list[Agent], list[Agent]]] = {}
         for check in placed:
-            key = json.dumps([check.agent_selector, check.accepted_statuses])
+            key = json.dumps([check.agent_selector, sorted(check.needed_features)])
             if key not in pools:
                 pool = AgentAssignmentCoreService.runners(check, active_agents)
                 pools[key] = (pool, [a for a in pool if a.id in online] or pool)

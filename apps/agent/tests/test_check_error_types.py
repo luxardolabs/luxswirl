@@ -28,6 +28,7 @@ from app.checks.ping import PingCheck
 from app.checks.tcp import TCPCheck
 from app.shared.check_error import CheckFailureKind
 from app.shared.ssrf import SsrfBlockedError
+from test_http_assertions import matching
 
 pytestmark = pytest.mark.unit
 
@@ -119,7 +120,7 @@ async def test_control_a_right_status_carries_no_kind(monkeypatch) -> None:
 async def test_content_that_does_not_match_is_a_mismatch(monkeypatch) -> None:
     monkeypatch.setattr(http_mod, "ssrf_guarded_send", _answering(200, "down"))
 
-    result = await HTTPCheck(_cfg("http", URL, content_regex="^up$")).run()
+    result = await HTTPCheck(_cfg("http", URL, assertions=matching("^up$"))).run()
 
     assert result["error_kind"] == "content_mismatch"
 

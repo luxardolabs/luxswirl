@@ -37,6 +37,14 @@ _GRACE_SECONDS = 0.5
 _WRITE_BYTES = 256 * 1024
 _MAX_LINE_BYTES = 1 << 20
 
+# What a process runs. The agent's own directory goes last on the path, so nothing in
+# it stands in for a module of Python's.
+_PROGRAM = (
+    "import sys; sys.path.append(sys.argv[1]); "
+    "from app.checks._answer_query import main; main()"
+)
+_AGENT_DIRECTORY = str(Path(_answer_query.__file__).parents[2])
+
 logger = get_logger("luxswirl.agent.checks.answer")
 
 
@@ -51,7 +59,9 @@ async def _start() -> Process:
     return await asyncio.create_subprocess_exec(
         sys.executable,
         "-I",
-        str(Path(_answer_query.__file__)),
+        "-c",
+        _PROGRAM,
+        _AGENT_DIRECTORY,
         stdin=PIPE,
         stdout=PIPE,
         stderr=DEVNULL,

@@ -21,6 +21,7 @@ from app.main import app
 from app.models.check_model import Check
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.check_core_service import CheckCoreService
+from app.shared.agent_protocol import AGENT_FEATURES
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +30,7 @@ pytestmark = pytest.mark.integration
 
 # The sections check-form.js shows for each type.
 SECTIONS = {
-    "http": {"http-fields"},
+    "http": {"http-fields", "page-assertions"},
     "json": {"http-fields", "json-fields"},
     "dns": {"dns-fields"},
     "mysql": {"mysql-fields"},
@@ -42,7 +43,16 @@ STORED: dict[str, tuple[str, dict[str, Any]]] = {
     "tcp": ("192.0.2.10:22", {}),
     "http": (
         "http://192.0.2.10/",
-        {"http_method": "POST", "verify_ssl": True, "expected_status": 204},
+        {
+            "http_method": "POST",
+            "verify_ssl": True,
+            "expected_status": 204,
+            "assertions": [
+                {"on": "title", "op": "contains", "value": 'Fish & "Chips"'},
+                {"on": "body", "op": "not_contains", "value": " two  spaces "},
+                {"on": "body", "op": "matches", "value": "^a\\d+$"},
+            ],
+        },
     ),
     "json": (
         "http://192.0.2.10/",
@@ -88,9 +98,14 @@ class _Form(HTMLParser):
         self.select: list[str] | None = None
         self.text: list[str] | None = None
         self.in_form = False
+        self.in_template = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: v or "" for k, v in attrs}
+        # A row to add: a browser draws and posts nothing of it.
+        self.in_template = self.in_template or tag == "template"
+        if self.in_template:
+            return
         self.in_form = self.in_form or tag == "form"
         if tag in ("div", "fieldset"):
             off = False
@@ -131,7 +146,9 @@ class _Form(HTMLParser):
             self.text[1] += data
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in ("div", "fieldset"):
+        if self.in_template:
+            self.in_template = tag != "template"
+        elif tag in ("div", "fieldset"):
             self.blocks.pop()
         elif tag == "select":
             self.select = None
@@ -167,7 +184,7 @@ def _posted(
 
 @pytest_asyncio.fixture
 async def agent_id(db: AsyncSession) -> UUID:
-    agent = make_agent()
+    agent = make_agent(features=list(AGENT_FEATURES))
     db.add(agent)
     await db.flush()
     return agent.id

@@ -10,6 +10,7 @@ import { init as initApp } from './app.js';
 import { init as initCheckDetail } from './check-detail.js';
 import { init as initAlertsForm } from './alerts-form.js';
 import { init as initCheckForm } from './check-form.js';
+import { init as initCheckAssertions } from './check-assertions.js';
 import { init as initCheckAssignmentSelector } from './check-assignment-selector.js';
 import { init as initAgentDetail } from './agent-detail.js';
 import { init as initDatabaseHealth } from './database-health.js';
@@ -28,6 +29,7 @@ function initAll() {
     initCheckDetail();
     initAlertsForm();
     initCheckForm();
+    initCheckAssertions();
     initCheckAssignmentSelector();
     initAgentDetail();
     initDatabaseHealth();

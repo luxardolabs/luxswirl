@@ -15,7 +15,6 @@ fill the agent's memory, or stop the whole agent, with a small gzip answer.
 """
 
 import asyncio
-import codecs
 import time
 import zlib
 from collections.abc import Iterator
@@ -24,6 +23,7 @@ from typing import Any
 import httpcore
 import httpx
 
+from app.checks._charset import reads_as_text
 from app.checks._ssrf_policy import (
     allowed_addresses,
     block_private_networks,
@@ -42,7 +42,6 @@ _GZIP_MAGIC = b"\x1f\x8b"
 # The most a coding is given to unpack: the limit, and room for what packing adds
 # to an answer that does not shrink.
 _MAX_PACKED_BYTES = MAX_BODY_BYTES + (1 << 20)
-_HOST_NAME_CODECS = frozenset({"idna", "punycode"})
 # How long one answer is unpacked before the event loop's other tasks get a turn.
 _TURN_SECONDS = 0.005
 # The most codings one answer may be packed in; servers use one.
@@ -184,19 +183,6 @@ def _layers(response: httpx.Response) -> list[Inflater]:
     return [Inflater(coding) for coding in reversed(packed)]
 
 
-def _reads_as_text(charset: str) -> bool:
-    """Whether an answer may be decoded with the `charset` it names. Python also has
-    codecs that are no charset: `zlib` and `bz2` would unpack the body, past every
-    limit here, and the two that spell host names take the square of its length."""
-    try:
-        # As the body is decoded: a letter that fills no character (UTF-16) is
-        # replaced, and a codec that refuses all text (`undefined`) raises still.
-        b"a".decode(charset, errors="replace")
-    except UnicodeError, LookupError:
-        return False
-    return codecs.lookup(charset).name not in _HOST_NAME_CODECS
-
-
 async def _read(response: httpx.Response) -> httpx.Response:
     """The streamed `response` with its body read and unpacked.
 
@@ -231,7 +217,7 @@ async def _read(response: httpx.Response) -> httpx.Response:
     # would unpack the body a second time.
     read.headers = response.headers
     read.next_request = response.next_request
-    if read.charset_encoding and not _reads_as_text(read.charset_encoding):
+    if read.charset_encoding and not reads_as_text(read.charset_encoding):
         read.encoding = "utf-8"
     return read
 

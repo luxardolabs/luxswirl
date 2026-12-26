@@ -12,6 +12,7 @@ Each dataclass is `kw_only` so a subclass can make an inherited field required
 
 import re
 from dataclasses import asdict, dataclass
+from itertools import zip_longest
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -34,6 +35,15 @@ def _status_rule(typed: str | None) -> dict[str, Any]:
     return {"expected_status": None, "accepted_statuses": entries or None}
 
 
+def _assertions(
+    on: list[str] | None, op: list[str] | None, value: list[str] | None
+) -> list[dict[str, Any]] | None:
+    """The assertion rows, each posted as one of each field; None for none. A row cut
+    short goes on as it is, for the check's schema to refuse."""
+    rows = zip_longest(on or (), op or (), value or ())
+    return [{"on": o, "op": p, "value": v} for o, p, v in rows] or None
+
+
 @dataclass(kw_only=True)
 class CheckFormFields:
     """The fields that are optional on every check panel.
@@ -50,6 +60,10 @@ class CheckFormFields:
     http_method: Annotated[str | None, Form()] = None
     # One code, or several codes and classes: "200", "200, 401, 3xx".
     expected_status: Annotated[str | None, Form()] = None
+    # What the check asserts of the page, one of each field a row.
+    assertion_on: Annotated[list[str] | None, Form()] = None
+    assertion_op: Annotated[list[str] | None, Form()] = None
+    assertion_value: Annotated[list[str] | None, Form()] = None
     json_path: Annotated[str | None, Form()] = None
     expected_value: Annotated[str | None, Form()] = None
     script_code: Annotated[str | None, Form()] = None
@@ -80,6 +94,11 @@ class CheckFormFields:
         """The field mapping the view services take."""
         fields = asdict(self)
         fields |= _status_rule(self.expected_status)
+        fields["assertions"] = _assertions(
+            fields.pop("assertion_on"),
+            fields.pop("assertion_op"),
+            fields.pop("assertion_value"),
+        )
         fields["alert_ids"] = fields["alert_ids"] or []
         fields["offered_global_ids"] = fields["offered_global_ids"] or []
         return fields

@@ -160,6 +160,7 @@
 
         <!-- Check-type-specific fields. Each type's section is a fieldset, disabled while it is hidden: a browser posts no field of a disabled one, so two sections can share a field name -->
         {% include 'partials/panels/checks/fields/http_fields.html' %}
+        {% include 'partials/panels/checks/fields/page_assertions.html' %}
         {% include 'partials/panels/checks/fields/json_fields.html' %}
         {% include 'partials/panels/checks/fields/dns_fields.html' %}
         {% include 'partials/panels/checks/fields/mysql_fields.html' %}

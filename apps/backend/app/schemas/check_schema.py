@@ -37,8 +37,10 @@ from app.schemas.base_schema import (
     TimestampSchema,
     upper_or_none,
 )
+from app.schemas.check_assertion_schema import AssertionsField, StoredAssertions
 from app.schemas.check_type_schema import AgentCheckType
 from app.shared.accepted_status import AcceptedStatuses
+from app.shared.check_assertion import require_assertions_of
 
 # Accept the case a client sent (`get`, `aaaa`) and an empty form value.
 HttpMethodField = Annotated[HttpMethod | None, BeforeValidator(upper_or_none)]
@@ -194,6 +196,7 @@ class CheckCreate(CheckBase, OneStatusRule):
         None, ge=100, le=599, description="Expected HTTP status"
     )
     accepted_statuses: AcceptedStatusesField = None
+    assertions: AssertionsField = None
     json_path: StorableText | None = Field(
         None, max_length=500, description="JSON path"
     )
@@ -235,6 +238,11 @@ class CheckCreate(CheckBase, OneStatusRule):
         }
     }
 
+    @model_validator(mode="after")
+    def _assertions_judged(self) -> Self:
+        require_assertions_of(self.check_type, self.assertions, self.http_method)
+        return self
+
 
 class CheckUpdate(OneStatusRule):
     """Schema for updating a check."""
@@ -265,6 +273,7 @@ class CheckUpdate(OneStatusRule):
     verify_ssl: bool | None = None
     expected_status: int | None = Field(None, ge=100, le=599)
     accepted_statuses: AcceptedStatusesField = None
+    assertions: AssertionsField = None
     json_path: StorableText | None = Field(None, max_length=500)
     expected_value: StorableText | None = Field(None, max_length=500)
     record_type: DnsRecordTypeField = None
@@ -288,6 +297,7 @@ class CheckInDB(CheckBase, TimestampSchema):
     timeout_seconds: int | None = None
     expected_status: int | None = None
     accepted_statuses: list[str] | None = None
+    assertions: StoredAssertions = None
     enabled: bool = True
     # HTTP/JSON check fields
     http_method: HttpMethodField = None
@@ -446,6 +456,7 @@ class BulkCheckCreateRequest(OneStatusRule):
         None, ge=100, le=599, description="Expected HTTP status code"
     )
     accepted_statuses: AcceptedStatusesField = None
+    assertions: AssertionsField = None
     http_method: HttpMethodField = Field(
         None, description="HTTP method (GET, POST, etc.)"
     )

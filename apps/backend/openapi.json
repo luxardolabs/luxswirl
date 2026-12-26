@@ -949,6 +949,52 @@
             "description": "Every HTTP status an http or json check passes on: codes (`\"200\"`, `\"401\"`) and classes (`\"2xx\"`). In place of `expected_status`",
             "title": "Accepted Statuses"
           },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "What an http check asserts of the page",
+                  "properties": {
+                    "on": {
+                      "description": "The page's title, or its whole body as sent",
+                      "enum": [
+                        "title",
+                        "body"
+                      ],
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                      "enum": [
+                        "contains",
+                        "not_contains",
+                        "matches"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
+          },
           "display_name": {
             "anyOf": [
               {
@@ -1312,6 +1358,52 @@
               }
             ],
             "title": "Agent Selector"
+          },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "What an http check asserts of the page",
+                  "properties": {
+                    "on": {
+                      "description": "The page's title, or its whole body as sent",
+                      "enum": [
+                        "title",
+                        "body"
+                      ],
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                      "enum": [
+                        "contains",
+                        "not_contains",
+                        "matches"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
           },
           "assignment_mode": {
             "anyOf": [
@@ -1686,6 +1778,52 @@
             ],
             "description": "Agent selector for replicate/distribute modes",
             "title": "Agent Selector"
+          },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "What an http check asserts of the page",
+                  "properties": {
+                    "on": {
+                      "description": "The page's title, or its whole body as sent",
+                      "enum": [
+                        "title",
+                        "body"
+                      ],
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                      "enum": [
+                        "contains",
+                        "not_contains",
+                        "matches"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
           },
           "assignment_mode": {
             "$ref": "#/components/schemas/AssignmentMode",
@@ -2465,6 +2603,52 @@
               }
             ],
             "title": "Agent Selector"
+          },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "What an http check asserts of the page",
+                  "properties": {
+                    "on": {
+                      "description": "The page's title, or its whole body as sent",
+                      "enum": [
+                        "title",
+                        "body"
+                      ],
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                      "enum": [
+                        "contains",
+                        "not_contains",
+                        "matches"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
           },
           "assignment_mode": {
             "anyOf": [
@@ -6151,6 +6335,52 @@
             "description": "The agents a replicate or distribute check reaches",
             "title": "Agent Selector"
           },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "What an http check asserts of the page",
+                  "properties": {
+                    "on": {
+                      "description": "The page's title, or its whole body as sent",
+                      "enum": [
+                        "title",
+                        "body"
+                      ],
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                      "enum": [
+                        "contains",
+                        "not_contains",
+                        "matches"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
+          },
           "assignment_mode": {
             "anyOf": [
               {
@@ -6520,6 +6750,52 @@
             "description": "The agents a replicate or distribute check reaches",
             "title": "Agent Selector"
           },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "What an http check asserts of the page",
+                  "properties": {
+                    "on": {
+                      "description": "The page's title, or its whole body as sent",
+                      "enum": [
+                        "title",
+                        "body"
+                      ],
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                      "enum": [
+                        "contains",
+                        "not_contains",
+                        "matches"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
+          },
           "assignment_mode": {
             "anyOf": [
               {
@@ -6807,6 +7083,7 @@
           "http_method",
           "expected_status",
           "accepted_statuses",
+          "assertions",
           "json_path",
           "expected_value",
           "tags",
@@ -7114,6 +7391,52 @@
               }
             ],
             "title": "Agent Selector"
+          },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "What an http check asserts of the page",
+                  "properties": {
+                    "on": {
+                      "description": "The page's title, or its whole body as sent",
+                      "enum": [
+                        "title",
+                        "body"
+                      ],
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                      "enum": [
+                        "contains",
+                        "not_contains",
+                        "matches"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
           },
           "assignment_mode": {
             "$ref": "#/components/schemas/AssignmentMode",

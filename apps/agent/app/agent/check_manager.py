@@ -559,6 +559,8 @@ class CheckManager:
             agent_check_cfg["expected_status"] = check_cfg["expected_status"]
         if check_cfg.get("accepted_statuses") is not None:
             agent_check_cfg["accepted_statuses"] = check_cfg["accepted_statuses"]
+        if check_cfg.get("assertions") is not None:
+            agent_check_cfg["assertions"] = check_cfg["assertions"]
         if check_cfg.get("json_path") is not None:
             agent_check_cfg["json_path"] = check_cfg["json_path"]
         if check_cfg.get("expected_value") is not None:

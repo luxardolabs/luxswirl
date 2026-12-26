@@ -22,6 +22,7 @@ from app.checks import _answer_process
 from app.checks.http import HTTPCheck
 from app.checks.json import JSONCheck
 from app.shared.check_error import CheckFailureKind
+from test_http_assertions import matching
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("closing")]
 
@@ -239,7 +240,12 @@ async def test_no_content_pattern_holds_up_the_agents_other_tasks() -> None:
     async with _serving(b"status " * 60_000) as port:
         pause, _ = await _longest_pause(
             _run(
-                _cfg(port, check_type="http", content_regex="status.*ok", timeout=2),
+                _cfg(
+                    port,
+                    check_type="http",
+                    assertions=matching("status.*ok"),
+                    timeout=2,
+                ),
                 HTTPCheck,
             )
         )
@@ -423,18 +429,6 @@ async def test_an_answer_that_is_not_json_reads_the_same_at_any_size() -> None:
     assert errors[0].startswith("Failed to parse response as JSON: Expecting value")
 
 
-@pytest.mark.parametrize("size", [0, 100_000])
-async def test_a_pattern_no_search_can_hold_is_the_checks_configuration(
-    size: int,
-) -> None:
-    async with _serving(b"a" * size) as port:
-        result = await HTTPCheck(
-            _cfg(port, check_type="http", content_regex="a{4294967296}")
-        ).run()
-
-    assert result["error_kind"] == CheckFailureKind.INVALID_CONFIG
-
-
 @pytest.mark.parametrize(
     ("body", "pattern"),
     [
@@ -447,7 +441,7 @@ async def test_a_pattern_costly_for_its_text_is_searched_in_a_process(
 ) -> None:
     async with _serving(body) as port:
         result = await _run(
-            _cfg(port, check_type="http", content_regex=pattern), HTTPCheck
+            _cfg(port, check_type="http", assertions=matching(pattern)), HTTPCheck
         )
         used = _children()
 
@@ -460,11 +454,11 @@ async def test_a_content_pattern_is_searched_in_an_answer_of_any_size() -> None:
     for padding in (b"", b" " * 100_000):
         async with _serving(padding + "status: \u2603 ok".encode()) as port:
             cfg = _cfg(port, check_type="http")
-            found = await HTTPCheck({**cfg, "content_regex": "status.*ok"}).run()
-            missed = await HTTPCheck({**cfg, "content_regex": "status.*down"}).run()
-            broken = await HTTPCheck({**cfg, "content_regex": "status.*("}).run()
+            found = await HTTPCheck({**cfg, "assertions": matching("status.*ok")}).run()
+            missed = await HTTPCheck(
+                {**cfg, "assertions": matching("status.*down")}
+            ).run()
 
         assert found["success"] is True, found
-        assert missed["error"] == "Content does not match regex: status.*down"
+        assert missed["error"] == 'Assertion 1: the body does not match "status.*down"'
         assert missed["error_kind"] == CheckFailureKind.CONTENT_MISMATCH
-        assert broken["error_kind"] == CheckFailureKind.INVALID_CONFIG

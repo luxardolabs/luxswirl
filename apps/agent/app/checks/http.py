@@ -18,7 +18,8 @@ from cryptography.utils import CryptographyDeprecationWarning
 from app.agent.http_client import check_client
 from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
-from app.checks._answer_query import TextQuestion, Verdict
+from app.checks._answer_query import PageQuestion, Verdict
+from app.checks._configured_assertions import configured_assertions
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
@@ -57,6 +58,7 @@ class HTTPCheck(BaseCheck):
                 "HTTP check target must start with http:// or https://"
             )
         accepted_statuses(config)
+        configured_assertions(config)
 
     async def run(self) -> dict[str, Any]:
         """Execute the HTTP health check.
@@ -192,14 +194,17 @@ class HTTPCheck(BaseCheck):
             "response_size": len(http_response.content),
         }
 
-        content_regex = cfg.get("content_regex")
-        searched: Verdict | None = None
-        if content_regex:
-            searched = await answer(
+        assertions = configured_assertions(cfg)
+        judged: Verdict | None = None
+        if assertions:
+            judged = await answer(
                 http_response.content,
-                TextQuestion(
-                    pattern=content_regex,
-                    encoding=http_response.encoding or "utf-8",
+                PageQuestion(
+                    assertions=assertions,
+                    # Unset, httpx says UTF-8 whatever the page declares.
+                    charset=http_response.encoding
+                    if http_response.charset_encoding
+                    else None,
                     seconds=deadline - time.monotonic(),
                 ),
                 host=parsed.hostname or "",
@@ -207,7 +212,7 @@ class HTTPCheck(BaseCheck):
 
         # Validate response
         validation_result = self._validate_response(
-            http_response, validate_options, latency, searched
+            http_response, validate_options, latency, judged
         )
 
         # Get SSL certificate info for HTTPS targets, in what is left of the run's
@@ -234,7 +239,7 @@ class HTTPCheck(BaseCheck):
         response: httpx.Response,
         options: dict[str, Any],
         latency: float,
-        searched: Verdict | None,
+        judged: Verdict | None,
     ) -> dict[str, Any]:
         """Validate the HTTP response against the expected criteria.
 
@@ -242,7 +247,7 @@ class HTTPCheck(BaseCheck):
             response: The HTTP response object
             options: Validation options dictionary
             latency: The response latency in milliseconds
-            searched: The verdict on the content regex; None when there is none
+            judged: The verdict on the assertions; None when there are none
 
         Returns:
             A dictionary with success status, and on a failure its error message
@@ -264,10 +269,10 @@ class HTTPCheck(BaseCheck):
             errors.append(f"Response time {latency}ms > maximum {max_time}ms")
             kinds.append(CheckFailureKind.SLOW_RESPONSE)
 
-        # What the search for the content regex, if one is set, found
-        if searched and searched.failure:
-            errors.append(searched.error or "Content does not match regex")
-            kinds.append(CheckFailureKind(searched.failure))
+        # What the assertions, if there are any, found
+        if judged and judged.failure:
+            errors.append(judged.error or "An assertion does not hold")
+            kinds.append(CheckFailureKind(judged.failure))
 
         # Check for required headers
         header_checks = options.get("header_checks", {})

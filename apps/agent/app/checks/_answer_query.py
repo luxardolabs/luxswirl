@@ -1,14 +1,14 @@
 """What a check asks of an answer: a JSONata query compared with the expected value,
-or a search for a pattern.
+or what it asserts of a page's text.
 
 A query, or a pattern with a repeat in it, can take minutes over a few kilobytes, and
 nothing stops Python in the middle of one: not a cancelled task, nor a query's own
 timeout, which looks only between two steps. So a question is answered in the agent
 itself (`quick_verdict`) only when it is bounded by its shape: a query of steps that
 each read the answer once, a pattern with little to repeat over. Every other one is
-answered by a process that can be killed (`_answer_process`), which runs this file as
-its program. It imports nothing of the agent for that: that process starts in a few
-hundredths of a second and holds nothing it does not need.
+answered by a process that can be killed (`_answer_process`), whose program is `main`
+here. This module imports nothing of the agent but what judges an answer: that process
+starts in a few hundredths of a second and holds nothing it does not need.
 """
 
 import json
@@ -22,18 +22,21 @@ from typing import Any, Literal
 
 import jsonata
 
+from app.checks._assertions import (
+    BAD_PATTERN,
+    QUICK_SEARCH_COST,
+    page_failures,
+    quick_on_page,
+    search_cost,
+)
+from app.checks._charset import answer_text
+
 # The most of an answer, and of a query's text, that is read in the agent itself.
 _QUICK_BYTES = 64 * 1024
 _QUICK_PATH_CHARS = 500
 # The most a query costs there: the answer's bytes times the query's parts, each
 # part reading the answer at most once.
 _QUICK_QUERY_COST = 200_000
-# The most a pattern costs there: its own length times the length searched, times
-# that again for each repeat (a repeat can start at every place and run to the end).
-_QUICK_SEARCH_COST = 10_000_000
-_QUICK_PATTERN_CHARS = 500
-_REPEATS = frozenset("*+?{")
-
 # The binary operators and functions that read what they are given once.
 _READS_ONCE = frozenset(
     {"=", "!=", "<", "<=", ">", ">=", "and", "or", "+", "-", "*", "/", "%", "&"}
@@ -76,15 +79,16 @@ class JsonQuestion:
 
 
 @dataclass(frozen=True)
-class TextQuestion:
-    """Whether `pattern` is found in an answer read as `encoding`."""
+class PageQuestion:
+    """Whether an answer's text holds each of `assertions` (`_assertions`). It is read
+    by `charset`, the one its headers name, or by its own when they name none."""
 
-    pattern: str
-    encoding: str
+    assertions: list[dict[str, Any]]
+    charset: str | None
     seconds: float
 
 
-type Question = JsonQuestion | TextQuestion
+type Question = JsonQuestion | PageQuestion
 
 
 @dataclass(frozen=True)
@@ -97,11 +101,10 @@ class Verdict:
     failure: Failure | None = None
 
 
+PASSED = Verdict(True)
+
 # jsonata's code for a query that ran past its time.
 _QUERY_TIMED_OUT = "D1012"
-
-# What `re` raises for a pattern it cannot read or hold.
-_BAD_PATTERN = (re.error, OverflowError, RecursionError)
 
 
 class JSONPathError(Exception):
@@ -160,20 +163,6 @@ def _is_quick_query(size: int, path: str) -> bool:
     except Exception:
         return True
     return size * parts <= _QUICK_QUERY_COST
-
-
-def _is_quick_search(pattern: str, text_chars: int) -> bool:
-    """Whether a search for `pattern` in so long a text is bounded. A group may be
-    repeated, or hold choices that multiply, so none is."""
-    if (
-        "(" in pattern
-        or text_chars > _QUICK_BYTES
-        or len(pattern) > _QUICK_PATTERN_CHARS
-    ):
-        return False
-    repeats = sum(pattern.count(each) for each in _REPEATS)
-    cost = len(pattern) * math.pow(max(text_chars, 1), 1 + min(repeats, 10))
-    return cost <= _QUICK_SEARCH_COST
 
 
 def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
@@ -342,13 +331,13 @@ def _compared(actual: Any, question: JsonQuestion) -> Verdict:
         success, error = _compare_values(actual, question.expected, question.comparison)
     except MemoryError:
         raise
-    except _BAD_PATTERN as e:
+    except BAD_PATTERN as e:
         return _failed(str(e), "invalid_config")
     # swallowed-exceptions: the failure is the check's result, sent with its reason.
     except Exception as e:
         return _failed(str(e), "unknown_error")
     if success:
-        return Verdict(True)
+        return PASSED
     known = question.comparison in _COMPARISONS
     return _failed(error or "", "content_mismatch" if known else "invalid_config")
 
@@ -375,23 +364,19 @@ def _json_verdict(content: bytes, question: JsonQuestion, *, quick: bool) -> Ver
         return _failed(str(e), "timeout_error")
     if quick and question.comparison == "regex":
         searched = isinstance(actual, str) and isinstance(question.expected, str)
-        if searched and not _is_quick_search(question.expected, len(actual)):
+        if searched and search_cost(question.expected, len(actual)) > QUICK_SEARCH_COST:
             raise _NotQuickError
     return _compared(actual, question)
 
 
-def _text_verdict(content: bytes, question: TextQuestion) -> Verdict:
+def _page_verdict(content: bytes, question: PageQuestion) -> Verdict:
     """The verdict on an answer's text."""
-    text = content.decode(question.encoding, errors="replace")
+    text = answer_text(content, question.charset)
     try:
-        found = re.search(question.pattern, text) is not None
-    except _BAD_PATTERN as e:
-        return _failed(str(e), "invalid_config")
-    if found:
-        return Verdict(True)
-    return _failed(
-        f"Content does not match regex: {question.pattern}", "content_mismatch"
-    )
+        failures = page_failures(text, question.assertions)
+    except BAD_PATTERN as e:
+        return _failed(f"An assertion's pattern: {e}", "invalid_config")
+    return _failed("; ".join(failures), "content_mismatch") if failures else PASSED
 
 
 class _NotQuickError(Exception):
@@ -400,10 +385,10 @@ class _NotQuickError(Exception):
 
 def quick_verdict(content: bytes, question: Question) -> Verdict | None:
     """The verdict on a question bounded by its shape, or None for any other."""
-    if isinstance(question, TextQuestion):
-        if not _is_quick_search(question.pattern, len(content)):
+    if isinstance(question, PageQuestion):
+        if not quick_on_page(len(content), question.assertions):
             return None
-        return _text_verdict(content, question)
+        return _page_verdict(content, question)
     if not _is_quick_query(len(content), question.path):
         return None
     try:
@@ -414,7 +399,7 @@ def quick_verdict(content: bytes, question: Question) -> Verdict | None:
 
 def encoded_question(question: Question, size: int, max_memory: int) -> bytes:
     """The line that asks `question` of the answer of `size` bytes that follows it."""
-    kind = "json" if isinstance(question, JsonQuestion) else "text"
+    kind = "json" if isinstance(question, JsonQuestion) else "page"
     asked = {"kind": kind, "question": asdict(question)}
     return (
         json.dumps({**asked, "size": size, "max_memory": max_memory}).encode() + b"\n"
@@ -431,7 +416,7 @@ def decoded_verdict(line: bytes) -> tuple[Verdict, bool]:
 def _verdict(asked: dict[str, Any], content: bytes) -> Verdict:
     if asked["kind"] == "json":
         return _json_verdict(content, JsonQuestion(**asked["question"]), quick=False)
-    return _text_verdict(content, TextQuestion(**asked["question"]))
+    return _page_verdict(content, PageQuestion(**asked["question"]))
 
 
 def _hold_memory_to(most: int) -> None:
@@ -476,7 +461,3 @@ def main() -> None:
         }
         sys.stdout.buffer.write(json.dumps(answered).encode() + b"\n")
         sys.stdout.buffer.flush()
-
-
-if __name__ == "__main__":
-    main()

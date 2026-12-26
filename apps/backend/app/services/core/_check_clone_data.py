@@ -2,7 +2,12 @@
 
 from pydantic import ValidationError
 
-from app.core.check_config import UNSET_RUNS_AS, clone_overrides, cloned_statuses
+from app.core.check_config import (
+    UNSET_RUNS_AS,
+    clone_overrides,
+    cloned_assertions,
+    cloned_statuses,
+)
 from app.core.check_placement import copied_selector
 from app.core.exceptions import ValidationException, validation_message
 from app.models.check_model import Check
@@ -65,6 +70,7 @@ def clone_data(
             ),
             timeout_seconds=timeout_seconds,
             **cloned_statuses(source, override_fields),
+            assertions=cloned_assertions(source, override_fields),
             enabled=override_fields.get("enabled", source.enabled),
             # HTTP/JSON check fields
             http_method=override_fields.get("http_method", source.http_method),
