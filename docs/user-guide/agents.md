@@ -263,7 +263,7 @@ BUNDLED_AGENT=0
 LUXSWIRL_SERVER_URL=https://luxswirl.example.com:9000
 ```
 
-The first is `proxy,standalone-agent` behind your own proxy, and the last is the address people open. It is the same agent, with its name, key, checks and stored results. It reaches the server as an agent on another machine does, so the certificate there has to be a publicly trusted one. To go back, set `COMPOSE_PROFILES` as it was, remove `BUNDLED_AGENT`, and run `./setup.sh`.
+The first is `proxy,standalone-agent` behind your own proxy, and the last is the address people open. It is the same agent, with its name, key, checks and stored results. Its container is `luxswirl_agent_host`, and its service `luxswirl_agent_standalone`, where these guides say `luxswirl_agent`. It reaches the server as an agent on another machine does, so the certificate there has to be a publicly trusted one. To go back, set `COMPOSE_PROFILES` as it was, remove `BUNDLED_AGENT`, and run `./setup.sh`.
 
 **On a machine with no server**, the same service runs alone: `docker compose --profile standalone-agent up -d luxswirl_agent_standalone`. Compose reads the whole file, so that machine's `.env` holds `TAG`, `LUXSWIRL_SERVER_URL`, `LUXSWIRL_AUTH_KEY`, and any value for `POSTGRES_PASSWORD` and `FRONT_NGINX_ADDRESS` (`192.0.2.10`), which the agent never sees.
 

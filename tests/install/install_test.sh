@@ -465,10 +465,12 @@ hostagent)
   install
   cd "$work/luxswirl"
   agent=$(drive agent)
+  host="luxswirl_agent_host$STACK_SUFFIX"
   # The one agent container of this stack: its service, network and state.
   runs() {
-    local got; got=$(docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter "ancestor=${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:-$(cat VERSION)}" --format '{{.Names}} {{.Label "com.docker.compose.service"}} {{.State}}')
-    [ "$got" = "luxswirl_agent$STACK_SUFFIX $1 running" ] || fail "$2: the agents are '$got'"
+    local got name="luxswirl_agent$STACK_SUFFIX"; [ "$1" = luxswirl_agent ] || name=$host
+    got=$(docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter "ancestor=${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:-$(cat VERSION)}" --format '{{.Names}} {{.Label "com.docker.compose.service"}} {{.State}}')
+    [ "$got" = "$name $1 running" ] || fail "$2: the agents are '$got'"
     [ "$(drive agent)" = "$agent" ] || fail "$2: the agent registered again: $(drive agent), and was $agent"
   }
   runs luxswirl_agent "as installed"
@@ -492,7 +494,7 @@ hostagent)
   # Before the move: the agent reads its checks as it starts, then only once a minute.
   drive target "$server:9000"
   ./setup.sh > "$work/host.log" 2>&1 || { tail -20 "$work/host.log"; fail "setup did not move the agent"; }
-  [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "luxswirl_agent$STACK_SUFFIX")" = host ] || fail "the agent is not on this machine's network"
+  [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$host")" = host ] || fail "the agent is not on this machine's network"
   drive survives
   runs luxswirl_agent_standalone "moved"
   docker compose up -d 2>/dev/null
@@ -500,18 +502,25 @@ hostagent)
 
   echo "== a backup and a restore stop and start that agent"
   ./backup.sh "$work/backups"
-  started=$(docker inspect -f '{{.State.StartedAt}}' "luxswirl_agent$STACK_SUFFIX")
+  started=$(docker inspect -f '{{.State.StartedAt}}' "$host")
   ./backup.sh restore "$work"/backups/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the restore failed"; }
-  [ "$started" != "$(docker inspect -f '{{.State.StartedAt}}' "luxswirl_agent$STACK_SUFFIX")" ] || fail "the restore left the agent running on the data it replaced"
+  [ "$started" != "$(docker inspect -f '{{.State.StartedAt}}' "$host")" ] || fail "the restore left the agent running on the data it replaced"
   drive survives
   runs luxswirl_agent_standalone "restored"
 
   echo "== and back"
-  cp "$work/bundled" .env
+  cp .env "$work/host"; cp "$work/bundled" .env
   drive target timescaledb:5432
   ./setup.sh > "$work/back.log" 2>&1 || { tail -20 "$work/back.log"; fail "setup did not move the agent back"; }
   drive survives
   runs luxswirl_agent "moved back"
+
+  echo "== a deploy, which runs compose alone, moves it too"
+  cp "$work/host" .env
+  drive target "$server:9000"
+  docker compose up -d --wait > "$work/deploy.log" 2>&1 || { tail -20 "$work/deploy.log"; fail "compose did not move the agent"; }
+  drive survives
+  runs luxswirl_agent_standalone "deployed"
   cd /
   echo "PASS  the agent moves to the machine's own network and back, one at a time and the same agent"
   ;;

@@ -6,6 +6,6 @@ BUNDLED_AGENT=0
 LUXSWIRL_SERVER_URL=https://<the address people open>
 ```
 
-`make prod-deploy` refuses without `BUNDLED_AGENT=0`. Right before it, on the node, take the bundled agent's container away, since the new one takes its name: `docker stop luxswirl_agent && docker rm luxswirl_agent`. Left there, the deploy fails naming it, and that agent goes on running. Afterwards one `luxswirl_agent` runs, with the same data, and the Agents page shows the same agent, online.
+`make prod-deploy` refuses without `BUNDLED_AGENT=0`, before anything is sent. With it, the deploy stops and removes the bundled agent's container (`luxswirl_agent`) and then starts `luxswirl_agent_host` on the same data: nothing is done on the node by hand. Afterwards `docker ps` there shows `luxswirl_agent_host` and no `luxswirl_agent`, and the Agents page shows the same agent, online.
 
-To roll back to an earlier release, first put the three lines back as they were and take `luxswirl_agent` away the same way.
+To roll back to an earlier release, first put the three lines back as they were, and on the node, right before the deploy: `docker stop luxswirl_agent_host && docker rm luxswirl_agent_host`. The earlier `compose.yml` does not stop it, so without this two agents run on one data directory.

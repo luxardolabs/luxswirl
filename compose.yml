@@ -152,9 +152,8 @@ services:
     logging: *logging
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?run ./setup.sh or set TAG in the env file}
     # One agent a machine: BUNDLED_AGENT=0 turns this one off where the one on the host's
-    # network (luxswirl_agent_standalone) runs in its place. Compose refuses two services of
-    # one container name even when it starts one of them, so this one gives the name up then.
-    container_name: luxswirl_agent${STACK_SUFFIX:-}${BUNDLED_AGENT:+_${BUNDLED_AGENT}}
+    # network (luxswirl_agent_standalone) runs in its place.
+    container_name: luxswirl_agent${STACK_SUFFIX:-}
     scale: ${BUNDLED_AGENT:-1}
     # Keep it stable: an agent upgraded from a release that derived its
     # encryption key from the hostname opens its old files with it once, on its
@@ -300,8 +299,8 @@ services:
 
   # ── profile: standalone-agent ────────────────────────────────────────────
   # The agent on the host's own network, so it reaches services on its LAN from the
-  # machine's address. With BUNDLED_AGENT=0, in place of the bundled one, whose name, data
-  # and reports it takes over; or alone, on a node with no server and no database, reporting
+  # machine's address. With BUNDLED_AGENT=0, in place of the bundled one, whose data and
+  # reports it takes over; or alone, on a node with no server and no database, reporting
   # to a remote LuxSwirl:
   # `docker compose --profile standalone-agent up -d luxswirl_agent_standalone`
   #
@@ -311,7 +310,10 @@ services:
     logging: *logging
     profiles: ["standalone-agent"]
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?run ./setup.sh or set TAG in the env file}
-    container_name: luxswirl_agent${STACK_SUFFIX:-}
+    # A name of its own beside BUNDLED_AGENT=0, so a plain `up` (a deploy) takes the bundled
+    # one's container away and starts this one. Without it the two have one name, and compose
+    # refuses to run both.
+    container_name: luxswirl_agent${BUNDLED_AGENT:+_host}${STACK_SUFFIX:-}
     hostname: luxswirl_agent${STACK_SUFFIX:-}
     # 1 with BUNDLED_AGENT=0 or unset. Any other value would run both agents on one data
     # directory: with it this is more than 1, which compose refuses for a named container.
