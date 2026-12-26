@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import case, delete, exists, false, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models.agent_model import Agent
 from app.models.alert_decision_model import (
@@ -129,7 +130,7 @@ class AlertDecisionCRUD:
     ) -> None:
         """The agent says that more is to follow: its results wait for `wait` from
         `now`, and for at most `most` since it first said so (a backlog heard of
-        again after its wait ran out is a new one)."""
+        again after it ended, or its wait ran out, is a new one)."""
         backlog = AgentBacklog
         insert = pg_insert(backlog).values(
             agent_id=agent_id,
@@ -137,7 +138,10 @@ class AlertDecisionCRUD:
             more_until=now + wait,
             late_until=now + wait,
         )
-        since = case((backlog.late_until < now, now), else_=backlog.since)
+        since = case(
+            (or_(backlog.more_until.is_(None), backlog.late_until < now), now),
+            else_=backlog.since,
+        )
         await db.execute(
             insert.on_conflict_do_update(
                 index_elements=[backlog.agent_id],
@@ -214,7 +218,7 @@ class AlertDecisionCRUD:
         oldest entry to decide is the first index entry under it past those
         that wait.
         """
-        backlog = AgentBacklog
+        backlog, other = AgentBacklog, aliased(AlertDecisionQueue)
         at = now or func.now()
         queue = AlertDecisionQueue
         anchor = (
@@ -237,11 +241,19 @@ class AlertDecisionCRUD:
                 queue.check_id == walk.c.check_id,
                 or_(
                     queue.agent_id.is_(None),
-                    ~exists().where(
-                        backlog.agent_id == queue.agent_id,
+                    # In time, and nothing more of its agent's to follow.
+                    queue.late_from.is_(None)
+                    & ~exists().where(
+                        backlog.agent_id == queue.agent_id, backlog.more_until > at
+                    ),
+                    # Late, and no agent's results of the check wait.
+                    queue.late_from.is_not(None)
+                    & ~exists().where(
+                        other.check_id == queue.check_id,
+                        backlog.agent_id == other.agent_id,
                         or_(
                             backlog.more_until > at,
-                            queue.late_from.is_not(None) & (backlog.late_until > at),
+                            other.late_from.is_not(None) & (backlog.late_until > at),
                         ),
                     ),
                 ),

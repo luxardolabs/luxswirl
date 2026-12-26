@@ -132,7 +132,13 @@ class AlertDecisionCoreService:
                 in_time.append((check_id, timestamp))
         now = utc_now()
         wait = timedelta(
-            seconds=GRACE_SECONDS + (agent.report_interval or _REPORT_INTERVAL_SECONDS)
+            seconds=GRACE_SECONDS
+            + min(
+                max(delivery.report_interval or 0, 0)
+                or agent.report_interval
+                or _REPORT_INTERVAL_SECONDS,
+                _LONGEST_WAIT.total_seconds() - GRACE_SECONDS,
+            )
         )
         if delivery.stored_left:
             await AlertDecisionCRUD.more_to_follow(
@@ -232,9 +238,7 @@ class AlertDecisionCoreService:
                     "Error evaluating alerts for check result",
                     extra={"check_result_id": str(check_result.id)},
                 )
-        await AlertDecisionCoreService._judge_after(
-            db, check, running, of_agents, decided
-        )
+        await AlertDecisionCoreService._judge_after(db, check, running, of_agents)
         await AlertDecisionCRUD.dequeue(db, check_id, [*queued, *of_agents.history])
         of_running = [r.timestamp for r in results if r.agent_id in running]
         if of_running:
@@ -323,23 +327,36 @@ class AlertDecisionCoreService:
         check: Check,
         running: Collection[UUID],
         of_agents: _AgentResults,
-        decided: dict[UUID, datetime],
     ) -> None:
         """Judge the check's newest result again with the history that arrived after
-        it was decided (an agent from before it said that more was to follow)."""
-        for cut_off in of_agents.cut_offs:
-            results = await AlertCRUD.latest_results_by_agent(
+        it was decided: a sibling's had to be waited for, or the agent is from before
+        it said that more was to follow. It is judged as the check now is."""
+        if not of_agents.cut_offs:
+            return
+        newest = {
+            result.agent_id: result
+            for result in await AlertCRUD.latest_results_by_agent(
                 db,
                 check.id,
-                [cut_off.agent_id] if cut_off.agent_id else running,
+                {
+                    *running,
+                    *(cut.agent_id for cut in of_agents.cut_offs if cut.agent_id),
+                },
                 at_or_before=utc_now() + RESULT_CLOCK_TOLERANCE,
             )
-            result = max(results, key=lambda each: each.timestamp, default=None)
-            if (
-                result is None
-                or result.timestamp <= cut_off.until
-                or result.agent_id in of_agents.waiting
-            ):
+        }
+        known = {who: result.timestamp for who, result in newest.items()}
+        for cut_off in of_agents.cut_offs:
+            result = max(
+                (
+                    each
+                    for who, each in newest.items()
+                    if cut_off.agent_id in (None, who)
+                ),
+                key=lambda each: each.timestamp,
+                default=None,
+            )
+            if result is None or result.timestamp <= cut_off.until:
                 continue
             # swallowed-exceptions: a failed evaluation is logged with its id and rolled back to its savepoint; the queue must move past the history
             try:
@@ -347,8 +364,7 @@ class AlertDecisionCoreService:
                     await AlertEvaluationCoreService.evaluate_check_result(
                         db,
                         result,
-                        decided=decided,
-                        waiting=of_agents.waiting,
+                        decided=known,
                         cut_off=cut_off,
                         again=True,
                     )
@@ -371,6 +387,9 @@ class AlertDecisionCoreService:
         stands, the others its history. A newer result is one of the same agent for
         one of the several that each run a replicate check, and of any agent for a
         check one agent at a time speaks for (or an agent that does not run it now).
+
+        No late one is taken while any agent's results of the check wait: whether an
+        outage told before the cut ended in it is read from every agent's results.
         """
         sorted_out = _AgentResults()
         rows = await AlertDecisionCRUD.of_agents(db, check.id, utc_now())
@@ -401,15 +420,20 @@ class AlertDecisionCoreService:
             newest = await CheckResultCRUD.newest_result_times(db, [check.id])
             if check.id in newest:
                 newest_of[None] = newest[check.id]
+        # One retention has dropped since is history.
+        followed = {
+            agent_id
+            for agent_id, group in late.items()
+            if (at := newest_of.get(agent_id)) is None or at > group[-1].timestamp
+        }
+        for agent_id, group in late.items():
+            if agent_id not in followed and group[-1].settling:
+                sorted_out.waiting.update(row.agent_id for row in group)
+        if sorted_out.waiting:
+            return sorted_out
         for agent_id, group in late.items():
             last = group[-1]
-            newest_at = newest_of.get(agent_id)
-            # One retention has dropped since is history.
-            followed = newest_at is None or newest_at > last.timestamp
-            if not followed and last.settling:
-                sorted_out.waiting.update(row.agent_id for row in group)
-                continue
-            if not followed:
+            if agent_id not in followed:
                 sorted_out.ready.add(last.timestamp)
             sorted_out.history |= {row.timestamp for row in group} - sorted_out.ready
             since = min(row.late_from or row.timestamp for row in group)

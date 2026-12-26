@@ -13,15 +13,18 @@ the silence). A check one agent runs is judged by that agent's results.
 
 from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.latency_threshold import latency_breaches
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
+from app.models.enum_model import AssignmentMode
 from app.schemas.check_outage_schema import CheckView
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 
@@ -87,6 +90,59 @@ class CheckOutageCoreService:
             with_latency=True,
         )
         return CheckView(results or [result], latencies, waiting=bool(unknown))
+
+    @staticmethod
+    async def first_up_between(
+        db: AsyncSession,
+        check: Check,
+        since: datetime,
+        before: datetime,
+        threshold: Mapping[str, Any] | None,
+    ) -> CheckResult | None:
+        """The result by which the check was up, from `since` and before `before`: the
+        first moment every agent that runs it had last passed (with a latency
+        `threshold`, had last been on its safe side). For a check one agent at a time
+        speaks for, the first such result of any agent. None when it never was."""
+        shared = check.assignment_mode == AssignmentMode.REPLICATE
+        running = (
+            await AgentAssignmentCoreService.agents_running(db, check)
+            if shared
+            else None
+        )
+
+        def good(passed: bool, latency_ms: float | None) -> bool | None:
+            if threshold is None:
+                return passed
+            # A timeout says nothing of the latency.
+            return (
+                None
+                if latency_ms is None
+                else not latency_breaches(latency_ms, dict(threshold))
+            )
+
+        known: dict[UUID, bool] = {}
+        if running is not None:
+            for result in await AlertCRUD.latest_results_by_agent(
+                db,
+                check.id,
+                running,
+                at_or_before=since - timedelta(microseconds=1),
+                with_latency=threshold is not None,
+            ):
+                known[result.agent_id] = bool(good(result.success, result.latency_ms))
+        for who, at, passed, latency_ms in await AlertCRUD.runs_between(
+            db, check.id, since, before, running
+        ):
+            now_good = good(passed, latency_ms)
+            if now_good is None:
+                continue
+            if running is None:
+                known = {}
+            known[who] = now_good
+            if now_good and all(known.values()):
+                found = await CheckResultCRUD.list_for_check_at(db, check.id, [at])
+                return found[0] if found else None
+        return None
 
     @staticmethod
     async def parent_down(

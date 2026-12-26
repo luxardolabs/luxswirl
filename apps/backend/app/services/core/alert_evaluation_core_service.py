@@ -198,32 +198,28 @@ class AlertEvaluationCoreService:
         view: CheckView,
     ) -> None:
         """Tell the end, among results that came late, of an outage told before them,
-        when `check_result` finds another going on: that one is a new outage, told
-        as one. With none going on `check_result` tells of the end itself, and an
-        outage that began and ended among them is told by nobody."""
+        when `check_result` finds the check down: that is a new outage, told as one.
+        With the check up `check_result` tells of the end itself, and an outage that
+        began and ended among them is told by nobody."""
         config = alert.trigger_config
         by_latency = alert.trigger_type == AlertTriggerType.THRESHOLD
-        goes_on = view.breached(config) if by_latency else not check_result.success
-        if not goes_on:
+        if not (view.breached(config) if by_latency else view.down):
             return
         told = await AlertEvaluationCoreService._breach_row(db, alert, check)
         if told is None:
             return
-        good = await AlertCRUD.first_good_result(
+        good = await CheckOutageCoreService.first_up_between(
             db,
-            check.id,
+            check,
             max(cut_off.since, told.check_result_timestamp or cut_off.since),
             check_result.timestamp,
-            agent_id=cut_off.agent_id,
-            threshold=config if by_latency else None,
+            config if by_latency else None,
         )
         if good is None:
             return
         await AlertCRUD.load_result_check_and_agent(db, good)
         # The check as it was then, not as it is known to be since.
         then = await CheckOutageCoreService.view(db, check, good)
-        if not (then.clear(config) if by_latency else then.up):
-            return
         if await AlertEvaluationCoreService._should_fire_alert(
             db, alert, check, good, view=then
         ):
@@ -231,6 +227,20 @@ class AlertEvaluationCoreService:
                 db, alert, check, good, view=then
             )
         await AlertEvaluationCoreService._note_cleared(db, alert, check, good, then)
+        if by_latency or not check_result.success:
+            return
+        # Another agent's result is the one that finds it down.
+        failing = max(
+            (result for result in view.results if not result.success),
+            key=lambda result: result.timestamp,
+        )
+        await AlertCRUD.load_result_check_and_agent(db, failing)
+        if await AlertEvaluationCoreService._should_fire_alert(
+            db, alert, check, failing, view=view
+        ):
+            await AlertEvaluationCoreService._fire_alert(
+                db, alert, check, failing, view=view
+            )
 
     @staticmethod
     async def _already_judged(

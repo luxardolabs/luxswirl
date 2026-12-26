@@ -180,6 +180,7 @@ class CheckResultCoreService:
                 stored=submission.stored,
                 late_through=None if late_through is None else _in_utc(late_through),
                 stored_left=submission.stored_left,
+                report_interval=submission.report_interval,
             )
         # A clock in year 1 has nothing older.
         if sent_at is None or _in_utc(sent_at) < _FIRST_YEAR_OVER:

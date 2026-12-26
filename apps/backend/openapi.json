@@ -4931,6 +4931,18 @@
             "description": "In a live report, the agent could not send the results stamped up to then when they were due, by its own clock; null when it could send all",
             "title": "Late Through"
           },
+          "report_interval": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many seconds apart the agent sends its live reports",
+            "title": "Report Interval"
+          },
           "stored": {
             "default": false,
             "description": "Whether the report was read back from the agent's disk: it could not send any of these results when they were due",

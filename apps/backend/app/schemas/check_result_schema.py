@@ -206,6 +206,8 @@ class ReportDelivery(BaseSchema):
     late_through: datetime | None = None
     # Whether more late ones are to follow; None from an agent that does not say.
     stored_left: bool | None = None
+    # Seconds between its live reports; None from one that does not say.
+    report_interval: float | None = None
 
 
 class AgentReportRequest(BaseSchema):
@@ -276,6 +278,9 @@ class AgentReportSubmission(BaseSchema):
     stored_left: bool = Field(
         False,
         description="Whether results the agent stored are still to follow this report",
+    )
+    report_interval: float | None = Field(
+        None, description="How many seconds apart the agent sends its live reports"
     )
     # Cap the batch: report_batch_size defaults to 5000, so 10k is generous
     # headroom while bounding an unbounded-write DoS from a hostile agent.

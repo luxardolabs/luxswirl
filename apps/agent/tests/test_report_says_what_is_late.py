@@ -73,6 +73,7 @@ async def test_a_report_in_time_names_none(tmp_path: Path) -> None:
     reporter = await _reporter(tmp_path, server)
     assert await reporter.send_batch(_batch())
     assert [body["late_through"] for body in server.got] == [None]
+    assert server.got[0]["report_interval"] == reporter.report_interval
 
 
 @pytest.mark.parametrize("failure", [0, 503])

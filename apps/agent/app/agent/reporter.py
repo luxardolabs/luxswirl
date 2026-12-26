@@ -714,6 +714,8 @@ class Reporter:
             "stored": stored is not None,
             "late_through": late.isoformat() if late and stored is None else None,
             "stored_left": await self._stored_left(stored),
+            # How long the server waits for the next live report.
+            "report_interval": self.report_interval,
             "checks": batch,
         }
 
