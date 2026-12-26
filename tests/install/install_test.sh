@@ -256,10 +256,13 @@ operate)
   echo "== an upgrade: a backup under the old version, then the new schema"
   # An older release's install: its name in .env, no address for its front, on a network whose range
   # Docker chose, and its schema, one migration short of this one's.
-  docker compose rm -sf nginx luxswirl_server 2>/dev/null
-  docker network rm "${COMPOSE_PROJECT_NAME}_luxswirl-front" >/dev/null
-  FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server 2>/dev/null
-  sed -i '/^FRONT_/d' .env
+  no_addresses() {
+    docker compose rm -sf nginx luxswirl_server 2>/dev/null
+    docker network rm "${COMPOSE_PROJECT_NAME}_luxswirl-front" >/dev/null
+    FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server 2>/dev/null
+    sed -i '/^FRONT_/d' .env
+  }
+  no_addresses
   export FRONT_NGINX_ADDRESS=192.0.2.10
   new=$(sed -n 's/^TAG=//p' .env)
   docker compose stop luxswirl_server 2>/dev/null
@@ -273,12 +276,16 @@ operate)
   docker compose run --rm luxswirl_server alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the upgrade did not migrate"
   drive survives
 
-  echo "== a migration that fails says why"
+  echo "== a migration that fails says why, and what ran before runs again, its network made again or not"
   version_is() { docker compose exec -T timescaledb psql -q -U luxswirl -d luxswirl -tAc "UPDATE alembic_version SET version_num = '$1'" </dev/null; }
   head=$(docker compose exec -T timescaledb psql -U luxswirl -d luxswirl -tAc 'SELECT version_num FROM alembic_version' </dev/null)
   version_is 999_unknown
-  if ./setup.sh > "$work/migrate.log" 2>&1; then fail "setup ran on a database of another release"; fi
-  grep -q '999_unknown' "$work/migrate.log" || { cat "$work/migrate.log"; fail "a failed migration did not say why"; }
+  for network in kept made; do
+    [ "$network" = kept ] || no_addresses
+    if ./setup.sh > "$work/migrate.log" 2>&1; then fail "setup ran on a database of another release"; fi
+    grep -q '999_unknown' "$work/migrate.log" || { cat "$work/migrate.log"; fail "a failed migration did not say why"; }
+    drive survives
+  done
   version_is "$head"
 
   echo "== old backups go, through a link to where they are kept"
