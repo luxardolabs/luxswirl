@@ -1798,7 +1798,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "0 mutating core methods take a user (actor, current_user, requesting_user, user or a `*User` type), so no permission check was judged. 11 mutating method(s) take a `user_id` instead, which this rule cannot read as an actor (it is as often an owner filter). NOT a clearance: an id-only actor is checked nowhere here.",
+          "inert_reason": "0 mutating core methods take a user (actor, current_user, requesting_user, user or a `*User` type), so no permission check was judged. 12 mutating method(s) take a `user_id` instead, which this rule cannot read as an actor (it is as often an owner filter). NOT a clearance: an id-only actor is checked nowhere here.",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -4176,6 +4176,6 @@
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "c6067887fe0d0a9e7410088bc19f414e489cdcca",
-  "generated_at": "2026-12-26T19:03:04Z"
+  "commit": "618cd3fc2866bf38b4da665250c7ce3d500fbeb3",
+  "generated_at": "2026-12-26T19:41:07Z"
 }
