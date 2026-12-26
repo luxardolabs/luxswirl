@@ -117,6 +117,9 @@ services:
       # start): the front, at the address every front below is pinned to. Docker ignores
       # an empty ipv4_address and gives the front any address, so it is required.
       FORWARDED_ALLOW_IPS: "${FRONT_NGINX_ADDRESS:?run ./setup.sh, or set it beside FRONT_SUBNET in the env file}"
+      # The name uvicorn's command line reads before that one: set here, so no line of the
+      # env file can name another peer, however the server is started.
+      UVICORN_FORWARDED_ALLOW_IPS: "${FRONT_NGINX_ADDRESS:?run ./setup.sh, or set it beside FRONT_SUBNET in the env file}"
     env_file:
       # .env, or .env.<env> where the env file sets ENV=<env>. `make prod-deploy`
       # installs the env file on the node as .env, so .env.prod leaves ENV unset.

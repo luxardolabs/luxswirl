@@ -172,14 +172,16 @@ import urllib.request as r
 r.urlopen(r.Request("http://luxswirl_server:9000/health?by=neighbour", headers={"X-Forwarded-For": "203.0.113.7"}))' </dev/null
   log=$(docker compose logs --no-log-prefix luxswirl_server 2>&1)
   seen() { grep -oE '[0-9a-f.:]+ - .{0,2}GET /health\?by='"$1" <<< "$log" | sed 's/:[0-9]* - .*//' | tail -n 1; }
-  front=$(sed -n 's/^FRONT_NGINX_ADDRESS=//p' .env)
+  front=" $(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "luxswirl_nginx$STACK_SUFFIX")"
   neighbour=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "luxswirl_agent$STACK_SUFFIX")
   echo "through the front: $(seen front); from the neighbour at $neighbour: $(seen neighbour)"
   [ "$(seen neighbour)" = "$neighbour" ] || fail "the server believed another container about a client's address"
   if [ "$via" = proxy ]; then
     [ "$(seen front)" = 203.0.113.7 ] || fail "the server does not see the client the proxy names"
   else
-    case "$(seen front)" in "" | "$front") fail "the server sees its front in place of the client";; 203.0.113.7) fail "a client chose its own address";; esac
+    [ -n "$(seen front)" ] || fail "the server logged no request from its front"
+    case "$front" in *" $(seen front) "*) fail "the server sees its front in place of the client";; esac
+    [ "$(seen front)" != 203.0.113.7 ] || fail "a client chose its own address"
   fi
   cd /
 }
