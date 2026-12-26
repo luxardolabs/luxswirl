@@ -489,9 +489,10 @@ hostagent)
 
   echo "== the agent moves to this machine's network"
   sed -i 's/^BUNDLED_AGENT=.*/BUNDLED_AGENT=0/' .env
+  # Before the move: the agent reads its checks as it starts, then only once a minute.
+  drive target "$server:9000"
   ./setup.sh > "$work/host.log" 2>&1 || { tail -20 "$work/host.log"; fail "setup did not move the agent"; }
   [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "luxswirl_agent$STACK_SUFFIX")" = host ] || fail "the agent is not on this machine's network"
-  drive target "$server:9000"
   drive survives
   runs luxswirl_agent_standalone "moved"
   docker compose up -d 2>/dev/null
@@ -507,8 +508,8 @@ hostagent)
 
   echo "== and back"
   cp "$work/bundled" .env
-  ./setup.sh > "$work/back.log" 2>&1 || { tail -20 "$work/back.log"; fail "setup did not move the agent back"; }
   drive target timescaledb:5432
+  ./setup.sh > "$work/back.log" 2>&1 || { tail -20 "$work/back.log"; fail "setup did not move the agent back"; }
   drive survives
   runs luxswirl_agent "moved back"
   cd /
