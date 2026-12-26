@@ -1,6 +1,7 @@
 """A check's endpoints as a create or an update stores them: a TCP check's port in
-its target (`core.check_port`), a DNS check's nameserver one an agent can ask, and
-every address vetted against the network protection settings (SSRF)."""
+its target (`core.check_port`), a DNS check's nameserver one an agent can ask, a
+MySQL check's URL holding no option it does not read (`shared.mysql_url`), and every
+address vetted against the network protection settings (SSRF)."""
 
 import asyncio
 from collections.abc import Mapping, MutableMapping
@@ -16,6 +17,7 @@ from app.models.enum_model import DATABASE_CHECK_TYPES, CheckType, DnsRecordType
 from app.schemas.check_schema import CheckCreate
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.dns_nameserver import nameserver_refusal
+from app.shared.mysql_url import mysql_options_refusal
 
 # What a dns check asks for when it names no record type: without one the agent
 # cannot run it.
@@ -122,9 +124,12 @@ async def vet_check_endpoints(
     its target when it has none. An update judging only the target names the
     connection string the check keeps in `kept_connection_string`. The
     lookups run in a thread, and an address naming more than
-    `shared.ssrf.MAX_TARGET_HOSTS` hosts is refused before any.
+    `shared.ssrf.MAX_TARGET_HOSTS` hosts is refused before any. The options of
+    the URL a MySQL check's driver reads are judged with it.
 
     Raises:
+        ValidationException: That URL holds an option the check does not read.
+            The message quotes nothing of it.
         CheckTargetBlockedError: If any of them is blocked by SSRF protection
     """
     protection = await SettingsCoreService.get_network_protection(db)
@@ -138,6 +143,10 @@ async def vet_check_endpoints(
         (connection_string, driver_check),
     ):
         if endpoint:
+            if driver_reads and check_type == CheckType.MYSQL:
+                refusal = mysql_options_refusal(endpoint)
+                if refusal:
+                    raise ValidationException(refusal)
             # Its lookups block, one host after another: off the event loop.
             await asyncio.to_thread(
                 validate_check_target,

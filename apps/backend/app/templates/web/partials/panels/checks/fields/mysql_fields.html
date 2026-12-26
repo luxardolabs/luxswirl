@@ -4,7 +4,7 @@
     <div>
         <label class="label">Connection String</label>
         {{ input(id=false, name="connection_string", value=check.connection_string if check and check.connection_string is not none else '', placeholder="mysql://username:password@host:3306/database", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">MySQL connection string (format: mysql://user:pass@host:port/db)</p>
+        <p class="text-xs text-dark-text-muted mt-1">MySQL connection string (format: mysql://user:pass@host:port/db). Add ?ssl=true for TLS; no other option is read</p>
     </div>
     <div>
         <label class="label">Query (optional)</label>

@@ -4,19 +4,22 @@ MySQL/MariaDB Check Module - Implements MySQL/MariaDB database health checks.
 `?ssl=true` on the connection string asks for TLS: the certificate is verified
 against the system's CA store and the host name, and a server whose handshake offers
 no TLS is refused before the login is sent (aiomysql alone would go on in plain
-text). The user name and password are used as written, with no percent-decoding.
+text). It is the one option the check reads: any other is refused before anything is
+sent (`app.shared.mysql_url`). The user name and password are used as written, with no
+percent-decoding.
 """
 
 import asyncio
 import ssl
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from app.checks._answer_limit import AnswerTooLargeError, limited_answer
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind, error_category
 from app.shared.logger import get_logger
+from app.shared.mysql_url import asks_for_tls, mysql_options_refusal
 
 try:
     import aiomysql
@@ -32,26 +35,23 @@ logger = get_logger("luxswirl.agent.checks.mysql")
 _CLIENT_SSL = 0x800
 # How many rows are read before the event loop's other tasks get a turn.
 _ROWS_A_TURN = 500
-_TLS_ON = frozenset({"true", "1", "yes", "required"})
-_TLS_OFF = frozenset({"false", "0", "no"})
 
 
 class MySQLTlsUnavailableError(Exception):
     """The connection string asks for TLS and the server's handshake offers none."""
 
 
-def tls_context(value: str | int | None) -> ssl.SSLContext | None:
-    """The TLS context `?ssl=` asks for: a verifying one for true, none for false or
-    when it is absent.
+def tls_context(connection_string: str) -> ssl.SSLContext | None:
+    """The TLS context the connection string's options ask for: a verifying one for
+    `ssl=true`, none for `ssl=false` or no option.
 
     Raises:
-        CheckConfigError: The value is neither.
+        CheckConfigError: They hold anything else, which the check would not act on.
     """
-    if value is None or str(value).lower() in _TLS_OFF:
-        return None
-    if str(value).lower() in _TLS_ON:
-        return ssl.create_default_context()
-    raise CheckConfigError("Invalid ssl value: write ssl=true or ssl=false")
+    refusal = mysql_options_refusal(connection_string)
+    if refusal:
+        raise CheckConfigError(refusal)
+    return ssl.create_default_context() if asks_for_tls(connection_string) else None
 
 
 async def connect_mysql(*, tls: ssl.SSLContext | None, **params: Any) -> Any:
@@ -141,9 +141,7 @@ class MySQLCheck(BaseCheck):
                 "Expected format: mysql://username:password@host:port/database"
             )
 
-    def _parse_connection_string(
-        self, connection_string: str
-    ) -> dict[str, str | int | None]:
+    def _parse_connection_string(self, connection_string: str) -> dict[str, str | int]:
         """Parse MySQL connection string into components.
 
         Args:
@@ -157,9 +155,6 @@ class MySQLCheck(BaseCheck):
         """
         parsed = urlparse(connection_string)
 
-        # Parse query parameters for additional options
-        query_params = parse_qs(parsed.query) if parsed.query else {}
-
         try:
             port = parsed.port or 3306
         # The parser's message quotes what it read as a port: a password holding a `/`.
@@ -172,8 +167,6 @@ class MySQLCheck(BaseCheck):
             "user": parsed.username or "",
             "password": parsed.password or "",
             "database": parsed.path.lstrip("/") if parsed.path else "",
-            # Optional SSL/TLS parameters
-            "ssl": query_params.get("ssl", [None])[0],
         }
 
     async def run(self) -> dict[str, Any]:
@@ -193,8 +186,8 @@ class MySQLCheck(BaseCheck):
         # Parse connection string
         if not isinstance(connection_string, str):
             raise ValueError("Connection string must be provided")
+        tls = tls_context(connection_string)
         conn_params = self._parse_connection_string(connection_string)
-        tls = tls_context(conn_params["ssl"])
         host = conn_params["host"]
         port = conn_params["port"]
         database = conn_params["database"]
