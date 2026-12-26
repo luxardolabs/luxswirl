@@ -262,12 +262,15 @@ class CheckPreviewCoreService:
         # swallowed-exceptions: every failure here is the probe's answer, shown
         # to the operator as the preview row's status.
         try:
-            if len(extract_hosts(full_url, database=database)) > HOSTS_PER_URL:
+            hosts = extract_hosts(full_url, database=database)
+            if len(hosts) > HOSTS_PER_URL:
                 return (
                     "unknown",
                     f"Not checked: this URL names over {HOSTS_PER_URL} hosts",
                     None,
                 )
+            for host in hosts:
+                host.encode("idna")  # UnicodeError: a name DNS cannot carry
             async with asyncio.timeout(PROBE_SECONDS):
                 await asyncio.get_running_loop().run_in_executor(
                     _LOOKUPS,

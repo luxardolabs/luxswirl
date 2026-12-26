@@ -7,6 +7,7 @@ quoted or within another. None of it may end in a value lost that a key still re
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import re
@@ -75,6 +76,22 @@ async def raw(db: AsyncSession, column: str, check_id: UUID) -> str:
             text(f"SELECT {column} FROM checks WHERE id = :i"), {"i": check_id}
         )
     ).scalar_one()
+
+
+async def keys_read(monkeypatch: pytest.MonkeyPatch, given: str) -> list[str]:
+    """The keys the command takes from ``given`` on standard input. It starts a loop
+    of its own, so it runs on a thread."""
+    runs: list[list[str]] = []
+
+    async def reencrypt(keys: list[str]) -> int:
+        runs.append(keys)
+        return 0
+
+    with monkeypatch.context() as patched:
+        patched.setattr(reencrypt_fields, "reencrypt", reencrypt)
+        assert await asyncio.to_thread(reencrypt_fields.main, io.StringIO(given)) == 0
+    (keys,) = runs
+    return keys
 
 
 def guide() -> str:
@@ -197,34 +214,32 @@ async def test_plain_token_no_key_given_reads_is_refused(
 
 @pytest.mark.parametrize("sep", [" ", ",", ", "])
 async def test_keys_separated_by_other_than_a_newline_are_refused(
-    db: AsyncSession, field_key: str, sep: str
+    db: AsyncSession, field_key: str, monkeypatch: pytest.MonkeyPatch, sep: str
 ) -> None:
     second, third = new_key(), new_key()
     await check(db, target=tok(third, "https://third.test"))
-    keys = reencrypt_fields._read_keys(io.StringIO(second + sep + third))
+    keys = await keys_read(monkeypatch, second + sep + third)
     with pytest.raises(ValidationException):
         await SVC.reencrypt_from(db, keys)
 
 
 async def test_quoted_repeats_and_right_key_are_not_counted(
-    db: AsyncSession, field_key: str
+    db: AsyncSession, field_key: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """.env allows quotes round a value; the guide says neither is counted."""
     other = new_key()
     await check(db, target=tok(other, "https://t"))
     given = f'"{field_key}"\n{other}\n"{other}"\n'
-    report = await SVC.reencrypt_from(
-        db, reencrypt_fields._read_keys(io.StringIO(given))
-    )
+    report = await SVC.reencrypt_from(db, await keys_read(monkeypatch, given))
     assert report.other_keys == 1
 
 
 async def test_one_key_a_line_crlf_no_final_newline(
-    db: AsyncSession, field_key: str
+    db: AsyncSession, field_key: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     second, third = new_key(), new_key()
     await check(db, target=tok(third, "https://third.test"))
-    keys = reencrypt_fields._read_keys(io.StringIO(f"\ufeff{second}\r\n{third}"))
+    keys = await keys_read(monkeypatch, f"\ufeff{second}\r\n{third}")
     assert (await SVC.reencrypt_from(db, keys)).other_keys == 2
 
 
