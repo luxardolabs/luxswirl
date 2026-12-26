@@ -25,7 +25,7 @@ ______________________________________________________________________
 
 ## Managing layout
 
-The **Manage** screen is a two-panel drag-and-drop editor: the left panel is your live layout (drag to reorder); the right panel lists all checks with **agent / type / status / tag** filters and a search over names and targets (an editor's also matches a target's path; a viewer's matches its scheme, host and port). Click **+** on a check to add it at the end of the layout, then drag it there into place or into a container group: a check cannot be dragged across from the right panel. **Container Group** and **Dynamic Group**, below the layout, create groupings. Each change is saved as it is made, and shows on the public page at once. Removing a check or deleting a group never deletes the underlying checks.
+The **Manage** screen is a two-panel drag-and-drop editor: the left panel is your live layout (drag to reorder); the right panel lists all checks with **agent / type / status / tag** filters and a search over names and targets. Click **+** on a check to add it at the end of the layout, then drag it there into place or into a container group: a check cannot be dragged across from the right panel. **Container Group** and **Dynamic Group**, below the layout, create groupings. Each change is saved as it is made, and shows on the public page at once. Removing a check or deleting a group never deletes the underlying checks.
 
 ### Container groups (manual)
 
@@ -73,7 +73,7 @@ An outage is called only when nothing on the page is serving: while any check pa
 
 **Public vs private:** a public page (`is_public=true`) is viewable at `/status/{slug}` with no auth; a private page is shown to any signed-in user, whatever their role, and sends anyone else to the login page. The name, the path and the view button of each row in the **Status Pages** list open the page, public or private. Slugs aren't secret tokens — for sensitive internal pages, either use an unguessable slug or keep the page private.
 
-**Rate limit:** each client address may load `/status/{slug}` and its refresh 120 times a minute each (`SECURITY__STATUS_PAGE_RATE_LIMIT`), then gets `429` until the minute is out. An open page refreshes three times a minute, so about forty viewers can share one address. The nginx example (`nginx/conf.d/luxswirl.conf.example`) limits `/status/` per address as well.
+**Rate limit:** each client address may load `/status/{slug}` and its refresh 120 times a minute each (`SECURITY__STATUS_PAGE_RATE_LIMIT`), then gets `429` until the minute is out. An open page refreshes three times a minute, so about forty viewers can share one address. The nginx example (`nginx/luxswirl.conf.example`) limits `/status/` per address as well.
 
 ______________________________________________________________________
 
