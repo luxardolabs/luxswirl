@@ -119,7 +119,7 @@ async def test_dependency_pickers(db: AsyncSession) -> None:
         c.display_name
         for c in await CheckDependencyCoreService.list_eligible_parents(db, free.id)
     }
-    assert eligible == {"parent", "other_parent"}
+    assert eligible == {"parent", "other_parent", "child"}
 
     potential = {
         c.display_name
@@ -127,11 +127,11 @@ async def test_dependency_pickers(db: AsyncSession) -> None:
             db, parent.id
         )
     }
-    # Not itself, and not a check that is already someone's parent.
-    assert potential == {"free", "child"}
+    # All but itself.
+    assert potential == {"free", "child", "other_parent"}
 
 
-async def test_set_dependents_adds_removes_and_refuses_a_parent(
+async def test_set_dependents_adds_removes_and_moves_a_parent_with_its_own(
     db: AsyncSession,
 ) -> None:
     agent = make_agent()
@@ -159,8 +159,13 @@ async def test_set_dependents_adds_removes_and_refuses_a_parent(
     fresh = make_check(agent_id=agent.id, display_name="fresh")
     db.add_all([grandchild, fresh])
     await db.flush()
-    # `a` is now a parent itself, so it cannot become anyone's child.
-    with pytest.raises(ValidationException, match="itself a parent"):
+    # `a` is a parent itself by now: it moves, and what depends on it with it.
+    moved = await CheckDependencyCoreService.set_dependents(
+        db, fresh.id, [a.id], actor_is_admin=True
+    )
+    assert moved == (1, 0)
+    assert (a.depends_on_check_id, grandchild.depends_on_check_id) == (fresh.id, a.id)
+    with pytest.raises(ValidationException, match="'fresh' cannot depend on 'g'"):
         await CheckDependencyCoreService.set_dependents(
-            db, fresh.id, [a.id], actor_is_admin=True
+            db, grandchild.id, [fresh.id], actor_is_admin=True
         )

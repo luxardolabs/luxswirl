@@ -23,11 +23,12 @@ from app.core.latency_threshold import latency_breaches
 from app.core.liveness import silent_after
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_crud import AlertCRUD
+from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode
-from app.schemas.check_outage_schema import CheckView
+from app.schemas.check_outage_schema import CheckView, DownAncestor
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 
 
@@ -168,26 +169,34 @@ class CheckOutageCoreService:
         return [result for result in view.results if measured(result) >= since]
 
     @staticmethod
-    async def parent_down(
-        db: AsyncSession, parent: Check, child_result: CheckResult
-    ) -> bool:
-        """Whether `parent` is down as a dependent's result was measured: it is
-        enabled, and its health, read as it is shown (`current_result()`), is
-        down.
+    async def down_above(
+        db: AsyncSession, check: Check, result: CheckResult
+    ) -> DownAncestor | None:
+        """The check that mutes `check` as its `result` was measured: of those it
+        depends on, at any distance, the furthest up that is down, the likeliest
+        cause; None when none is.
 
-        A result older than the parent's silence threshold before the child's
-        says nothing of now: a parent that stopped being run (or has not run
-        since) mutes nobody. A child stamped ahead by a fast clock was measured
-        now at the latest.
+        One is down when it is enabled and its health, read as it is shown
+        (`current_result()`), is down. A result older than its silence threshold
+        before `result` says nothing of now: a check that stopped being run (or has
+        not run since) mutes nobody, nor does a disabled one, and neither hides one
+        above it. A result stamped ahead by a fast clock was measured now at the
+        latest. At most six statements, however long the chain.
         """
-        if not parent.enabled:
-            return False
-        behind = timedelta(seconds=child_result.agent.clock_behind_seconds or 0)
+        if check.depends_on_check_id is None:
+            return None
+        above = await CheckDependencyCRUD.ancestors(db, check.id)
+        ids = [each.id for each in above]
+        behind = timedelta(seconds=result.agent.clock_behind_seconds or 0)
         current = await CheckResultCRUD.get_current_results_batch(
             db,
-            [parent.id],
-            placement=await AgentAssignmentCoreService.placement(db, [parent.id]),
-            at=min(child_result.timestamp + behind, utc_now()),
+            ids,
+            placement=await AgentAssignmentCoreService.placement(db, ids),
+            at=min(result.timestamp + behind, utc_now()),
         )
-        latest = current.get(parent.id)
-        return latest is not None and not latest.success
+        down = [
+            each
+            for each in above
+            if each.id in current and not current[each.id].success
+        ]
+        return DownAncestor(down[-1], through=above[0]) if down else None

@@ -38,6 +38,38 @@ async def test_a_synthetic_checks_delete_is_queued_for_an_admin_alone(
     assert (answer.status_code, queued) == (status, int(status == 200))
 
 
+@pytest.mark.parametrize("role", ["editor", "admin"])
+async def test_only_an_admin_is_offered_a_synthetic_dependent(
+    db: AsyncSession, role: str
+) -> None:
+    """One that depends on the check already is counted, and a save leaves it."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    parent = make_check(agent_id=agent.id, display_name="gateway")
+    db.add(parent)
+    await db.flush()
+    script = make_check(
+        agent_id=agent.id,
+        display_name="script",
+        check_type="synthetic",
+        depends_on_check_id=parent.id,
+    )
+    db.add(script)
+    await db.flush()
+    async with await forms._signed_in(db, role) as web:
+        panel = (await web.get(f"/checks/{parent.id}/dependents")).text
+        assert (f'value="{script.id}"' in panel) == (role == "admin")
+        assert ("Not listed here, and kept: 1" in panel) == (role == "editor")
+        listed = [str(script.id)] if role == "admin" else []
+        saved = await web.post(
+            f"/checks/{parent.id}/dependents", data={"shown_dependent_ids": listed}
+        )
+    assert saved.status_code == 200, saved.text[:300]
+    await db.refresh(script)
+    assert (script.depends_on_check_id is None) == (role == "admin")
+
+
 @pytest.mark.parametrize("dependents", [0, 1])
 @pytest.mark.parametrize("role", ["editor", "viewer"])
 async def test_only_an_editor_is_offered_the_dependents_panel(

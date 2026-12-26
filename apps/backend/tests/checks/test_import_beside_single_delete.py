@@ -54,15 +54,15 @@ async def _exists(worker_db: Any, check_id: UUID) -> bool:
 def _pause_before_links(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
     """The import pauses after every entry is written, before its first link."""
     paused = asyncio.Event()
-    real = CheckTransferCoreService._link_parent
+    real = CheckTransferCoreService._link_parents
 
-    async def link(*args: Any, **kwargs: Any) -> None:
+    async def link(*args: Any, **kwargs: Any) -> Any:
         if not paused.is_set():
             paused.set()
             await asyncio.sleep(1.5)
-        await real(*args, **kwargs)
+        return await real(*args, **kwargs)
 
-    monkeypatch.setattr(CheckTransferCoreService, "_link_parent", link)
+    monkeypatch.setattr(CheckTransferCoreService, "_link_parents", link)
     return paused
 
 
@@ -116,7 +116,10 @@ async def _import_beside_single_delete(
                 errors.append("delete: " + type(exc).__name__ + str(exc)[:200])
 
     await asyncio.wait_for(asyncio.gather(run_import(), run_delete()), 30)
-    errors += ["import entry: " + str(e)[:200] for e in result.get("errors", [])]
+    errors += [
+        "import entry: " + str(e)[:200]
+        for e in [*result.get("errors", []), *result.get("not_linked", [])]
+    ]
     return errors
 
 

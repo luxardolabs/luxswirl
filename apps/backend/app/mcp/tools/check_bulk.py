@@ -81,8 +81,9 @@ TOOLS: list[Tool] = [
     Tool(
         name="list_check_dependents",
         description=(
-            "The checks that depend on a check: while it is down, their notifications "
-            "are held back."
+            "The checks that depend on a check itself: while it is down, their "
+            "notifications are held back, and so are those of the checks that depend "
+            "on them."
         ),
         inputSchema={
             "type": "object",
@@ -95,7 +96,8 @@ TOOLS: list[Tool] = [
         description=(
             "Make exactly these checks depend on a check. dependent_ids is the whole "
             "set: a dependent it leaves out is detached, and an empty list detaches "
-            "them all. Returns how many were added and removed."
+            "them all. One that depended on another check moves here. A chain holds at "
+            "most 8 checks and never loops. Returns how many were added and removed."
         ),
         inputSchema=_with_id(_CHECK_ID, {**_DEPENDENTS, "required": ["dependent_ids"]}),
     ),
@@ -180,7 +182,9 @@ TOOLS: list[Tool] = [
             "target are required). mode `merge` skips a check whose name the agent "
             "has; `replace` changes what the entry names and clears what it names as "
             "null. depends_on names another check of the same "
-            "agent or list. One bad entry refuses the call and names it. Takes up to "
+            "agent or list, in any order. The job's failure_count counts entries not "
+            "made; parent_not_linked names checks made without the parent they name. "
+            "One bad entry refuses the call and names it. Takes up to "
             "10,000 checks in at most 1 MiB: about 2,000 as exported. "
             f"{_BODY_LIMIT} {_READ_THE_JOB}"
         ),

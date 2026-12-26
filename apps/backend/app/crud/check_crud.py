@@ -2,7 +2,7 @@
 Check CRUD - database queries for check operations.
 """
 
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, TypeVar
@@ -71,6 +71,10 @@ _SYNTHETIC_PLACEMENT_KEY = 0
 # server, its two keys this class and 0.
 _BULK_CHECK_WRITES_LOCK_CLASS = 1_826_301_563
 _BULK_CHECK_WRITES_KEY = 0
+# The chain lock (`hold_dependency_chains`): one lock for the whole server, its
+# two keys this class and 0.
+_DEPENDENCY_CHAINS_LOCK_CLASS = 1_826_301_564
+_DEPENDENCY_CHAINS_KEY = 0
 # The share of a transaction's statement timeout it waits for the locks a
 # judged write takes (the web pool's 5 s gives 3 s), so a refusal comes before
 # the timeout's 500.
@@ -168,6 +172,16 @@ class CheckCRUD:
             check.depends_on_check_id = parent_check_id
         for check in detach:
             check.depends_on_check_id = None
+        await db.flush()
+
+    @staticmethod
+    async def set_parents(
+        db: AsyncSession, parents: Mapping[UUID, UUID | None]
+    ) -> None:
+        """Have each check depend on what `parents` gives it, or on nothing, in one
+        flush. The transaction holds their rows, and has judged the links."""
+        for check in await CheckCRUD.get_as_stored_by_ids(db, parents.keys()):
+            check.depends_on_check_id = parents[check.id]
         await db.flush()
 
     @staticmethod
@@ -480,13 +494,40 @@ class CheckCRUD:
     async def hold_dependency(db: AsyncSession, check_ids: Collection[UUID]) -> bool:
         """Take the transaction's dependency lock on each of `check_ids`, in id
         order: every write that makes a check depend on a parent holds it on
-        both, so two writes that would chain three checks (one making the
-        parent a child, the other making the child a parent) are judged one at
-        a time on the committed links. A request waits for it at most part of
-        its statement timeout; False when that wait ran out."""
+        both, and every delete of a check on that check, before any row, so
+        neither waits for a row while the other waits for its own. Whether the
+        link makes a valid chain is judged under `hold_dependency_chains`. A
+        request waits for it at most part of its statement timeout; False when
+        that wait ran out."""
         return await CheckCRUD._advisory_locks(
             db, _CHECK_DEPENDENCY_LOCK_CLASS, check_ids
         )
+
+    @staticmethod
+    async def hold_dependency_chains(db: AsyncSession) -> bool:
+        """Take the transaction's chain lock: one lock for the server, held by
+        every write that adds a link between checks from just before it is judged
+        to the transaction's end, so it is judged on every link there is or can
+        be: two writes that share no check can still close a loop between them.
+
+        It is the LAST lock such a write takes, after the dependency locks and
+        the rows (the parents' FOR KEY SHARE included): its holder then waits at
+        most for its own agent's row, whose holders never wait for this one. A
+        write that only takes links away (a detach, a delete) breaks no chain and
+        never takes it. A request waits for it at most part of its statement
+        timeout; False when that wait ran out."""
+
+        async def take() -> bool:
+            await db.execute(
+                select(
+                    func.pg_advisory_xact_lock(
+                        _DEPENDENCY_CHAINS_LOCK_CLASS, _DEPENDENCY_CHAINS_KEY
+                    )
+                )
+            )
+            return True
+
+        return await CheckCRUD._within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_rows(
@@ -1140,49 +1181,6 @@ class CheckCRUD:
             )
             for check_id, name, kind, mode, agent_id, owner, last_success, last_result_at in result
         ]
-
-    @staticmethod
-    async def list_without_parent(
-        db: AsyncSession, exclude_check_id: UUID | None = None
-    ) -> list[Check]:
-        """Checks that do not depend on another, optionally excluding one."""
-        query = select(Check).where(
-            Check.depends_on_check_id.is_(None),
-            Check.check_type != CheckType.HEARTBEAT,
-        )
-        if exclude_check_id is not None:
-            query = query.where(Check.id != exclude_check_id)
-        result = await db.execute(query)
-        return list(result.scalars().all())
-
-    @staticmethod
-    async def list_non_parents(db: AsyncSession, exclude_check_id: UUID) -> list[Check]:
-        """Checks no other check depends on, excluding `exclude_check_id`."""
-        parents = (
-            select(Check.depends_on_check_id)
-            .where(Check.depends_on_check_id.is_not(None))
-            .scalar_subquery()
-        )
-        result = await db.execute(
-            select(Check).where(
-                Check.id != exclude_check_id,
-                Check.id.not_in(parents),
-                Check.check_type != CheckType.HEARTBEAT,
-            )
-        )
-        return list(result.scalars().all())
-
-    @staticmethod
-    async def parents_among(db: AsyncSession, check_ids: Sequence[UUID]) -> set[UUID]:
-        """Which of `check_ids` some other check depends on."""
-        if not check_ids:
-            return set()
-        result = await db.execute(
-            select(Check.depends_on_check_id)
-            .where(Check.depends_on_check_id.in_(check_ids))
-            .distinct()
-        )
-        return {parent_id for parent_id in result.scalars() if parent_id is not None}
 
     @staticmethod
     async def list_dependents(

@@ -46,11 +46,9 @@
                     {%- set clone_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-duplicate.svg" %}</span>{%- endset -%}
                     {{ icon_btn(clone_svg, color='purple', title='Clone Check', hx_get=check_urls.clone_form, hx_target='#panel-container', hx_swap='innerHTML') }}
 
-                    <!-- Manage dependents (hidden when this check has a parent — can't be both child and parent under single-level) -->
-                    {% if not parent_check %}
+                    <!-- Manage dependents -->
                     {%- set dep_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-long-down.svg" %}</span>{%- endset -%}
                     {{ icon_btn(dep_svg, color='brand', title=('Manage dependents (' ~ dependent_count ~ ')') if dependent_count else 'Add dependents', hx_get=check_urls.dependents, hx_target='#panel-container', hx_swap='innerHTML') }}
-                    {% endif %}
 
                     {% endif %}
                     <!-- Edit -->
@@ -73,24 +71,27 @@
                         {% if heartbeat %}{{ heartbeat.expected }}{% else %}{{ check.interval_seconds or 60 }}s{% endif %}
 
                     </span>
-                    {% if parent_check %}
-                    <span class="text-dark-text-muted">•</span>
-                    <a hx-get="{{ parent_check_url }}"
+                    {% for above in ancestors %}
+                    <span class="text-dark-text-muted">{{ '•' if loop.first else '↑' }}</span>
+                    <a hx-get="{{ above.url }}"
                        hx-target="#check-detail-panel"
                        hx-swap="innerHTML"
                        class="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted hover:text-dark-text-primary cursor-pointer transition-colors"
-                       title="Alerts for this check are suppressed while the parent is down.">
+                       title="Alerts for this check are suppressed while {{ above.name }} is down.">
+                        {% if loop.first %}
                         <span class="text-dark-text-muted">↑</span>
-                        Depends on: {{ parent_check.display_name }}
-                        {% if parent_latest_result is none %}
-                        <span class="w-2 h-2 rounded-full bg-slate-500" title="Parent has no current result: disabled, or not reporting"></span>
-                        {% elif parent_latest_result.success %}
-                        <span class="w-2 h-2 rounded-full bg-green-500" title="Parent is up"></span>
+                        Depends on:
+                        {% endif %}
+                        {{ above.name }}
+                        {% if above.success is none %}
+                        <span class="w-2 h-2 rounded-full bg-slate-500" title="{{ above.name }} has no current result: disabled, or not reporting"></span>
+                        {% elif above.success %}
+                        <span class="w-2 h-2 rounded-full bg-green-500" title="{{ above.name }} is up"></span>
                         {% else %}
-                        <span class="w-2 h-2 rounded-full bg-red-500" title="Parent is down — alerts suppressed"></span>
+                        <span class="w-2 h-2 rounded-full bg-red-500" title="{{ above.name }} is down — alerts suppressed"></span>
                         {% endif %}
                     </a>
-                    {% endif %}
+                    {% endfor %}
                     {% if dependent_count and dependent_count > 0 %}
                     <span class="text-dark-text-muted">•</span>
                     {% if can_link %}
@@ -100,16 +101,16 @@
                        class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded bg-brand-500/15 text-brand-300 hover:bg-brand-500/25 cursor-pointer"
                        title="Click to manage the {{ dependent_count }} check(s) that depend on this one">
                         <span>↓</span>
-                        {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}
+                        {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}{% if descendant_count > dependent_count %} ({{ descendant_count }} in all){% endif %}
                     </a>
                     {% else %}
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded bg-brand-500/15 text-brand-300">
                         <span>↓</span>
-                        {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}
+                        {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}{% if descendant_count > dependent_count %} ({{ descendant_count }} in all){% endif %}
                     </span>
                     {% endif %}
                     {% endif %}
-                    {% if can_link and not heartbeat and not parent_check and (not dependent_count or dependent_count == 0) %}
+                    {% if can_link and not heartbeat and (not dependent_count or dependent_count == 0) %}
                     <span class="text-dark-text-muted">•</span>
                     <a hx-get="{{ check_urls.dependents }}"
                        hx-target="#panel-container"

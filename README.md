@@ -84,7 +84,7 @@ Every result is stored as time-series data with native compression, configurable
 
 - De-duplicated: one DOWN alert per incident and one UP on recovery — not one per failed poll.
 - Consecutive-failure thresholds ride out transient blips.
-- Dependency-aware suppression: a check can declare a parent, and while the parent is down its children's alerts are suppressed — so one upstream outage doesn't fan out into noise.
+- Dependency-aware suppression: a check can declare a parent, and that one a parent of its own (switch → hypervisor → VM → service); while any of them is down, the alerts of the checks below are suppressed — so one upstream outage doesn't fan out into noise.
 - SSL-expiry warnings and snooze windows for planned maintenance.
 
 ### Notifications

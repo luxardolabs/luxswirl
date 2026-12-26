@@ -1,17 +1,18 @@
 """
 Check dependency core service - which checks depend on which.
 
-A check may depend on one parent check: while the parent is down, the
-child's notifications are suppressed. Dependencies are single-level (a
-parent has no parent of its own) and never self-referencing.
+A check may depend on one parent check, which may depend on one of its own:
+while any enabled check above it is down, a check's notifications are held. A
+chain never loops and holds at most `MAX_DEPENDENCY_CHAIN` checks.
 """
 
 from collections.abc import Collection
-from typing import Any
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dependency_chain import chain_refusal
 from app.core.exceptions import (
     CheckBusyException,
     ValidationException,
@@ -21,7 +22,8 @@ from app.core.synthetic_guard import (
     require_admin_actor,
 )
 from app.crud.check_crud import CheckCRUD
-from app.crud.check_result_crud import CheckResultCRUD
+from app.crud.check_dependency_crud import CheckDependencyCRUD
+from app.crud.check_result_crud import AggregateRow, CheckResultCRUD
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
 from app.schemas.check_schema import (
@@ -33,6 +35,17 @@ from app.shared.logger import get_logger
 _NO_HEARTBEAT = "A heartbeat depends on no check, and none depends on it"
 
 logger = get_logger("luxswirl.services.check_dependency")
+
+
+@dataclass(frozen=True)
+class DependencyInfo:
+    """Where a check stands in its chain, for a page: what it depends on, nearest
+    first, each with its current result (none while it is disabled or silent), how
+    many checks depend on it, and how many with those that depend on them."""
+
+    ancestors: list[tuple[Check, AggregateRow | None]]
+    dependent_count: int
+    descendant_count: int
 
 
 class CheckDependencyCoreService:
@@ -57,8 +70,9 @@ class CheckDependencyCoreService:
         only those can be detached: any other child it has stays.
 
         Returns (added, removed). Children that already have a different parent
-        are reparented to this one. Children that are themselves parents are
-        rejected to preserve the single-level rule.
+        are reparented to this one, and keep the checks that depend on them. One
+        this parent depends on, or whose own chain would not fit under it, is
+        refused.
         """
         desired = set(child_check_ids)
         if parent_check_id in desired:
@@ -79,9 +93,8 @@ class CheckDependencyCoreService:
         guarded = await CheckCRUD.agent_ids_of(db, written)
         if not await CheckCRUD.hold_synthetic_guard(db, guarded):
             raise CheckBusyException()
-        # An attach is judged under the dependency lock of the parent and the
-        # children it may attach, so a write making the parent a child, or one
-        # of them a parent, meanwhile is waited for and then seen.
+        # An attach takes the dependency lock of the parent and the children it
+        # may attach before their rows, as a delete of one of them does.
         if attaching and not await CheckCRUD.hold_dependency(
             db, {parent_check_id} | (desired - listed)
         ):
@@ -100,10 +113,6 @@ class CheckDependencyCoreService:
         if parent.check_type == CheckType.HEARTBEAT:
             raise ValidationException(_NO_HEARTBEAT)
 
-        if parent.depends_on_check_id is not None:
-            raise ValidationException(
-                "Selected parent already has its own parent (single-level only)"
-            )
         if any(c.agent_id not in guarded for c in held.values()):
             # A child moved to another agent while the guards were taken.
             raise CheckBusyException()
@@ -119,13 +128,6 @@ class CheckDependencyCoreService:
             raise ValidationException(f"Check {next(iter(missing))} not found")
         if any(by_id[cid].check_type == CheckType.HEARTBEAT for cid in desired):
             raise ValidationException(_NO_HEARTBEAT)
-        already_parents = await CheckCRUD.parents_among(db, list(desired))
-        if already_parents:
-            name = by_id[next(iter(already_parents))].display_name
-            raise ValidationException(
-                f"Check '{name}' is itself a parent — single-level only"
-            )
-
         current = {
             cid for cid, c in by_id.items() if c.depends_on_check_id == parent_check_id
         }
@@ -141,6 +143,11 @@ class CheckDependencyCoreService:
         touched = [by_id[cid] for cid in to_add | to_remove]
         if any(c.check_type == SYNTHETIC for c in touched):
             require_admin_actor(actor_is_admin=actor_is_admin)
+
+        if to_add:
+            await CheckDependencyCoreService._require_chains(
+                db, parent, [by_id[cid] for cid in to_add], to_remove
+            )
 
         await CheckCRUD.set_parent(
             db,
@@ -159,8 +166,50 @@ class CheckDependencyCoreService:
         return len(to_add), len(to_remove)
 
     @staticmethod
+    async def _require_chains(
+        db: AsyncSession,
+        parent: Check,
+        children: Collection[Check],
+        detached: Collection[UUID],
+    ) -> None:
+        """Refuse to hang `children` under `parent`, `detached` cut from it, when a
+        chain would loop or grow too long; judged on the links as they would be,
+        whatever the children depended on before.
+
+        Raises:
+            CheckBusyException: Another write is changing chains; nothing was changed.
+            ValidationException: It names the child that does not fit.
+        """
+        if not await CheckCRUD.hold_dependency_chains(db):
+            raise CheckBusyException()
+        links = await CheckDependencyCRUD.links(db)
+        for child_id in [*detached, *(child.id for child in children)]:
+            links.cut(child_id)
+        for child in children:
+            refused = links.refusal(child.id, parent.id)
+            if refused:
+                raise ValidationException(
+                    f"'{child.display_name}' cannot depend on "
+                    f"'{parent.display_name}': {refused}"
+                )
+            links.link(child.id, parent.id)
+
+    @staticmethod
+    async def ancestors(db: AsyncSession, check_id: UUID) -> list[Check]:
+        """What the check depends on, nearest first: its parent, that one's parent
+        and so on, whatever state each is in."""
+        return await CheckDependencyCRUD.ancestors(db, check_id)
+
+    @staticmethod
+    async def descendant_ids(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> set[UUID]:
+        """Every check that depends on one of `check_ids`, at any distance."""
+        return await CheckDependencyCRUD.descendant_ids(db, check_ids)
+
+    @staticmethod
     async def list_dependents(db: AsyncSession, parent_check_id: UUID) -> list[Check]:
-        """Checks that depend on the given parent.
+        """Checks that depend on the given parent itself, not on one below it.
 
         The predicate is a plain column equality, so the query does it rather
         than loading every check and filtering in Python.
@@ -171,87 +220,94 @@ class CheckDependencyCoreService:
     async def list_potential_dependents(
         db: AsyncSession, parent_check_id: UUID
     ) -> list[Check]:
-        """Checks that *could* become children of this parent.
-
-        Excludes: the parent itself, any check that already has children, and
-        the parent's chain ancestor (none in single-level v1, so trivial).
-        """
-        return await CheckCRUD.list_non_parents(db, parent_check_id)
+        """Checks that *could* become children of this parent: all but itself, what
+        it depends on, heartbeats, and those whose own chain does not fit under it.
+        One that depends on it already is always among them."""
+        links = await CheckDependencyCRUD.links(db)
+        return [
+            check
+            for check in await CheckDependencyCRUD.list_linkable(db)
+            if check.depends_on_check_id == parent_check_id
+            or links.refusal(check.id, parent_check_id) is None
+        ]
 
     @staticmethod
-    async def get_dependency_info(db: AsyncSession, check_id: UUID) -> dict[str, Any]:
-        """Bundle of parent + parent's current result + dependent count for UI
-        display: the parent's as its own row shows it, none while it is disabled."""
-        check = await CheckCRUD.get_by_id(db, check_id)
-        if check is None:
-            return {
-                "parent_check": None,
-                "parent_latest_result": None,
-                "dependent_count": 0,
-            }
+    async def get_dependency_info(db: AsyncSession, check_id: UUID) -> DependencyInfo:
+        """Where the check stands in its chain, for its page."""
+        above = await CheckDependencyCRUD.ancestors(db, check_id)
+        ids = [check.id for check in above]
+        # A disabled one has no current result: it mutes nobody.
+        current = (
+            await CheckResultCRUD.get_current_results_batch(
+                db, ids, placement=await AgentAssignmentCoreService.placement(db, ids)
+            )
+            if ids
+            else {}
+        )
+        return DependencyInfo(
+            ancestors=[(check, current.get(check.id)) for check in above],
+            dependent_count=await CheckCRUD.count_dependents(db, check_id),
+            descendant_count=len(
+                await CheckDependencyCRUD.descendant_ids(db, [check_id])
+            ),
+        )
 
-        parent_check = None
-        parent_latest_result = None
-        if check.depends_on_check_id is not None:
-            parent_check = await CheckCRUD.get_by_id(db, check.depends_on_check_id)
-            # A disabled parent mutes nobody, whatever its last result was.
-            if parent_check is not None and parent_check.enabled:
-                current = await CheckResultCRUD.get_current_results_batch(
-                    db,
-                    [parent_check.id],
-                    placement=await AgentAssignmentCoreService.placement(
-                        db, [parent_check.id]
-                    ),
-                )
-                parent_latest_result = current.get(parent_check.id)
-
-        dependent_count = await CheckCRUD.count_dependents(db, check_id)
-
-        return {
-            "parent_check": parent_check,
-            "parent_latest_result": parent_latest_result,
-            "dependent_count": dependent_count,
-        }
+    @staticmethod
+    async def names_of(
+        db: AsyncSession, check_ids: Collection[UUID | None]
+    ) -> dict[UUID, str]:
+        """The names of `check_ids`, by id."""
+        return await CheckDependencyCRUD.names_of(
+            db, {check_id for check_id in check_ids if check_id is not None}
+        )
 
     @staticmethod
     async def list_eligible_parents(
         db: AsyncSession, exclude_check_id: UUID | None = None
     ) -> list[Check]:
-        """Checks that may be selected as a parent (excludes those already with a parent)."""
-        return await CheckCRUD.list_without_parent(db, exclude_check_id)
+        """Checks that may be selected as the parent of `exclude_check_id`, or of a
+        new check: all but itself, what depends on it, heartbeats, and those too far
+        down a chain. The parent it has is always among them."""
+        links = await CheckDependencyCRUD.links(db)
+        own = exclude_check_id
+        height = links.height(own) if own is not None else 1
+        return [
+            check
+            for check in await CheckDependencyCRUD.list_linkable(db)
+            if (own is not None and links.parent(own) == check.id)
+            or chain_refusal(own, [check.id, *links.ancestors(check.id)], height)
+            is None
+        ]
 
     @staticmethod
-    async def validate_dependency(
-        db: AsyncSession,
-        depends_on_check_id: UUID | None,
-        own_check_id: UUID | None,
-    ) -> None:
-        if depends_on_check_id is None:
-            return
+    async def link(db: AsyncSession, check: Check, parent_id: UUID) -> None:
+        """Have `check`, whose row this transaction has written or holds, depend on
+        `parent_id`, held FOR KEY SHARE. It takes the chain lock, so it is the last
+        thing the write waits for.
 
-        if own_check_id is not None and depends_on_check_id == own_check_id:
-            raise ValidationException("A check cannot depend on itself")
-
-        # As committed now: a link committed while this write waited for its
-        # dependency lock is seen.
-        parent = await CheckCRUD.get_as_stored(db, depends_on_check_id)
+        Raises:
+            CheckBusyException: Another write is changing chains.
+            ValidationException: It says why the check may not. The caller's
+                transaction is to be rolled back: the rest of the write is in it.
+        """
+        if not await CheckCRUD.hold_dependency_chains(db):
+            raise CheckBusyException()
+        # As committed now: a link committed while this write waited is seen.
+        parent = await CheckCRUD.get_as_stored(db, parent_id)
         if parent is None:
-            raise ValidationException(f"Parent check {depends_on_check_id} not found")
+            raise ValidationException(f"Parent check {parent_id} not found")
         if parent.check_type == CheckType.HEARTBEAT:
             raise ValidationException(_NO_HEARTBEAT)
 
-        if parent.depends_on_check_id is not None:
-            raise ValidationException(
-                "Single-level dependencies only — the selected parent already has a parent"
-            )
-
-        if (
-            own_check_id is not None
-            and await CheckCRUD.count_dependents(db, own_check_id) > 0
-        ):
-            raise ValidationException(
-                "Single-level dependencies only — this check is a parent itself"
-            )
+        refused = chain_refusal(
+            check.id,
+            [parent_id, *await CheckDependencyCRUD.ancestor_ids(db, parent_id)],
+            await CheckDependencyCRUD.height(db, check.id),
+        )
+        if refused:
+            raise ValidationException(refused)
+        check.depends_on_check_id = parent_id
+        await CheckCRUD.save_check(db, check)
 
     @staticmethod
     async def list_eligible_parent_rows(

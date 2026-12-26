@@ -264,33 +264,6 @@ class TestCreateCheck:
         )
         assert child.depends_on_check_id == parent.id
 
-    async def test_rejects_multi_level_dependency(self, db: AsyncSession):
-        """Single-level dependencies only — parent cannot itself have a parent."""
-        agent = make_agent()
-        db.add(agent)
-        await db.flush()
-
-        grandparent = await CheckCoreService.create_check(
-            db,
-            agent.id,
-            _create_data(display_name="grandparent"),
-            skip_config_update=True,
-        )
-        parent = await CheckCoreService.create_check(
-            db,
-            agent.id,
-            _create_data(display_name="parent", depends_on_check_id=grandparent.id),
-            skip_config_update=True,
-        )
-
-        with pytest.raises(ValidationException, match="already has a parent"):
-            await CheckCoreService.create_check(
-                db,
-                agent.id,
-                _create_data(display_name="child", depends_on_check_id=parent.id),
-                skip_config_update=True,
-            )
-
     async def test_rejects_nonexistent_parent(self, db: AsyncSession):
         agent = make_agent()
         db.add(agent)
@@ -379,49 +352,7 @@ class TestDeleteCheck:
 
 
 # ---------------------------------------------------------------------------
-# _validate_dependency (pure logic, but called via the public path)
-# ---------------------------------------------------------------------------
-
-
-class TestValidateDependency:
-    async def test_none_is_ok(self, db: AsyncSession):
-        # None means "no parent" — no validation needed
-        await CheckDependencyCoreService.validate_dependency(
-            db, None, own_check_id=uuid4()
-        )
-
-    async def test_self_reference_rejected(self, db: AsyncSession):
-        own = uuid4()
-        with pytest.raises(ValidationException, match="cannot depend on itself"):
-            await CheckDependencyCoreService.validate_dependency(
-                db, own, own_check_id=own
-            )
-
-    async def test_nonexistent_parent_rejected(self, db: AsyncSession):
-        with pytest.raises(ValidationException, match="not found"):
-            await CheckDependencyCoreService.validate_dependency(
-                db, uuid4(), own_check_id=uuid4()
-            )
-
-    async def test_grandparent_chain_rejected(self, db: AsyncSession):
-        agent = make_agent()
-        db.add(agent)
-        await db.flush()
-        grandparent = make_check(agent_id=agent.id)
-        db.add(grandparent)
-        await db.flush()
-        parent = make_check(agent_id=agent.id, depends_on_check_id=grandparent.id)
-        db.add(parent)
-        await db.flush()
-
-        with pytest.raises(ValidationException, match="already has a parent"):
-            await CheckDependencyCoreService.validate_dependency(
-                db, parent.id, own_check_id=uuid4()
-            )
-
-
-# ---------------------------------------------------------------------------
-# list_dependents / list_eligible_parents / get_dependency_info
+# list_dependents
 # ---------------------------------------------------------------------------
 
 
@@ -439,33 +370,3 @@ class TestDependencyQueries:
 
         children = await CheckDependencyCoreService.list_dependents(db, parent.id)
         assert len(children) == 3
-
-    async def test_list_eligible_parents_excludes_dependents(self, db: AsyncSession):
-        """A check that already has a parent cannot itself be a parent
-        (single-level rule). list_eligible_parents must filter those out."""
-        agent = make_agent()
-        db.add(agent)
-        await db.flush()
-        free = make_check(agent_id=agent.id, display_name="free")
-        already_child = make_check(agent_id=agent.id, display_name="already-child")
-        db.add(free)
-        db.add(already_child)
-        await db.flush()
-        # Make already_child actually a child by giving it a parent
-        already_child.depends_on_check_id = free.id
-        await db.flush()
-
-        # When picking a parent for a NEW check, both are technically eligible
-        # — `free` because it has no parent; `already_child` would NOT be
-        # eligible because it has one. Verify that's enforced.
-        from app.crud.check_crud import CheckCRUD
-
-        candidates = await CheckDependencyCoreService.list_eligible_parents(
-            db, exclude_check_id=None
-        )
-        candidate_ids = [c.id for c in candidates]
-        assert free.id in candidate_ids
-        assert already_child.id not in candidate_ids
-
-        # Sanity: CRUD agrees
-        assert await CheckCRUD.count_dependents(db, free.id) == 1

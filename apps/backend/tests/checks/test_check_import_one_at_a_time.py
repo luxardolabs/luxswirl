@@ -89,7 +89,7 @@ async def _run_import(
         except Exception as exc:
             errors.append("import: " + type(exc).__name__ + str(exc)[:300])
             return
-    for err in result.get("errors", []):
+    for err in [*result.get("errors", []), *result.get("not_linked", [])]:
         errors.append("import entry: " + str(err)[:300])
 
 
@@ -132,7 +132,7 @@ async def _padded_import_vs_bulk_delete(
         asyncio.gather(_run_import(worker_db, b_id, entries, True, errors), run_bulk()),
         30,
     )
-    for err in outcome.get("errors", []):
+    for err in [*outcome.get("errors", []), *outcome.get("not_linked", [])]:
         errors.append("bulk delete: " + str(err)[:300])
     return errors
 
@@ -273,7 +273,7 @@ async def _overwrite_vs_bulk_delete(
         asyncio.gather(_run_import(worker_db, b_id, entries, True, errors), run_bulk()),
         30,
     )
-    for err in outcome.get("errors", []):
+    for err in [*outcome.get("errors", []), *outcome.get("not_linked", [])]:
         errors.append("bulk delete: " + str(err)[:300])
     return errors
 

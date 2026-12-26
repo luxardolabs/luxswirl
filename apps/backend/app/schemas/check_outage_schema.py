@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from app.core.latency_threshold import latency_breaches, threshold_value
+from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 
 
@@ -20,6 +21,25 @@ class CutOff:
     # Whose results they are, on a check several agents each run; None for a check
     # one agent at a time speaks for.
     agent_id: UUID | None
+
+
+@dataclass(frozen=True)
+class DownAncestor:
+    """A check that is down and mutes one that depends on it, at any distance."""
+
+    check: Check
+    # What the muted check itself depends on: `check`, or the way to it.
+    through: Check
+
+    def told(self) -> str:
+        """What is down, as the muted notification's log row says it."""
+        name = self.check.display_name
+        if self.check.id == self.through.id:
+            return f"parent check '{name}' is down"
+        return (
+            f"'{name}', which it depends on through "
+            f"'{self.through.display_name}', is down"
+        )
 
 
 @dataclass(frozen=True)

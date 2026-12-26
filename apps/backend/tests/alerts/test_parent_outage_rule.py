@@ -60,7 +60,7 @@ async def _dot(scene: Scene) -> bool | None:
     info = await CheckDependencyCoreService.get_dependency_info(
         scene.db, scene.check.id
     )
-    latest = info["parent_latest_result"]
+    ((_, latest),) = info.ancestors
     return None if latest is None else latest.success
 
 

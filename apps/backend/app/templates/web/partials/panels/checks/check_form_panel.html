@@ -369,7 +369,7 @@
                 </optgroup>
                 {% endfor %}
             {% endcall %}
-            <p class="text-xs text-dark-text-muted mt-1">Suppress alerts for this check when its parent is failing — one alert for the root cause instead of one per downstream check. The parent must be monitored well enough to detect its own failure.</p>
+            <p class="text-xs text-dark-text-muted mt-1">Suppress alerts for this check when its parent, or anything that one depends on, is failing — one alert for the root cause instead of one per downstream check. The parent must be monitored well enough to detect its own failure.</p>
         </fieldset>
 
         <!-- Enabled Toggle -->

@@ -4,6 +4,7 @@ never named one, chains, and an order the end state does not depend on."""
 from __future__ import annotations
 
 import json
+from itertools import permutations
 from uuid import UUID, uuid4
 
 import pytest
@@ -17,6 +18,7 @@ from app.models.enum_model import (
 )
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.import_export_schema import CheckExport
+from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from fixtures.factories import make_agent, make_check, make_user
 from sqlalchemy import select
@@ -132,23 +134,165 @@ async def test_api_replace_with_an_older_entry_keeps_the_parent(worker_db) -> No
     assert checks["child"].depends_on_check_id == parent_id
 
 
-async def test_import_never_makes_a_two_level_chain(worker_db) -> None:
-    """Dependencies are single-level: a parent has no parent. An import whose
-    entries chain a -> b -> c must not store both links."""
-    dst = await _agent(worker_db)
-    entries = [
-        {"name": "a", "check_type": "ping", "target": "127.0.0.1", "depends_on": "b"},
-        {"name": "b", "check_type": "ping", "target": "127.0.0.1", "depends_on": "c"},
-        {"name": "c", "check_type": "ping", "target": "127.0.0.1"},
+SITE = ("switch", "hypervisor", "vm", "service")
+
+
+def _chain(*names: str) -> list[dict]:
+    """Entries each depending on the one before it, the first on nothing."""
+    return [
+        {
+            "name": name,
+            "check_type": "ping",
+            "target": "127.0.0.1",
+            "depends_on": names[place - 1] if place else None,
+        }
+        for place, name in enumerate(names)
     ]
+
+
+async def _links(maker, agent_id: UUID) -> dict[str, str | None]:
+    """What each of the agent's checks depends on, by name."""
+    checks = await _checks(maker, agent_id)
+    names = {check.id: name for name, check in checks.items()}
+    return {
+        name: names.get(check.depends_on_check_id) for name, check in checks.items()
+    }
+
+
+async def test_a_whole_chain_links_in_any_order_of_its_entries(worker_db) -> None:
+    entries = _chain(*SITE)
+    linked = {entry["name"]: entry["depends_on"] for entry in entries}
+    for order in permutations(entries):
+        dst = await _agent(worker_db)
+        job_id = await _import_raw(worker_db, dst, list(order), "merge")
+        progress = (await _row(worker_db, job_id)).progress
+        assert await _links(worker_db, dst) == linked, progress
+        assert progress["parent_not_linked_count"] == 0, progress
+
+
+async def test_a_replace_turns_a_chain_round_in_any_order(worker_db) -> None:
+    """The agent has a chain; the file has the same checks the other way up."""
+    entries = _chain(*reversed(SITE))
+    linked = {entry["name"]: entry["depends_on"] for entry in entries}
+    for order in permutations(entries):
+        dst = await _agent(worker_db)
+        await _import_raw(worker_db, dst, _chain(*SITE), "merge")
+        job_id = await _import_raw(worker_db, dst, list(order), "replace")
+        progress = (await _row(worker_db, job_id)).progress
+        assert await _links(worker_db, dst) == linked, progress
+        assert (progress["updated"], progress["parent_not_linked"]) == (4, [])
+
+
+async def test_a_chain_past_the_limit_is_made_and_its_ninth_not_linked(
+    worker_db,
+) -> None:
+    dst = await _agent(worker_db)
+    names = [f"level-{n}" for n in range(1, 10)]
+    job_id = await _import_raw(worker_db, dst, _chain(*names), "merge")
+    job = await _row(worker_db, job_id)
+    links = await _links(worker_db, dst)
+    assert links["level-8"] == "level-7", job.progress
+    assert links["level-9"] is None, job.progress
+    assert job.status == "done"
+    assert (job.progress["created"], job.progress["failure_count"]) == (9, 0)
+    (told,) = job.progress["parent_not_linked"]
+    assert told.startswith("level-9: ") and "at most 8 checks" in told
+
+
+async def test_a_loop_in_the_file_leaves_one_link_out(worker_db) -> None:
+    dst = await _agent(worker_db)
+    entries = _chain("a", "b", "c")
+    entries[0]["depends_on"] = "c"
     job_id = await _import_raw(worker_db, dst, entries, "merge")
+    progress = (await _row(worker_db, job_id)).progress
+    links = await _links(worker_db, dst)
+    assert list(links.values()).count(None) == 1, progress
+    assert progress["parent_not_linked_count"] == 1, progress
+
+
+async def test_an_entry_with_no_such_parent_decides_nothing_for_the_others(
+    worker_db,
+) -> None:
+    """`service` is under `vm`. The file points it at a check that is nowhere, and
+    `vm` at it: `service` keeps its parent, so `vm` cannot go under it."""
+    nobody = str(uuid4())
+    entries = [
+        {**_chain("service")[0], "depends_on": None, "depends_on_check_id": nobody},
+        {**_chain("vm")[0], "depends_on": "service"},
+    ]
+    for order in permutations(entries):
+        dst = await _agent(worker_db)
+        await _import_raw(worker_db, dst, _chain(*SITE), "merge")
+        job_id = await _import_raw(worker_db, dst, list(order), "replace")
+        progress = (await _row(worker_db, job_id)).progress
+        links = await _links(worker_db, dst)
+        assert (links["service"], links["vm"]) == ("vm", "hypervisor"), progress
+        assert progress["parent_not_linked_count"] == 2, progress
+
+
+async def test_an_entry_refused_for_length_does_not_undo_another(worker_db) -> None:
+    """`a` is under `b`. The file puts `a` under the eighth of a chain, which is
+    refused, and `b` under `a`, which is not: in either order `b` moves, and `a`
+    cannot have it back."""
+    eight = _chain(*(f"level-{n}" for n in range(1, 9)))
+    entries = [
+        {**_chain("a")[0], "depends_on": "level-8"},
+        {**_chain("b")[0], "depends_on": "a"},
+    ]
+    for order in permutations(entries):
+        dst = await _agent(worker_db)
+        await _import_raw(worker_db, dst, [*eight, *_chain("b", "a")], "merge")
+        job_id = await _import_raw(worker_db, dst, list(order), "replace")
+        progress = (await _row(worker_db, job_id)).progress
+        links = await _links(worker_db, dst)
+        assert (links["a"], links["b"]) == (None, "a"), progress
+        (told,) = progress["parent_not_linked"]
+        assert told.startswith("a: ") and told.endswith("; it depends on nothing")
+
+
+async def test_an_entry_refused_its_parent_keeps_the_one_it_had(worker_db) -> None:
+    """`vm` is under `hypervisor`; the file points it at its own service, at a check
+    nobody has, and at itself."""
+    for wrong, why in (
+        ("service", "depends on this one already"),
+        ("nowhere", "does not have"),
+        ("vm", "cannot depend on itself"),
+    ):
+        dst = await _agent(worker_db)
+        await _import_raw(worker_db, dst, _chain(*SITE), "merge")
+        entry = {**_chain("vm")[0], "depends_on": wrong}
+        job_id = await _import_raw(worker_db, dst, [entry], "replace")
+        progress = (await _row(worker_db, job_id)).progress
+        assert (await _links(worker_db, dst))["vm"] == "hypervisor", progress
+        (told,) = progress["parent_not_linked"]
+        assert why in told and told.endswith("; it keeps the parent it had"), told
+        assert progress["updated"] == 1
+
+
+async def test_a_parent_of_another_agent_by_id_joins_its_chain(worker_db) -> None:
+    far = await _agent(worker_db)
+    await _import_raw(worker_db, far, _chain("isp", "router"), "merge")
+    router = (await _checks(worker_db, far))["router"]
+    dst = await _agent(worker_db)
+    entries = _chain(*SITE)
+    del entries[0]["depends_on"]
+    entries[0]["depends_on_check_id"] = str(router.id)
+    job_id = await _import_api(worker_db, dst, entries, "merge")
+    progress = (await _row(worker_db, job_id)).progress
     checks = await _checks(worker_db, dst)
-    a, b = checks["a"], checks["b"]
-    two_levels = a.depends_on_check_id == b.id and b.depends_on_check_id is not None
-    assert not two_levels, (await _row(worker_db, job_id)).progress
+    assert checks["switch"].depends_on_check_id == router.id, progress
+    async with worker_db() as s:
+        above = await CheckDependencyCoreService.ancestors(s, checks["service"].id)
+    assert [check.display_name for check in above] == [
+        "vm",
+        "hypervisor",
+        "switch",
+        "router",
+        "isp",
+    ]
 
 
-async def test_control_import_links_a_valid_single_level_set(worker_db) -> None:
+async def test_control_import_links_two_checks_to_one_parent(worker_db) -> None:
     dst = await _agent(worker_db)
     entries = [
         {"name": "a", "check_type": "ping", "target": "127.0.0.1", "depends_on": "c"},
@@ -164,8 +308,7 @@ async def test_control_import_links_a_valid_single_level_set(worker_db) -> None:
 
 async def test_replace_relink_does_not_depend_on_entry_order(worker_db) -> None:
     """The agent has b -> p. The file says b has no parent and a depends on b:
-    a valid single-level end state. Linking in file order refuses a -> b
-    because b still has its old parent when a is linked."""
+    a valid end state whatever the entries' order."""
     dst = await _agent(worker_db)
     p = make_check(agent_id=dst, display_name="p")
     async with worker_db() as s:

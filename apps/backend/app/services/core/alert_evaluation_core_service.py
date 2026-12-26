@@ -37,7 +37,6 @@ from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
-from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_model import Alert
@@ -1109,16 +1108,13 @@ class AlertEvaluationCoreService:
         check: Check,
         check_result: CheckResult,
     ) -> bool:
-        """Suppress while the parent is down (`CheckOutageCoreService.parent_down`)."""
-        if check.depends_on_check_id is None:
-            return False
-        parent = await CheckCRUD.get_by_id(db, check.depends_on_check_id)
-        if parent is None or not await CheckOutageCoreService.parent_down(
-            db, parent, check_result
-        ):
+        """Suppress while a check it depends on, at any distance, is down
+        (`CheckOutageCoreService.down_above`)."""
+        down = await CheckOutageCoreService.down_above(db, check, check_result)
+        if down is None:
             return False
 
-        reason = f"Suppressed: parent check '{parent.display_name}' is down"
+        reason = f"Suppressed: {down.told()}"
         # Distinct state key so dedup treats "parent down → parent up" as a transition
         # and the child's real alert state can fire when the parent recovers.
         state_key = AlertEvaluationCoreService._compute_alert_state_key(
@@ -1159,13 +1155,14 @@ class AlertEvaluationCoreService:
             )
 
             logger.info(
-                "Notification suppressed - parent check is down (first occurrence)",
+                "Notification suppressed - a check it depends on is down (first occurrence)",
                 extra={
                     "alert_name": alert.name,
                     "alert_id": str(alert.id),
                     "check_name": check.display_name,
                     "check_id": str(check.id),
                     "parent_check_id": str(check.depends_on_check_id),
+                    "down_check_id": str(down.check.id),
                 },
             )
         return True

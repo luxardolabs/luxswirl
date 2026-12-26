@@ -709,13 +709,6 @@ class CheckDetailViewService:
             **build_synthetic_view((latest_metrics or {}).get("synthetic")),
             "check_urls": check_urls,
             "heartbeat": heartbeat,
-            # The parent link points at a DIFFERENT check, so it needs its own href.
-            "parent_check_url": (
-                f"{request.url_for('checks.show', check_id=dependency_info['parent_check'].id).path}"
-                f"?hours={hours}"
-                if dependency_info.get("parent_check")
-                else None
-            ),
             "check": check,
             "agent": agent,
             "history": history,
@@ -725,9 +718,19 @@ class CheckDetailViewService:
             "minute_bars": minute_bars[::-1],
             "hours": hours,
             "chart_data": chart_data,
-            "parent_check": dependency_info["parent_check"],
-            "parent_latest_result": dependency_info["parent_latest_result"],
-            "dependent_count": dependency_info["dependent_count"],
+            # What it depends on, nearest first: each is a DIFFERENT check, so it
+            # needs its own href.
+            "ancestors": [
+                {
+                    "name": above.display_name,
+                    "url": f"{request.url_for('checks.show', check_id=above.id).path}"
+                    f"?hours={hours}",
+                    "success": current.success if current else None,
+                }
+                for above, current in dependency_info.ancestors
+            ],
+            "dependent_count": dependency_info.dependent_count,
+            "descendant_count": dependency_info.descendant_count,
             "stats": {
                 "total_checks": stats.total or 0,
                 "successful": stats.successful or 0,

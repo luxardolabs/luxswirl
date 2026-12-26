@@ -9,7 +9,7 @@
 {% call panel_wrapper() %}
     {{ panel_header(
         'Dependents of ' ~ parent.display_name,
-        subtitle='Select the checks that should be suppressed when this one is failing.',
+        subtitle='Select the checks that should be suppressed when this one is failing. What depends on them is suppressed too.',
         title_size='xl',
     ) }}
 
@@ -77,6 +77,11 @@
                             <div class="text-xs font-mono text-dark-text-muted truncate" title="{{ c.target|shown_target(current_user) }}">
                                 {{ c.target|shown_target(current_user) }}
                             </div>
+                            {% if c.depends_on_check_id in parent_names %}
+                            <div class="text-xs text-dark-text-muted truncate" title="Ticking it moves it here">
+                                Depends on {{ parent_names[c.depends_on_check_id] }} now
+                            </div>
+                            {% endif %}
                         </div>
                         <div class="text-xs text-dark-text-muted whitespace-nowrap">
                             {{ (c.agent.agent_name if c.agent else 'unknown') }}

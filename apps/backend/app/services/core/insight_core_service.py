@@ -73,6 +73,7 @@ from app.services.core.agent_assignment_core_service import AgentAssignmentCoreS
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_log_core_service import NotificationLogCoreService
@@ -700,11 +701,12 @@ class InsightCoreService:
         """Each alert that covers the check, what holds its notifications back now,
         who it would tell, and how its last one went."""
         check = await CheckCoreService.get_check_by_id(db, check_id)
-        asked = [check_id, *filter(None, [check.depends_on_check_id])]
+        above = await CheckDependencyCoreService.ancestors(db, check_id)
+        asked = [check_id, *(each.id for each in above)]
         current = await CheckResultCoreService.get_current_results_batch(db, asked)
         result = current.get(check_id)
         held_for_all = await InsightCoreService._held_for_every_alert(
-            db, check, current
+            db, check, above, current
         )
         mappings = {
             mapping.alert_id: mapping
@@ -744,7 +746,10 @@ class InsightCoreService:
 
     @staticmethod
     async def _held_for_every_alert(
-        db: AsyncSession, check: Check, current: dict[UUID, AggregateRow]
+        db: AsyncSession,
+        check: Check,
+        above: Sequence[Check],
+        current: dict[UUID, AggregateRow],
     ) -> list[str]:
         """What of the check itself keeps every alert from telling of it."""
         held = []
@@ -757,12 +762,16 @@ class InsightCoreService:
             held.append("No active agent runs the check")
         elif not any(agent_live(agent, utc_now()) for agent in runners):
             held.append("Every agent that runs the check is offline")
-        parent_id = check.depends_on_check_id
-        if parent_id is not None:
-            parent = await CheckCoreService.get_check_by_id(db, parent_id)
-            result = current.get(parent_id)
-            if parent.enabled and result is not None and not result.success:
-                held.append(f"The check it depends on, {parent.display_name}, is down")
+        for each in above:
+            result = current.get(each.id)
+            if result is None or result.success:
+                continue
+            held.append(
+                f"The check it depends on, {each.display_name}, is down"
+                if each is above[0]
+                else f"{each.display_name}, which it depends on through "
+                f"{above[0].display_name}, is down"
+            )
         return held
 
     @staticmethod

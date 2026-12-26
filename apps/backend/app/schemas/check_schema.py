@@ -215,7 +215,7 @@ class CheckCreate(CheckBase, OneStatusRule):
 
     depends_on_check_id: UUID | None = Field(
         None,
-        description="Parent check this one depends on; notifications suppressed when parent is down",
+        description="Parent check this one depends on; its notifications are held while the parent, or a check above it, is down",
     )
 
     model_config = {
@@ -275,7 +275,7 @@ class CheckUpdate(OneStatusRule):
     query: StorableText | None = Field(None, max_length=5000)
     depends_on_check_id: UUID | None = Field(
         None,
-        description="Parent check this one depends on; notifications suppressed when parent is down",
+        description="Parent check this one depends on; its notifications are held while the parent, or a check above it, is down",
     )
 
 

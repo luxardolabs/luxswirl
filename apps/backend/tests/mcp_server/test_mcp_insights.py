@@ -389,6 +389,28 @@ async def test_a_parent_that_is_down_holds_its_dependents_alerts(
     assert "router, is down" in str(alert["held_by"])
 
 
+async def test_each_check_that_is_down_above_is_named(db: AsyncSession) -> None:
+    """The one between is up, and hides nothing above it."""
+    now = utc_now()
+    _, switch = await _check(db, "..xx", now, display_name="switch")
+    _, host = await _check(
+        db, "....", now, display_name="host", depends_on_check_id=switch.id
+    )
+    _, vm = await _check(
+        db, "..xx", now, display_name="vm", depends_on_check_id=host.id
+    )
+    check_id = await _covered(db, depends_on_check_id=vm.id)
+
+    said = await _call(db, "explain_alerts", check_id=check_id)
+
+    (alert,) = said["alerts"]
+    assert alert["held_by"] == [
+        "The check it depends on, vm, is down",
+        "switch, which it depends on through vm, is down",
+    ]
+    assert said["would_tell"] is False
+
+
 async def test_an_alert_that_leaves_the_check_out_says_why(db: AsyncSession) -> None:
     check_id = await _covered(db, pair={"is_enabled": False})
     db.add(

@@ -381,7 +381,7 @@ class ChecksViewService:
             "available_check_tags": await CheckCoreService.get_all_check_tags(db),
             "available_tags": await AgentCoreService.list_agent_tags(db),
             "eligible_parent_checks": await CheckDependencyCoreService.list_eligible_parent_rows(
-                db, exclude_check_id=check.id
+                db
             ),
             "mode": "clone",
             "mode_title": "Clone Check",

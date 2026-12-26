@@ -114,9 +114,9 @@ async def _import_vs_bulk_delete(
             await b.commit()
 
     await asyncio.wait_for(asyncio.gather(run_import(), run_bulk()), 30)
-    for err in result.get("errors", []):
+    for err in [*result.get("errors", []), *result.get("not_linked", [])]:
         errors.append("import entry: " + str(err)[:300])
-    for err in outcome.get("errors", []):
+    for err in [*outcome.get("errors", []), *outcome.get("not_linked", [])]:
         errors.append("bulk delete: " + str(err)[:300])
     return errors
 
@@ -245,7 +245,7 @@ async def _agent_delete_vs_bulk_delete(
             await b.commit()
 
     await asyncio.wait_for(asyncio.gather(run_agent_delete(), run_bulk()), 30)
-    for err in outcome.get("errors", []):
+    for err in [*outcome.get("errors", []), *outcome.get("not_linked", [])]:
         errors.append("bulk delete: " + str(err)[:300])
     return errors
 

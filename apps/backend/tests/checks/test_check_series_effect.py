@@ -187,3 +187,4 @@ async def test_a_refused_overwrite_then_a_child_naming_it_as_parent(
     ).scalar_one()
     assert child.depends_on_check_id == own, result
     assert [e["check"] for e in result["errors"]] == ["web"], result
+    assert result["not_linked"] == [], result

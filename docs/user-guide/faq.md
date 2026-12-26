@@ -49,7 +49,7 @@ No. All configuration is done through the web UI. Python is only relevant if you
 
 Alerts fire on status changes (UP → DOWN, DOWN → UP) and are de-duplicated, so a check that fails 50 times in a row produces one DOWN alert and one UP alert when it recovers — not 50.
 
-Dependency-aware suppression: if a check declares a parent and the parent is down, the child's alerts are suppressed until the parent recovers.
+Dependency-aware suppression: if a check declares a parent, its alerts are suppressed while that parent, or anything the parent itself depends on, is down.
 
 Three notification providers are built in:
 

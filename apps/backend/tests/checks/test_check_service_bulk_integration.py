@@ -501,9 +501,10 @@ class TestDependencyInfo:
         await db.flush()
 
         info = await CheckDependencyCoreService.get_dependency_info(db, child.id)
-        # Just confirm the call returns a dict shape — exact contents vary
-        # by implementation but it should include parent info
-        assert isinstance(info, dict)
+        assert [(above.id, now) for above, now in info.ancestors] == [(parent.id, None)]
+        assert (info.dependent_count, info.descendant_count) == (0, 0)
+        above = await CheckDependencyCoreService.get_dependency_info(db, parent.id)
+        assert (above.dependent_count, above.descendant_count) == (1, 1)
 
 
 class TestBulkFailureLeavesTheSessionUsable:

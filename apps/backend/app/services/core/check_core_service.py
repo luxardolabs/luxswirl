@@ -324,8 +324,7 @@ class CheckCoreService:
         agent = await CheckCoreService.get_admitted_agent(db, agent_id)
 
         parent_id = getattr(data, "depends_on_check_id", None)
-        # Judged under the parent's dependency lock, so a write making the
-        # parent a child meanwhile is waited for and then seen.
+        # The parent's dependency lock before its row, as a delete of it takes them.
         if parent_id is not None and not await CheckCRUD.hold_dependency(
             db, {parent_id}
         ):
@@ -336,9 +335,6 @@ class CheckCoreService:
             # row) waits for this create, or this create for it, never across
             # it; a parent deleted meanwhile is then refused as not found.
             await CheckCRUD.key_share_existing(db, [parent_id])
-        await CheckDependencyCoreService.validate_dependency(
-            db, parent_id, own_check_id=None
-        )
 
         require_selector(data.assignment_mode, data.agent_selector)
         check_config = pack_config(data, data.check_type)
@@ -397,10 +393,13 @@ class CheckCoreService:
             ),
             # Only a synthetic check keeps a script, so none is stored unvalidated.
             script_code=data.script_code if data.check_type == SYNTHETIC else None,
-            depends_on_check_id=getattr(data, "depends_on_check_id", None),
         )
 
         check = await CheckCRUD.add_check(db, check)
+        # Linked once its row is written: a name another write is taking is waited
+        # for before the chain lock, never under it.
+        if parent_id is not None:
+            await CheckDependencyCoreService.link(db, check, parent_id)
 
         # Update agent's checks_updated_at timestamp to trigger config reload
         # (skip for internal/system checks that are auto-created)
@@ -656,10 +655,11 @@ class CheckCoreService:
             raise CheckBusyException()
         await CheckCoreService._require_placement_held(db, check, update_data)
 
-        if "depends_on_check_id" in update_data:
-            await CheckDependencyCoreService.validate_dependency(
-                db, update_data["depends_on_check_id"], own_check_id=check.id
-            )
+        # The parent it has already is a link that was judged when it was made. A new
+        # one is linked last, once the check's own row is written.
+        relinked = new_parent is not None and new_parent != check.depends_on_check_id
+        if relinked:
+            del update_data["depends_on_check_id"]
 
         if tag_edit:
             update_data["tags"] = tag_edit.after(check)
@@ -740,12 +740,16 @@ class CheckCoreService:
 
         check.updated_at = utc_now()
 
-        # Update agent's checks_updated_at timestamp to trigger config reload
+        check = await CheckCRUD.save_check(db, check)
+        if relinked and new_parent is not None:
+            await CheckDependencyCoreService.link(db, check, new_parent)
+
+        # Update agent's checks_updated_at timestamp to trigger config reload. Its
+        # row is taken after the chain lock, as an import stamps it.
         if not skip_config_update:
             check.agent.checks_updated_at = utc_now()
             attributes.flag_modified(check.agent, "checks_updated_at")
-
-        check = await CheckCRUD.save_check(db, check)
+            await db.flush()
 
         logger.info(
             "Updated check",

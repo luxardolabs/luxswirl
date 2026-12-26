@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_placement import copied_selector
+from app.core.dependency_chain import chain_refusal
 from app.core.error_summary import error_summary, validation_summary
 from app.core.exceptions import (
     AgentNotFoundException,
@@ -27,6 +28,7 @@ from app.core.exceptions import (
 )
 from app.core.synthetic_guard import SYNTHETIC
 from app.crud.check_crud import CheckCRUD
+from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.models.enum_model import AssignmentMode, ImportMode, MaintenanceJobKind
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
@@ -343,10 +345,11 @@ class CheckTransferCoreService:
 
         Each entry runs in its own savepoint, so one that fails (even in the
         database) leaves the rest to commit. A parent an entry names is linked
-        after every entry is made, in a savepoint of its own: one that cannot be
-        is that entry's error, and its check stays. Builds the CheckCreate /
-        CheckUpdate DTOs here, so routers don't marshal schemas. The agent must
-        take checks. Returns {created, updated, skipped, errors}.
+        after every entry is made; its check stays when it cannot be. Builds the
+        CheckCreate / CheckUpdate DTOs here, so routers don't marshal schemas. The
+        agent must take checks. Returns {created, updated, skipped, errors,
+        not_linked}: `errors` names the entries whose check was not made or changed,
+        `not_linked` those whose check was, and whose parent could not be linked.
         """
         counts = {"created": 0, "updated": 0, "skipped": 0}
         errors: list[dict[str, str]] = []
@@ -413,8 +416,7 @@ class CheckTransferCoreService:
         # And on every existing entry it will link or unlink (an overwritten
         # entry that names its parent, or none): a delete or edit of that
         # entry takes the lock before its row, so the import never holds the
-        # row while it waits for the lock. A check pointed at such an entry
-        # would be refused anyway, dependencies being single-level.
+        # row while it waits for the lock.
         if not await CheckCRUD.hold_dependency(
             db,
             CheckTransferCoreService._named_parent_ids(checks, existing_map)
@@ -450,30 +452,9 @@ class CheckTransferCoreService:
             if outcome != "skipped" and check_data.names_parent():
                 to_link.append(check_data)
 
-        # Unlinks first: a check the file frees of its parent may be another
-        # entry's parent, whatever their order in the file.
-        to_link.sort(
-            key=lambda entry: (
-                entry.depends_on is not None or entry.depends_on_check_id is not None
-            )
+        not_linked = await CheckTransferCoreService._link_parents(
+            db, to_link, existing_map
         )
-        for check_data in to_link:
-            # swallowed-exceptions: a parent that cannot be linked is that entry's error, kept for the caller; the check itself is made, and its savepoint keeps the rest committable
-            try:
-                async with db.begin_nested():
-                    await CheckTransferCoreService._link_parent(
-                        db,
-                        agent_id,
-                        check_data,
-                        existing_map,
-                        actor_is_admin=actor_is_admin,
-                    )
-            except Exception as e:
-                errors.append({"check": check_data.name, "error": error_summary(e)})
-                logger.exception(
-                    "Error linking an imported check to its parent",
-                    extra={"check_name": check_data.name},
-                )
 
         created, updated, skipped = (
             counts["created"],
@@ -487,6 +468,7 @@ class CheckTransferCoreService:
             "updated": updated,
             "skipped": skipped,
             "errors": errors,
+            "not_linked": not_linked,
         }
 
     @staticmethod
@@ -570,39 +552,112 @@ class CheckTransferCoreService:
         return {parent_id for parent_id in by_id if parent_id is not None} | by_name
 
     @staticmethod
-    async def _link_parent(
+    async def _link_parents(
         db: AsyncSession,
-        agent_id: UUID,
-        check_data: CheckExport,
+        entries: Sequence[CheckExport],
         existing_map: dict[str, UUID],
-        *,
-        actor_is_admin: bool,
-    ) -> None:
-        """Point an imported check at the parent its entry names, or at none.
+    ) -> list[dict[str, str]]:
+        """Point the imported checks at the parents their entries name, or at none;
+        returns each that could not be, with why. It runs after every entry is made
+        or changed (so judged, and its row held), and a parent anywhere in the file
+        is found.
 
-        `depends_on` is a check of the agent imported onto, by name; it runs
-        after every entry is made, so a parent later in the file is found.
-
-        Raises:
-            ValidationException: The agent has no check of that name
+        The file is judged whole, on the links as they will be: an entry whose
+        parent can be nobody's is set aside, every link the others change is taken
+        away, and only then is each wanted one judged, so links that make valid
+        chains together are made whatever their order in the file. Of entries that
+        contradict each other the first in the file is taken. One refused keeps the
+        parent it had where that still makes a chain.
         """
-        parent_id = check_data.depends_on_check_id
-        if check_data.depends_on is not None:
-            parent_id = existing_map.get(check_data.depends_on)
-            if parent_id is None:
-                raise ValidationException(
-                    f"It depends on {check_data.depends_on!r}, which this agent "
-                    "does not have"
-                )
-        check_id = existing_map[check_data.name]
-        check = await CheckCoreService.get_check_by_id(db, check_id)
-        if check is None or check.depends_on_check_id != parent_id:
-            await CheckCoreService.update_check(
-                db,
-                check_id,
-                CheckUpdate(depends_on_check_id=parent_id),
-                actor_is_admin=actor_is_admin,
-                skip_config_update=True,
-                guarded=False,
-                agent_id=agent_id,
+        if not entries:
+            return []
+        # The last lock this takes: every row a link reads or writes is held, or
+        # kept from a delete by the dependency locks the import took at its start.
+        # The links are written in one flush, so it is not held for long.
+        if not await CheckCRUD.hold_dependency_chains(db):
+            raise CheckBusyException()
+        links = await CheckDependencyCRUD.links(db)
+        # A name met twice is one check, and its last entry says.
+        wanted = {existing_map[entry.name]: entry for entry in entries}
+        named = {
+            check_id: (
+                existing_map.get(entry.depends_on)
+                if entry.depends_on is not None
+                else entry.depends_on_check_id
             )
+            for check_id, entry in wanted.items()
+        }
+        linkable = await CheckDependencyCRUD.linkable_among(
+            db, {parent_id for parent_id in named.values() if parent_id is not None}
+        )
+        refused: dict[UUID, str] = {}
+        changes: dict[UUID, UUID | None] = {}
+        for check_id, parent_id in named.items():
+            why = CheckTransferCoreService._no_parent(
+                wanted[check_id], check_id, parent_id, linkable
+            )
+            if why is not None:
+                refused[check_id] = why
+            elif parent_id != links.parent(check_id):
+                changes[check_id] = parent_id
+        had = {check_id: links.parent(check_id) for check_id in changes}
+        for check_id in changes:
+            links.cut(check_id)
+        for check_id, parent_id in changes.items():
+            if parent_id is None:
+                continue
+            why = links.refusal(check_id, parent_id)
+            if why is None:
+                links.link(check_id, parent_id)
+            else:
+                refused[check_id] = why
+        # Once every wanted link is judged, so what a refused entry gets back never
+        # stands in the way of one the file asks for.
+        for check_id in changes:
+            before = had[check_id]
+            if (
+                check_id in refused
+                and before is not None
+                and links.refusal(check_id, before) is None
+            ):
+                links.link(check_id, before)
+        await CheckCRUD.set_parents(
+            db,
+            {
+                check_id: links.parent(check_id)
+                for check_id in changes
+                if links.parent(check_id) != had[check_id]
+            },
+        )
+        return [
+            {
+                "check": wanted[check_id].name,
+                "error": why
+                + (
+                    "; it keeps the parent it had"
+                    if links.parent(check_id) is not None
+                    else "; it depends on nothing"
+                ),
+            }
+            for check_id, why in refused.items()
+        ]
+
+    @staticmethod
+    def _no_parent(
+        entry: CheckExport,
+        check_id: UUID,
+        parent_id: UUID | None,
+        linkable: Collection[UUID],
+    ) -> str | None:
+        """Why the parent the entry names can be no check's, or not this one's,
+        whatever else the file says; None when it can, or it names none."""
+        if entry.depends_on is not None and parent_id is None:
+            return f"It depends on {entry.depends_on!r}, which this agent does not have"
+        if parent_id is None:
+            return None
+        if parent_id not in linkable:
+            return (
+                f"Parent check {parent_id} not found: there is none, or it is a "
+                "heartbeat, which no check depends on"
+            )
+        return chain_refusal(check_id, [parent_id], 1)

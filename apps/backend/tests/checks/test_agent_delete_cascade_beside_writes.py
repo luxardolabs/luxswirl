@@ -144,17 +144,15 @@ async def _import_vs_delete(
     await _check(worker_db, a_id, second)
     linked = asyncio.Event()
     go_on = asyncio.Event()
-    real_link = CheckTransferCoreService._link_parent
-    calls = {"n": 0}
+    real_link = CheckTransferCoreService._link_parents
 
-    async def paused_link(*args: Any, **kw: Any) -> None:
-        await real_link(*args, **kw)
-        calls["n"] += 1
-        if calls["n"] == 1:
-            linked.set()
-            await go_on.wait()
+    async def paused_link(*args: Any, **kw: Any) -> Any:
+        told = await real_link(*args, **kw)
+        linked.set()
+        await go_on.wait()
+        return told
 
-    monkeypatch.setattr(CheckTransferCoreService, "_link_parent", paused_link)
+    monkeypatch.setattr(CheckTransferCoreService, "_link_parents", paused_link)
     entries = [
         {
             "name": "c1",
@@ -190,7 +188,7 @@ async def _import_vs_delete(
     await asyncio.sleep(0.5)  # the delete holds `second` (lower id), waits for `first`
     go_on.set()
     await asyncio.gather(imp, dele)
-    for err in result.get("errors", []):
+    for err in [*result.get("errors", []), *result.get("not_linked", [])]:
         errors.append("import entry: " + str(err)[:200])
     return errors, result
 
@@ -198,8 +196,8 @@ async def _import_vs_delete(
 async def test_import_link_pass_vs_delete_of_parents_agent(
     worker_db: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The link pass holds the first entry's parent (high id), then wants the
-    second's (low id); the delete holds the low one and waits for the high."""
+    """The import has linked its entries to two parents of the agent being deleted:
+    the delete waits for it, whichever parent it comes to first."""
     errors, _ = await _import_vs_delete(worker_db, monkeypatch, HIGH, LOW)
     assert not errors, errors
 

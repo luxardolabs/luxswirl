@@ -43,15 +43,15 @@ async def _check(worker_db: Any, agent_id: UUID, **kw: Any) -> UUID:
 
 def _pause_before_links(monkeypatch: pytest.MonkeyPatch, pause: float) -> asyncio.Event:
     paused = asyncio.Event()
-    real = CheckTransferCoreService._link_parent
+    real = CheckTransferCoreService._link_parents
 
-    async def link(*args: Any, **kwargs: Any) -> None:
+    async def link(*args: Any, **kwargs: Any) -> Any:
         if not paused.is_set():
             paused.set()
             await asyncio.sleep(pause)
-        await real(*args, **kwargs)
+        return await real(*args, **kwargs)
 
-    monkeypatch.setattr(CheckTransferCoreService, "_link_parent", link)
+    monkeypatch.setattr(CheckTransferCoreService, "_link_parents", link)
     return paused
 
 
@@ -110,7 +110,10 @@ async def _import_beside(
                 errors.append("request: " + type(exc).__name__ + str(exc)[:200])
 
     await asyncio.wait_for(asyncio.gather(run_import(), run_request()), 30)
-    errors += ["import entry: " + str(e)[:200] for e in result.get("errors", [])]
+    errors += [
+        "import entry: " + str(e)[:200]
+        for e in [*result.get("errors", []), *result.get("not_linked", [])]
+    ]
     return errors
 
 

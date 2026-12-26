@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -11,7 +12,7 @@ from app.main import app
 from app.models.check_model import Check
 from app.models.maintenance_job_model import MaintenanceJob
 from app.services.core.auth_core_service import AuthCoreService
-from fixtures.factories import make_agent, make_check, make_user
+from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,6 +77,53 @@ async def test_edit_clone_and_dependents_panels(
         resp = await client.get(path)
         assert resp.status_code == 200, (name, resp.text[:300])
         assert "gateway" in resp.text, name
+
+
+async def test_a_middle_check_shows_its_chain_and_offers_its_dependents(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent = make_agent(agent_name="edge-a")
+    db.add(agent)
+    await db.flush()
+    ids: dict[str, Any] = {}
+    above = None
+    for name in ("switch", "hypervisor", "vm", "service"):
+        check = make_check(
+            agent_id=agent.id, display_name=name, depends_on_check_id=above
+        )
+        db.add(check)
+        await db.flush()
+        above = ids[name] = check.id
+    lone = make_check(agent_id=agent.id, display_name="lone")
+    db.add_all(
+        [
+            lone,
+            make_check_result(check_id=ids["switch"], agent_id=agent.id, success=False),
+        ]
+    )
+    await db.flush()
+
+    page = " ".join((await client.get(f"/check/{ids['vm']}")).text.split())
+    assert "Depends on: hypervisor" in page
+    assert "hypervisor has no current result" in page
+    assert "switch is down" in page
+    assert f'hx-get="/checks/{ids["vm"]}/dependents"' in page
+    page = " ".join((await client.get(f"/check/{ids['switch']}")).text.split())
+    assert "1 dependent (3 in all)" in page
+
+    panel = (await client.get(f"/checks/{ids['vm']}/dependents")).text
+    offered = {name for name, each in ids.items() if f'value="{each}"' in panel}
+    assert offered == {"service"}
+    panel = (await client.get(f"/checks/{lone.id}/dependents")).text
+    assert "Depends on hypervisor now" in panel
+
+    form = (await client.get(f"/checks/{ids['hypervisor']}/edit-form")).text
+    parents = form.split('id="depends_on_check_id"')[1].split("</select>")[0]
+    offered = {name for name, each in ids.items() if f'value="{each}"' in parents}
+    assert offered == {"switch"}
+    clone = (await client.get(f"/checks/{ids['hypervisor']}/clone-form")).text
+    parents = clone.split('id="depends_on_check_id"')[1].split("</select>")[0]
+    assert all(f'value="{each}"' in parents for each in ids.values())
 
 
 async def _check_on_archived_agent(db: AsyncSession) -> Check:

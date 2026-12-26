@@ -2,7 +2,6 @@
 
 Covers:
 - AlertEvaluationCoreService._handle_parent_suppression (cascade gate)
-- CheckDependencyCoreService.validate_dependency (single-level + self-ref rules)
 
 CRUD calls are mocked; no database fixture required.
 """
@@ -14,12 +13,8 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
-from app.core.exceptions import ValidationException
-from app.models.enum_model import CheckType
+from app.schemas.check_outage_schema import DownAncestor
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
-from app.services.core.check_dependency_core_service import (
-    CheckDependencyCoreService,
-)
 
 pytestmark = pytest.mark.unit  # all tests in this module are pure-logic
 
@@ -34,6 +29,11 @@ def _check(parent_id=None, name="child", **kw):
         display_name=name,
         depends_on_check_id=parent_id,
     )
+
+
+def _down():
+    gateway = SimpleNamespace(id=uuid4(), display_name="gateway")
+    return DownAncestor(gateway, through=gateway)
 
 
 def _check_result():
@@ -53,18 +53,11 @@ def _provider_mapping(provider_id=None):
 
 @pytest.fixture
 def written():
-    """The suppression rows handed to the crud write (the row is the behaviour),
-    for a child whose parent is named "gateway"."""
-    with (
-        patch(
-            "app.services.core.alert_evaluation_core_service.CheckCRUD.get_by_id",
-            AsyncMock(return_value=SimpleNamespace(display_name="gateway")),
-        ),
-        patch(
-            "app.services.core.alert_evaluation_core_service.AlertCRUD.add_notification_logs",
-            AsyncMock(),
-        ) as add_logs,
-    ):
+    """The suppression rows handed to the crud write (the row is the behaviour)."""
+    with patch(
+        "app.services.core.alert_evaluation_core_service.AlertCRUD.add_notification_logs",
+        AsyncMock(),
+    ) as add_logs:
         yield add_logs
 
 
@@ -90,8 +83,8 @@ async def test_suppression_parent_not_down_returns_false(written):
     db = AsyncMock()
     check = _check(parent_id=uuid4())
     with patch(
-        "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
-        AsyncMock(return_value=False),
+        "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+        AsyncMock(return_value=None),
     ):
         result = await AlertEvaluationCoreService._handle_parent_suppression(
             db, _alert(), check, _check_result()
@@ -114,8 +107,8 @@ async def test_suppression_parent_down_first_occurrence_writes_log_per_provider(
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
-            AsyncMock(return_value=True),
+            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+            AsyncMock(return_value=_down()),
         ),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.list_active_notif_mappings_for_alert",
@@ -149,8 +142,8 @@ async def test_suppression_parent_down_steady_state_dedups(monkeypatch, written)
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
-            AsyncMock(return_value=True),
+            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+            AsyncMock(return_value=_down()),
         ),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
@@ -176,8 +169,8 @@ async def test_suppression_transition_from_other_state_writes_log(written):
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.parent_down",
-            AsyncMock(return_value=True),
+            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+            AsyncMock(return_value=_down()),
         ),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.list_active_notif_mappings_for_alert",
@@ -196,94 +189,3 @@ async def test_suppression_transition_from_other_state_writes_log(written):
     logs = _logs(written)
     assert len(logs) == 1
     assert logs[0].notification_hash == "parent_down"
-
-
-@pytest.mark.asyncio
-async def test_validate_dependency_none_is_ok():
-    db = AsyncMock()
-    await CheckDependencyCoreService.validate_dependency(db, None, own_check_id=uuid4())
-
-
-@pytest.mark.asyncio
-async def test_validate_dependency_rejects_self_reference():
-    db = AsyncMock()
-    own = uuid4()
-    with pytest.raises(ValidationException, match="cannot depend on itself"):
-        await CheckDependencyCoreService.validate_dependency(db, own, own_check_id=own)
-
-
-@pytest.mark.asyncio
-async def test_validate_dependency_rejects_missing_parent():
-    db = AsyncMock()
-    with (
-        patch(
-            "app.services.core.check_core_service.CheckCRUD.get_as_stored",
-            AsyncMock(return_value=None),
-        ),
-        pytest.raises(ValidationException, match="not found"),
-    ):
-        await CheckDependencyCoreService.validate_dependency(
-            db, uuid4(), own_check_id=uuid4()
-        )
-
-
-@pytest.mark.asyncio
-async def test_validate_dependency_rejects_two_level_chain():
-    db = AsyncMock()
-    parent = SimpleNamespace(
-        id=uuid4(), check_type=CheckType.HTTP, depends_on_check_id=uuid4()
-    )
-    with (
-        patch(
-            "app.services.core.check_core_service.CheckCRUD.get_as_stored",
-            AsyncMock(return_value=parent),
-        ),
-        pytest.raises(ValidationException, match="Single-level"),
-    ):
-        await CheckDependencyCoreService.validate_dependency(
-            db, parent.id, own_check_id=uuid4()
-        )
-
-
-@pytest.mark.asyncio
-async def test_validate_dependency_accepts_valid_parent():
-    db = AsyncMock()
-    parent = SimpleNamespace(
-        id=uuid4(), check_type=CheckType.HTTP, depends_on_check_id=None
-    )
-    with (
-        patch(
-            "app.services.core.check_core_service.CheckCRUD.get_as_stored",
-            AsyncMock(return_value=parent),
-        ),
-        patch(
-            "app.services.core.check_core_service.CheckCRUD.count_dependents",
-            AsyncMock(return_value=0),
-        ),
-    ):
-        await CheckDependencyCoreService.validate_dependency(
-            db, parent.id, own_check_id=uuid4()
-        )
-
-
-@pytest.mark.asyncio
-async def test_validate_dependency_refuses_a_check_that_is_a_parent():
-    """Single-level: a check with dependents cannot be given a parent."""
-    db = AsyncMock()
-    parent = SimpleNamespace(
-        id=uuid4(), check_type=CheckType.HTTP, depends_on_check_id=None
-    )
-    with (
-        patch(
-            "app.services.core.check_core_service.CheckCRUD.get_as_stored",
-            AsyncMock(return_value=parent),
-        ),
-        patch(
-            "app.services.core.check_core_service.CheckCRUD.count_dependents",
-            AsyncMock(return_value=2),
-        ),
-        pytest.raises(ValidationException, match="parent itself"),
-    ):
-        await CheckDependencyCoreService.validate_dependency(
-            db, parent.id, own_check_id=uuid4()
-        )
