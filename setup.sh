@@ -72,6 +72,12 @@ address() {
   printf '%s' "$ip" | grep -Eqx '((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])' || die "$1 is an IPv4 address: 172.20.0.2"
   printf '%s' "$ip"
 }
+# Whether an IPv4 address is in a range (or is it, where that names one address).
+within() {
+  local bits=32; [ "${2%/*}" = "$2" ] || bits=${2#*/}
+  number() { local IFS=.; set -- $1; printf '%s' "$((($1 << 24) + ($2 << 16) + ($3 << 8) + $4))"; }
+  [ "$(($(number "${1%/*}") >> (32 - bits)))" = "$(($(number "${2%/*}") >> (32 - bits)))" ]
+}
 # The address after the front's, or after that the server's: free for a moment's trial of nginx
 # beside the one that runs.
 spare() {
@@ -332,6 +338,7 @@ subnet_of() { docker network inspect "$1" --format '{{(index .IPAM.Config 0).Sub
 # Gives the front and the server their addresses in a range, for compose.
 addresses() {
   local base=${1%/*} front_at=10 server_at=20
+  [ "${1#*/}" -le 28 ] || die "the network nginx reaches the server on needs a range of /28 or larger, not $1: FRONT_SUBNET in .env, or Docker's default-address-pools"
   export FRONT_SUBNET=$1 FRONT_IP_RANGE=
   if [ "${1#*/}" -le 24 ]; then
     # Docker gives other containers the upper half, so none takes either address.
@@ -363,7 +370,11 @@ make_network() {
   local try
   for try in 1 2 3 4 5 6; do
     [ "$try" = 1 ] || take_free_range
-    if message=$(docker compose up --no-start --no-deps luxswirl_server 2>&1); then keep_addresses; return; fi
+    if message=$(docker compose up --no-start --no-deps luxswirl_server 2>&1); then
+      [ "$try" = 1 ] || [ -z "$range" ] || say "The range in .env, $range, could not be had on this machine, so the network has $FRONT_SUBNET"
+      keep_addresses
+      return
+    fi
   done
   die "could not make the network nginx reaches the server on: $message"
 }
@@ -373,11 +384,11 @@ replaced=
 if [ -n "$range" ]; then
   chosen=$(value FRONT_NGINX_ADDRESS); server_chosen=$(value FRONT_SERVER_ADDRESS); given_range=$(value FRONT_IP_RANGE)
   addresses "$range"
-  # What .env says already stays.
-  FRONT_IP_RANGE=$given_range
-  FRONT_SERVER_ADDRESS=${server_chosen:-$FRONT_SERVER_ADDRESS}
+  # What .env says already stays, where it is in the range .env has now.
+  if [ "$has" = "$range" ] || { [ -n "$given_range" ] && within "$given_range" "$range"; }; then FRONT_IP_RANGE=$given_range; fi
+  if [ -n "$server_chosen" ] && within "$server_chosen" "$range"; then FRONT_SERVER_ADDRESS=$server_chosen; fi
   [ "$FRONT_NGINX_ADDRESS" != "$FRONT_SERVER_ADDRESS" ] || FRONT_NGINX_ADDRESS=${FRONT_NGINX_ADDRESS%.*}.$((${FRONT_NGINX_ADDRESS##*.} + 1))
-  FRONT_NGINX_ADDRESS=${chosen:-$FRONT_NGINX_ADDRESS}
+  if [ -n "$chosen" ] && within "$chosen" "$range"; then FRONT_NGINX_ADDRESS=$chosen; fi
 elif [ -n "$has" ]; then
   # One Docker chose the range of: it is this network's own, so it is asked for again.
   addresses "$has"
@@ -478,10 +489,21 @@ if has_profile proxy && [ -z "$(value PROXY_ADDRESS)" ]; then
 fi
 [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
 # A site that takes the client's address from a proxy on this host names the gateway that proxy
-# arrives from (docs/guides/nginx-ssl.md), which is the front network's.
+# arrives from (docs/guides/nginx-ssl.md): the front network's, which is another after its range is.
+# On a loopback port every client arrives from there, so a site that names only others is out of date.
 gateway_of() { docker network inspect "$1" --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null; }
-if [ "$front" = nginx ] && other_gateway=$(gateway_of "${project}_luxswirl-network") && grep -Eq "^[[:space:]]*set_real_ip_from[[:space:]]+${other_gateway//./\\.}(/32)?;" nginx/conf.d/luxswirl.conf; then
-  say "" "nginx/conf.d/luxswirl.conf takes a client's address from $other_gateway, and a proxy on this machine now arrives from $(gateway_of "$network"). Until that line names it, LuxSwirl sees everybody as one client. Change it, then: docker exec $(docker compose ps --format '{{.Name}}' nginx) nginx -s reload"
+if [ "$front" = nginx ] && gateway=$(gateway_of "$network"); then
+  trusted=$(sed -nE 's/^[[:space:]]*set_real_ip_from[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?);.*/\1/p' nginx/conf.d/luxswirl.conf)
+  stale=
+  case "$(value HTTP_PORT)" in 127.*) stale=$trusted;; esac
+  other_gateway=$(gateway_of "${project}_luxswirl-network" || :)
+  for address in $trusted; do
+    [ "${address%/32}" != "$other_gateway" ] || stale=$trusted
+  done
+  for address in $trusted; do
+    if within "$gateway" "$address"; then stale=; fi
+  done
+  [ -z "$stale" ] || say "" "nginx/conf.d/luxswirl.conf takes a client's address from $(printf '%s' "$stale" | tr '\n' ' '), and a proxy on this machine arrives from $gateway. Until a set_real_ip_from line names that, LuxSwirl sees everybody as one client. Change it, then: docker exec $(docker compose ps --format '{{.Name}}' nginx) nginx -s reload"
 fi
 
 say "" "LuxSwirl $version is running: $url"

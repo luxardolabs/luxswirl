@@ -123,6 +123,7 @@ if [ "${1:-}" = restore ]; then
   done
   trap - EXIT
   echo "Restored $from. nginx's files from before it are in $kept"
+  ! grep -Eq '^[[:space:]]*set_real_ip_from' nginx/conf.d/luxswirl.conf || echo "Its nginx site trusts a proxy by address (set_real_ip_from). Run ./setup.sh: it says when a proxy on this machine arrives from another one here"
   exit 0
 fi
 

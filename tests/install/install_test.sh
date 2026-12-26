@@ -349,6 +349,29 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
   sed -i '$d' nginx/conf.d/luxswirl.conf
   [ -z "$(find . -maxdepth 1 -name '.env.*' ! -name .env.example ! -name .env.test)" ] || fail "setup left copies of .env"
 
+  echo "== a range changed in .env is taken, and a site that names the old gateway is told the new one"
+  front_net="${COMPOSE_PROJECT_NAME}_luxswirl-front"
+  gateway() { docker network inspect "$front_net" --format '{{(index .IPAM.Config 0).Gateway}}'; }
+  cp nginx/conf.d/luxswirl.conf "$work/site"
+  sed -i "s/^    http2 on;/    http2 on;\n    real_ip_header X-Forwarded-For;\n    set_real_ip_from $(gateway);/" nginx/conf.d/luxswirl.conf
+  ./setup.sh > "$work/range.log" 2>&1
+  ! grep -q 'arrives from' "$work/range.log" || fail "setup said a site is out of date that is not"
+  docker network create "$proxy" >/dev/null; range=$(docker network inspect "$proxy" --format '{{(index .IPAM.Config 0).Subnet}}'); docker network rm "$proxy" >/dev/null
+  for size in 24 28; do
+    wanted="${range%/*}/$size"
+    sed -i "s#^FRONT_SUBNET=.*#FRONT_SUBNET=$wanted#" .env
+    ./setup.sh > "$work/range.log" 2>&1 || { tail -5 "$work/range.log"; fail "setup did not take the range $wanted from .env"; }
+    grep -qx "FRONT_SUBNET=$wanted" .env || fail "setup took another range than .env's"
+    grep -q "arrives from $(gateway)\." "$work/range.log" || fail "setup did not say where a proxy on this machine arrives from now"
+    drive survives
+  done
+  cp "$work/site" nginx/conf.d/luxswirl.conf
+  docker compose down 2>/dev/null
+  docker network create --subnet "$range" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" "$proxy" >/dev/null
+  ./setup.sh > "$work/range.log" 2>&1 || { tail -5 "$work/range.log"; fail "setup did not start with its range taken"; }
+  grep -q "^The range in .env, $wanted, could not be had" "$work/range.log" || fail "setup took another range and did not say so"
+  drive survives
+
   echo "== a restore keeps the files it replaces, and an operator's own certificate"
   ./backup.sh "$work/backups"
   rm nginx/ssl/self-signed; own=$(cksum < nginx/ssl/privkey.pem)
