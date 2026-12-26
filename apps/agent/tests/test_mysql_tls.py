@@ -176,6 +176,13 @@ UNREAD_OPTIONS = [
     "?ssl=true;charset=utf8mb4",
     "#ssl=true",
     "?#ssl=true",
+    # With no `?`, it is read as the database's name.
+    "&ssl=true",
+    ";ssl-mode=REQUIRED",
+    "%3Fssl=true",
+    "%3fuseSSL%3dtrue",
+    "/ssl=true",
+    "&ssl",
 ]
 
 

@@ -57,6 +57,12 @@ def _settled_create(data: CheckCreate) -> CheckCreate:
     )
 
 
+def _changes(sent: str | None, stored: str | None) -> bool:
+    """Whether an edit changes a stored address: every form sends one back without
+    the space an earlier release stored around it."""
+    return (sent or "").strip() != (stored or "").strip()
+
+
 def _settle_update(check: Check, update_data: MutableMapping[str, Any]) -> None:
     """Put a TCP check's port in the target `update_data` writes on `check`. A
     `port` sent alone takes the place of the one the stored target holds.
@@ -72,7 +78,7 @@ def _settle_update(check: Check, update_data: MutableMapping[str, Any]) -> None:
     port = update_data.get("port")
     require_port_used(check_type, port)
     if check_type == CheckType.DNS:
-        if update_data.get("nameserver") != check.nameserver:
+        if _changes(update_data.get("nameserver"), check.nameserver):
             _require_askable(update_data.get("nameserver"))
         if not update_data.get("record_type", check.record_type):
             update_data["record_type"] = DEFAULT_RECORD_TYPE
@@ -202,14 +208,18 @@ async def settle_changed_endpoints(
         (
             target
             if type_changes
-            or target != check.target
+            or _changes(target, check.target)
             or bool(connection_string) != bool(check.connection_string)
             else None
         ),
-        nameserver if type_changes or nameserver != check.nameserver else None,
+        (
+            nameserver
+            if type_changes or _changes(nameserver, check.nameserver)
+            else None
+        ),
         (
             connection_string
-            if type_changes or connection_string != check.connection_string
+            if type_changes or _changes(connection_string, check.connection_string)
             else None
         ),
         kept_connection_string=connection_string,

@@ -8,10 +8,18 @@ server refuses it when a check is written (`_check_endpoints`), and the agent be
 it opens a connection.
 """
 
-from urllib.parse import parse_qsl, urlparse
+import re
+from urllib.parse import parse_qsl, unquote, urlparse
 
 TLS_ON = frozenset({"true", "1", "yes", "required"})
 TLS_OFF = frozenset({"false", "0", "no"})
+
+# TLS asked for in the database's name, where another separator than `?` puts it
+# (`/db&ssl=true`, `/db;ssl-mode=REQUIRED`, `/db%3Fssl=true`): the login would go out in
+# plain text before the server refused the name.
+_TLS_IN_NAME = re.compile(
+    r"(ssl|tls)[\w-]*\s*=|[?&;,]\s*[\w-]*(ssl|tls)", re.IGNORECASE
+)
 
 # None quotes the URL, nor names the option: in a password holding a `?` or a `#`, what
 # follows it is read as one.
@@ -31,7 +39,11 @@ def mysql_options_refusal(url: str) -> str | None:
     except ValueError:
         return None
     options = parse_qsl(parsed.query, keep_blank_values=True)
-    if parsed.fragment or any(name != "ssl" for name, _ in options):
+    if (
+        parsed.fragment
+        or any(name != "ssl" for name, _ in options)
+        or _TLS_IN_NAME.search(unquote(parsed.path))
+    ):
         return UNREAD_OPTION
     if len(options) > 1:
         return SSL_TWICE

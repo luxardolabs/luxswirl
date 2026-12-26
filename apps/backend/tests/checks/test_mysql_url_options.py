@@ -36,6 +36,9 @@ UNREAD = [
     "?ssl=false&ssl=true",
     "?ssl=maybe",
     "#ssl=true",
+    "&ssl=true",
+    ";ssl-mode=REQUIRED",
+    "%3Fssl=true",
 ]
 
 
@@ -79,7 +82,9 @@ async def test_a_new_check_with_an_option_it_does_not_read_is_refused(
     assert "monitor" not in str(refused.value)
 
 
-@pytest.mark.parametrize("options", ["", "?ssl=true", "?ssl=FALSE", "?ssl=required"])
+@pytest.mark.parametrize(
+    "options", ["", "?ssl=true", "?ssl=FALSE", "?ssl=required", "_ssl", "-a=b", "&a;b"]
+)
 async def test_what_the_check_reads_is_taken(db: AsyncSession, options: str) -> None:
     agent = await _agent(db)
     check = await CheckCoreService.create_check(
@@ -148,3 +153,14 @@ async def test_a_stored_one_keeps_its_other_edits(db: AsyncSession, field: str) 
         db, check.id, CheckUpdate(**{field: f"{URL}?ssl=true"})
     )
     assert getattr(fixed, field) == f"{URL}?ssl=true"
+
+
+async def test_a_stored_one_with_a_stray_space_keeps_its_other_edits(
+    db: AsyncSession,
+) -> None:
+    """Every form sends an address back without the space around it."""
+    check = await _stored(db, connection_string=f" {STORED} ")
+    edited = await CheckCoreService.update_check(
+        db, check.id, CheckUpdate(description="kept", connection_string=f"{STORED} ")
+    )
+    assert edited.description == "kept"
