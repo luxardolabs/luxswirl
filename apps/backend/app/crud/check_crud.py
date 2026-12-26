@@ -13,6 +13,7 @@ from sqlalchemy import (
     Select,
     String,
     and_,
+    any_,
     cast,
     delete,
     func,
@@ -24,6 +25,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, INTERVAL
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 from sqlalchemy.orm import selectinload, undefer
@@ -913,7 +915,10 @@ class CheckCRUD:
                 search,
                 full_target=search_full_target,
             )
-            clauses.append(Check.id.in_(matching))
+            # One array, not one parameter an id: a statement takes 32,767.
+            clauses.append(
+                Check.id == any_(cast(matching, ARRAY(PG_UUID(as_uuid=True))))
+            )
         return clauses
 
     @staticmethod

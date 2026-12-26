@@ -40,7 +40,7 @@ class CheckDependentsViewService:
             db, parent_check_id
         )
 
-        search_lc = (search or "").lower().strip()
+        needle = (search or "").strip().casefold()
         type_lc = check_type.lower().strip() if check_type else ""
         agent_lc = (agent_name or "").lower().strip()
         tag_lc = (tags or "").lower().strip()
@@ -55,9 +55,9 @@ class CheckDependentsViewService:
                     continue
             if tag_lc and (not c.tags or tag_lc not in [t.lower() for t in c.tags]):
                 continue
-            if search_lc:
-                hay = f"{c.display_name} {shown_target(c.target, current_user.role)}".lower()
-                if search_lc not in hay:
+            if needle:
+                hay = f"{c.display_name} {shown_target(c.target, current_user.role)}".casefold()
+                if needle not in hay:
                     continue
             filtered.append(c)
 

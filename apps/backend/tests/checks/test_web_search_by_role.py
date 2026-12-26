@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import re
 from html import unescape
+from uuid import UUID, uuid4
 
 import pytest
 from app.core.config import settings
 from app.core.rate_limit import limiter
+from app.crud import check_crud
 from app.main import app
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.status_page_model import StatusPage
@@ -199,3 +201,57 @@ async def test_a_dynamic_group_is_the_same_for_an_editor_and_a_visitor(
             shown.append(NAME in items.split('id="add-group-btn"')[0])
 
     assert shown == [found] * 7
+
+
+async def test_a_search_for_the_word_all_is_kept_on_the_next_page(
+    db: AsyncSession,
+) -> None:
+    """`all` is a select's word for no filter; typed in a search it is a word."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    db.add_all(
+        make_check(agent_id=agent.id, display_name=f"wall-{n:02}", check_type="ping")
+        for n in range(11)
+    )
+    await db.flush()
+    async with web_client_as(db, "viewer") as client:
+        page = await client.get("/dashboard", params={"search": "all", "per_page": 10})
+
+    links = [unescape(link) for link in re.findall(r'"([^"]*page=2[^"]*)"', page.text)]
+    assert links
+    assert all("search=all" in link for link in links)
+
+
+async def test_the_dependents_picker_folds_case_as_the_dashboard_does(
+    db: AsyncSession,
+) -> None:
+    check_id = await _check(db)
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    db.add(make_check(agent_id=agent.id, display_name="Hauptstraße", check_type="http"))
+    await db.flush()
+    async with web_client_as(db, "editor") as client:
+        picker = await client.get(
+            f"/checks/{check_id}/dependents", params={"search": "HAUPTSTRASSE"}
+        )
+        dashboard = await client.get("/dashboard", params={"search": "HAUPTSTRASSE"})
+
+    assert "Hauptstraße" in dashboard.text
+    assert "Hauptstraße" in picker.text
+
+
+async def test_the_admin_list_takes_a_search_more_checks_match_than_a_statement_binds(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check_id = UUID(await _check(db))
+
+    async def matching(*_args: object, **_kwargs: object) -> list[UUID]:
+        return [check_id, *(uuid4() for _ in range(40_000))]
+
+    monkeypatch.setattr(check_crud, "ids_matching_search", matching)
+
+    listed, total = await check_crud.CheckCRUD.list_paginated(db, search="x")
+
+    assert ([check.id for check in listed], total) == ([check_id], 1)

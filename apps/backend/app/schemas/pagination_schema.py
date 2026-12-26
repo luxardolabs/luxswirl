@@ -59,7 +59,7 @@ def build_pagination(
 
     `filters` should contain only the page's filter state (status, search,
     role, etc.) — NOT `page` or `per_page`. Empty / None / 'all' values are
-    skipped so URLs stay clean.
+    skipped so URLs stay clean; in `search`, which is typed, 'all' is a word.
 
     Args:
         page: Current page (1-indexed). Clamped silently to >= 1.
@@ -85,12 +85,14 @@ def build_pagination(
         range_end = min(page * per_page, total)
 
     # Serialize filters into a stable query string.
-    # Skip empty / None / 'all' (the conventional "no filter" sentinel).
+    # Skip empty / None / 'all' (a select's "no filter" sentinel, never typed text).
     qs_pairs: list[tuple[str, str]] = []
     if filters:
         for key in sorted(filters):  # sorted for stable URLs
             value = filters[key]
-            if value is None or value == "" or value == "all":
+            if value is None or value == "":
+                continue
+            if value == "all" and key != "search":
                 continue
             if isinstance(value, bool):
                 qs_pairs.append((key, "true" if value else "false"))
