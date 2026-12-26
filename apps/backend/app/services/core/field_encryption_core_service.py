@@ -5,7 +5,7 @@ A server started under the wrong SECURITY__FIELD_ENCRYPTION_KEY would serve
 500s on every read of a check and write new rows the right key then refuses,
 and a migration run under it would rewrite values under it. So before either
 writes anything, every stored encrypted value (each check's columns, each
-maintenance job's params) is decrypted, and one that does not decrypt stops
+maintenance job's params, each heartbeat's token) is decrypted, and one that does not decrypt stops
 it with its table, column and row named.
 
 When several keys wrote the database, `reencrypt_from` is the repair: given
@@ -21,20 +21,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.encrypted_types import (
+    canonical_key,
     decrypt_with,
     decrypts,
     encrypt_for_storage,
     fernet_key_error,
-    is_token,
+    holds_token,
 )
 from app.core.exceptions import (
     UnreadableEncryptedValuesException,
     ValidationException,
 )
 from app.crud.encrypted_value_crud import (
-    CHECK_COLUMNS,
     COLUMN_LIMITS,
-    MAINTENANCE_JOB_COLUMNS,
+    ENCRYPTED_TABLES,
     EncryptedValueCRUD,
     StoredRow,
 )
@@ -59,8 +59,10 @@ _SET_THE_KEY = (
 # The key decrypts some values and not others: several keys wrote this database,
 # and nothing here can tell which is the right one, or how many there were.
 _SEVERAL_KEYS = (
-    "More than one key wrote this database. Start under the key the server has "
-    "always used; each value it still names was written under another key, which "
+    "More than one key wrote this database. Before you change "
+    "SECURITY__FIELD_ENCRYPTION_KEY, keep a copy of the key it holds now: values "
+    "here were written under it. Then start under the key the server has always "
+    "used; each value it still names was written under another key, which "
     "still reads it: give every other key this server ever ran under to "
     f"`python -m app.scripts.reencrypt_fields` {_GUIDE}."
 )
@@ -74,13 +76,13 @@ def _named(names: list[str]) -> str:
 
 
 def _usable_keys(given: Sequence[str]) -> list[str]:
-    """``given`` stripped, without repeats or the configured key.
+    """``given`` as Fernet reads them, without repeats or the configured key.
 
     Raises:
         ValidationException: One is not a Fernet key (named by its place: a
-            mistyped key is nearly the key), or none is left.
+            mistyped key is nearly the key).
     """
-    configured = settings.security.field_encryption_key.strip()
+    configured = canonical_key(settings.security.field_encryption_key)
     keys: list[str] = []
     for place, key in enumerate((key.strip() for key in given), start=1):
         refused = fernet_key_error(key)
@@ -88,23 +90,28 @@ def _usable_keys(given: Sequence[str]) -> list[str]:
             raise ValidationException(
                 f"Other key {place} of {len(given)} is refused: {refused}"
             )
-        if key != configured and key not in keys:
+        if (key := canonical_key(key)) != configured and key not in keys:
             keys.append(key)
-    if not keys:
-        raise ValidationException(
-            "The only key given is SECURITY__FIELD_ENCRYPTION_KEY itself: give "
-            "every other key the named values may have been written under"
-        )
     return keys
 
 
-def _read_under(keys: list[str], stored: str) -> str | None:
-    """The plaintext the first of ``keys`` that decrypts ``stored`` reads."""
-    for key in keys:
-        plaintext = decrypt_with(key, stored)
-        if plaintext is not None:
-            return plaintext
-    return None
+def _read_under(keys: list[str], stored: str) -> tuple[str, int]:
+    """What ``stored`` holds, and how many layers of ``keys`` were read to it.
+
+    A release that read a value it could not decrypt as its own ciphertext could
+    save it again, a token within a token, so a token found inside is read too.
+    What is returned is still a token when none of ``keys`` reads it.
+    """
+    value, layers = stored, 0
+    while layers == 0 or holds_token(value):
+        read = next(
+            (text for key in keys if (text := decrypt_with(key, value)) is not None),
+            None,
+        )
+        if read is None:
+            break
+        value, layers = read, layers + 1
+    return value, layers
 
 
 class _Tally:
@@ -125,7 +132,7 @@ class _Tally:
                 continue
             if decrypts(stored):
                 self.decrypted += 1
-            elif is_token(stored):
+            elif holds_token(stored):
                 self.unreadable.append(f"{table}.{column} id={row.id}")
 
     def refusal(self) -> str:
@@ -159,11 +166,15 @@ async def _stored_rows(
     db: AsyncSession,
 ) -> AsyncIterator[tuple[str, tuple[str, ...], StoredRow]]:
     """Every row holding encrypted columns, as (table, its columns, the row)."""
-    tables: tuple[tuple[str, tuple[str, ...], _Page], ...] = (
-        ("checks", CHECK_COLUMNS, EncryptedValueCRUD.check_page),
-        ("maintenance_jobs", MAINTENANCE_JOB_COLUMNS, EncryptedValueCRUD.job_page),
-    )
-    for table, columns, read_page in tables:
+    pages: dict[str, _Page] = {
+        "checks": EncryptedValueCRUD.check_page,
+        "maintenance_jobs": EncryptedValueCRUD.job_page,
+    }
+    # A database older than heartbeats has no such table.
+    if ("heartbeats", "token") in await EncryptedValueCRUD.text_columns(db):
+        pages["heartbeats"] = EncryptedValueCRUD.heartbeat_page
+    for table, read_page in pages.items():
+        columns = ENCRYPTED_TABLES[table]
         after: UUID | None = None
         while page := await read_page(db, skip=after, limit=_PAGE):
             for row in page:
@@ -223,13 +234,13 @@ class FieldEncryptionCoreService:
         would not fit its column is left and named.
 
         Raises:
-            ValidationException: One of ``other_keys`` is not a Fernet key, or
-                none of them is other than the configured key.
+            ValidationException: One of ``other_keys`` is not a Fernet key.
             UnreadableEncryptedValuesException: Some stored value decrypts
                 under no key given; the message names every one, since rows
                 are removed by that list alone.
         """
         keys = _usable_keys(other_keys)
+        every_key = [canonical_key(settings.security.field_encryption_key), *keys]
 
         already = 0
         reencrypted: list[str] = []
@@ -246,21 +257,14 @@ class FieldEncryptionCoreService:
                 name = f"{table}.{column} id={row.id}"
                 if (table, column) not in text_columns:
                     continue  # not yet text: the revision that makes it text encrypts it
-                if decrypts(stored):
-                    already += 1
-                    continue
-                # Tried before the token shape: Fernet skips what is not base64, so a
-                # token stored wrapped or quoted still decrypts, and is no plaintext.
-                other_plaintext = _read_under(keys, stored)
-                if other_plaintext is not None:
-                    plaintext = other_plaintext
-                    outcome = reencrypted
-                elif is_token(stored):
+                plaintext, layers = _read_under(every_key, stored)
+                if holds_token(plaintext):
                     unreadable.append(name)
                     continue
-                else:
-                    plaintext = stored
-                    outcome = encrypted
+                if layers == 1 and decrypts(stored):
+                    already += 1
+                    continue
+                outcome = reencrypted if layers else encrypted
                 token = encrypt_for_storage(plaintext)
                 limit = COLUMN_LIMITS[table][column]
                 if limit is not None and len(token) > limit:

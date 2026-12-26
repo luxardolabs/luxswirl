@@ -27,11 +27,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.models.check_model import Check
+from app.models.heartbeat_model import Heartbeat
 from app.models.maintenance_job_model import MaintenanceJob
 
 # The columns stored encrypted, by table, in the order a refusal names them.
 CHECK_COLUMNS = ("target", "check_config", "connection_string_encrypted")
 MAINTENANCE_JOB_COLUMNS = ("params",)
+HEARTBEAT_COLUMNS = ("token",)
+
+# Every table with encrypted columns, those columns, and the column a row is named by
+# (a heartbeat has its check's id).
+ENCRYPTED_TABLES: dict[str, tuple[str, ...]] = {
+    "checks": CHECK_COLUMNS,
+    "maintenance_jobs": MAINTENANCE_JOB_COLUMNS,
+    "heartbeats": HEARTBEAT_COLUMNS,
+}
+_ROW_KEY = {"checks": "id", "maintenance_jobs": "id", "heartbeats": "check_id"}
 
 
 def _limit(model_column: ColumnElement[Any]) -> int | None:
@@ -47,19 +58,18 @@ COLUMN_LIMITS: dict[str, dict[str, int | None]] = {
         name: _limit(MaintenanceJob.__table__.c[name])
         for name in MAINTENANCE_JOB_COLUMNS
     },
+    "heartbeats": {
+        name: _limit(Heartbeat.__table__.c[name]) for name in HEARTBEAT_COLUMNS
+    },
 }
 
 # The encrypted columns as plain text: a write through these stores exactly the
 # value given, which the encrypted types would encrypt a second time.
 _STORED_TABLES = {
-    "checks": table(
-        "checks", column("id", Uuid()), *(column(c, Text()) for c in CHECK_COLUMNS)
-    ),
-    "maintenance_jobs": table(
-        "maintenance_jobs",
-        column("id", Uuid()),
-        *(column(c, Text()) for c in MAINTENANCE_JOB_COLUMNS),
-    ),
+    name: table(
+        name, column(_ROW_KEY[name], Uuid()), *(column(c, Text()) for c in columns)
+    )
+    for name, columns in ENCRYPTED_TABLES.items()
 }
 
 
@@ -87,10 +97,7 @@ def _has_columns(session: Session) -> bool:
 def _text_columns(session: Session) -> frozenset[tuple[str, str]]:
     inspector = inspect(session.connection())
     found: set[tuple[str, str]] = set()
-    for table_name, columns in (
-        ("checks", CHECK_COLUMNS),
-        ("maintenance_jobs", MAINTENANCE_JOB_COLUMNS),
-    ):
+    for table_name, columns in ENCRYPTED_TABLES.items():
         if not inspector.has_table(table_name):
             continue
         for described in inspector.get_columns(table_name):
@@ -108,8 +115,8 @@ class EncryptedValueCRUD:
 
     @staticmethod
     async def columns_exist(db: AsyncSession) -> bool:
-        """Whether the database has every encrypted column (an empty database,
-        or one at an old revision, does not yet)."""
+        """Whether the database has the encrypted columns of checks and maintenance
+        jobs (an empty database, or one at an old revision, does not yet)."""
         return await db.run_sync(_has_columns)
 
     @staticmethod
@@ -144,10 +151,28 @@ class EncryptedValueCRUD:
         return [StoredRow(row[0], (row[1],)) for row in result.all()]
 
     @staticmethod
+    async def heartbeat_page(
+        db: AsyncSession, *, skip: UUID | None, limit: int
+    ) -> Sequence[StoredRow]:
+        """Up to ``limit`` heartbeats after the check id ``skip``, by it, each with
+        ``HEARTBEAT_COLUMNS`` as stored."""
+        stmt = select(Heartbeat.check_id, cast(Heartbeat.token, Text)).order_by(
+            Heartbeat.check_id
+        )
+        if skip is not None:
+            stmt = stmt.where(Heartbeat.check_id > skip)
+        result = await db.execute(stmt.limit(limit))
+        return [StoredRow(row[0], (row[1],)) for row in result.all()]
+
+    @staticmethod
     async def write_stored(
         db: AsyncSession, table_name: str, row_id: UUID, values: dict[str, str]
     ) -> None:
         """Store ``values`` (column: the text to store, already encrypted) in
-        the row ``row_id`` of ``table_name`` ("checks" or "maintenance_jobs")."""
+        the row ``row_id`` of ``table_name``, one of ``ENCRYPTED_TABLES``."""
         stored = _STORED_TABLES[table_name]
-        await db.execute(update(stored).where(stored.c.id == row_id).values(**values))
+        await db.execute(
+            update(stored)
+            .where(stored.c[_ROW_KEY[table_name]] == row_id)
+            .values(**values)
+        )

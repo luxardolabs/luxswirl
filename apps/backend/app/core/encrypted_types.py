@@ -106,6 +106,20 @@ def is_token(stored: str) -> bool:
     return _is_fernet_token(stored)
 
 
+def holds_token(stored: str) -> bool:
+    """Whether ``stored`` is a token some key wrote, though line-wrapped or quoted.
+
+    ``is_token`` judges what a column reads back; this judges what may be encrypted
+    or removed, so it takes for a token whatever some key could still decrypt.
+    """
+    return _is_fernet_token("".join(stored.split()).strip("\"'"))
+
+
+def canonical_key(key: str) -> str:
+    """``key`` as Fernet writes the bytes it reads from it, however it was quoted."""
+    return base64.urlsafe_b64encode(base64.urlsafe_b64decode(key.encode())).decode()
+
+
 def fernet_key_error(key: str) -> str | None:
     """Why ``key`` is not a Fernet key (32 url-safe base64 bytes); None when it is."""
     try:

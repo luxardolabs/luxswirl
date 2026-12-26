@@ -162,11 +162,13 @@ async def test_a_value_that_is_no_fernet_key_is_refused(
         await FieldEncryptionCoreService.reencrypt_from(db, [other])
 
 
-async def test_the_configured_key_itself_is_refused_even_padded(
+async def test_the_configured_key_is_no_other_key_even_padded(
     db: AsyncSession, field_key: str
 ) -> None:
-    with pytest.raises(ValidationException, match="SECURITY__FIELD_ENCRYPTION_KEY"):
-        await FieldEncryptionCoreService.reencrypt_from(db, [f"  {field_key}\n"])
+    report = await FieldEncryptionCoreService.reencrypt_from(db, [f"  {field_key}\n"])
+
+    assert report.other_keys == 0
+    assert report.reencrypted == []
 
 
 async def test_a_second_run_writes_nothing(db: AsyncSession, field_key: str) -> None:

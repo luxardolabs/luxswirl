@@ -14,12 +14,15 @@ stored encrypted value first, and writes only when each one decrypts under the
 configured key or one of the others: those another key wrote are re-encrypted
 under the configured key, and values still stored in plaintext are encrypted.
 A value no key given reads refuses the run, with nothing changed and each such
-value named. Exit status 0 when it ran, 1 when it refused.
+value named. When every other key is lost, `--no-other-key` reads no input and
+judges the values under the configured key alone, to name them. Exit status 0 when it ran, 1 when it refused.
 """
 
+import argparse
 import asyncio
 import getpass
 import sys
+from collections.abc import Sequence
 from typing import TextIO
 
 from app.core.exceptions import (
@@ -75,7 +78,19 @@ async def reencrypt(other_keys: list[str]) -> int:
     return 0
 
 
-def main(stdin: TextIO | None = None) -> int:
+def main(stdin: TextIO | None = None, argv: Sequence[str] = ()) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m app.scripts.reencrypt_fields",
+        description="Re-encrypt the stored values other field-encryption keys "
+        "wrote. The other keys are read from standard input, one a line.",
+    )
+    parser.add_argument(
+        "--no-other-key",
+        action="store_true",
+        help="every other key is lost: judge the values under the configured key",
+    )
+    if parser.parse_args(argv).no_other_key:
+        return asyncio.run(reencrypt([]))
     other_keys = _read_keys(stdin if stdin is not None else sys.stdin)
     if not other_keys:
         print(
@@ -87,4 +102,4 @@ def main(stdin: TextIO | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(argv=sys.argv[1:]))
