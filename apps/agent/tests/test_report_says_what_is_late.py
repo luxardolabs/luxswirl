@@ -272,10 +272,9 @@ async def test_a_batch_that_cannot_be_removed_is_not_waited_for(
     monkeypatch.setattr(module.asyncio, "sleep", lambda s: real_sleep(min(s, 0.01)))
     task = asyncio.create_task(reporter.process_stored_reports())
     async with asyncio.timeout(15):
-        while not (
-            reporter._replay_stuck if full else got and not got[-1]["stored_left"]
-        ):
+        while not reporter._replay_stuck and await reporter._stored_left(frozenset()):
             await real_sleep(0.02)
+    assert reporter._replay_stuck is full
     await reporter.send_batch(_batch(module.datetime.now(UTC)))
     live = (
         got[-1]
