@@ -64,7 +64,7 @@ if [ "${1:-}" = restore ]; then
   done
   case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac
   # The agent this install runs: the bundled one, or the one on this machine's network.
-  case ",$(value COMPOSE_PROFILES)," in *,standalone-agent,*) agent=luxswirl_agent_standalone;; *) agent=luxswirl_agent;; esac
+  agent=luxswirl_agent; [ "$(value BUNDLED_AGENT)" != 0 ] || agent=luxswirl_agent_standalone
   docker compose stop luxswirl_server "$agent"
   # Beside the live database, which is dropped only once the backup is in whole. Until then a
   # failure starts the server and its agent again on the data they had.

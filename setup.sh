@@ -69,14 +69,15 @@ has_profile() { case ",$(value COMPOSE_PROFILES)," in *",$1,"*) return 0;; esac;
 # The agent service .env names: the one on this machine's network (profile standalone-agent), or
 # the bundled one.
 agent_service() { if has_profile standalone-agent; then printf luxswirl_agent_standalone; else printf luxswirl_agent; fi; }
-# Starts it, in place of the other: the two share a container name and the agent's data.
+# Starts it, in place of the other: the two share the agent's data.
 start_agent() {
   local other=luxswirl_agent_standalone project old
   [ "$(agent_service)" = luxswirl_agent ] || other=luxswirl_agent
   project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}
   old=$(docker ps -aq --filter "label=com.docker.compose.project=${project:-luxswirl}" --filter "label=com.docker.compose.service=$other" --filter label=com.docker.compose.oneoff=False)
   # Stopped first, so it stores the results it holds.
-  [ -z "$old" ] || { docker stop "$old" >/dev/null; docker rm "$old" >/dev/null; }
+  # shellcheck disable=SC2086  # a list of ids
+  [ -z "$old" ] || { docker stop $old >/dev/null; docker rm $old >/dev/null; }
   docker compose up -d --no-deps "$(agent_service)"
 }
 # An IPv4 address, without the mask `docker network inspect` prints after it.
@@ -117,6 +118,13 @@ case "$(value BUNDLED_AGENT)" in ''|0) ;; *) die "BUNDLED_AGENT in .env is 0, or
 if has_profile standalone-agent; then
   [ "$(value BUNDLED_AGENT)" = 0 ] || die "COMPOSE_PROFILES in .env names standalone-agent, the agent on this machine's network. One machine runs one agent, so set BUNDLED_AGENT=0 beside it"
   [ -n "$(value LUXSWIRL_SERVER_URL)" ] || die "the agent on this machine's network needs the address people open, in .env: LUXSWIRL_SERVER_URL=https://luxswirl.example.com:9000"
+else
+  [ -z "$(value BUNDLED_AGENT)" ] || die "BUNDLED_AGENT=0 in .env turns the agent off, and COMPOSE_PROFILES there does not name the one that takes its place: add ,standalone-agent to it, or remove BUNDLED_AGENT"
+  # One started by hand beside the server, before .env could name it: its container has the bundled
+  # one's name. This run would put the bundled agent in its place, off this machine's network.
+  project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}
+  byhand=$(docker ps -a --filter "label=com.docker.compose.project=${project:-luxswirl}" --filter label=com.docker.compose.service=luxswirl_agent_standalone --format '{{.Names}}' | grep -vx "luxswirl_agent_host${STACK_SUFFIX:-$(value STACK_SUFFIX)}" || :)
+  [ -z "$byhand" ] || die "the agent on this machine's network ($byhand) was started by hand, and .env does not name it. To keep it, add ,standalone-agent to COMPOSE_PROFILES in .env, and the lines BUNDLED_AGENT=0 and LUXSWIRL_SERVER_URL=<the address people open>. For the bundled agent in its place: docker rm -f $byhand. Then run setup again"
 fi
 
 # ── ./setup.sh agent <key> ───────────────────────────────────────────────────

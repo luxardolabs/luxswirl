@@ -489,8 +489,26 @@ hostagent)
     runs luxswirl_agent "after a refusal"
   done
 
-  echo "== the agent moves to this machine's network"
   sed -i 's/^BUNDLED_AGENT=.*/BUNDLED_AGENT=0/' .env
+  cp .env "$work/host"
+
+  echo "== a line of the three left out is refused, and the agent goes on running"
+  deploy_takes() { make -s prod-agent-settings PROD_ENV_FILE=.env > "$work/deploy-line.log" 2>&1; }
+  deploy_takes || { cat "$work/deploy-line.log"; fail "a deploy refuses the three lines"; }
+  for line in LUXSWIRL_SERVER_URL BUNDLED_AGENT COMPOSE_PROFILES; do
+    sed -i "/^$line=/d" .env
+    [ "$line" != COMPOSE_PROFILES ] || echo COMPOSE_PROFILES=nginx >> .env
+    if deploy_takes; then fail "a deploy took settings with no $line"; fi
+    grep -q "has no line $line " "$work/deploy-line.log" || { cat "$work/deploy-line.log"; fail "a deploy did not name $line"; }
+    for run_setup in ./setup.sh "./setup.sh agent key"; do
+      if $run_setup > "$work/line.log" 2>&1; then fail "setup ran with no $line"; fi
+      grep -q "$line" "$work/line.log" || { cat "$work/line.log"; fail "setup did not name $line"; }
+    done
+    cp "$work/host" .env
+  done
+  runs luxswirl_agent "after a line left out"
+
+  echo "== the agent moves to this machine's network"
   # Before the move: the agent reads its checks as it starts, then only once a minute.
   drive target "$server:9000"
   ./setup.sh > "$work/host.log" 2>&1 || { tail -20 "$work/host.log"; fail "setup did not move the agent"; }
@@ -503,17 +521,29 @@ hostagent)
   echo "== a backup and a restore stop and start that agent"
   ./backup.sh "$work/backups"
   started=$(docker inspect -f '{{.State.StartedAt}}' "$host")
+  # Named by BUNDLED_AGENT alone, as where a deploy's own --profile started it.
+  sed -i 's/,standalone-agent$//' .env
   ./backup.sh restore "$work"/backups/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the restore failed"; }
+  cp "$work/host" .env
   [ "$started" != "$(docker inspect -f '{{.State.StartedAt}}' "$host")" ] || fail "the restore left the agent running on the data it replaced"
   drive survives
   runs luxswirl_agent_standalone "restored"
 
   echo "== and back"
-  cp .env "$work/host"; cp "$work/bundled" .env
+  cp "$work/bundled" .env
   drive target timescaledb:5432
   ./setup.sh > "$work/back.log" 2>&1 || { tail -20 "$work/back.log"; fail "setup did not move the agent back"; }
   drive survives
   runs luxswirl_agent "moved back"
+
+  echo "== one started by hand beside the server is not put on Docker's network by an upgrade"
+  docker compose rm -sf luxswirl_agent 2>/dev/null
+  LUXSWIRL_SERVER_URL="http://$server:9000" docker compose --profile standalone-agent up -d --no-deps luxswirl_agent_standalone 2> "$work/byhand.log" || { cat "$work/byhand.log"; fail "the agent did not start by hand"; }
+  if ./setup.sh > "$work/byhand.log" 2>&1; then fail "setup replaced the agent started by hand"; fi
+  grep -q 'started by hand' "$work/byhand.log" || { cat "$work/byhand.log"; fail "setup did not say how to keep the agent started by hand"; }
+  [ "$(docker inspect -f '{{.State.Running}} {{.HostConfig.NetworkMode}}' "luxswirl_agent$STACK_SUFFIX")" = "true host" ] || fail "the agent started by hand is not running"
+  docker rm -f "luxswirl_agent$STACK_SUFFIX" >/dev/null
+  docker compose up -d --no-deps luxswirl_agent 2>/dev/null
 
   echo "== a deploy, which runs compose alone, moves it too"
   cp "$work/host" .env

@@ -329,10 +329,11 @@ services:
       <<: *agent-environment
       LUXSWIRL_AUTH_KEY: ${LUXSWIRL_AUTH_KEY:-}
       # The remote server's address, from this node's .env.<env>. It cannot be
-      # a required `:?` variable: compose interpolates every service in the
-      # file, so a required value here would break `up` for the dev, prod and
-      # test invocations that never start this profile. Left unset, it reaches
-      # the agent empty and the agent refuses to start, naming the variable.
+      # a required `:?` variable, nor one nested in `${BUNDLED_AGENT:+...}`:
+      # compose interpolates every service in the file (2.24 the nested one too),
+      # so a required value here would break `up` for the dev, prod and test
+      # invocations that never start this profile. Left unset, it reaches the
+      # agent empty and the agent refuses to start, naming the variable.
       LUXSWIRL_SERVER_URL: ${LUXSWIRL_SERVER_URL:-}
     network_mode: host
     restart: always
