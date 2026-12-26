@@ -486,11 +486,12 @@ def _json_verdict(
 def _page_verdict(content: bytes, question: PageQuestion) -> Verdict:
     """The verdict on an answer's text."""
     text = answer_text(content, question.charset)
-    try:
-        failures = page_failures(text, question.assertions)
-    except UnreadablePatternError as e:
-        return _failed(str(e), "invalid_config")
-    return _failed("; ".join(failures), "content_mismatch") if failures else PASSED
+    return _together(
+        [
+            _failed(said, "content_mismatch" if judged else "invalid_config")
+            for said, judged in page_failures(text, question.assertions)
+        ]
+    )
 
 
 def quick_verdict(content: bytes, question: Question) -> Verdict | None:

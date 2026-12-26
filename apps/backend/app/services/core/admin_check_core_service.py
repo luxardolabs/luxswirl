@@ -25,7 +25,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_placement import Placement
-from app.core.credential_mask import mask_credentials
+from app.core.credential_mask import mask_credentials, mask_mapping
 from app.core.exceptions import CheckNotFoundException, ValidationException
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
 from app.core.target_origin import reads_full_target, target_origin
@@ -73,16 +73,8 @@ type CheckWithCurrent = tuple[Check, bool | None, float | None]
 def _masked_assertions(
     assertions: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]] | None:
-    """What a check asserts, with every credential in its text masked."""
-    if assertions is None:
-        return None
-    return [
-        {
-            key: mask_credentials(text) if isinstance(text, str) else text
-            for key, text in entry.items()
-        }
-        for entry in assertions
-    ]
+    """What a check asserts, with every credential in it masked."""
+    return None if assertions is None else [mask_mapping(each) for each in assertions]
 
 
 class AdminCheckCoreService:

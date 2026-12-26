@@ -93,6 +93,8 @@ _SECRET_WORD = (
 # Keys built from those words that name a setting, not a secret.
 _SETTING = (
     r"(?i:auth_?(?:source|mechanism|plugin|type|method)|session_?(?:timeout|length|ttl)"
+    # A check's own field, whose texts are masked each by itself.
+    r"|assertions"
     r"|token_?(?:type|endpoint|url)|allowPublicKeyRetrieval|authMechanismProperties"
     r"|auth[_-](?:host|port|url|source|db)|(?:routing|primary|sort|partition)_?key"
     rf"|(?<=\()sid)(?!{_KEY_CHAR})"

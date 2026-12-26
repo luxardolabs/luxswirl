@@ -208,7 +208,7 @@ def value_failure(number: int, entry: dict[str, Any], found: object) -> str | No
     if more is None:
         return None
     values = value if isinstance(value, list) else [value]
-    if op == "ne" and isinstance(found, list | dict):
+    if op == "ne" and (found is NOTHING or isinstance(found, list | dict)):
         return (
             f"{named(entry['query'])} cannot be compared with {_quoted(value)}: "
             f"found {_described(found)}"

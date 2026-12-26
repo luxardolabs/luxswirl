@@ -214,6 +214,8 @@ def require_assertions_of(
         raise ValueError("Only an http or json check takes assertions")
     if method == "HEAD":
         raise ValueError("The answer to HEAD has no body to assert anything of")
-    # A stored list is judged too, and may hold anything.
-    if any(not isinstance(e, dict) or subject not in e for e in assertions):
+    # What is stored is judged too, and may be anything.
+    if not isinstance(assertions, list) or any(
+        not isinstance(entry, dict) or subject not in entry for entry in assertions
+    ):
         raise ValueError(f"Each assertion of a {check_type} check has a `{subject}`")

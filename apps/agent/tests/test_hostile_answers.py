@@ -274,3 +274,27 @@ async def test_several_values_never_pass_for_a_different_one(
         {"query": "a", "op": "ne", "value": "1"},
     )
     assert done["error"].startswith('Assertion 1: a cannot be compared with "1": found')
+
+
+MISSING = "The words the page lost"
+
+
+@pytest.mark.parametrize("pattern", ["zz", "(?<=a+)b"], ids=["control", "unreadable"])
+@pytest.mark.parametrize("kind", ["http", "json"])
+async def test_every_failed_assertion_is_named(
+    monkeypatch: pytest.MonkeyPatch, kind: str, pattern: str
+) -> None:
+    first = (
+        {"on": "body", "op": "contains", "value": MISSING}
+        if kind == "http"
+        else {"query": "a", "op": "eq", "value": MISSING}
+    )
+    second = {
+        **({"on": "body"} if kind == "http" else {"query": "a"}),
+        "op": "matches",
+        "value": pattern,
+    }
+    result = await _run(monkeypatch, kind, b'{"a": "x"}', first, second)
+    assert result["success"] is False
+    assert "Assertion 2" in result["error"]
+    assert "Assertion 1" in result["error"], result["error"]

@@ -128,18 +128,23 @@ def _page_failure(number: int, entry: dict[str, Any], text: str | None) -> str |
     return said if text else f"{said}: it is empty"
 
 
-def page_failures(text: str, assertions: Sequence[dict[str, Any]]) -> list[str]:
-    """Each of `assertions` that the page `text` does not hold, in words.
-
-    Raises:
-        UnreadablePatternError: A pattern cannot be read.
-    """
+def page_failures(
+    text: str, assertions: Sequence[dict[str, Any]]
+) -> list[tuple[str, bool]]:
+    """Each of `assertions` that the page `text` does not hold, in words, and whether
+    it could be judged: a pattern that cannot be read hides none of the others."""
     title = (
         page_title(text) if any(each["on"] == "title" for each in assertions) else None
     )
     failures = []
     for number, entry in enumerate(assertions, start=1):
-        failed = _page_failure(number, entry, title if entry["on"] == "title" else text)
+        read = title if entry["on"] == "title" else text
+        try:
+            failed = _page_failure(number, entry, read)
+        # swallowed-exceptions: the failure is the check's result, sent with its reason.
+        except UnreadablePatternError as e:
+            failures.append((str(e), False))
+            continue
         if failed:
-            failures.append(failure(number, failed))
+            failures.append((failure(number, failed), True))
     return failures
