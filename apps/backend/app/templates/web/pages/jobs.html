@@ -6,7 +6,10 @@
 
 {% block content %}
 {% set actions_html %}
+{# Creating a job is an EditorUserWeb endpoint on a CurrentUserWeb page. #}
+{% if current_user.role in ('admin', 'editor') %}
 {{ btn_create(label='New Job', hx_get=create_form_url ~ ('?agent_id=' ~ filters.agent_id if filters.agent_id and filters.agent_id != '' else ''), hx_target='#panel-container', hx_swap='innerHTML') }}
+{% endif %}
 {% endset %}
 
 {{ page_header(

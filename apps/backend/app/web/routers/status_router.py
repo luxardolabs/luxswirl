@@ -82,6 +82,9 @@ async def status_page(
     search: SearchFilter = None,
     page: Annotated[int, Query(ge=1, le=MAX_PAGE, description="Page number")] = 1,
     per_page: PerPageFilter = None,
+    error: Annotated[
+        str | None, Query(description="Why a role check sent the person here")
+    ] = None,
 ) -> HTMLResponse:
     """Main status dashboard - split-screen layout with inline 15-minute bars."""
     context = await StatusViewService.build_dashboard_context(
@@ -97,5 +100,6 @@ async def status_page(
         per_page=per_page,
         include_minute_bars=True,
         page_title="Status - Monitoring Dashboard",
+        error=error,
     )
     return templates.TemplateResponse(request, "pages/status.html", context)

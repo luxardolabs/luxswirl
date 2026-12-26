@@ -100,6 +100,8 @@
                     <p class="text-sm text-yellow-300 mt-2">Approving lets it run {{ agent.selected_checks }} check{{ 's' if agent.selected_checks != 1 }} that its name or tags select.</p>
                     {% endif %}
                 </div>
+                {# Approving and rejecting are EditorUserWeb endpoints. #}
+                {% if current_user.role in ('admin', 'editor') %}
                 <div class="flex items-center gap-2 ml-4">
                     <!-- Approve -->
                     <form
@@ -116,6 +118,7 @@
                         hx_swap='outerHTML swap:0.5s',
                         title='Reject agent') }}
                 </div>
+                {% endif %}
             </div>
         </div>
         {% endfor %}
@@ -129,7 +132,7 @@
 {% if agent_data %}
 <div class="space-y-4">
     {% for item in agent_data %}
-        {{ agent_row(item, now_timestamp) }}
+        {{ agent_row(item, now_timestamp, current_user) }}
     {% endfor %}
 </div>
 {% else %}

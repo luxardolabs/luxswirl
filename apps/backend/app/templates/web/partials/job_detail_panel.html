@@ -138,7 +138,8 @@
             </div>
         {% endif %}
 
-        <!-- Actions -->
+        <!-- Actions: EditorUserWeb endpoints, in a panel any signed-in user opens -->
+        {% if current_user.role in ('admin', 'editor') %}
         <div class="flex gap-3">
             {% if job.status in ['pending', 'assigned', 'running'] %}
             <div class="flex-1">
@@ -153,6 +154,7 @@
                     extra_classes='w-full', title='Delete this job') }}
             </div>
         </div>
+        {% endif %}
     </div>
     {% endcall %}
 {% endcall %}

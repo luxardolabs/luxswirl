@@ -33,11 +33,13 @@
 #
 # DEV_DOMAIN := dev.example
 #
-# The authenticated probe runs when SMOKE_AUTH_PATH is set. On a stack whose
-# /metrics requires a bearer token (Settings > API Keys), point it there and
-# export SMOKE_AUTH_TOKEN (that metrics token) in your shell:
+# smoke's browser half signs in as smoke_viewer, smoke_editor and smoke_admin, and
+# its authenticated probe asks /api/v1/admin/me with a read-only API token. Both read
+# .env.smoke in the main checkout (git-ignored, mode 0600), one line each:
+# SMOKE_BROWSER_<VIEWER|EDITOR|ADMIN>_USER, SMOKE_BROWSER_<...>_PASSWORD and
+# SMOKE_AUTH_TOKEN. Keep them elsewhere with:
 #
-# SMOKE_AUTH_PATH := /metrics
+# SMOKE_BROWSER_ENV_FILE := /path/to/file
 
 # `make prod-deploy` puts a released version on the prod node, over ssh, from a checkout
 # of its tag. It also reads .env.prod there (git-ignored): the settings prod runs with,

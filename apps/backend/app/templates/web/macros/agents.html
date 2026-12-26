@@ -1,6 +1,9 @@
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/buttons.html' import btn_refresh, btn_edit_text, text_btn, link_btn, confirm_action_btn %}
-{% macro agent_row(item, now_timestamp) %}
+{# `user`: who reads the row. Reload, Edit and the key actions are EditorUserWeb endpoints,
+   Import / Export an AdminUserWeb one: a role is offered only what it may use. #}
+{% macro agent_row(item, now_timestamp, user) %}
+{% set can_edit = user.role in ('admin', 'editor') %}
 {# Stale: offline by the one liveness rule (`is_online`, app.core.liveness),
    so a card is never online and stale at once. One that said it was stopping is
    neither: it is not running, and nothing went wrong. #}
@@ -70,10 +73,14 @@
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            {% if can_edit %}
             {{ btn_refresh(label='Reload', size='sm', hx_post=item.urls.force_reload, extra_attrs='hx-swap="none" hx-on::after-request="if(event.detail.successful) { htmx.trigger(\'#main-content\', \'refresh\'); showToast(\'Config reload triggered\', \'success\'); }" title="Force agent to reload checks"') }}
             {{ btn_edit_text(hx_get=item.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+            {% endif %}
+            {% if user.role == 'admin' %}
             {% set import_export_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-up-tray.svg" %}</span>{% endset %}
             {{ text_btn(import_export_svg, 'Import / Export', style='secondary', size='sm', hx_get=item.urls.import_export_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+            {% endif %}
             {% set view_checks_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard.svg" %}</span>{% endset %}
             {{ text_btn(view_checks_svg, 'View Checks', style='primary', size='sm', href=item.urls.view_checks) }}
         </div>
@@ -159,9 +166,11 @@
                     {% else %}
                     <div class="text-xs text-orange-400">Never Used</div>
                     {% endif %}
+                    {% if can_edit %}
                     {{ link_btn('Manage', color='brand',
                                 hx_get=item.urls.key_management_panel,
                                 hx_target='#panel-container', hx_swap='innerHTML') }}
+                    {% endif %}
                 </div>
             {% else %}
                 <div class="grid grid-cols-2 gap-x-4 gap-y-1">
@@ -173,7 +182,7 @@
                         <span class="w-2 h-2 rounded-full bg-dark-text-muted"></span>
                         <span class="text-xs font-bold text-dark-text-muted">None</span>
                     </div>
-                    {% if item.agent.approval_status != 'rejected' %}
+                    {% if can_edit and item.agent.approval_status != 'rejected' %}
                     {%- set ICO_KEY %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>{% endset %}
                     {{ confirm_action_btn(icon_svg=ICO_KEY, label='Generate Agent Key', color='brand',
                                           hx_post=item.urls.generate_key,

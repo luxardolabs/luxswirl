@@ -50,6 +50,7 @@ def _discover_html(result: dict[str, Any]) -> str:
     return templates.env.get_template(
         "partials/jobs/network_discover_detail.html"
     ).render(
+        current_user=SimpleNamespace(role="editor"),
         job=SimpleNamespace(result=enriched, agent_id="a", job_type="network_discover"),
         job_result=panel_result("network_discover", enriched),
         inferred_scan_url=None,
@@ -143,6 +144,7 @@ def _scan_html(result: dict[str, Any]) -> str:
     )
     view = build_scan_view(enriched, set())
     return templates.env.get_template("partials/jobs/network_scan_detail.html").render(
+        current_user=SimpleNamespace(role="editor"),
         job=SimpleNamespace(
             result=enriched, agent_id="a", duration_seconds=1, job_type="network_scan"
         ),

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.percent import shown_percent
 from app.core.query_params import split_csv
+from app.core.security import ROLE_REFUSALS
 from app.core.shown_digest import shown_digest
 from app.core.target_origin import reads_full_target
 from app.models.enum_model import CheckHealthStatus, CheckType
@@ -501,8 +502,10 @@ class StatusViewService:
         per_page: int | None,
         include_minute_bars: bool,
         page_title: str,
+        error: str | None = None,
     ) -> dict[str, Any]:
-        """Build the full template context for /dashboard."""
+        """Build the full template context for /dashboard. `error` is the code a role
+        check sent the person here with; one it does not know says nothing."""
         if per_page is None:
             per_page = await SettingsCoreService.get_setting(
                 db, "general.default_page_size", 50
@@ -553,6 +556,7 @@ class StatusViewService:
         return {
             "request": request,
             "current_user": current_user,
+            "refused_notice": ROLE_REFUSALS.get(error or ""),
             "summary": summary,
             "status_rows": status_rows,
             "filters": filters,

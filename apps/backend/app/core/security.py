@@ -236,6 +236,14 @@ def _is_htmx_fragment(request: Request) -> bool:
     )
 
 
+# What the dashboard says to a person a role check sent there (`?error=<code>`): the
+# refused page itself is never shown, so this is the only word they get.
+ROLE_REFUSALS = {
+    "admin_required": "That page is for administrators.",
+    "editor_required": "That page is for editors and administrators.",
+}
+
+
 def _web_redirect(request: Request, target: str) -> HTTPException:
     """Send a refused web request to `target`, a path on this site.
 

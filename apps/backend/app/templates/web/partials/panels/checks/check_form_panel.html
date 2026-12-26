@@ -56,7 +56,7 @@
                 </div>
 
                 <div id="display-name-field">
-                    <label class="label">Display Name</label>
+                    <label class="label" for="check-name-input">Display Name</label>
                     <div class="flex gap-2">
                         {{ input(name='display_name', id='check-name-input', required=true,
                                  class='input flex-1', placeholder='ping_gateway',
@@ -129,15 +129,15 @@
             </div>
 
             <div>
-                <label class="label">Interval (seconds)</label>
-                {{ input(id=false, name="interval", type="number", value=(check.interval_seconds or unset_runs_as.interval_seconds) if check else check_defaults.interval_seconds, min="1", max="86400", required=true, class="input") }}
+                <label class="label" for="check-interval">Interval (seconds)</label>
+                {{ input(id="check-interval", name="interval", type="number", value=(check.interval_seconds or unset_runs_as.interval_seconds) if check else check_defaults.interval_seconds, min="1", max="86400", required=true, class="input") }}
                 <p class="text-xs text-dark-text-muted mt-1">How often to run this check (1-86400 seconds)</p>
             </div>
         </div>
 
         <!-- Target (hidden for bulk) -->
         <div id="target-field">
-            <label class="label">Target</label>
+            <label class="label" for="target-input">Target</label>
             {%- set target_placeholder %}{% if check %}{% if check.check_type == 'ping' %}192.168.1.1 or hostname.example.com{% elif check.check_type == 'http' %}https://example.com/api/health{% elif check.check_type == 'tcp' %}hostname.example.com:3306{% elif check.check_type == 'dns' %}example.com{% elif check.check_type == 'json' %}https://api.example.com/status{% elif check.check_type == 'mysql' %}mysql://username:password@host:3306/database{% elif check.check_type == 'postgres' %}postgres://username:password@host:5432/database{% else %}192.168.1.1 or https://example.com{% endif %}{% else %}192.168.1.1 or https://example.com{% endif %}{% endset -%}
             {{ input(name='target', id='target-input', required=true, class='input',
                      value=(check.target if check else ''), placeholder=target_placeholder) }}
@@ -183,30 +183,30 @@
             <div id="advanced-settings-content" class="hidden space-y-4">
                 <!-- Description: a bulk import takes none, so it is disabled there -->
                 <fieldset id="description-field" class="min-w-0">
-                    <label class="label">Description</label>
-                    {{ textarea(id=false, name="description", rows="3", placeholder="Human-readable description of what this check monitors...", class="input", value=check.description if check else '') }}
+                    <label class="label" for="check-description">Description</label>
+                    {{ textarea(id="check-description", name="description", rows="3", placeholder="Human-readable description of what this check monitors...", class="input", value=check.description if check else '') }}
                     <p class="text-xs text-dark-text-muted mt-1">Optional description for documentation purposes</p>
                 </fieldset>
 
                 <!-- Timeout and SSL Verification -->
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="label">Timeout (seconds)</label>
-                        {{ input(id=false, name="timeout_seconds", type="number", value=(check.timeout_seconds or unset_runs_as.timeout_seconds) if check else check_defaults.timeout_seconds, min="1", max="300", class="input") }}
+                        <label class="label" for="check-timeout-seconds">Timeout (seconds)</label>
+                        {{ input(id="check-timeout-seconds", name="timeout_seconds", type="number", value=(check.timeout_seconds or unset_runs_as.timeout_seconds) if check else check_defaults.timeout_seconds, min="1", max="300", class="input") }}
                         <p class="text-xs text-dark-text-muted mt-1">Maximum time to wait for check response</p>
                     </div>
 
                     <div id="verify-ssl-field" class="{% if not check or check.check_type not in ['http', 'json'] %}hidden{% endif %}">
-                        <label class="label">SSL Verification</label>
+                        <p class="label">SSL Verification</p>
                         <div class="card p-4 mt-2">
                             <div class="flex items-center justify-between">
                                 <div>
-                                    <label class="text-sm font-medium text-dark-text-primary">Verify SSL Certificates</label>
+                                    <label for="check-verify-ssl" class="text-sm font-medium text-dark-text-primary">Verify SSL Certificates</label>
                                     <p class="text-xs text-dark-text-muted mt-1">Disable for self-signed certs</p>
                                 </div>
                                 {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
                                 <input type="hidden" name="verify_ssl" value="false">
-                                {{ checkbox(name='verify_ssl', value='true',
+                                {{ checkbox(name='verify_ssl', id='check-verify-ssl', value='true',
                                             checked=(check.verify_ssl is not sameas false if check else true),
                                             class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
                             </div>
@@ -221,14 +221,14 @@
 
                     <div class="grid grid-cols-2 gap-4">
                         <div>
-                            <label class="label">Max Retries</label>
-                            {{ input(id=false, name="retry_attempts", type="number", value=(check.retry_attempts or unset_runs_as.retry_attempts) if check else check_defaults.retry_attempts, min="0", max="10", class="input") }}
+                            <label class="label" for="check-retry-attempts">Max Retries</label>
+                            {{ input(id="check-retry-attempts", name="retry_attempts", type="number", value=(check.retry_attempts or unset_runs_as.retry_attempts) if check else check_defaults.retry_attempts, min="0", max="10", class="input") }}
                             <p class="text-xs text-dark-text-muted mt-1">Retries before marking as down</p>
                         </div>
 
                         <div>
-                            <label class="label">Retry Interval (seconds)</label>
-                            {{ input(id=false, name="retry_interval_seconds", type="number", value=check.retry_interval_seconds if check else check_defaults.retry_interval_seconds, min="1", max="300", class="input") }}
+                            <label class="label" for="check-retry-interval-seconds">Retry Interval (seconds)</label>
+                            {{ input(id="check-retry-interval-seconds", name="retry_interval_seconds", type="number", value=check.retry_interval_seconds if check else check_defaults.retry_interval_seconds, min="1", max="300", class="input") }}
                             <p class="text-xs text-dark-text-muted mt-1">Wait time between retries</p>
                         </div>
                     </div>
@@ -236,8 +236,8 @@
 
                 <!-- Notification Resend Configuration -->
                 <div>
-                    <label class="label">Resend Notification After</label>
-                    {{ input(id=false, name="resend_notification_after", type="number", value=check.resend_notification_after if check and check.resend_notification_after else '', placeholder="Leave empty to disable", min="1", max="100", class="input") }}
+                    <label class="label" for="check-resend-notification-after">Resend Notification After</label>
+                    {{ input(id="check-resend-notification-after", name="resend_notification_after", type="number", value=check.resend_notification_after if check and check.resend_notification_after else '', placeholder="Leave empty to disable", min="1", max="100", class="input") }}
                     <p class="text-xs text-dark-text-muted mt-1">Resend notification if down X times consecutively (leave empty to disable)</p>
                 </div>
             </div>
@@ -245,7 +245,7 @@
 
         <!-- Tags -->
         <div>
-            <label class="label">Tags</label>
+            <label class="label" for="tag-input">Tags</label>
             <div id="tags-container" class="flex flex-wrap gap-2 p-3 border border-dark-border rounded-lg bg-dark-bg-primary min-h-[44px]">
                 <!-- Tags will be inserted here -->
             </div>
@@ -373,10 +373,10 @@
         <div class="card p-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <label class="text-sm font-medium text-dark-text-primary">Enable Check</label>
+                    <label for="check-enabled" class="text-sm font-medium text-dark-text-primary">Enable Check</label>
                     <p class="text-xs text-dark-text-muted mt-1">When disabled, this check will not run</p>
                 </div>
-                {{ checkbox(name='enabled',
+                {{ checkbox(name='enabled', id='check-enabled',
                             checked=(check.enabled if check else true),
                             class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
             </div>

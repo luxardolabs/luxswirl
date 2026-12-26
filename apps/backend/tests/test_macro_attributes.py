@@ -404,6 +404,7 @@ def _network_scan_context(hostname: str) -> dict[str, Any]:
         "categorized_hosts": {"web": [host], "ssh": [host], "database": [host]},
     }
     return {
+        "current_user": SimpleNamespace(role="editor"),
         "job": SimpleNamespace(result=result, agent_id="a", duration_seconds=1),
         "job_result": panel_result("network_scan", result),
         "scan_response_pct": 100,

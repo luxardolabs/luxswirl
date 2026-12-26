@@ -49,13 +49,13 @@
                     <td data-stop-propagation>
                         <div class="flex items-center gap-2">
                             {{ icon_view(hx_get=row.urls.detail, hx_target='#panel-container') }}
+                            {# Cancelling and deleting a job are EditorUserWeb endpoints,
+                               but this page is CurrentUserWeb — without this a viewer is
+                               shown buttons the server refuses. #}
+                            {% if current_user.role in ('admin', 'editor') %}
                             {% if row.status in ['pending', 'assigned', 'running'] %}
                             {{ cancel_icon_button(hx_post=row.urls.cancel) }}
                             {% endif %}
-                            {# Deleting a job is an EditorUserWeb endpoint, but this
-                               page is CurrentUserWeb — without this a viewer is shown
-                               a button the server refuses. #}
-                            {% if current_user.role in ('admin', 'editor') %}
                             {{ delete_icon_button(delete_url=row.urls.delete, target_id='job-row-' ~ row.job_id) }}
                             {% endif %}
                         </div>
@@ -67,7 +67,9 @@
                     <td colspan="8" class="text-center py-12 text-dark-text-muted">
                         <span class="w-12 h-12 mx-auto mb-4 opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/briefcase.svg" %}</span>
                         <p class="text-lg font-medium">No jobs found</p>
+                        {% if current_user.role in ('admin', 'editor') %}
                         <p class="text-sm mt-2">Create a job to get started</p>
+                        {% endif %}
                     </td>
                 </tr>
             {% endif %}

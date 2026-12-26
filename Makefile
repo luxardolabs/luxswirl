@@ -2328,8 +2328,17 @@ SMOKE_CONTAINERS   ?= luxswirl_server luxswirl_agent
 SMOKE_SCRIPTS_DIR  := apps/backend/app/scripts
 SMOKE_IMPORT_ROOT  := apps/backend
 SMOKE_ENTRY_MODULES := app.main
-# No bearer-token GET is served by default: /metrics takes one only when the
-# stack requires it, so the authenticated probe is set per stack (Makefile.local).
+# The browser half (tests/browser) signs in as smoke_viewer, smoke_editor and smoke_admin, users of
+# the dev stack alone. Their passwords sit in the main checkout's git-ignored .env.smoke, read from
+# there by every worktree.
+SMOKE_BROWSER_ENV_FILE ?= $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env.smoke
+# The authenticated probe asks the admin API who a token's user is, with smoke_viewer's read-only
+# token, the SMOKE_AUTH_TOKEN line of the same file (or the environment's). With no token there it
+# is NOT RUN, and smoke says so. The token reaches the recipe by its environment, never its text.
+smoke_auth_token = $(shell sed -n 's/^SMOKE_AUTH_TOKEN=//p' '$(SMOKE_BROWSER_ENV_FILE)' 2>/dev/null)
+SMOKE_AUTH_PATH ?= $(if $(or $(SMOKE_AUTH_TOKEN),$(smoke_auth_token)),/api/v1/admin/me)
+SMOKE_AUTH_TYPE ?= application/json
+smoke: export SMOKE_AUTH_TOKEN ?= $(smoke_auth_token)
 
 # luxarch:smoke asset v20 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit smoke`.
 # ── Smoke: probe the DEPLOYED stack from outside, after every dev deploy ──────────────────────────
@@ -2688,6 +2697,136 @@ smoke: ## Probe the deployed dev stack: build commit, static asset, forged Host 
 	[ "$$fail" = 0 ] || exit "$$fail"
 	@$(if $(strip $(SMOKE_CHECKS)),$(call smoke_checks,$(MAKE_COMMAND)),:)
 	@$(if $(value smoke_browser_block),$(if $(filter undefined,$(origin IB_AMBIENT_DOCKER_HOST)),,$(if $(IB_AMBIENT_DOCKER_HOST),DOCKER_HOST=$(call sq,$(IB_AMBIENT_DOCKER_HOST)),env -u DOCKER_HOST) )$(MAKE) --no-print-directory smoke-browser,:)
+
+# luxarch:browser-smoke asset v5 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit browser-smoke`.
+# ── Browser smoke: a real browser over every page of the DEPLOYED dev stack, signed in ─────────────
+# Emitted by `luxarch --emit browser-smoke`; paste it directly below the smoke block (luxarch --emit
+# smoke, v15 or later), whose `make smoke` runs `smoke-browser` after its own probes pass, so a FAIL
+# here fails `make dev-deploy`. OPT-IN: no rule judges whether a repo carries it. The Python suite
+# asserts what the server SENDS; it is blind to what a browser then does with it: an attribute a
+# fragment inherits, a cached document asking for a stale asset, an uncaught TypeError, a request the
+# page makes that 404s. This drives Chromium over each page, signed out and as each signed-in role,
+# and fails on what a person would see break (--playbook browser-smoke).
+#
+# What it needs:
+#   - the runner: luxarch's own image, published with each luxarch release (scanned, immutable,
+#     private registry) as $(REGISTRY)/luxardolabs/browser-smoke:$(LUXARCH_VERSION), named from this
+#     repo's luxarch pin, so a pin bump moves the runner with the suite that release emits. Nothing
+#     here builds it, and this target never pulls upstream.
+#   - the suite in tests/browser/: conftest.py (luxarch --emit browser-smoke-suite) and test_pages.py
+#     (luxarch --emit browser-smoke-pages), the guard's; journeys.py (luxarch --emit
+#     browser-smoke-journeys), yours: the roles, how a person signs in, the pages not to visit, your
+#     journeys.
+#   - a dev-stack test user per role in journeys.ROLES, Playwright's documented auth pattern: role
+#     `member` signs in with SMOKE_BROWSER_MEMBER_USER / SMOKE_BROWSER_MEMBER_PASSWORD, from the
+#     environment (CI: the pipeline's secret store) or from SMOKE_BROWSER_ENV_FILE, a git-ignored
+#     dotenv file. They reach the runner by name (`-e NAME`), never on a command line, and the env
+#     file is refused when git would commit it. Never a production account: SMOKE_URL is the dev stack.
+#   - LUXLINT, the luxlint image the test block pins: the run passes pytest the fleet's canonical config
+#     (`$(LUXLINT) --emit-config pytest`, written to its temp directory, `-c`), as every pytest run does.
+#   - the pages: a FastAPI app's are read from the deployed image's own route table (SMOKE_BROWSER_APP),
+#     with no network: every GET route with a name, no path parameter and no required query
+#     parameter, but the API docs. SMOKE_BROWSER_PAGES adds pages; a static site sets
+#     SMOKE_BROWSER_APP empty and lists its pages there.
+# The browser reaches SMOKE_URL (the smoke block's setting, no path) by its real name from a bridge
+# network, never `--network host`, so TLS, the Host header, trusted-host and same-origin are the real
+# ones. A SMOKE_URL on loopback is not reachable from a container: join the dev stack's network
+# (SMOKE_BROWSER_NETWORK) and map the name to its proxy (SMOKE_BROWSER_MAP). A dev certificate from a
+# private CA is PINNED (SMOKE_BROWSER_SPKI), never waved through. A failing test keeps its Playwright
+# trace in a directory printed at the end (removed on a pass). The runner mounts this machine's
+# directories, so it runs on this machine's docker (`make smoke` hands it the shell's DOCKER_HOST, not
+# the dev host's); a docker that cannot read them is NOT RUN, and every NOT RUN about an image names
+# the docker it asked (`docker context inspect`: DOCKER_HOST, DOCKER_CONTEXT or the default).
+#
+# Settings are `?=` defaults: override them above this block (or in Makefile.local).
+
+# Setting: pages to visit beyond the route table, as paths (`/ /about /pricing`); a static site's all --
+SMOKE_BROWSER_PAGES ?=
+# Setting: the ASGI app whose route table names the pages, as module:attribute in the deployed image;
+# empty only for an app with no FastAPI route table (a static site) --------------------------------
+SMOKE_BROWSER_APP ?= app.main:app
+# Setting: a git-ignored dotenv file holding the test users' SMOKE_BROWSER_<ROLE>_USER /
+# _PASSWORD lines, read when it exists. Refused when git would commit it ----------------------------
+SMOKE_BROWSER_ENV_FILE ?= tests/browser/.env
+# Setting: the docker network the runner joins, for a dev stack it reaches by a name on that network
+# (the compose network, e.g. <project>_default); never `host` -----------------------------------------
+SMOKE_BROWSER_NETWORK ?=
+# Setting: Chromium host-resolver rules for a name the runner cannot resolve (a loopback SMOKE_URL):
+# `MAP localhost nginx`, `MAP dev.example.test:443 proxy:8443`, comma-separated ----------------------
+SMOKE_BROWSER_MAP ?=
+# Setting: the base64 SHA-256 hashes of the dev certificate's public key (SPKI), space-separated, for a
+# certificate a private CA signed: `openssl x509 -pubkey -noout -in cert.pem | openssl pkey -pubin
+# -outform der | openssl dgst -sha256 -binary | base64` prints one ----------------------------------
+SMOKE_BROWSER_SPKI ?=
+# Setting: how many seconds one page may take to load and settle ------------------------------------
+SMOKE_BROWSER_TIMEOUT ?= 30
+
+# Read by the smoke block (v14): its presence is what makes `make smoke` run `smoke-browser`.
+override smoke_browser_block := v3
+
+# The route table, read inside the deployed image: one line of Python (a value spliced into a recipe
+# may hold no newline), printed one path per line behind a marker, so what the app itself prints at
+# import is not read as a page.
+override smoke_browser_routes_py := import importlib,sys; m,_,a=sys.argv[1].partition(':'); app=getattr(importlib.import_module(m),a or 'app'); out=set(); K=('docs_url','redoc_url','openapi_url','swagger_ui_oauth2_redirect_url'); docs={getattr(app,k,None) for k in K}; exec("def under(a):\n for _ in range(32):\n  if a is None or getattr(a,'routes',None) is not None:\n   return a\n  a=getattr(a,'app',None)\nseen=set()\ndef walk(rs,p):\n if id(rs) in seen:\n  return\n seen.add(id(rs))\n for r in rs:\n  inner=getattr(r,'original_router',None)\n  if inner is not None:\n   walk(inner.routes,p+(getattr(getattr(r,'include_context',None),'prefix','') or ''))\n   continue\n  if isinstance(getattr(r,'host',None),str) and not hasattr(r,'endpoint'):\n   continue\n  path=p+(getattr(r,'path','') or '')\n  if not hasattr(r,'endpoint'):\n   if not isinstance(getattr(r,'path',None),str):\n    continue\n   a=under(getattr(r,'app',None))\n   rs2=getattr(r,'routes',None) or getattr(a,'routes',None)\n   if rs2 is not None:\n    docs.update(path+u for u in (getattr(a,k,None) for k in K) if isinstance(u,str))\n    walk(rs2,path)\n   continue\n  if 'GET' in (getattr(r,'methods',None) or ()) and getattr(r,'name',None) and '{' not in path and path not in docs:\n   out.add(path or '/')\ntop=under(app)\ndocs.update(getattr(top,k,None) for k in K)\n"); walk(getattr(top,'routes',None) or [],''); print('\n'.join('luxarch-route ' + p for p in sorted(out)))
+
+.PHONY: smoke-browser
+smoke-browser: ## Drive Chromium over every page of the deployed dev stack, signed out and as each role: status, console errors, failed requests, axe
+	@$(if $(value sq),,$(error REFUSING: the browser-smoke block quotes with the build core's `sq`, which this makefile does not define. Paste `luxarch --emit build-core` above the image block))set -u; \
+	D=$$(mktemp -d); trap 'trap "" HUP INT TERM; rm -rf "$$D"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
+	dk=$$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || dk=; [ -n "$$dk" ] || dk=$${DOCKER_HOST:-$${DOCKER_CONTEXT:+docker context $$DOCKER_CONTEXT}}; dk=$${dk:-the default socket}; \
+	other="when that is not this machine's docker, unset DOCKER_HOST and DOCKER_CONTEXT: the runner mounts this machine's directories (the pages, the suite, the traces), so it runs on this machine's docker"; \
+	url=$(call sq,$(strip $(SMOKE_URL))); [ -n "$$url" ] || { echo "NOT RUN  browser smoke: SMOKE_URL is empty, so there is no deployed stack to drive (set it in Makefile.local)"; exit 1; }; \
+	case "$$url" in http://?*|https://?*) ;; *) echo "NOT RUN  browser smoke: SMOKE_URL ($$url) is not an http(s) address"; exit 1;; esac; \
+	rest=$${url#*://}; hostport=$${rest%%/*}; case "$$rest" in "$$hostport"|"$$hostport/") ;; *) echo "NOT RUN  browser smoke: SMOKE_URL ($$url) holds a path: the pages are paths from the stack's root, so SMOKE_URL is its origin alone"; exit 1;; esac; \
+	case "$$hostport" in *[@?\#]*) echo "NOT RUN  browser smoke: SMOKE_URL ($$url) is not a plain origin"; exit 1;; \[*) host=$${hostport%%]*}]; ;; *) host=$${hostport%%:*};; esac; \
+	net=$(call sq,$(strip $(SMOKE_BROWSER_NETWORK))); map=$(call sq,$(strip $(SMOKE_BROWSER_MAP))); \
+	case "$$(printf '%s' "$$net" | tr A-Z a-z)" in host|container:*|none|*[!A-Za-z0-9_.-]*) echo "NOT RUN  browser smoke: SMOKE_BROWSER_NETWORK ($$net) is not a docker network's name: the runner joins the dev stack's network, never the host's"; exit 1;; esac; \
+	lh=$$(printf '%s' "$$host" | tr A-Z a-z); lh=$${lh%.}; case "$$lh" in localhost|*.localhost|127.*|0.0.0.0|\[::1\]|\[::\]|\[::ffff:127.*|\[::ffff:7f*|\[0:0:0:0:0:0:0:1\]) [ -n "$$net$$map" ] || { echo "NOT RUN  browser smoke: SMOKE_URL ($$url) is on loopback, which a container cannot reach: set SMOKE_BROWSER_NETWORK to the dev stack's docker network and SMOKE_BROWSER_MAP to map $$host to its proxy (MAP $$host nginx)"; exit 1; };; esac; \
+	lv=$(call sq,$(strip $(LUXARCH_VERSION))); printf '%s\n' "$$lv" | grep -Eqx '[0-9]+(\.[0-9]+)+' || { echo "NOT RUN  browser smoke: LUXARCH_VERSION ($$lv) is not this repo's luxarch pin as digits and dots, so no runner is named: the runner is luxarch's, published with each release as <REGISTRY>/luxardolabs/browser-smoke:<luxarch version>"; exit 1; }; \
+	reg=$(call sq,$(strip $(REGISTRY))); case "$$reg" in ''|*/|*[[:space:]]*) echo "NOT RUN  browser smoke: REGISTRY ($$reg) is not the registry luxarch's images come from, so no runner is named"; exit 1;; esac; \
+	runner="$$reg/luxardolabs/browser-smoke:$$lv"; \
+	if ! docker image inspect "$$runner" >/dev/null 2>&1 && ! docker pull -q "$$runner" >/dev/null 2>&1; then echo "NOT RUN  browser smoke: the docker at $$dk has no $$runner and cannot pull it: luxarch publishes the runner with each release, so LUXARCH_VERSION must name a released luxarch (0.374.0 or later; offline, make build-runner-local in its source builds it), or, $$other"; exit 1; fi; \
+	for f in conftest.py test_pages.py journeys.py; do [ -f tests/browser/"$$f" ] || { echo "FAIL  tests/browser/$$f is missing: luxarch --emit browser-smoke-suite / browser-smoke-pages / browser-smoke-journeys"; exit 1; }; done; \
+	envf=$(call sq,$(strip $(SMOKE_BROWSER_ENV_FILE))); [ -n "$$envf" ] && { [ -f "$$envf" ] || [ -L "$$envf" ]; } || envf=; \
+	if [ -n "$$envf" ] && [ -L "$$envf" ]; then echo "FAIL  $$envf (SMOKE_BROWSER_ENV_FILE) is a symlink, so git judges the link and not the file holding the passwords: make it a plain file"; exit 1; fi; \
+	ingit=; if [ -n "$$envf" ]; then top=$$(git rev-parse --show-toplevel 2>/dev/null); real=$$(realpath -m -- "$$envf"); case "$$real" in "$$top"/*) [ -z "$$top" ] || ingit=1;; esac; fi; \
+	if [ -n "$$ingit" ] && git ls-files --error-unmatch -- "$$envf" >/dev/null 2>&1; then echo "FAIL  $$envf (SMOKE_BROWSER_ENV_FILE) is committed: remove it from git (git rm --cached) and rotate the test users' passwords"; exit 1; fi; \
+	if [ -n "$$ingit" ] && [ -n "$$(git log --all --format=%h -n 1 -- "$$envf" 2>/dev/null)" ]; then echo "FAIL  $$envf (SMOKE_BROWSER_ENV_FILE) is in git history (commit $$(git log --all --format=%h -n 1 -- "$$envf")): rotate the test users' passwords, then use a new file name git has never held"; exit 1; fi; \
+	if [ -n "$$ingit" ] && ! git check-ignore -q -- "$$envf" 2>/dev/null; then echo "FAIL  $$envf (SMOKE_BROWSER_ENV_FILE) holds the test users' passwords and git would commit it: add it to .gitignore"; exit 1; fi; \
+	creds=; for n in $$(env | sed -n 's/^\(SMOKE_BROWSER_[A-Z0-9_]*_\(USER\|PASSWORD\)\)=.*/\1/p'); do creds="$$creds -e $$n"; done; \
+	app=$(call sq,$(strip $(SMOKE_BROWSER_APP))); pages=$(call sq,$(strip $(SMOKE_BROWSER_PAGES))); : > "$$D/pages.txt"; src=; \
+	if [ -n "$$app" ]; then \
+	  appenv=$(call sq,$(SMOKE_ENV_FILE)); [ -n "$$appenv" ] && [ -f "$$appenv" ] || appenv=; \
+	  pin=; [ -z "$$appenv" ] || pin=$$(sed -n 's/^[[:space:]]*TAG=//p' "$$appenv" | tail -n 1 | tr -d "\"' \r"); \
+	  img=$(call sq,$(SHA_IMAGE)); [ -z "$$pin" ] || img=$(call sq,$(IMAGE)):"$$pin"; \
+	  if ! docker image inspect "$$img" >/dev/null 2>&1 && ! docker pull -q "$$img" >/dev/null 2>&1; then echo "NOT RUN  pages: the docker at $$dk has no $$img (the build the stack runs) and cannot pull it, so its route table cannot be read: deploy it first, or, $$other"; exit 1; fi; \
+	  if ! err=$$(docker run --rm --network none $${appenv:+--env-file="$$appenv"} $(call sqw,$(SMOKE_RUN_OPTS)) --entrypoint python "$$img" -c $(call sq,$(smoke_browser_routes_py)) "$$app" 2>&1 >"$$D/routes.txt"); then \
+	    echo "NOT RUN  pages: importing $$app in $$img (no network) raised: $$(printf '%s\n' "$$err" | grep -v '^[[:space:]]*$$' | tail -n 1)"; exit 1; fi; \
+	  sed -n 's/^luxarch-route //p' "$$D/routes.txt" > "$$D/pages.txt"; src="the route table of $$img"; \
+	fi; \
+	if [ -n "$$pages" ]; then printf '%s\n' $$pages >> "$$D/pages.txt"; src="$${src:+$$src and }SMOKE_BROWSER_PAGES"; fi; \
+	[ -n "$$src" ] || { echo "FAIL  pages: SMOKE_BROWSER_APP and SMOKE_BROWSER_PAGES are both empty, so there is nothing to judge"; exit 1; }; \
+	grep -q '^/' "$$D/pages.txt" || { echo "FAIL  pages: $$src names no page (a GET route with a name and no path parameter), so there is nothing to judge"; exit 1; }; \
+	if grep -qv '^/' "$$D/pages.txt"; then echo "FAIL  pages: $$src holds an entry that is not a path: $$(grep -v '^/' "$$D/pages.txt" | head -n 1)"; exit 1; fi; \
+	[ -n $(call sq,$(strip $(LUXLINT))) ] || { echo "NOT RUN  browser smoke: LUXLINT (the luxlint image the test block pins) is not set, so the fleet's pytest config cannot be emitted for the run"; exit 1; }; \
+	if ! docker run --rm $(if $(value guard_caps),$(guard_caps),--oom-score-adj=500 --memory=6g --memory-swap=6g) -v $(call sq,$(CURDIR)):/repo $(call sq,$(LUXLINT)) --emit-config pytest > "$$D/pytest.ini"; then echo "NOT RUN  browser smoke: luxlint --emit-config pytest (LUXLINT) failed, so the run has no pytest config"; exit 1; fi; \
+	chmod -R a+rX "$$D"; \
+	if ! err=$$(docker run --rm --log-driver none --network none --memory=256m --user "$$(id -u):$$(id -g)" -v "$$D":/pages:ro --entrypoint test "$$runner" -s /pages/pages.txt 2>&1); then \
+	  why=$$(printf '%s\n' "$$err" | tail -n 1); \
+	  echo "NOT RUN  browser smoke: the docker at $$dk cannot read the pages file this machine wrote ($$D/pages.txt)$${why:+: }$$why. The runner mounts this machine's directories (the pages, the suite, the traces), so it runs on this machine's docker: unset DOCKER_HOST and DOCKER_CONTEXT, or point them at this machine's daemon"; exit 1; fi; \
+	rc=0; err=$$(docker run --rm --log-driver none --network none --memory=512m --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$$D":/pages:ro "$$runner" python -m pytest -c /pages/pytest.ini --rootdir /pages -p no:cacheprovider -q --collect-only /pages 2>&1) || rc=$$?; \
+	if [ "$$rc" != 5 ]; then \
+	  echo "NOT RUN  browser smoke: $$runner cannot load the fleet's pytest config (luxlint --emit-config pytest; pytest exit $$rc): $$(printf '%s\n' "$$err" | grep -v '^[[:space:]]*$$' | tail -n 1). The runner is luxarch's, one per release: bump LUXARCH_VERSION to a luxarch whose runner carries what the config needs (pytest-asyncio for asyncio_mode). When it names a warning class from your app's own dependencies, the cause is a [[pytest.filterwarnings_ignore]] carve-out in .luxlint.toml: the runner holds the suite's packages, not your app's, so no luxarch bump loads it"; exit 1; fi; \
+	O=$$(mktemp -d); chmod 0700 "$$O"; \
+	echo "browser smoke: $$(grep -c '^/' "$$D/pages.txt") page(s) from $$src, at $$url, in $$runner"; \
+	rc=0; docker run --rm --init --log-driver none $(if $(value guard_caps),$(guard_caps),--oom-score-adj=500 --memory=6g --memory-swap=6g) --shm-size=1g \
+	  --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 $${net:+--network "$$net"} $${envf:+--env-file "$$envf"} $$creds \
+	  -e SMOKE_URL="$$url" -e SMOKE_BROWSER_MAP="$$map" -e SMOKE_BROWSER_SPKI=$(call sq,$(strip $(SMOKE_BROWSER_SPKI))) -e SMOKE_BROWSER_TIMEOUT=$(call sq,$(strip $(SMOKE_BROWSER_TIMEOUT))) \
+	  -e SMOKE_BROWSER_PAGES_FILE=/pages/pages.txt -e SMOKE_BROWSER_OUT=/out -v "$$D":/pages:ro -v "$$O":/out -v "$$(pwd -P)/tests/browser":/suite:ro -w /suite \
+	  "$$runner" python -m pytest -c /pages/pytest.ini --rootdir /suite -p no:cacheprovider -q -rfE --tb=short test_pages.py journeys.py || rc=$$?; \
+	if [ "$$rc" = 0 ]; then rm -rf "$$O"; echo "PASS  browser smoke"; else \
+	  [ -z "$$(ls -A "$$O")" ] && rm -rf "$$O" || echo "the failing tests' Playwright traces (npx playwright show-trace <file>; they hold what each page showed): $$O"; \
+	  echo "FAIL  browser smoke (pytest exit $$rc)"; exit 1; fi
 
 # =============================================================================
 # Dev / Prod stacks

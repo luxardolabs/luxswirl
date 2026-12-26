@@ -7,9 +7,17 @@
 {% from 'macros/form_fields.html' import input, checkbox, select %}
 
 {% block content %}
+{# Making a check and every bulk action are EditorUserWeb endpoints on a
+   CurrentUserWeb page: their controls are hidden from a viewer. #}
+{% set can_edit = current_user.role in ('admin', 'editor') %}
+{% if refused_notice %}
+<div id="refused-notice" role="alert" class="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-sm text-yellow-300">{{ refused_notice }}</div>
+{% endif %}
 {% set actions_html %}
+{% if can_edit %}
 {{ btn_create(label='New Heartbeat', hx_get=dashboard_urls.heartbeat_form, hx_target='#panel-container', hx_swap='innerHTML') }}
 {{ btn_create(label='New Check', hx_get=dashboard_urls.create_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+{% endif %}
 {% endset %}
 
 {{ page_header(
@@ -71,15 +79,18 @@
                 <div class="p-4 flex items-center justify-between">
                     <div class="flex items-center gap-3">
                         <h2 class="text-lg font-semibold text-dark-text-primary">Checks ({{ pagination.total }})</h2>
+                        {% if can_edit %}
                         <!-- Toggle Selection Mode -->
                         {% set toggle_mode_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard-document-check.svg" %}</span>{% endset %}
                         {{ icon_btn(toggle_mode_svg, color='brand', title='Toggle selection mode', extra_attrs='id="toggle-selection-mode"') }}
+                        {% endif %}
                     </div>
                 </div>
 
                 <!-- Maintenance job status slot — bulk-delete polls here, OOB-swapped from /checks/bulk-action -->
                 <div id="maintenance-status-slot" class="px-4 pb-2 empty:hidden"></div>
 
+                {% if can_edit %}
                 <!-- Bulk Actions (hidden by default) -->
                 <div id="bulk-actions" class="hidden px-4 pb-4">
                     <div class="flex items-center justify-between mb-3">
@@ -92,11 +103,6 @@
                             <span id="selection-count" class="text-sm font-medium text-dark-text-primary"></span>
                         </div>
                         <div class="flex items-center gap-2">
-                        {# Every bulk action here is an EditorUserWeb endpoint, but the
-                           dashboard is CurrentUserWeb. Gate the whole group, not just
-                           Delete — leaving enable/disable/modify visible to a viewer
-                           while hiding delete offers three actions the server refuses. #}
-                        {% if current_user.role in ('admin', 'editor') %}
                         <!-- Enable -->
                         {%- set enable_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>{%- endset -%}
                         {{ icon_btn(enable_svg, color='green', title='Enable selected checks', extra_attrs='data-bulk-action="enable"') }}
@@ -107,7 +113,6 @@
                         {{ icon_edit(title='Modify selected checks', extra_attrs='data-toggle-modify') }}
                         <!-- Delete -->
                         {{ icon_delete(title='Delete selected checks', extra_attrs='id="bulk-delete-btn" data-bulk-action="delete"') }}
-                        {% endif %}
                         <!-- Clear Selection (cancel/close = orange per /settings/components) -->
                         {% set clear_x_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
                         {{ icon_btn(clear_x_svg, color='orange', title='Clear selection', extra_attrs='data-clear-selection') }}
@@ -146,16 +151,16 @@
 
                         <div class="flex gap-4 mb-4">
                         <div>
-                            <label class="text-xs text-dark-text-muted block mb-1">Interval (s)</label>
-                            {{ input('interval', type='number', class='input text-xs py-1 px-2 w-24', min=1, max=86400) }}
+                            <label for="bulk-interval" class="text-xs text-dark-text-muted block mb-1">Interval (s)</label>
+                            {{ input('interval', id='bulk-interval', type='number', class='input text-xs py-1 px-2 w-24', min=1, max=86400) }}
                         </div>
                         <div>
-                            <label class="text-xs text-dark-text-muted block mb-1">Timeout (s)</label>
-                            {{ input('timeout', type='number', class='input text-xs py-1 px-2 w-24', min=1, max=300) }}
+                            <label for="bulk-timeout" class="text-xs text-dark-text-muted block mb-1">Timeout (s)</label>
+                            {{ input('timeout', id='bulk-timeout', type='number', class='input text-xs py-1 px-2 w-24', min=1, max=300) }}
                         </div>
                         <div>
-                            <label class="text-xs text-dark-text-muted block mb-1">Retries</label>
-                            {{ input('retry_attempts', type='number', class='input text-xs py-1 px-2 w-20', min=0, max=10) }}
+                            <label for="bulk-retry_attempts" class="text-xs text-dark-text-muted block mb-1">Retries</label>
+                            {{ input('retry_attempts', id='bulk-retry_attempts', type='number', class='input text-xs py-1 px-2 w-20', min=0, max=10) }}
                         </div>
                         <div class="flex-1">
                             <label for="bulk-agent-id" class="text-xs text-dark-text-muted block mb-1">Agent</label>
@@ -173,6 +178,7 @@
                         {{ btn_cancel_text(label='Cancel', size='sm', extra_attrs='type="button" data-cancel-modifications') }}
                     </div>
                 </div>
+                {% endif %}
             </div>
 
             <!-- Check rows -->
