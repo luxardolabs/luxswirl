@@ -11,7 +11,10 @@ if TYPE_CHECKING:
 _HOST_NAME_CODECS = frozenset({"idna", "punycode"})
 # How far into a page a browser looks for the charset it declares.
 _DECLARED_WITHIN = 1024
-_DECLARED = re.compile(rb"<meta\b[^>]*?\bcharset\s*=\s*[\"']?\s*([\w.:-]{1,40})", re.I)
+# Each run of spaces is taken whole, so no page makes it start again.
+_DECLARED = re.compile(
+    rb"<meta\b[^<>]*?\bcharset\s*+=\s*+[\"']?\s*+([\w.:-]{1,40})", re.I
+)
 
 
 def reads_as_text(charset: str) -> bool:

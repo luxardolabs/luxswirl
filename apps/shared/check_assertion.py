@@ -18,6 +18,7 @@ import math
 import re
 import warnings
 from collections.abc import Callable
+from importlib import import_module
 from typing import Any
 
 MAX_ASSERTIONS = 20
@@ -35,6 +36,9 @@ QUERY_OPERATORS = (
 )
 # The operators that compare with nothing.
 VALUELESS = frozenset({"exists", "not_empty"})
+
+# The half of `re.compile` that takes no longer than the pattern is long.
+_REGEX_READER = import_module("re._parser")
 
 _NUMBER = re.compile(r"\s*([+-]?[0-9]+)(\.[0-9]+)?([eE][+-]?[0-9]+)?\s*")
 _MAX_NUMBER_CHARS = 100
@@ -111,11 +115,15 @@ def _duration(value: object) -> str:
 
 
 def _pattern(value: object) -> str:
+    """A regular expression, read but not compiled: compiled, one of 500 characters can
+    take half a second (wide ranges of characters), on the event loop of whoever reads
+    the check. What only compiling finds (a look-behind of no fixed width) fails the
+    check's run by name."""
     text = _text(value)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            re.compile(text)
+            _REGEX_READER.parse(text)
     except (re.error, OverflowError, RecursionError) as e:
         raise ValueError("needs a regular expression Python can read") from e
     return text

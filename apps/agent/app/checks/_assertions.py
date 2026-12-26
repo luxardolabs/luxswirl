@@ -18,6 +18,7 @@ QUICK_SEARCH_COST = 10_000_000
 _QUICK_CHARS = 64 * 1024
 _QUICK_PATTERN_CHARS = 500
 _REPEATS = frozenset("*+?{")
+_WIDE_ESCAPE = re.compile(r"\\[uUN]")
 
 # The most of a value a failure quotes.
 _SHOWN_CHARS = 200
@@ -38,19 +39,46 @@ _TITLE = re.compile(
 BAD_PATTERN = (re.error, OverflowError, RecursionError)
 
 
+class UnreadablePatternError(Exception):
+    """An assertion's pattern cannot be searched for; the message names it."""
+
+
 def search_cost(pattern: str, chars: int) -> float:
     """What a search for `pattern` in so long a text costs; infinite for one with no
-    bound. A group may be repeated, or hold choices that multiply, so none has one."""
+    bound. A group may be repeated, or hold choices that multiply, so none has one;
+    nor has a set of characters past ASCII, which takes long to compile."""
     if "(" in pattern or chars > _QUICK_CHARS or len(pattern) > _QUICK_PATTERN_CHARS:
+        return math.inf
+    if "[" in pattern and (not pattern.isascii() or _WIDE_ESCAPE.search(pattern)):
         return math.inf
     repeats = sum(pattern.count(each) for each in _REPEATS)
     return len(pattern) * math.pow(max(chars, 1), 1 + min(repeats, 10))
+
+
+def finds(number: int, pattern: str, text: str) -> bool:
+    """Whether the `number`th assertion's `pattern` is found in `text`.
+
+    Raises:
+        UnreadablePatternError: It cannot be read.
+    """
+    try:
+        return re.search(pattern, text) is not None
+    except BAD_PATTERN as e:
+        raise UnreadablePatternError(
+            failure(number, f"the pattern {shown(pattern)} cannot be read: {e}")
+        ) from e
 
 
 def shown(value: str) -> str:
     """`value` as a failure quotes it: on one line, and never much of it."""
     cut = value[:_SHOWN_CHARS]
     return json.dumps(cut, ensure_ascii=False) + ("..." if cut != value else "")
+
+
+def shortened(message: str) -> str:
+    """An error's own words, held to what is quoted of a value."""
+    line = " ".join(message[: 2 * _SHOWN_CHARS].split())
+    return line if len(line) <= _SHOWN_CHARS else f"{line[:_SHOWN_CHARS]}..."
 
 
 def failure(number: int, text: str) -> str:
@@ -77,13 +105,13 @@ def quick_on_page(chars: int, assertions: Sequence[dict[str, Any]]) -> bool:
     return chars <= _QUICK_CHARS and cost <= QUICK_SEARCH_COST
 
 
-def _page_failure(entry: dict[str, Any], text: str | None) -> str | None:
+def _page_failure(number: int, entry: dict[str, Any], text: str | None) -> str | None:
     """What of the page is not as `entry` says; None when it is. `text` is the body,
     or the title, None for a page with none."""
     on, op, value = entry["on"], entry["op"], entry["value"]
     read = text or ""
     if op == "matches":
-        holds = re.search(value, read) is not None
+        holds = finds(number, value, read)
         said = f"the {on} does not match {shown(value)}"
     elif op == "contains":
         holds = value in read
@@ -104,14 +132,14 @@ def page_failures(text: str, assertions: Sequence[dict[str, Any]]) -> list[str]:
     """Each of `assertions` that the page `text` does not hold, in words.
 
     Raises:
-        One of `BAD_PATTERN`: A pattern cannot be read.
+        UnreadablePatternError: A pattern cannot be read.
     """
     title = (
         page_title(text) if any(each["on"] == "title" for each in assertions) else None
     )
     failures = []
     for number, entry in enumerate(assertions, start=1):
-        failed = _page_failure(entry, title if entry["on"] == "title" else text)
+        failed = _page_failure(number, entry, title if entry["on"] == "title" else text)
         if failed:
             failures.append(failure(number, failed))
     return failures

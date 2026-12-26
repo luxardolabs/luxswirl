@@ -24,4 +24,9 @@ def kept_answer(config: dict[str, Any], response: httpx.Response) -> dict[str, s
     charset = header_charset(response) or declared_charset(start)
     # A character the cut divides is left out, not replaced.
     decoder = codecs.getincrementaldecoder(charset)(errors="replace")
-    return {"response_data": decoder.decode(start)}
+    try:
+        return {"response_data": decoder.decode(start)}
+    except UnicodeError:
+        # UTF-16 and UTF-32 read bit by bit refuse a text without its first mark,
+        # whatever is asked of errors.
+        return {"response_data": start.decode(charset, errors="replace")}

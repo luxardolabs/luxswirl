@@ -3,12 +3,13 @@
 """
 
 import json
+import math
 import re
 import time
 from datetime import UTC, datetime
 from typing import Any
 
-from app.checks._assertions import shown
+from app.checks._assertions import finds, shown
 from app.shared.check_assertion import read_duration, read_number
 
 # What a query finds when it finds nothing: a null is something found.
@@ -46,7 +47,8 @@ def _number(found: object) -> int | float | None:
     if isinstance(found, bool):
         return None
     if isinstance(found, int | float):
-        return found
+        # Python reads a NaN and an infinity in an answer, though JSON has none.
+        return found if isinstance(found, int) or math.isfinite(found) else None
     return read_number(found) if isinstance(found, str) else None
 
 
@@ -71,14 +73,19 @@ def _searched(found: object) -> str | None:
     """The text a pattern is searched for in: a text, or a number as it is written."""
     if isinstance(found, str):
         return found
-    if isinstance(found, bool) or not isinstance(found, int | float):
+    if isinstance(found, bool) or _number(found) is None or _is_huge(found):
         return None
-    return _described(found)
+    return json.dumps(found)
 
 
-def _matches(found: object, value: str) -> bool:
+def _is_huge(found: object) -> bool:
+    """Whether it is a number Python takes long to write, or refuses to."""
+    return isinstance(found, int) and found.bit_length() > _MAX_NUMBER_BITS
+
+
+def _matches(number: int, found: object, value: str) -> bool:
     text = _searched(found)
-    return text is not None and re.search(value, text) is not None
+    return text is not None and finds(number, value, text)
 
 
 def _between(found: object, low: str, high: str) -> bool:
@@ -145,7 +152,7 @@ def _described(found: object) -> str:
         return "nothing"
     if isinstance(found, str):
         return shown(found)
-    if isinstance(found, int) and found.bit_length() > _MAX_NUMBER_BITS:
+    if _is_huge(found):
         return "a number of over 300 digits"
     if found is None or isinstance(found, bool | int | float):
         return json.dumps(found)
@@ -156,7 +163,7 @@ def _described(found: object) -> str:
     return "no value"
 
 
-def _holds(found: object, op: str, value: Any) -> bool:
+def _holds(number: int, found: object, op: str, value: Any) -> bool:
     match op:
         case "eq":
             return _equals(found, value)
@@ -175,7 +182,7 @@ def _holds(found: object, op: str, value: Any) -> bool:
         case "contains":
             return _contains(found, value)
         case _:
-            return _matches(found, value)
+            return _matches(number, found, value)
 
 
 def named(query: str) -> str:
@@ -184,19 +191,19 @@ def named(query: str) -> str:
     return line if len(line) <= _QUERY_CHARS else f"{line[:_QUERY_CHARS]}..."
 
 
-def value_failure(entry: dict[str, Any], found: object) -> str | None:
-    """What of `found`, which the entry's query found, is not as the entry says; None
-    when it is. Nothing found holds nothing: not even `ne`.
+def value_failure(number: int, entry: dict[str, Any], found: object) -> str | None:
+    """What of `found`, which the query of the `number`th entry found, is not as the
+    entry says; None when it is. Nothing found holds nothing: not even `ne`.
 
     Raises:
-        One of `_assertions.BAD_PATTERN`: The pattern cannot be read.
+        UnreadablePatternError: The pattern cannot be read.
     """
     op, value = entry["op"], entry.get("value")
     more: str | None = ""
     if found is not NOTHING:
         if op == "age_lt":
             more = _age_failure(found, entry["value"])
-        elif _holds(found, op, value):
+        elif _holds(number, found, op, value):
             more = None
     if more is None:
         return None

@@ -216,7 +216,7 @@ Each assertion is a JSONata query, a comparison and a value, at most 20 on a che
 
 A query that finds nothing fails every comparison, `does not equal` too, so a misspelt path never passes. A list or an object equals nothing: use `$count(...)`, or a query that picks one item.
 
-A failure quotes at most 200 characters of a text, and of a list or an object only its size. Editors, admins and an alert's recipients read it; a viewer reads `Response did not match what the check expects`. A query that does not parse is found when the check runs, not when it is saved.
+A failure quotes at most 200 characters of a text, and of a list or an object only its size. Editors, admins and an alert's recipients read it; a viewer reads `Response did not match what the check expects`. A query that does not parse is found when the check runs, not when it is saved. A number of over 300 digits matches no regular expression.
 
 They need an agent that can judge them, as [page assertions](#page-assertions) do, and are not judged by a server put back to a release from before them; a check with no JSON path then fails.
 

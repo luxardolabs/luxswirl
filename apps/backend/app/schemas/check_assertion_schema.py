@@ -76,6 +76,7 @@ _QUERY_ENTRY = {
 _DOCUMENTED = WithJsonSchema(
     {
         "type": "array",
+        "minItems": 1,
         "maxItems": MAX_ASSERTIONS,
         "items": {"anyOf": [_PAGE_ENTRY, _QUERY_ENTRY]},
     }

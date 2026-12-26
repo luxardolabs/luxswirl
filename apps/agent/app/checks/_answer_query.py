@@ -27,10 +27,12 @@ from jsonata.utils import Utils
 from app.checks._assertions import (
     BAD_PATTERN,
     QUICK_SEARCH_COST,
+    UnreadablePatternError,
     failure,
     page_failures,
     quick_on_page,
     search_cost,
+    shortened,
 )
 from app.checks._charset import answer_text
 from app.checks._json_assertions import NOTHING, named, value_failure
@@ -43,7 +45,7 @@ _QUICK_PATH_CHARS = 500
 _QUICK_QUERY_COST = 200_000
 # The binary operators and functions that read what they are given once.
 _READS_ONCE = frozenset(
-    {"=", "!=", "<", "<=", ">", ">=", "and", "or", "+", "-", "*", "/", "%", "&"}
+    {"=", "!=", "<", "<=", ">", ">=", "and", "or", "+", "-", "*", "%", "&"}
 )
 _READS_ONCE_FUNCTIONS = frozenset(
     {"abs", "average", "boolean", "count", "exists", "length", "lowercase", "max"}
@@ -173,6 +175,9 @@ def _query_cost(size: int, path: str) -> float:
     no bound."""
     if not path:
         return 0
+    if "/" in path:
+        # It may hold a regular expression, which reading the query compiles.
+        return math.inf
     try:
         parts = _query_parts(jsonata.Jsonata(path).ast)
     # swallowed-exceptions: a query that does not parse is refused at once, by name,
@@ -409,12 +414,13 @@ def _asserted(
     """
     query = entry["query"]
     try:
-        said = value_failure(entry, _found(parsed, query, seconds))
+        said = value_failure(number, entry, _found(parsed, query, seconds))
     except JSONPathError as e:
-        said = f"{named(query)} cannot be asked: {e}"
+        # The engine's words can quote a value of the answer whole.
+        said = f"{named(query)} cannot be asked: {shortened(str(e))}"
         return _failed(failure(number, said), "invalid_response")
-    except BAD_PATTERN as e:
-        return _failed(failure(number, f"the pattern: {e}"), "invalid_config")
+    except UnreadablePatternError as e:
+        return _failed(str(e), "invalid_config")
     return _failed(failure(number, said), "content_mismatch") if said else PASSED
 
 
@@ -457,8 +463,8 @@ def _page_verdict(content: bytes, question: PageQuestion) -> Verdict:
     text = answer_text(content, question.charset)
     try:
         failures = page_failures(text, question.assertions)
-    except BAD_PATTERN as e:
-        return _failed(f"An assertion's pattern: {e}", "invalid_config")
+    except UnreadablePatternError as e:
+        return _failed(str(e), "invalid_config")
     return _failed("; ".join(failures), "content_mismatch") if failures else PASSED
 
 
