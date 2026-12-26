@@ -64,6 +64,7 @@ DISCOVER_RESULT = {
             "suggested_scan": "192.168.1.0/24",
         }
     ],
+    "inferred_network": "192.168.1.0/24",
     "suggested_scan": "192.168.1.0/24",
     "total_interfaces": 1,
     "is_containerized": False,
@@ -301,3 +302,45 @@ async def test_the_dependents_panel_lists_what_its_reader_may_link(
     assert saved.status_code == 200
     await db.refresh(script)
     assert (script.depends_on_check_id == parent.id) is (role == "editor")
+
+
+@pytest.mark.parametrize("form", ["edit-form", "clone-form"])
+@pytest.mark.parametrize("check_type", ["ping", "synthetic"])
+@pytest.mark.parametrize("role", ["editor", "admin"])
+async def test_a_checks_form_lists_its_own_type_and_those_its_reader_may_make(
+    db: AsyncSession, role: str, check_type: str, form: str
+) -> None:
+    """A type left out of the list would be posted as the first one listed."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(agent_id=agent.id, check_type=check_type)
+    db.add(check)
+    await db.flush()
+    async with web_client_as(db, role) as client:
+        drawn = await client.get(f"/checks/{check.id}/{form}")
+    assert drawn.status_code == 200
+    assert f'<option value="{check_type}" selected>' in drawn.text
+    lists_synthetic = '<option value="synthetic"' in drawn.text
+    assert lists_synthetic is (role == "admin" or check_type == "synthetic")
+
+
+async def test_the_walks_discover_job_draws_both_scan_buttons(db: AsyncSession) -> None:
+    """The walk judges a gate only when what it gates is drawn."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    job = Job(
+        job_type="network_discover",
+        status="completed",
+        priority=0,
+        agent_id=agent.id,
+        params={"timeout": 5, "retries": 1},
+        result=DISCOVER_RESULT,
+    )
+    db.add(job)
+    await db.flush()
+    async with web_client_as(db, "admin") as client:
+        panel = await client.get(f"/jobs/{job.id}/detail")
+    assert "Scan This Network" in panel.text
+    assert 'title="Scan 192.168.1.0/24"' in panel.text
