@@ -20,7 +20,7 @@ from app.shared.check_assertion import parse_assertions
 from app.shared.check_error import CheckFailureKind
 from test_answer_processes import NAMES, SQUARE, _drained, _longest_pause, _serving
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("closing")]
 
 ANSWER = {
     "status": "ok",

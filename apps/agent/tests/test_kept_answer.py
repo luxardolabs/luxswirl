@@ -16,7 +16,7 @@ from app.checks import json as json_check
 from app.checks.http import HTTPCheck
 from app.checks.json import JSONCheck
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("closing")]
 
 FAILS = [{"on": "body", "op": "contains", "value": "Welcome"}]
 FAILS_JSON = [{"query": "state", "op": "eq", "value": "up"}]

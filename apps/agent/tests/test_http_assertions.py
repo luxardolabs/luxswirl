@@ -18,7 +18,7 @@ from app.checks.http import HTTPCheck
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_ASSERTIONS
 from app.shared.check_error import CheckFailureKind
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("closing")]
 
 PAGE = (
     "<html><head><title>\n Fish &amp;\n Chips </title></head>"
