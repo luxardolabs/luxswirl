@@ -280,7 +280,8 @@ async def test_both_forms_post_every_filter_the_page_takes(
 ) -> None:
     """A filter added to the page and not to the forms would widen "Select all"."""
     taken = set(inspect.signature(status_page).parameters)
-    filters = taken - {"request", "db", "current_user", "page", "per_page"}
+    # `error` says why a role check sent the person here: it narrows no list.
+    filters = taken - {"request", "db", "current_user", "page", "per_page", "error"}
     named = {f"filter_{name}" for name in filters}
 
     fields = set(CheckSelectionForm.model_fields)

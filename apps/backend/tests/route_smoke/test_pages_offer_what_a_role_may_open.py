@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from html import unescape
+from html.parser import HTMLParser
 from typing import Any
 
 import pytest
@@ -26,10 +26,13 @@ from app.core.security import (
 from app.db.database import AsyncSessionLocal
 from app.main import app
 from app.models.job_model import Job
+from app.models.status_page_model import StatusPage
 from app.services.core.auth_core_service import AuthCoreService
 from app.web.deps import require_editor_in_own_session
 from fastapi.dependencies.models import Dependant
-from fixtures.factories import make_agent, make_user
+from fixtures.factories import make_agent, make_check, make_user
+from fixtures.web_client import web_client_as
+from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = [pytest.mark.route_smoke, pytest.mark.integration]
 
@@ -70,12 +73,35 @@ SCAN_RESULT = {
         {"ip": "192.168.7.10", "hostname": None, "open_ports": [22, 80, 5432]},
     ],
 }
-# What a tag names, and the method the browser sends it with.
-_OFFER = re.compile(
-    r'\b(hx-get|hx-post|hx-put|hx-patch|hx-delete|href|data-ajax-url)="([^"]+)"'
-)
-_TAG = re.compile(r"<(?:a|button|form|div|tr|input|select|span|label)\b[^>]*>", re.S)
-_METHOD = re.compile(r'\bdata-ajax-method="([^"]+)"')
+
+
+class _Offers(HTMLParser):
+    """The addresses on this site that a page's tags name, each with the method the
+    browser sends it with."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: set[tuple[str, str]] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        named = {name: value or "" for name, value in attrs}
+        for method in ("get", "post", "put", "patch", "delete"):
+            self._add(method, named.get(f"hx-{method}", ""))
+        self._add(named.get("data-ajax-method", "get"), named.get("data-ajax-url", ""))
+        if tag == "a":
+            self._add("get", named.get("href", ""))
+        if tag == "form":
+            self._add(named.get("method", "get"), named.get("action", ""))
+
+    def _add(self, method: str, url: str) -> None:
+        if url.startswith("/") and not url.startswith("//"):
+            self.found.add((method.upper(), url))
+
+
+def _offers(markup: str) -> set[tuple[str, str]]:
+    reader = _Offers()
+    reader.feed(markup)
+    return reader.found
 
 
 def _calls(dependant: Dependant) -> Iterator[Any]:
@@ -96,21 +122,6 @@ def _needed(method: str, path: str) -> str:
     return "viewer"
 
 
-def _offers(markup: str) -> Iterator[tuple[str, str]]:
-    for tag in _TAG.findall(markup):
-        for name, value in _OFFER.findall(tag):
-            url = unescape(value)
-            if not url.startswith("/") or url.startswith("//"):
-                continue
-            method = "GET"
-            if name == "data-ajax-url":
-                named = _METHOD.search(tag)
-                method = named[1].upper() if named else "GET"
-            elif name.startswith("hx-"):
-                method = name[3:].upper()
-            yield method, url
-
-
 @pytest.mark.parametrize("role", ["viewer", "editor"])
 async def test_every_link_a_page_offers_is_one_the_role_may_use(
     smoke_world: dict[str, Any], role: str
@@ -118,10 +129,11 @@ async def test_every_link_a_page_offers_is_one_the_role_may_use(
     async with AsyncSessionLocal() as db:
         user = make_user(role=role)
         keyed = make_agent(agent_name="keyed", api_key_hash="not-a-real-hash")
-        waiting_for_approval = make_agent(
-            agent_name="pending", approval_status="pending"
-        )
-        db.add_all([user, keyed, waiting_for_approval])
+        others = [
+            make_agent(agent_name=status, approval_status=status)
+            for status in ("pending", "paused", "disabled", "archived", "rejected")
+        ]
+        db.add_all([user, keyed, *others])
         await db.flush()
         db.add_all(
             [
@@ -147,29 +159,85 @@ async def test_every_link_a_page_offers_is_one_the_role_may_use(
     cookie = {"Cookie": f"{settings.security.session_cookie_name}={token}"}
 
     refused: set[str] = set()
+    broken: set[str] = set()
     seen: set[str] = set()
-    waiting = [app.url_path_for("dashboard.index")]
+    # The agents a list leaves out until asked are drawn with buttons of their own.
+    waiting = ["/dashboard", "/agents?archived=true", "/agents?rejected=true"]
     while waiting:
         url = waiting.pop()
         path = url.partition("?")[0]
-        if path in seen or path.startswith(("/static/", "/logout")):
+        if url in seen or path.startswith(("/static/", "/logout")):
             continue
-        seen.add(path)
+        seen.add(url)
         limiter.reset()
         page = await client.get(url, headers=cookie)
+        if page.status_code >= 300:
+            broken.add(f"{_named(url)} answered {page.status_code}")
         if "text/html" not in page.headers.get("content-type", ""):
             continue
         for method, offered in _offers(page.text):
             target = offered.partition("?")[0]
             if RANK[_needed(method, target)] > RANK[role]:
-                refused.add(f"{path} offers {method} {_named(target)}")
+                refused.add(f"{_named(path)} offers {method} {_named(target)}")
             elif method == "GET":
                 waiting.append(offered)
 
     # The walk reached the pages it is about, not a sign-in page.
-    assert {"/dashboard", "/agents", "/jobs", "/status-pages", "/profile"} <= seen
+    reached = {url.partition("?")[0] for url in seen}
+    assert {"/dashboard", "/agents", "/jobs", "/status-pages", "/profile"} <= reached
+    assert not broken, "\n".join(sorted(broken))
     assert not refused, "\n".join(sorted(refused))
 
 
 def _named(path: str) -> str:
     return re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27}", "{id}", path)
+
+
+@pytest.mark.parametrize(
+    ("role", "check_type", "offered"),
+    [
+        ("viewer", "ping", False),
+        ("editor", "ping", True),
+        ("editor", "synthetic", False),
+        ("admin", "synthetic", True),
+    ],
+)
+async def test_a_checks_panel_offers_its_actions_to_who_may_take_them(
+    db: AsyncSession, role: str, check_type: str, offered: bool
+) -> None:
+    """The routes take an editor, and core refuses one a synthetic check."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(agent_id=agent.id, check_type=check_type)
+    db.add(check)
+    await db.flush()
+    async with web_client_as(db, role) as client:
+        panel = await client.get(f"/check/{check.id}")
+        assert panel.status_code == 200
+        acts = [
+            url
+            for _, url in _offers(panel.text)
+            if url.startswith(f"/checks/{check.id}")
+        ]
+        toggled = await client.post(f"/checks/{check.id}/toggle")
+
+    assert bool(acts) is offered, acts
+    assert (toggled.status_code == 200) is offered
+
+
+async def test_a_viewer_is_sent_from_the_status_page_editor(db: AsyncSession) -> None:
+    page = StatusPage(name="Laid out", slug="laid-out", is_public=False, items=[])
+    db.add(page)
+    await db.flush()
+    async with web_client_as(db, "viewer") as client:
+        answer = await client.get(f"/status-pages/{page.id}/manage")
+    assert answer.headers["HX-Redirect"] == "/?error=editor_required"
+
+
+async def test_an_admin_keeps_their_links_on_an_error_page(db: AsyncSession) -> None:
+    async with web_client_as(db, "admin") as client:
+        del client.headers["HX-Request"]
+        gone = await client.get("/no-such-page", headers={"Accept": "text/html"})
+    assert gone.status_code == 404
+    assert {("GET", "/settings"), ("GET", "/scheduler")} <= _offers(gone.text)

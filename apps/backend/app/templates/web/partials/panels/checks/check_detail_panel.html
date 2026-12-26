@@ -25,8 +25,9 @@
                     </div>
                 </div>
                 {# Every action here is an EditorUserWeb endpoint; this panel opens
-                   from the CurrentUserWeb dashboard, so a viewer is offered none. #}
-                {% set can_edit = current_user.role in ('admin', 'editor') %}
+                   from the CurrentUserWeb dashboard, so a viewer is offered none. A synthetic
+                   check runs a script, so only an admin may change one (CheckCoreService). #}
+                {% set can_edit = current_user.role == 'admin' or (current_user.role == 'editor' and check.check_type != 'synthetic') %}
                 {% if can_edit %}
                 <div class="flex items-center gap-2 flex-shrink-0">
                     <!-- Pause/Enable Toggle -->

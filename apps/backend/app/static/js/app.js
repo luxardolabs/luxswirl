@@ -112,6 +112,13 @@ export function init() {
     window.closePanel = closePanel;
     window.sendConfirmedAction = sendConfirmedAction;
 
+    // Why a role check sent the person here is said once: a reload does not say it again.
+    if (document.getElementById('refused-notice')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('error');
+        window.history.replaceState(window.history.state, '', url);
+    }
+
     document.addEventListener('click', (e) => {
         // Sidebar toggle
         const toggleBtn = e.target.closest('button[data-toggle-sidebar]');

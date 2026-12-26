@@ -210,7 +210,7 @@ async def delete_status_page(
 async def manage_status_page(
     request: Request,
     status_page_id: Annotated[UUID, Path(description="Status page UUID")],
-    current_user: CurrentUserWeb,
+    current_user: EditorUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Management page for editing status page items (checks and groups)."""

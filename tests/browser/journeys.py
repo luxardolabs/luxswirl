@@ -144,8 +144,12 @@ def test_an_admin_page_says_why_it_does_not_open(
 ) -> None:
     page = page_as(role)
     page.goto("/settings")
-    expect(page).to_have_url(re.compile(r"/dashboard\?"))
-    expect(page.get_by_text("That page is for administrators.")).to_be_visible()
+    notice = page.get_by_text("That page is for administrators.")
+    expect(notice).to_be_visible()
+    # Said once: the script takes the reason out of the address, so a reload is quiet.
+    expect(page).to_have_url(re.compile(r"/dashboard$"))
+    page.reload()
+    expect(notice).to_have_count(0)
 
 
 # --- A private status page, made by an editor and deleted again -------------------------------------
@@ -154,7 +158,10 @@ PRIVATE_PATH = "/status/browser-smoke-private-page"
 
 
 def _row(page: Page) -> Locator:
-    return page.get_by_role("row").filter(has_text=PRIVATE_NAME)
+    # By its address, which only this suite's page has: a person's page is never matched.
+    return page.get_by_role("row").filter(
+        has=page.get_by_role("link", name=PRIVATE_PATH, exact=True)
+    )
 
 
 def _delete_private_page(editor: Page) -> None:

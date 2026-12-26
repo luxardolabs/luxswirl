@@ -196,11 +196,13 @@ async def test_a_dynamic_group_is_the_same_for_an_editor_and_a_visitor(
         public_renders.clear()
         async with web_client_as(db, role) as client:
             shown.append(NAME in (await client.get(f"/status/{page.slug}")).text)
+            if role == "viewer":  # lays no page out
+                continue
             managed = await client.get(f"/status-pages/{page.id}/manage")
             items = managed.text.split('id="dashboard-items"')[1]
             shown.append(NAME in items.split('id="add-group-btn"')[0])
 
-    assert shown == [found] * 7
+    assert shown == [found] * 6
 
 
 async def test_a_search_for_the_word_all_is_kept_on_the_next_page(

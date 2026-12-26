@@ -32,7 +32,12 @@ def _render() -> str:
     )
     urls = SimpleNamespace(regenerate_key="/regen", revoke_key="/revoke")
     nav = SimpleNamespace(settings_registration_keys="/settings/registration-keys")
-    html = templates.get_template(PANEL).render(agent=agent, agent_urls=urls, nav=nav)
+    html = templates.get_template(PANEL).render(
+        agent=agent,
+        agent_urls=urls,
+        nav=nav,
+        current_user=SimpleNamespace(role="editor"),
+    )
     return re.sub(r"\s+", " ", html)
 
 

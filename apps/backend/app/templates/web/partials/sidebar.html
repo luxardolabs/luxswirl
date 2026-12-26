@@ -68,8 +68,9 @@
         <div class="my-4 border-t border-dark-border"></div>
 
         <!-- System: Settings, Scheduler and Database Health are AdminUserWeb pages, so no
-             other role is offered them. An error page has no current_user (below). -->
-        {% set is_admin = current_user and current_user.role == 'admin' %}
+             other role is offered them. An error page is drawn with no current_user (below):
+             it keeps them, or an admin would lose them there. -->
+        {% set is_admin = not current_user or current_user.role == 'admin' %}
         {% if is_admin %}
         <a href="{{ nav.settings }}" class="nav-item">
             <span class="w-5 h-5 flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/cog-6-tooth.svg" %}</span>

@@ -2335,7 +2335,7 @@ SMOKE_BROWSER_ENV_FILE ?= $(dir $(shell git rev-parse --path-format=absolute --g
 # The authenticated probe asks the admin API who a token's user is, with smoke_viewer's read-only
 # token, the SMOKE_AUTH_TOKEN line of the same file (or the environment's). With no token there it
 # is NOT RUN, and smoke says so. The token reaches the recipe by its environment, never its text.
-smoke_auth_token = $(shell sed -n 's/^SMOKE_AUTH_TOKEN=//p' '$(SMOKE_BROWSER_ENV_FILE)' 2>/dev/null)
+smoke_auth_token = $(shell sed -n 's/^SMOKE_AUTH_TOKEN=//p' '$(SMOKE_BROWSER_ENV_FILE)' 2>/dev/null | tail -n 1)
 SMOKE_AUTH_PATH ?= $(if $(or $(SMOKE_AUTH_TOKEN),$(smoke_auth_token)),/api/v1/admin/me)
 SMOKE_AUTH_TYPE ?= application/json
 smoke: export SMOKE_AUTH_TOKEN ?= $(smoke_auth_token)
