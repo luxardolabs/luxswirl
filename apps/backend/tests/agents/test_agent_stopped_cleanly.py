@@ -1,8 +1,7 @@
 """An agent that said it was stopping is told apart from one that went silent.
 
-Nothing read the shutdown heartbeat's word but the failover of distribute checks, so a
-stopped agent's card read online until its threshold and then as a crash, and its
-backlog and dead letters read 0 while they were still on its disk.
+Its card says so at once, and its backlog and dead letters read as they are on its
+disk while it is stopped.
 """
 
 from __future__ import annotations
@@ -274,9 +273,9 @@ STORED = "luxswirl_agent_stored_reports"
 
 
 def _restart_process() -> None:
-    """What a new server process holds: no series."""
-    for label in list(mc._label_agents):
-        mc._drop_agent_series(label)
+    """What a new server process holds: none of the series read here."""
+    for gauge in (mc.agent_up, mc.agent_stored_reports, mc.agent_dead_letters):
+        gauge.clear()
 
 
 async def _stopped_with_backlog(db: AsyncSession, name: str) -> Agent:
