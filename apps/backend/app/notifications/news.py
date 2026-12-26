@@ -70,10 +70,13 @@ _DIRECTIONS = re.compile("[\u202a-\u202e\u2066-\u2069]")
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _JOINER = "\u200d"
 # What a letter before it is drawn with, by no category of its own: the vowels of
-# Thai and Lao, the later parts of a Korean syllable, a skin tone, a flag's tags.
+# Thai and Lao, the later parts of a Korean syllable, the voicing
+# of a narrow Japanese one, a skin tone, a flag's tags.
 _JOINED = re.compile(
-    "[\u0e33\u0eb3\u1160-\u11ff\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]"
+    "[\u0e33\u0eb3\u1160-\u11ff\ud7b0-\ud7fb\uff9e\uff9f\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]"
 )
+# The combining class of the sign that binds an Indic letter to the next.
+_VIRAMA = 9
 # Two of these are one flag.
 _HALF_FLAGS = re.compile("[\U0001f1e6-\U0001f1ff]+$")
 
@@ -109,7 +112,11 @@ def shortened(text: str, limit: int = MAX_REASON) -> str:
     if len(text) <= limit:
         return text
     end = limit - 1
-    while end and (_continues(text[end]) or _JOINER in (text[end], text[end - 1])):
+    while end and (
+        _continues(text[end])
+        or _JOINER in (text[end], text[end - 1])
+        or unicodedata.combining(text[end - 1]) == _VIRAMA
+    ):
         end -= 1
     if _halves_a_flag(text, end):
         end -= 1

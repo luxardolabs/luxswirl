@@ -61,7 +61,7 @@ Emails are sent as **HTML with a plain-text fallback**. The HTML version has a h
 | An agent offline                                                                | `🔌 OFFLINE: prod-agent-01`                                 |
 | An agent back online                                                            | `✅ ONLINE: prod-agent-01`                                  |
 
-A repeat of an alert that goes on has the same form, with the figures of the result it tells of. When another result shows the check down, the subject says DOWN with no reason. A test send has `[TEST]` in front. The reason is one line of at most 80 characters: each web address in it is cut to its host, credentials are masked, and a synthetic check's failure is named by its type alone. The check's address and the whole error are in the message.
+A repeat of an alert that goes on has the same form, with the figures of the result it tells of. When another recent result shows the check down, the subject says DOWN with no reason. When one agent sees a renewed certificate and another agent of the same check does not yet, the subject stays `⚠️ CERTIFICATE`, with the days the first one sees. A test send has `[TEST]` in front. The reason is one line of at most 80 characters: each web address in it is cut to its host, credentials are masked, and a synthetic check's failure is named by its type alone. The check's address and the whole error are in the message.
 
 **Default message template:**
 

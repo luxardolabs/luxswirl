@@ -2,8 +2,7 @@
 
 An SSL alert fires on cert renewal: the recovery branch
 returns True when the cert is currently safe AND the last notification for this
-alert+check was in-band (`ssl:lte:*`), so operators see a recovery signal,
-once no agent that runs the check still sees the old certificate.
+alert+check was in-band (`ssl:lte:*`), so operators see a recovery signal.
 
 Gated by `alert.notify_on_recovery` to avoid an extra DB lookup when the
 operator opted out of recovery notifications.
@@ -86,41 +85,31 @@ async def test_safe_with_no_prior_does_not_fire():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("everywhere", [True, False])
-async def test_renewal_from_band_fires_recovery(everywhere: bool) -> None:
+async def test_renewal_from_band_fires_recovery():
     """Last notification was ssl:lte:7, cert now at 90 days → fire (recovery)."""
     db = AsyncMock()
-    renewed = AsyncMock(return_value=everywhere)
-    with (
-        patch(
-            "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
-            AsyncMock(return_value=_prior(hash="ssl:lte:7")),
-        ),
-        patch.object(AlertEvaluationCoreService, "_renewed_everywhere", renewed),
+    with patch(
+        "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
+        AsyncMock(return_value=_prior(hash="ssl:lte:7")),
     ):
         r = await AlertEvaluationCoreService._evaluate_ssl_cert_expiry(
             db, _alert(), _check(), _result(90), THRESHOLDS
         )
-    assert r is everywhere
+    assert r is True
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("everywhere", [True, False])
-async def test_renewal_from_widest_band(everywhere: bool) -> None:
+async def test_renewal_from_widest_band():
     """Last notification was ssl:lte:30 (widest band), cert now safe → fire."""
     db = AsyncMock()
-    renewed = AsyncMock(return_value=everywhere)
-    with (
-        patch(
-            "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
-            AsyncMock(return_value=_prior(hash="ssl:lte:30")),
-        ),
-        patch.object(AlertEvaluationCoreService, "_renewed_everywhere", renewed),
+    with patch(
+        "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
+        AsyncMock(return_value=_prior(hash="ssl:lte:30")),
     ):
         r = await AlertEvaluationCoreService._evaluate_ssl_cert_expiry(
             db, _alert(), _check(), _result(90), THRESHOLDS
         )
-    assert r is everywhere
+    assert r is True
 
 
 @pytest.mark.asyncio

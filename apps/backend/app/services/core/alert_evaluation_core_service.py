@@ -35,6 +35,7 @@ from app.core.alert_state import (
 )
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
+from app.core.liveness import silent_after
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
@@ -174,11 +175,11 @@ class AlertEvaluationCoreService:
                     ):
                         continue
                     should_fire = await AlertEvaluationCoreService._should_fire_alert(
-                        db, alert, check, check_result, view=view, decided=decided
+                        db, alert, check, check_result, view=view
                     )
                     if should_fire:
                         await AlertEvaluationCoreService._fire_alert(
-                            db, alert, check, check_result, view=view
+                            db, alert, check, check_result, view=view, decided=decided
                         )
                     await AlertEvaluationCoreService._note_cleared(
                         db, alert, check, check_result, view, decided, waiting
@@ -401,7 +402,6 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         view: CheckView | None = None,
-        decided: Mapping[UUID, datetime] | None = None,
     ) -> bool:
         """
         Determine if an alert should fire based on trigger conditions.
@@ -432,7 +432,7 @@ class AlertEvaluationCoreService:
             )
         elif trigger_type == "ssl_cert_expiry":
             return await AlertEvaluationCoreService._evaluate_ssl_cert_expiry(
-                db, alert, check, check_result, trigger_config, decided=decided
+                db, alert, check, check_result, trigger_config
             )
         else:
             logger.warning(
@@ -600,30 +600,12 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
-    async def _renewed_everywhere(
-        db: AsyncSession,
-        alert: Alert,
-        check: Check,
-        check_result: CheckResult,
-        decided: Mapping[UUID, datetime] | None,
-    ) -> bool:
-        """Whether no agent that runs the check still sees a certificate in a band."""
-        seen = await CheckOutageCoreService.view(db, check, check_result, decided)
-        return all(
-            AlertEvaluationCoreService._certificate_safe(alert, result)
-            for result in seen.results
-            if AlertEvaluationCoreService._certificate(result)
-        )
-
-    @staticmethod
     async def _evaluate_ssl_cert_expiry(
         db: AsyncSession,
         alert: Alert,
         check: Check,
         check_result: CheckResult,
         config: dict[str, Any],
-        *,
-        decided: Mapping[UUID, datetime] | None = None,
     ) -> bool:
         """Evaluate ssl_cert_expiry trigger.
 
@@ -635,8 +617,7 @@ class AlertEvaluationCoreService:
         Also fires once on recovery (cert renewed past all thresholds) when the
         most recent notification for this alert+check was in-band, so operators
         see "cert was at 5 days, renewed to 90 days" instead of silence. Gated by
-        `alert.notify_on_recovery` (same flag status_change uses), and held while
-        another agent that runs the check still sees the old certificate.
+        `alert.notify_on_recovery` (same flag status_change uses).
         """
         # Support both single threshold (legacy) and array of thresholds
         days_thresholds = config.get("days_thresholds", [])
@@ -672,12 +653,8 @@ class AlertEvaluationCoreService:
         last_notification = await AlertCRUD.get_last_notification_for_dedup(
             db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
-        return (
-            last_notification is not None
-            and AlertEvaluationCoreService._ssl_warned(last_notification)
-            and await AlertEvaluationCoreService._renewed_everywhere(
-                db, alert, check, check_result, decided
-            )
+        return last_notification is not None and (
+            AlertEvaluationCoreService._ssl_warned(last_notification)
         )
 
     @staticmethod
@@ -688,6 +665,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         view: CheckView | None = None,
+        decided: Mapping[UUID, datetime] | None = None,
     ) -> None:
         """
         Fire an alert - queue its notification for each configured provider.
@@ -752,8 +730,17 @@ class AlertEvaluationCoreService:
             ) or check_result
             if subject is not check_result:
                 await AlertCRUD.load_result_check_and_agent(db, subject)
+        told_by = view
+        if is_recovery and alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+            told_by = await CheckOutageCoreService.view(
+                db, check, check_result, decided
+            )
         context = AlertEvaluationCoreService._build_notification_context(
-            alert, check, subject, is_recovery=is_recovery, view=view
+            alert,
+            check,
+            subject,
+            is_recovery=is_recovery,
+            fresh=AlertEvaluationCoreService._fresh(check, check_result, told_by),
         )
         # State key recorded on every NotificationLog row so dedup can detect
         # transitions. Computed once per fire.
@@ -809,21 +796,40 @@ class AlertEvaluationCoreService:
         return f"{CERTIFICATE_DETAIL}expires in {days} day{'s' if days != 1 else ''}"
 
     @staticmethod
+    def _fresh(
+        check: Check, judged: CheckResult, view: CheckView | None
+    ) -> list[CheckResult]:
+        """Each running agent's latest result, but for an agent that had been silent
+        past the check's threshold when `judged` came: what the check's own pages
+        read its health from."""
+        since = judged.timestamp - silent_after(check.interval_seconds)
+        return [
+            result
+            for result in (view or CheckView.of(judged)).results
+            if result.timestamp >= since
+        ]
+
+    @staticmethod
     def _news(
         alert: Alert,
         check_result: CheckResult,
         *,
         is_recovery: bool,
-        view: CheckView | None = None,
+        fresh: Collection[CheckResult] = (),
     ) -> AlertNews | None:
         """What the alert found, when that is not the check's status. A check that
-        an agent finds down (`view`) is down whatever its latency, or the latency
-        another result had; its certificate is what it is."""
+        an agent finds down (`fresh`, the agents' latest results) is down whatever
+        its latency, or the latency another result had. A certificate is OK only
+        when every one of them saw a safe one."""
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
-            return AlertNews.CERTIFICATE_OK if is_recovery else AlertNews.CERTIFICATE
+            renewed = is_recovery and all(
+                AlertEvaluationCoreService._certificate_safe(alert, result)
+                for result in fresh
+            )
+            return AlertNews.CERTIFICATE_OK if renewed else AlertNews.CERTIFICATE
         if alert.trigger_type != AlertTriggerType.THRESHOLD:
             return None
-        if not check_result.success or (view is not None and view.down):
+        if not all(result.success for result in (check_result, *fresh)):
             return AlertNews.DOWN
         if is_recovery:
             return AlertNews.LATENCY_OK
@@ -837,7 +843,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         is_recovery: bool,
-        view: CheckView | None = None,
+        fresh: Collection[CheckResult] = (),
     ) -> NotificationContext:
         """The provider-neutral payload every notification for this fire carries."""
         return replace(
@@ -853,7 +859,7 @@ class AlertEvaluationCoreService:
                 else None
             ),
             news=AlertEvaluationCoreService._news(
-                alert, check_result, is_recovery=is_recovery, view=view
+                alert, check_result, is_recovery=is_recovery, fresh=fresh
             ),
         )
 

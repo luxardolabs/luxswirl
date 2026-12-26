@@ -469,7 +469,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 "label": "Custom Subject",
                 "single_line": True,
                 "required": False,
-                "placeholder": "{{EMOJI}} {{STATUS}}: {{NAME}}",
+                "placeholder": "{{EMOJI}} {{NAME}}",
                 "help_text": "Leave blank for default. Variables: {{NAME}}, {{HOSTNAME_OR_URL}}, {{STATUS}}, {{EMOJI}}, {{LATENCY}}, {{AGENT}}, {{TIMESTAMP}}",
             },
             "timeout_seconds": {

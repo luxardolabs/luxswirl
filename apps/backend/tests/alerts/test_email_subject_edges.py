@@ -170,8 +170,58 @@ async def test_a_certificate_is_not_ok_while_an_agent_sees_the_old_one(
             await by(box, 0, 1, True, metrics=certificate(90))
         await by(box, 1, 2, True, metrics=certificate(90))
 
-    good = [s for s in box.subjects if s.startswith("✅")]
-    assert good == ([f"✅ CERTIFICATE OK: {NAME} - expires in 90 days"] if both else [])
+    look = "✅ CERTIFICATE OK" if both else "⚠️ CERTIFICATE"
+    assert box.subjects[1:] == [f"{look}: {NAME} - expires in 90 days"]
+
+
+@pytest.mark.parametrize(
+    "newest",
+    [
+        # Expired: the handshake is refused, and the agent has no certificate to send.
+        {"ok": False, "error": "certificate has expired"},
+        # A success whose certificate read ran out of time.
+        {"ok": True, "metrics": {"response": {"status_code": 200}}},
+    ],
+)
+async def test_a_certificate_an_agent_could_not_read_is_not_ok(
+    db: AsyncSession, newest: dict[str, Any]
+) -> None:
+    async with two_agents(db, "ssl_cert_expiry", {"days_thresholds": [30]}) as box:
+        await by(box, 0, 0, True, metrics=certificate(2))
+        await by(box, 0, 1, **newest)
+        await by(box, 1, 2, True, metrics=certificate(90))
+
+    assert box.subjects[1:] == [f"⚠️ CERTIFICATE: {NAME} - expires in 90 days"]
+
+
+async def test_an_agent_gone_silent_hides_no_later_warning(db: AsyncSession) -> None:
+    """The agent that saw the old certificate stopped: the renewal is told, OK, and
+    the next certificate to expire is warned of."""
+    async with two_agents(db, "ssl_cert_expiry", {"days_thresholds": [30]}) as box:
+        await by(box, 0, 0, True, metrics=certificate(25))
+        await by(box, 1, 10, True, metrics=certificate(90))
+        await by(box, 1, 11, True, metrics=certificate(29))
+
+    assert [subject.split(":")[0] for subject in box.subjects] == [
+        "⚠️ CERTIFICATE",
+        "✅ CERTIFICATE OK",
+        "⚠️ CERTIFICATE",
+    ]
+
+
+@pytest.mark.parametrize(("failed_at", "down"), [(18, True), (0, False)])
+async def test_only_a_recent_failure_of_another_agent_is_down(
+    db: AsyncSession, failed_at: int, down: bool
+) -> None:
+    """As the check's own pages read it: one that failed and then fell silent says
+    nothing of the check now."""
+    async with two_agents(db, "threshold", OVER) as box:
+        await by(box, 1, failed_at, False, error="refused")
+        await by(box, 0, 19, True, latency_ms=2300)
+
+    assert box.subjects == [
+        f"🔴 DOWN: {NAME}" if down else f"⚠️ SLOW: {NAME} - 2,300 ms"
+    ]
 
 
 async def test_up_waits_for_every_agent(db: AsyncSession) -> None:
@@ -196,6 +246,8 @@ async def test_up_waits_for_every_agent(db: AsyncSession) -> None:
         "👍🏽",  # control
         "🇩🇪",
         "กำ",
+        "ｶﾞ",
+        "क्ष",
         "\u1112\u1161\u11ab",
         "🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f",
     ],

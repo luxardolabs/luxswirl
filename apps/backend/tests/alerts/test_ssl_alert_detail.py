@@ -38,7 +38,6 @@ DEDUP = (
     "app.services.core.alert_evaluation_core_service."
     "AlertCRUD.get_last_notification_for_dedup"
 )
-VIEW = "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.view"
 
 
 def _alert(**overrides: Any) -> SimpleNamespace:
@@ -111,16 +110,11 @@ def test_an_unreadable_expiry_is_its_own_state() -> None:
 
 
 async def test_a_readable_safe_expiry_after_an_unreadable_one_fires_recovery() -> None:
-    result = _result(_cert(90))
-    with (
-        patch(
-            DEDUP,
-            AsyncMock(return_value=SimpleNamespace(notification_hash="ssl:unknown")),
-        ),
-        patch(VIEW, AsyncMock(return_value=SimpleNamespace(results=[result]))),
+    with patch(
+        DEDUP, AsyncMock(return_value=SimpleNamespace(notification_hash="ssl:unknown"))
     ):
         fired = await AlertEvaluationCoreService._evaluate_ssl_cert_expiry(
-            AsyncMock(), _alert(), _check(), result, THRESHOLDS
+            AsyncMock(), _alert(), _check(), _result(_cert(90)), THRESHOLDS
         )
 
     assert fired is True
