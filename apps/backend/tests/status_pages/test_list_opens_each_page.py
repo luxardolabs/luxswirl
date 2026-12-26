@@ -100,7 +100,7 @@ async def test_name_path_and_view_button_open_the_page(
             assert page.name in opened.text
 
 
-@pytest.mark.parametrize("role", ["viewer", "editor"])
+@pytest.mark.parametrize("role", ["editor", "admin"])
 @pytest.mark.parametrize("is_public", [True, False])
 async def test_the_manage_link_opens_a_page_that_links_to_the_status_page(
     db: AsyncSession, role: str, is_public: bool
@@ -145,7 +145,7 @@ async def test_the_create_and_edit_buttons_open_forms_that_save(
         assert "Renamed" in after
 
 
-async def test_a_viewer_is_shown_no_button_whose_form_would_be_refused(
+async def test_a_viewer_is_shown_no_control_that_would_be_refused(
     db: AsyncSession,
 ) -> None:
     page = await _page(db, is_public=False)
@@ -154,6 +154,7 @@ async def test_a_viewer_is_shown_no_button_whose_form_would_be_refused(
         managed = (await client.get(f"/status-pages/{page.id}/manage")).text
 
         assert "/status-pages/create-form" not in listed
+        assert f"/status-pages/{page.id}/manage" not in listed
         assert f"/status-pages/{page.id}/edit-form" not in listed + managed
         refused = await client.post(
             f"/status-pages/{page.id}/update", data={"name": "x", "slug": "x"}

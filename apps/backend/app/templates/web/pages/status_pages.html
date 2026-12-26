@@ -6,8 +6,8 @@
 {% from 'macros/filters.html' import filter_card, filter_select, filter_per_page %}
 
 {% block content %}
-{# Creating, editing and deleting a status page are EditorUserWeb endpoints on a
-   CurrentUserWeb page: their buttons are hidden from a viewer. #}
+{# Creating, editing, laying out and deleting a status page are EditorUserWeb
+   endpoints on a CurrentUserWeb page: their controls are hidden from a viewer. #}
 {% set can_edit = current_user.role in ('admin', 'editor') %}
 {% set actions_html %}
 {% if can_edit %}
@@ -76,6 +76,7 @@
                             {% set view_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-top-right-on-square.svg" %}</span>{% endset %}
                             {{ icon_btn(view_svg, color='green', title='View public page' if page.is_public else 'View private page (signed-in users only)', href=page.urls.public, extra_attrs='target="_blank"') }}
 
+                            {% if can_edit %}
                             <!-- Manage -->
                             <a
                                 href="{{ page.urls.manage }}"
@@ -85,7 +86,6 @@
                                 <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/adjustments-vertical.svg" %}</span>
                             </a>
 
-                            {% if can_edit %}
                             <!-- Edit -->
                             {{ icon_edit(hx_get=page.urls.edit_form, hx_target='#panel-container') }}
                             {{ delete_icon_button(delete_url=page.urls.delete, target_id='status-page-' ~ page.id) }}

@@ -2,7 +2,7 @@
 
 A status page is a custom, branded dashboard showing the health of selected services to customers, stakeholders, or internal teams. Each page has a unique URL slug and can be **public** (no login) or **private** (requires authentication). Pages show an overall system-health indicator, per-check status with latency and 24-hour uptime, optional grouping, and auto-refresh every 20 seconds.
 
-**Access:** **Status Pages** in the sidebar, or `/status-pages`. Public view: `/status/{slug}`.
+**Access:** **Status Pages** in the sidebar, or `/status-pages`. Public view: `/status/{slug}`. A viewer opens the pages listed; creating, managing, editing and deleting them is for editors and admins.
 
 ______________________________________________________________________
 
