@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from app.core.datetime_utils import utc_now
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
+from app.models.check_run_model import CheckRun
 from app.models.enum_model import CheckType
 from fixtures.check_runs import CHECKS, KEY, add_agent, api, orders, token_of
 from fixtures.envelope import api_body
@@ -100,3 +102,19 @@ async def test_one_made_synthetic_before_the_claim_is_not_run(
         check.script_code = "async def run_check(page):\n    return {}\n"
         await db.flush()
         assert await orders(client, agent.id) == []
+
+
+async def test_one_given_more_time_before_the_claim_is_waited_for_as_long(
+    db: AsyncSession,
+) -> None:
+    agent = await add_agent(db)
+    check = await _saved(db, agent.id)
+    editor = await token_of(db, "editor")
+    async with api() as client:
+        await client.post(f"{CHECKS}/{check.id}/run", json={}, headers=editor)
+        check.timeout_seconds = 300
+        await db.flush()
+        assert len(await orders(client, agent.id)) == 1
+    run = await db.scalar(select(CheckRun).execution_options(populate_existing=True))
+    assert run is not None and run.started_at is not None
+    assert run.expires_at - run.started_at > timedelta(seconds=300)

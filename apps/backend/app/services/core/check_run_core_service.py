@@ -508,6 +508,7 @@ class CheckRunCoreService:
         if not can_judge(agent.features, check.accepted_statuses):
             return None
         run.stored = check.enabled
+        run.timeout_seconds = check.timeout_seconds or DEFAULT_TIMEOUT_SECONDS
         return _agents_form(run.id, check)
 
     @staticmethod
