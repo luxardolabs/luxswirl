@@ -291,14 +291,29 @@ operate)
   echo "== a container the operator's site names goes on being reached"
   docker run -d --rm --name "luxswirl-side-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "${COMPOSE_PROJECT_NAME}_luxswirl-network" nginx:1.31-alpine >/dev/null
   sed -i "s#^    location / {#    location /side/ { proxy_pass http://side:80/; }\n    location / {#" nginx/conf.d/luxswirl.conf
+  # And what an override of the operator's gives nginx.
+  mkdir nginx/snippets; echo 'add_header X-Own yes;' > nginx/snippets/own.conf
+  printf 'services:\n  nginx:\n    volumes: ["./nginx/snippets:/etc/nginx/snippets:ro"]\n' > compose.override.yml
+  sed -i 's#^    http2 on;#&\n    include /etc/nginx/snippets/own.conf;#' nginx/conf.d/luxswirl.conf
   no_addresses
   refuses_first 'docker network connect'
   docker network connect --alias side "${COMPOSE_PROJECT_NAME}_luxswirl-front" "luxswirl-side-$run"
+  docker create --name "luxswirl-idle-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "${COMPOSE_PROJECT_NAME}_luxswirl-front" nginx:1.31-alpine >/dev/null
   ./setup.sh > "$work/side.log" 2>&1 || { tail -5 "$work/side.log"; fail "setup did not run with another container on nginx's network"; }
   drive asks /side/
   drive survives
-  docker rm -f "luxswirl-side-$run" >/dev/null
-  sed -i '/location .side/d' nginx/conf.d/luxswirl.conf
+  docker start "luxswirl-idle-$run" >/dev/null || fail "a stopped container lost nginx's network"
+  docker rm -f "luxswirl-side-$run" "luxswirl-idle-$run" >/dev/null
+  sed -i -e '/location .side/d' -e '/own.conf/d' nginx/conf.d/luxswirl.conf
+  rm -r compose.override.yml nginx/snippets
+
+  echo "== a restore whose site nginx refuses keeps the one that was here, whole"
+  echo 'server { listen 9001; location / { proxy_pass http://nowhere.invalid/; } }' > nginx/conf.d/extra.conf
+  ./backup.sh "$work/extra"
+  rm nginx/conf.d/extra.conf
+  ./backup.sh restore "$work"/extra/luxswirl-* > "$work/restore.log" 2>&1 || { tail -5 "$work/restore.log"; fail "the restore left nginx on files it refuses"; }
+  [ ! -e nginx/conf.d/extra.conf ] || fail "the restore left a file nginx refuses"
+  drive survives
 
   echo "== a migration that fails says why, and what ran before runs again, its network made again or not"
   version_is() { docker compose exec -T timescaledb psql -q -U luxswirl -d luxswirl -tAc "UPDATE alembic_version SET version_num = '$1'" </dev/null; }

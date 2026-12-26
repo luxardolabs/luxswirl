@@ -111,6 +111,8 @@ if [ "${1:-}" = restore ]; then
   # The backup's site may be one nginx refuses. The one that was here is then put back.
   if ! message=$(PROXY_ADDRESS='' FRONT_NGINX_ADDRESS="$spare" docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 < /dev/null); then
     printf "backup: nginx refuses the backup's own files, so the ones from before the restore stay:\n%s\n" "$(printf '%s\n' "$message" | grep emerg || :)" >&2
+    # A file the backup alone has goes too: nginx reads every one there.
+    find nginx/conf.d -mindepth 1 -delete
     cp -pR "$kept/conf.d" "$kept/ssl" nginx/
   fi
   docker compose up -d --force-recreate --no-deps "$front"
@@ -123,7 +125,7 @@ if [ "${1:-}" = restore ]; then
   done
   trap - EXIT
   echo "Restored $from. nginx's files from before it are in $kept"
-  ! grep -Eq '^[[:space:]]*set_real_ip_from' nginx/conf.d/luxswirl.conf || echo "Its nginx site trusts a proxy by address (set_real_ip_from). Run ./setup.sh: it says when a proxy on this machine arrives from another one here"
+  ! sed 's/#.*//' nginx/conf.d/luxswirl.conf | tr ';{}' '\n\n\n' | grep -E '^[[:space:]]*set_real_ip_from' >/dev/null || echo "Its nginx site trusts a proxy by address (set_real_ip_from). Run ./setup.sh: it says when a proxy on this machine arrives from another one here"
   exit 0
 fi
 

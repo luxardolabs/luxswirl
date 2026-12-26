@@ -378,16 +378,33 @@ make_network() {
   done
   die "could not make the network nginx reaches the server on: $message"
 }
-# Whether nginx could start on the settings in .env, beside whatever runs: in a container of its
-# own on the network as it is, where the server's name is given an address, since it may be down.
+# Whether nginx could start on the settings in .env, beside whatever runs: the front as compose.yml
+# and an override of the operator's define it, on the network as it is, at any address. The
+# server's name is given one, since the server may be down. Only nginx's own refusal counts.
 try_front() {
-  local files=(-v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/nginx/conf.d:/etc/nginx/conf.d:ro") out dir=$ssl
-  case "$dir" in /*) ;; *) dir="$PWD/$dir";; esac
-  if [ "$front" = nginx_proxy ]; then
-    files=(-v "$PWD/nginx/proxy.conf.template:/etc/nginx/templates/default.conf.template:ro" -e PROXY_FROM="$(value PROXY_FROM)" -e FRONT_SERVER_ADDRESS=192.0.2.20)
+  local out trial files
+  files=${COMPOSE_FILE:-$(value COMPOSE_FILE)}
+  if [ -z "$files" ]; then
+    files=compose.yml
+    for out in compose.override.yml compose.override.yaml; do [ ! -f "$out" ] || files+=":$out"; done
   fi
-  out=$(docker run --rm --network "$network" --add-host luxswirl_server:192.0.2.20 "${files[@]}" -v "$dir:/etc/nginx/ssl:ro" nginx:1.31-alpine nginx -t 2>&1 </dev/null) && return 0
-  printf '%s\n' "$out" | grep -E 'emerg|rror' || printf '%s\n' "$out"
+  trial=$(mktemp .env.trial.XXXXXX)
+  cat > "$trial" <<EOF
+services:
+  $front:
+    extra_hosts: ["luxswirl_server:192.0.2.20"]
+    networks:
+      luxswirl-front:
+        ipv4_address: !reset null
+networks:
+  luxswirl-front: !override
+    name: $network
+    external: true
+EOF
+  out=$(COMPOSE_FILE="$files:$trial" COMPOSE_PATH_SEPARATOR=: PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || :
+  rm -f "$trial"
+  case "$out" in *'[emerg]'*) ;; *) return 0;; esac
+  printf '%s\n' "$out" | grep emerg
   case "$out" in *"host not found"*) say "A container that nginx's site names has to be on nginx's own network: docker network connect $network <name>";; esac
   return 1
 }
@@ -415,7 +432,7 @@ else
   # until the end of this run. nginx's files are tried first, while it still runs. Containers of
   # the operator's own that are on the network (nginx's site may name one) are put back on it.
   suffix=${STACK_SUFFIX:-$(value STACK_SUFFIX)}
-  guests=$(docker network inspect "$network" --format '{{range .Containers}}{{println .Name}}{{end}}' | grep -vx -e "luxswirl_server$suffix" -e "luxswirl_nginx$suffix" -e '' || :)
+  guests=$(docker ps -a --filter "network=$network" --format '{{.Names}}' | grep -vx -e "luxswirl_server$suffix" -e "luxswirl_nginx$suffix" -e '' || :)
   if ! message=$(try_front); then
     [ -z "$before" ] || cat "$before" > .env
     die "nginx could not start again on its files and settings as they are now, so LuxSwirl was left as it was. Correct this, then run setup again:
