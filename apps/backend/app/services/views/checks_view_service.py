@@ -37,6 +37,7 @@ from app.models.enum_model import (
 )
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.auth_schema import AuthedUser
+from app.schemas.check_assertion_schema import AssertionRow
 from app.schemas.check_bulk_form_schema import (
     BulkActionForm,
     BulkModifyForm,
@@ -163,6 +164,19 @@ class ChecksViewService:
             "http_methods": [method.value for method in HttpMethod],
             "unset_runs_as": UNSET_RUNS_AS,
             "expected_status_text": status_text,
+            **ChecksViewService._assertion_rows(check),
+        }
+
+    @staticmethod
+    def _assertion_rows(check: CheckView | None) -> dict[str, Any]:
+        """The rows of the form's two lists of assertions, the one of the check's type
+        filled, and the row either adds."""
+        rows = [AssertionRow.of(each) for each in (check and check.assertions) or ()]
+        check_type = check.check_type if check else None
+        return {
+            "page_assertion_rows": rows if check_type == CheckType.HTTP else [],
+            "query_assertion_rows": rows if check_type == CheckType.JSON else [],
+            "new_assertion_row": AssertionRow(),
         }
 
     # ====================================================================

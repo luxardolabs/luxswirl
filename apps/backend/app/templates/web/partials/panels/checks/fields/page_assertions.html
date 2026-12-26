@@ -7,11 +7,11 @@
     {# Says the form shows them: with no row, the check asserts nothing. #}
     <input type="hidden" name="assertions" value="">
     <div class="space-y-2" data-assertion-rows>
-        {% for entry in (check.assertions or [] if shown else []) %}
+        {% for entry in page_assertion_rows %}
         {% include 'partials/panels/checks/fields/page_assertion_row.html' %}
         {% endfor %}
     </div>
-    <template>{% with entry = none %}{% include 'partials/panels/checks/fields/page_assertion_row.html' %}{% endwith %}</template>
+    <template>{% with entry = new_assertion_row %}{% include 'partials/panels/checks/fields/page_assertion_row.html' %}{% endwith %}</template>
     {% set plus_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/plus.svg" %}</span>{% endset %}
     {{ text_btn(plus_svg, 'Add assertion', style='secondary', size='sm', type='button', extra_attrs='data-add-assertion') }}
 </fieldset>

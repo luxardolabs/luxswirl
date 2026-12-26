@@ -1,19 +1,18 @@
 {% from 'macros/form_fields.html' import select, textarea %}
 {% from 'macros/buttons.html' import icon_btn %}
-{# One assertion on the page. `entry` is a stored one, or none for a row to fill in. #}
-{%- set entry = entry|default(none) %}
+{# One assertion on the page: `entry`, an AssertionRow. #}
 {%- set trash %}<span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
 <div class="flex items-start gap-2" data-assertion>
     {% call select(name="assertion_on", id=false, class="input w-28", attrs={'aria-label': 'What the assertion is about'}) %}
         {% for value, label in [('title', 'Title'), ('body', 'Body')] %}
-        <option value="{{ value }}" {% if entry and entry.get('on') == value %}selected{% endif %}>{{ label }}</option>
+        <option value="{{ value }}" {% if entry.on == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
     {% endcall %}
     {% call select(name="assertion_op", id=false, class="input w-44", attrs={'aria-label': 'How it is compared'}) %}
         {% for value, label in [('contains', 'contains'), ('not_contains', 'does not contain'), ('matches', 'matches regex')] %}
-        <option value="{{ value }}" {% if entry and entry.get('op') == value %}selected{% endif %}>{{ label }}</option>
+        <option value="{{ value }}" {% if entry.op == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
     {% endcall %}
-    {{ textarea(name="assertion_value", id=false, rows="1", value=entry.get('value', '') if entry else '', placeholder="Welcome", class="input flex-1", required=true, attrs={'aria-label': 'Text or pattern', 'maxlength': '500'}) }}
+    {{ textarea(name="assertion_value", id=false, rows="1", value=entry.value, placeholder="Welcome", class="input flex-1", required=true, attrs={'aria-label': 'Text or pattern', 'maxlength': '500'}) }}
     {{ icon_btn(trash, color='red', title='Remove assertion', attrs={'data-remove-assertion': true}) }}
 </div>

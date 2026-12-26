@@ -4,7 +4,8 @@ The rules are `app.shared.check_assertion`'s, which the agent judges by; the JSO
 here documents them.
 """
 
-from typing import Annotated, Any
+from dataclasses import dataclass
+from typing import Annotated, Any, Self
 
 from pydantic import AfterValidator, BeforeValidator, Field, WithJsonSchema
 
@@ -16,6 +17,7 @@ from app.shared.check_assertion import (
     PAGE_OPERATORS,
     PAGE_SUBJECTS,
     QUERY_OPERATORS,
+    VALUELESS,
     parse_assertions,
 )
 
@@ -101,3 +103,30 @@ AssertionsField = Annotated[
 StoredAssertions = Annotated[
     Annotated[list[dict[str, Any]], _DOCUMENTED] | None, _DESCRIPTION
 ]
+
+
+@dataclass(frozen=True)
+class AssertionRow:
+    """An assertion as the check form shows it: each part the text its field holds.
+    Without any, the row to fill in."""
+
+    on: str = ""
+    query: str = ""
+    op: str = ""
+    value: str = ""
+    # Whether the operator compares with a value; its field is hidden when not.
+    valued: bool = True
+
+    @classmethod
+    def of(cls, entry: dict[str, Any]) -> Self:
+        """The row of a stored entry, whatever it holds."""
+        value = entry.get("value")
+        values = value if isinstance(value, list) else [value]
+        op = str(entry.get("op") or "")
+        return cls(
+            on=str(entry.get("on") or ""),
+            query=str(entry.get("query") or ""),
+            op=op,
+            value=", ".join(str(each) for each in values if each is not None),
+            valued=op not in VALUELESS,
+        )

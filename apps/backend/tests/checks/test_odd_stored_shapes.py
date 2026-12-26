@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 from app.models.agent_model import Agent
 from app.models.mcp_tool_call_model import MCPToolCall
-from app.services.core._agent_features import judged_by
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.shared.agent_protocol import FEATURE_ACCEPTED_STATUSES
 from checks import test_accepted_statuses as base
@@ -174,9 +174,13 @@ async def test_who_runs_a_placed_check_is_one_answer(
     running = set(await AgentAssignmentCoreService.agents_running(db, check))
     served = set()
     for agent in agents:
-        got = await AgentAssignmentCoreService.get_checks_for_agent(db, agent)
-        got = judged_by(got, agent.id, agent.features or [])
-        if check.id in {c.id for c in got}:
+        got = await CheckApiCoreService.check_list_for_agent(
+            db,
+            agent.id,
+            verified_key_hash=agent.api_key_hash,
+            features=agent.features or (),
+        )
+        if check.id in {c.id for c in got.checks}:
             served.add(agent.id)
     assert placed == running == served
     able = {new.id} if stored else {new.id, mid.id}
