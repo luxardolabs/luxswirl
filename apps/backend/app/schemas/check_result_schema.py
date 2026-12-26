@@ -209,6 +209,9 @@ class AgentReportRequest(BaseSchema):
         None, max_length=128, description="Agent run ID"
     )
     timestamp: ReportTimestamp = Field(None, description="Report timestamp")
+    late_through: datetime | None = Field(
+        None, description="As `AgentReportSubmission.late_through`; None: none is late"
+    )
     # Cap the batch — report_batch_size defaults to 5000, so 10k is generous headroom
     # while bounding an unbounded-write DoS from a malicious/compromised agent.
     checks: list[CheckResultCreate] = Field(
@@ -249,6 +252,11 @@ class AgentReportSubmission(BaseSchema):
         None, max_length=128, description="Agent run ID"
     )
     timestamp: ReportTimestamp = Field(None, description="Report timestamp")
+    late_through: datetime | None = Field(
+        None,
+        description="The agent could not send the results stamped up to then when "
+        "they were due, by its own clock; null when it sent every one in time",
+    )
     # Cap the batch: report_batch_size defaults to 5000, so 10k is generous
     # headroom while bounding an unbounded-write DoS from a hostile agent.
     checks: list[dict[str, Any]] = Field(

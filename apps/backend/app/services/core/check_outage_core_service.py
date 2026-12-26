@@ -35,6 +35,7 @@ class CheckOutageCoreService:
         check: Check,
         result: CheckResult,
         decided: Mapping[UUID, datetime] | None = None,
+        unspoken: Mapping[UUID, tuple[datetime, datetime]] | None = None,
     ) -> CheckView:
         """The check at `result`: the latest results, up to it, of the agents
         that run the check now, and of `result`'s own agent (a late batch from
@@ -42,7 +43,9 @@ class CheckOutageCoreService:
 
         A sibling's results are decided in its own order, so some stamped after
         `result` can be known already: `decided` is how far each agent's are,
-        and its latest result is read up to there."""
+        and its latest result is read up to there. `unspoken` is where an agent's
+        late results lie that say nothing, or not yet: it is read as it was before
+        them."""
         agents = list(
             dict.fromkeys(
                 [
@@ -61,12 +64,18 @@ class CheckOutageCoreService:
                     check.id,
                     agents,
                     at_or_before=result.timestamp,
+                    unspoken=unspoken,
                     with_latency=True,
                 )
             )
             return CheckView(results=[result], latencies=latencies)
         results = await AlertCRUD.latest_results_by_agent(
-            db, check.id, agents, at_or_before=result.timestamp, decided=decided
+            db,
+            check.id,
+            agents,
+            at_or_before=result.timestamp,
+            decided=decided,
+            unspoken=unspoken,
         )
         latencies = await AlertCRUD.latest_results_by_agent(
             db,
@@ -74,6 +83,7 @@ class CheckOutageCoreService:
             agents,
             at_or_before=result.timestamp,
             decided=decided,
+            unspoken=unspoken,
             with_latency=True,
         )
         return CheckView(results=results or [result], latencies=latencies)

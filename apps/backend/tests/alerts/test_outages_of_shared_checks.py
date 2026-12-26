@@ -119,11 +119,12 @@ async def test_reports_sent_again_repeat_and_set_back_nothing(
 
 
 @pytest.mark.parametrize("batch", [1, 3], ids=["one-at-a-time", "in-batches"])
-async def test_a_buffered_outage_is_told_with_its_end_then_nothing(
+async def test_results_waiting_to_be_decided_are_told_in_order(
     db: AsyncSession, wire: Wire, batch: int
 ) -> None:
-    """B was cut off and buffered an outage and its end while A ran on: B's
-    history is told late, in its order, and leaves the check up."""
+    """B's outage and its end were reported in time, and wait for the worker while A
+    runs on: both are told, in B's order, and the check is left up. (Results B could
+    not send in time are `test_outage_over_when_it_arrived`'s.)"""
     scene = await make_scene(db, agents=2, mode="replicate")
     a, b = scene.agents
     start = utc_now() - timedelta(minutes=15)
@@ -205,7 +206,7 @@ async def test_a_result_stored_while_a_check_is_decided_stays_queued(
     await scene.store(a, at, True)
     read = AlertDecisionCRUD.queued_for_check
 
-    async def then_another(*args: object) -> object:
+    async def then_another(*args: object, **kwargs: object) -> object:
         queued = await read(db, scene.check.id, 10)
         await scene.store(b, at - timedelta(seconds=10), False)
         return queued

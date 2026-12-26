@@ -56,10 +56,12 @@ _REVISION = (
     / "versions"
     / "022_alert_decision_queue.py"
 )
+# What a later revision added to the same table.
+_LATER = _REVISION.with_name("035_late_results.py")
 
 
-def _run(connection: Any, step: str) -> None:
-    spec = importlib.util.spec_from_file_location("rev022", _REVISION)
+def _run(connection: Any, step: str, revision: Path = _REVISION) -> None:
+    spec = importlib.util.spec_from_file_location(revision.stem, revision)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -73,6 +75,7 @@ async def _upgrade(worker_db: Any) -> None:
     async with worker_db() as s:
         await s.run_sync(lambda sync: _run(sync.connection(), "downgrade"))
         await s.run_sync(lambda sync: _run(sync.connection(), "upgrade"))
+        await s.run_sync(lambda sync: _run(sync.connection(), "upgrade", _LATER))
         await s.commit()
 
 

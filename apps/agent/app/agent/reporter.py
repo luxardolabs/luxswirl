@@ -133,6 +133,11 @@ class Reporter:
         # agent's shutdown; None for no such limit.
         self.stop_by: float | None = None
 
+        # The last moment the server could not be reached, of the latest cut long
+        # enough that a batch was given up on; and whether that cut goes on.
+        self._cut_through: datetime | None = None
+        self._cut_off = False
+
         # Metrics
         self.metrics = {
             "batches_sent": 0,
@@ -601,7 +606,7 @@ class Reporter:
         Args:
             batch: The refused batch.
             created_at: When the batch was first stored, kept on any part the
-                server dead-letters; now when it is a fresh send.
+                server dead-letters; None for a fresh send.
 
         Returns:
             SENT, or PERMANENT (some parts dead-lettered by the server), when
@@ -625,7 +630,9 @@ class Reporter:
             if stop is not None:
                 untried.extend(part)
                 continue
-            outcome, status_code, detail = await self._post_batch(part)
+            outcome, status_code, detail = await self._post_batch(
+                part, stored=created_at is not None
+            )
             if outcome is Delivery.SENT:
                 sent += len(part)
             elif outcome is Delivery.PERMANENT and status_code is not None:
@@ -647,10 +654,39 @@ class Reporter:
             return Delivery.TOO_LARGE, unsent
         return (Delivery.PERMANENT if permanent else Delivery.SENT), unsent
 
+    def _payload(self, batch: list[dict[str, Any]], *, stored: bool) -> dict[str, Any]:
+        """The report of `batch` as it is sent now.
+
+        `late_through` says which of its results could not be sent when they were
+        due: each whose run began by then. All of a batch read back from the disk,
+        and in a fresh one those from before the server was reached again.
+        """
+        now = datetime.now(UTC)
+        late = now if stored else self._cut_through
+        return {
+            "agent_id": str(self.config.get("agent_id", "unknown")),
+            # The agent's clock as it sends, as an ISO-8601 UTC string, as the
+            # results carry theirs: the server judges the clock by it, and reads
+            # a number past 2e10 as milliseconds.
+            "timestamp": now.isoformat(),
+            "late_through": late.isoformat() if late else None,
+            "checks": batch,
+        }
+
+    def _note_unreached(self, *, stored: bool, given_up: bool = False) -> None:
+        """Keep when the server was last out of reach. A failed attempt that a
+        retry makes good is no cut: a batch given up on is what begins one."""
+        if stored:
+            return
+        self._cut_off = self._cut_off or given_up
+        if self._cut_off:
+            self._cut_through = datetime.now(UTC)
+
     async def _post_batch(
-        self, batch: list[dict[str, Any]]
+        self, batch: list[dict[str, Any]], *, stored: bool = False
     ) -> tuple[Delivery, int | None, str]:
-        """POST a batch, retrying transient failures up to `max_retries`.
+        """POST a batch (`stored`: read back from the disk), retrying transient
+        failures up to `max_retries`.
 
         A permanent refusal or a 413 returns at once: resending the same
         body cannot succeed.
@@ -659,22 +695,11 @@ class Reporter:
             The outcome, the last HTTP status (None for a network error), and
             the server's error detail, scrubbed and truncated.
         """
-        agent_id = self.config.get("agent_id", "unknown")
-        payload = {
-            "agent_id": str(agent_id) if agent_id != "unknown" else "unknown",
-            # The agent's clock as it sends, as an ISO-8601 UTC string, as the
-            # results carry theirs: the server judges the clock by it, and reads
-            # a number past 2e10 as milliseconds.
-            "timestamp": datetime.now(UTC).isoformat(),
-            "checks": batch,
-        }
-
         self.logger.info(
             "Attempting to send batch",
             extra={"batch_size": len(batch), "reports_url": self.reports_url},
         )
 
-        body = _encoded_report(payload)
         status_code: int | None = None
         detail = ""
         for attempt in range(self.max_retries):
@@ -686,6 +711,7 @@ class Reporter:
                     extra={"attempt": attempt + 1, "max_retries": self.max_retries},
                 )
 
+            body = _encoded_report(self._payload(batch, stored=stored))
             try:
                 if not self.client:
                     await self.start()
@@ -708,6 +734,8 @@ class Reporter:
                 status_code = resp.status_code
                 outcome = classify_response(status_code, resp.text)
                 if outcome is Delivery.SENT:
+                    if not stored:
+                        self._cut_off = False
                     self.logger.info(
                         "Successfully sent batch", extra={"batch_size": len(batch)}
                     )
@@ -727,16 +755,19 @@ class Reporter:
                     "Failed to send results",
                     extra={"status_code": status_code, "response_text": detail},
                 )
+                self._note_unreached(stored=stored)
                 if self._stopped():
                     break
                 await asyncio.sleep(self.retry_delay)
                 continue
 
             self.metrics["send_failures"] += 1
+            self._note_unreached(stored=stored)
             if self._stopped():
                 break
             await asyncio.sleep(self.retry_delay)
 
+        self._note_unreached(stored=stored, given_up=True)
         return Delivery.TRANSIENT, status_code, detail
 
     def _dead_letter_batch_sync(
@@ -1002,7 +1033,7 @@ class Reporter:
             not yet sent stay pending), True otherwise.
         """
         combined = [check for stored in group for check in stored.checks]
-        outcome, status_code, detail = await self._post_batch(combined)
+        outcome, status_code, detail = await self._post_batch(combined, stored=True)
 
         if outcome is Delivery.SENT:
             for stored in group:

@@ -89,6 +89,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         decided: Mapping[UUID, datetime] | None = None,
+        unspoken: Mapping[UUID, tuple[datetime, datetime]] | None = None,
         again: bool = False,
     ) -> None:
         """
@@ -101,6 +102,8 @@ class AlertEvaluationCoreService:
             check_result: Check result to evaluate
             decided: How far each agent's results of the check are decided
                 (`CheckOutageCoreService.view`)
+            unspoken: Where each agent's late results lie that say nothing, or
+                not yet (the same)
             again: Judge the check's newest result once more, for what is due by
                 the time alone (`AlertDecisionCoreService.judge_again`)
         """
@@ -133,7 +136,9 @@ class AlertEvaluationCoreService:
         # status and threshold alerts' state, recovery and clear state are
         # judged by. Read only when such an alert is on the check.
         view = (
-            await CheckOutageCoreService.view(db, check, check_result, decided)
+            await CheckOutageCoreService.view(
+                db, check, check_result, decided, unspoken
+            )
             if any(alert.trigger_type in VIEW_TRIGGER_TYPES for alert in all_alerts)
             else CheckView.of(check_result)
         )
@@ -161,7 +166,7 @@ class AlertEvaluationCoreService:
                             db, alert, check, check_result, view=view
                         )
                     await AlertEvaluationCoreService._note_cleared(
-                        db, alert, check, check_result, view, decided
+                        db, alert, check, check_result, view, decided, unspoken
                     )
             except Exception:
                 logger.exception(
@@ -783,6 +788,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         view: CheckView,
         decided: Mapping[UUID, datetime] | None = None,
+        unspoken: Mapping[UUID, tuple[datetime, datetime]] | None = None,
     ) -> None:
         """Record the end of an outage the alert announced when no recovery
         told of it (the alert does not notify on recovery, or the recovery was
@@ -815,7 +821,7 @@ class AlertEvaluationCoreService:
             )
             if last is not None and AlertEvaluationCoreService._ssl_warned(last):
                 seen = await CheckOutageCoreService.view(
-                    db, check, check_result, decided
+                    db, check, check_result, decided, unspoken
                 )
                 if all(
                     AlertEvaluationCoreService._certificate_safe(alert, result)

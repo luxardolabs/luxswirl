@@ -971,11 +971,13 @@ async def _race_with_pause(
     release = {c1: asyncio.Event(), c2: asyncio.Event()}
     original = AlertDecisionCoreService.queue_report_results
 
-    async def gated(db: AsyncSession, keys: list[tuple[UUID, datetime]]) -> None:
+    async def gated(
+        db: AsyncSession, keys: list[tuple[UUID, datetime]], **late: Any
+    ) -> None:
         cid = keys[0][0]
         arrived[cid].set()
         await release[cid].wait()
-        await original(db, keys)
+        await original(db, keys, **late)
 
     monkeypatch.setattr(
         AlertDecisionCoreService, "queue_report_results", staticmethod(gated)

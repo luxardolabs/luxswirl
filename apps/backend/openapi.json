@@ -4918,6 +4918,19 @@
             "title": "Checks",
             "type": "array"
           },
+          "late_through": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent could not send the results stamped up to then when they were due, by its own clock; null when it sent every one in time",
+            "title": "Late Through"
+          },
           "timestamp": {
             "anyOf": [
               {

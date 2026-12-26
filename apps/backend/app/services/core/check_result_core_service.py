@@ -57,6 +57,11 @@ from app.shared.logger import get_logger
 logger = get_logger("luxswirl.services.check_result")
 
 
+# How old a result from an agent that does not say which are late may be and still be
+# in time: a check runs, and its result waits for its batch, for less.
+LATE_UNSAID = timedelta(minutes=10)
+
+
 class _ClockNote(NamedTuple):
     """A change to the agent row's clock lead, or lag: its seconds, None to clear."""
 
@@ -157,6 +162,18 @@ class CheckResultCoreService:
         return valid, refused
 
     @staticmethod
+    def _late_through(submission: AgentReportSubmission) -> datetime | None:
+        """Up to when the submission's results are late: could not be sent when
+        they were due. The agent says so. One from before it did is judged by how
+        old each result was, by its own clock, as it sent them."""
+        if "late_through" in submission.model_fields_set:
+            late_through = submission.late_through
+            return None if late_through is None else _in_utc(late_through)
+        if submission.timestamp is None:
+            return None
+        return _in_utc(submission.timestamp) - LATE_UNSAID
+
+    @staticmethod
     async def process_agent_submission(
         db: AsyncSession,
         submission: AgentReportSubmission,
@@ -173,6 +190,7 @@ class CheckResultCoreService:
             agent_id=submission.agent_id,
             agent_run_id=submission.agent_run_id,
             timestamp=submission.timestamp,
+            late_through=CheckResultCoreService._late_through(submission),
             checks=valid,
         )
         result = await CheckResultCoreService.process_agent_report(
@@ -498,7 +516,10 @@ class CheckResultCoreService:
         # stored (the agent sending again a report the server stored but never
         # answered) was queued in the transaction that stored it.
         await AlertDecisionCoreService.queue_report_results(
-            db, [(result.check_id, result.timestamp) for result in inserted_results]
+            db,
+            [(result.check_id, result.timestamp) for result in inserted_results],
+            late_through=report.late_through,
+            report_interval=agent.report_interval,
         )
 
         # The agent row is written last, so a report holds no write lock on

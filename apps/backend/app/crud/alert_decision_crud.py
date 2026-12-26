@@ -5,9 +5,10 @@ and each check's decision cursor.
 
 from collections.abc import Collection, Sequence
 from datetime import datetime
+from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select, true
+from sqlalchemy import delete, exists, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,16 @@ from app.models.check_result_model import CheckResult
 # `AlertDecisionCoreService.decision_lock_key`). Any constant works: the
 # two-key space does not overlap the one-key space other advisory locks use.
 _ALERT_DECISION_LOCK_CLASS = 1_826_301_558
+
+
+class LateResult(NamedTuple):
+    """The newest of a check's late results in one report, as it is queued."""
+
+    timestamp: datetime
+    # The oldest of them.
+    late_from: datetime
+    # When it is decided if no newer result has arrived.
+    due_at: datetime
 
 
 class AlertDecisionCRUD:
@@ -44,13 +55,70 @@ class AlertDecisionCRUD:
         )
 
     @staticmethod
-    async def checks_with_queued(db: AsyncSession, limit: int) -> list[UUID]:
-        """Up to `limit` checks with queued results, the longest waiting first.
+    async def enqueue_late(
+        db: AsyncSession, late: Collection[tuple[UUID, LateResult]]
+    ) -> None:
+        """Queue each check's newest late result, in key order as `enqueue`."""
+        if not late:
+            return
+        rows = [
+            {
+                "check_id": check_id,
+                "result_timestamp": each.timestamp,
+                "late_from": each.late_from,
+                "due_at": each.due_at,
+            }
+            for check_id, each in sorted(late)
+        ]
+        await db.execute(
+            pg_insert(AlertDecisionQueue).values(rows).on_conflict_do_nothing()
+        )
+
+    @staticmethod
+    async def late_queued(db: AsyncSession, check_id: UUID) -> list[LateResult]:
+        """A check's queued late results, oldest first."""
+        queue = AlertDecisionQueue
+        result = await db.execute(
+            select(queue.result_timestamp, queue.late_from, queue.due_at)
+            .where(
+                queue.check_id == check_id,
+                queue.due_at.is_not(None),
+            )
+            .order_by(queue.result_timestamp)
+        )
+        return [
+            LateResult(timestamp, late_from, due_at)
+            for timestamp, late_from, due_at in result.all()
+            if late_from is not None and due_at is not None
+        ]
+
+    @staticmethod
+    async def begin_late_at(
+        db: AsyncSession, check_id: UUID, timestamp: datetime, late_from: datetime
+    ) -> None:
+        """Move where the late results a queued one is the newest of begin."""
+        await db.execute(
+            update(AlertDecisionQueue)
+            .where(
+                AlertDecisionQueue.check_id == check_id,
+                AlertDecisionQueue.result_timestamp == timestamp,
+            )
+            .values(late_from=late_from)
+        )
+
+    @staticmethod
+    async def checks_with_queued(
+        db: AsyncSession, limit: int, now: datetime | None = None
+    ) -> list[UUID]:
+        """Up to `limit` checks with queued results to decide, the longest waiting
+        first; one whose every queued result still waits for a newer one (`due_at`
+        after `now`, the database's time by default) is left out.
 
         Read from the queue's primary key alone, one probe per check with
         queued results however many each has: the distinct checks are walked
         one key at a time (a recursive skip over the index), and each one's
-        oldest entry is the first index entry under it.
+        oldest entry to decide is the first index entry under it past those
+        that wait (one per report that brought late results).
         """
         queue = AlertDecisionQueue
         anchor = (
@@ -69,14 +137,17 @@ class AlertDecisionCRUD:
         walk = anchor.union_all(select(following).where(anchor.c.check_id.is_not(None)))
         oldest = (
             select(queue.result_timestamp)
-            .where(queue.check_id == walk.c.check_id)
+            .where(
+                queue.check_id == walk.c.check_id,
+                or_(queue.due_at.is_(None), queue.due_at <= (now or func.now())),
+            )
             .order_by(queue.result_timestamp)
             .limit(1)
             .scalar_subquery()
         )
         result = await db.execute(
             select(walk.c.check_id)
-            .where(walk.c.check_id.is_not(None))
+            .where(walk.c.check_id.is_not(None), oldest.is_not(None))
             .order_by(oldest)
             .limit(limit)
         )
@@ -93,12 +164,20 @@ class AlertDecisionCRUD:
 
     @staticmethod
     async def queued_for_check(
-        db: AsyncSession, check_id: UUID, limit: int
+        db: AsyncSession,
+        check_id: UUID,
+        limit: int,
+        *,
+        waiting: Collection[datetime] = (),
     ) -> list[datetime]:
-        """The oldest `limit` queued result timestamps of a check, oldest first."""
+        """The oldest `limit` queued result timestamps of a check, oldest first,
+        but those in `waiting`."""
         result = await db.execute(
             select(AlertDecisionQueue.result_timestamp)
-            .where(AlertDecisionQueue.check_id == check_id)
+            .where(
+                AlertDecisionQueue.check_id == check_id,
+                AlertDecisionQueue.result_timestamp.not_in(list(waiting)),
+            )
             .order_by(AlertDecisionQueue.result_timestamp)
             .limit(limit)
         )
