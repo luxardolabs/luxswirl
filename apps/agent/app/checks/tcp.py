@@ -24,7 +24,8 @@ logger = get_logger("luxswirl.agent.checks.tcp")
 # How long a connection may take to close.
 _CLOSE_SECONDS = 1.0
 # What is kept of the run's timeout to say that the handshake did not finish in it: the
-# executor cuts the run off at the timeout itself, and says that alone.
+# executor cuts the run off at the timeout itself, and says that alone. A twentieth of
+# it when that is more: a busy agent's timers run late.
 _RESULT_MARGIN_SECONDS = 0.1
 
 
@@ -105,7 +106,7 @@ class TCPCheck(BaseCheck):
         host = self.config["target"]
         port = self.config["port"]
         timeout = self.config.get("timeout", 2)
-        ends = time.monotonic() + timeout
+        ends = time.monotonic() + timeout - max(_RESULT_MARGIN_SECONDS, timeout / 20)
         retries = self.config.get("retries", 1)
 
         # Optional config parameters
@@ -262,12 +263,11 @@ class TCPCheck(BaseCheck):
 
         Raises:
             HandshakeError: The handshake failed, or did not finish before the run
-                `ends` (a `time.monotonic()`).
+                `ends` (a `time.monotonic()`, a little before the executor ends it).
         """
         begun = self.start_timer()
         try:
-            left = ends - time.monotonic() - _RESULT_MARGIN_SECONDS
-            async with asyncio.timeout(left):
+            async with asyncio.timeout(ends - time.monotonic()):
                 await writer.start_tls(
                     _any_certificate(),
                     # The root's dot is no part of the name TLS asks for (RFC 6066).

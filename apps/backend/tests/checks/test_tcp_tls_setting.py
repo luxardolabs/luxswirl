@@ -17,6 +17,8 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
+from app.schemas.check_schema import CheckUpdate
+from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_TCP_TLS
@@ -26,6 +28,7 @@ from fixtures.factories import (
     make_agent,
     make_alert,
     make_alert_notification_mapping,
+    make_check,
     make_notification_provider,
 )
 from fixtures.mcp_client import make_mcp_token, mcp_client
@@ -209,3 +212,38 @@ def test_a_setting_another_type_left_behind_asks_for_nothing(
 ) -> None:
     """A release that does not know a setting keeps it as it changes the type."""
     assert needed_features(check_type, config) == needs
+
+
+@pytest.mark.parametrize(
+    ("held", "left_behind", "becomes"),
+    [
+        ("tcp", {"accepted_statuses": ["200", "401"]}, "http"),
+        ("http", {"tls": True}, "tcp"),
+    ],
+)
+async def test_a_change_of_type_takes_up_no_setting_left_behind(
+    db: AsyncSession, held: str, left_behind: dict[str, Any], becomes: str
+) -> None:
+    """Its agent is too old for the setting, and would be served the check no more."""
+    agent = make_agent(features=[])
+    db.add(agent)
+    await db.flush()
+    targets = {"tcp": "b.example.com:80", "http": "https://b.example.com"}
+    check = make_check(
+        agent_id=agent.id,
+        check_type=held,
+        target=targets[held],
+        check_config=left_behind,
+    )
+    db.add(check)
+    await db.flush()
+    await CheckCoreService.update_check(
+        db,
+        check.id,
+        CheckUpdate(check_type=becomes, target=targets[becomes]),
+        actor_is_admin=False,
+    )
+    await db.refresh(check)
+    assert check.check_type == becomes
+    assert not left_behind.keys() & (check.check_config or {}).keys()
+    assert check.needed_features == frozenset()

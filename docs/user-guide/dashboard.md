@@ -115,7 +115,7 @@ Hovering a bar shows how many minutes ago, the status (✓ Up / ✗ Down), the n
 
 ### SSL certificate (HTTPS checks, and TCP checks with TLS on)
 
-For HTTP checks against HTTPS endpoints, the panel validates and shows the certificate:
+For an HTTP check of an HTTPS address, and a TCP check with **TLS** on, the panel shows the certificate the server presented and how long it is still valid:
 
 | Badge                      | Condition           |
 | -------------------------- | ------------------- |

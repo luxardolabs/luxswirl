@@ -16,6 +16,7 @@ from sqlalchemy.orm import attributes
 
 from app.core.agent_features import needed_features
 from app.core.check_config import (
+    keep_type_fields,
     merged_config,
     pack_config,
     require_judgeable,
@@ -699,9 +700,13 @@ class CheckCoreService:
             config_updates.setdefault("assertions", None)
         judged_before = judging(check)
         if config_updates or type_changes:
-            # Merge into existing check_config; a new type drops the old one's fields.
+            # Merge into existing check_config; a new type drops the old one's fields,
+            # and takes up none a release that did not know them left there: nobody
+            # asked for one, and the agent may be too old for it.
             check.check_config = merged_config(
-                check.check_config, config_updates, check_type
+                keep_type_fields(check.check_config or {}, check.check_type),
+                config_updates,
+                check_type,
             )
             # Force SQLAlchemy to detect the JSONB change
             attributes.flag_modified(check, "check_config")
