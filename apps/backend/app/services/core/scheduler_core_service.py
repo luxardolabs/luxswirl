@@ -6,8 +6,10 @@ database session patterns.
 """
 
 import asyncio
+import logging
 import random
 from collections.abc import Callable, Coroutine
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -56,8 +58,48 @@ _RELEASE_SECONDS = 1.5
 
 # A lease this process took: the job's key and the token that holds it.
 type _Lease = tuple[str, UUID]
-# A run of a job, scheduled or by hand.
+# The task a run of a job, scheduled or by hand, runs in.
 type _Run = asyncio.Task[None] | asyncio.Task[SchedulerRunResult]
+
+# The longest a failed job waits for its next try.
+MAX_BACKOFF_SECONDS = 3600
+# What the record of a run says that a stop, or the end of its server, cut off.
+CUT_OFF = "Cut off before its outcome was recorded"
+
+
+@dataclass(frozen=True, slots=True)
+class _Started:
+    """A run whose row is committed, and what of its job it needs: no session is
+    open while the job runs."""
+
+    execution_id: UUID
+    started_at: datetime
+    function_name: str
+    parameters: dict[str, Any]
+    max_runtime_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Outcome:
+    """How a run ended."""
+
+    status: SchedulerExecutionStatus
+    completed_at: datetime
+    output: dict[str, Any] | None = None
+    error: str | None = None
+
+
+def _finished_status(result: dict[str, Any] | None) -> SchedulerExecutionStatus:
+    """A job that ended by itself succeeded, or answered `errors` of its own."""
+    errors = result.get("errors") if result else None
+    if errors is None:
+        return SchedulerExecutionStatus.SUCCESS
+    count = len(errors) if isinstance(errors, list) else errors
+    return (
+        SchedulerExecutionStatus.WARNING
+        if count > 0
+        else SchedulerExecutionStatus.SUCCESS
+    )
 
 
 def _readable(error: Exception) -> str:
@@ -80,7 +122,9 @@ class SchedulerCoreService:
         # garbage-collected mid-await: the lease stays held until it expires and
         # the job looks dispatched while nothing ran it.
         self._dispatched: set[_Run] = set()
-        self.job_functions: dict[str, Callable[..., Coroutine[Any, Any, Any]]] = {}
+        self.job_functions: dict[
+            str, Callable[..., Coroutine[Any, Any, dict[str, Any]]]
+        ] = {}
         self._register_job_functions()
 
     def _register_job_functions(self) -> None:
@@ -139,22 +183,38 @@ class SchedulerCoreService:
                 async with asyncio.timeout(_RELEASE_SECONDS):
                     for lease in left:
                         await self._give_back(lease)
+                        self._leases.pop(lease, None)
             except TimeoutError:
                 logger.warning("Job leases not given back in time; they lapse")
         logger.info("Async scheduler stopped")
 
-    async def _give_back(self, lease: _Lease) -> None:
-        """Release a lease in a transaction of its own: a cut-off run's own
-        rolls back."""
+    async def _give_back(self, lease: _Lease, execution_id: UUID | None = None) -> None:
+        """Release the lease of a run that did not get to record its outcome, and
+        say so on the run's row, in a transaction of its own."""
         try:
             async with worker_session() as db:
                 await JobConfigurationCRUD.release_lease(db, *lease)
+                if execution_id is not None:
+                    await JobExecutionCRUD.cut_off(
+                        db, execution_id, CUT_OFF, datetime.now(UTC)
+                    )
         except Exception:
             # The database gone, say: whoever stops the run goes on.
             logger.exception(
                 "Job lease not given back; it lapses", extra={"job_key": lease[0]}
             )
-        self._leases.pop(lease, None)
+
+    @staticmethod
+    async def _close_lapsed(db: AsyncSession, now: datetime) -> None:
+        """Clear the leases that lapsed, and say on the run each was for that it was
+        cut off: its server ended without giving the lease back."""
+        job_keys = await JobConfigurationCRUD.clear_lapsed_leases(db, now)
+        if job_keys:
+            await JobExecutionCRUD.cut_off_running(db, job_keys, CUT_OFF)
+            logger.warning(
+                "Job leases lapsed; their runs were cut off",
+                extra={"job_keys": job_keys},
+            )
 
     def _keep(self, run: _Run) -> None:
         """Hold a run's task until it ends."""
@@ -182,8 +242,9 @@ class SchedulerCoreService:
         dispatch: list[_Lease] = []
         async with worker_session() as db:
             now = datetime.now(UTC)
+            await self._close_lapsed(db, now)
 
-            # Select due jobs with expired or no lease
+            # Select due jobs no lease holds
             jobs = await JobConfigurationCRUD.get_due_jobs(db, now)
 
             for job in jobs:
@@ -197,7 +258,7 @@ class SchedulerCoreService:
             self._leases.update(dict.fromkeys(dispatch))
 
         # worker_session commits the leases on clean block exit above. Dispatch
-        # only after that — _execute_job opens its own session and re-verifies
+        # only after that: _execute_job opens sessions of its own and re-verifies
         # each lease.
         for lease in dispatch:
             run = asyncio.create_task(self._execute_job(*lease))
@@ -205,118 +266,185 @@ class SchedulerCoreService:
             self._keep(run)
 
     async def _execute_job(self, job_key: str, lease_token: UUID) -> None:
-        """Execute a single job; one that is cut off gives its lease back."""
-        try:
-            await self._run_scheduled(job_key, lease_token)
-        except asyncio.CancelledError:
-            await self._give_back((job_key, lease_token))
-            raise
-        finally:
-            self._leases.pop((job_key, lease_token), None)
+        """Run a due job this call holds the lease of."""
+        await self._run_leased((job_key, lease_token), by_hand=False)
 
-    async def _run_scheduled(self, job_key: str, lease_token: UUID) -> None:
-        """Run a job this call holds the lease of, and record the run."""
+    async def _run_leased(
+        self, lease: _Lease, *, by_hand: bool
+    ) -> SchedulerRunResult | None:
+        """Run a job this call holds the lease of, and record the run. The answer to
+        a run by hand; None for a scheduled one, and when the job or its lease is gone.
+
+        The run's row is committed first, the job runs with no session open (the
+        database ends a transaction left idle for 30 s, and a job may take minutes),
+        and the outcome is recorded with the count and the lease given back, in one
+        transaction. A run cut off before that gives its lease back all the same.
+        """
+        execution_id = uuid4()
+        try:
+            started = await self._start_run(lease, execution_id, by_hand)
+            if started is None:
+                return None
+            outcome = await self._call(lease[0], started, by_hand)
+            try:
+                return await self._record(lease, started, outcome, by_hand)
+            except Exception as e:
+                if outcome.status == SchedulerExecutionStatus.FAILED:
+                    raise
+                # What the job answered cannot be stored (it is not JSON, say).
+                error = self._log_failure(lease[0], e, by_hand)
+                outcome = replace(
+                    outcome,
+                    status=SchedulerExecutionStatus.FAILED,
+                    output=None,
+                    error=error,
+                )
+                return await self._record(lease, started, outcome, by_hand)
+        except asyncio.CancelledError:
+            await self._give_back(lease, execution_id)
+            raise
+        except Exception:
+            await self._give_back(lease, execution_id)
+            if by_hand:
+                raise
+            logger.exception("Job run not recorded", extra={"job_key": lease[0]})
+            return None
+        finally:
+            self._leases.pop(lease, None)
+
+    async def _start_run(
+        self, lease: _Lease, execution_id: UUID, by_hand: bool
+    ) -> _Started | None:
+        """Commit the run's row, if the lease is still this run's."""
+        job_key, lease_token = lease
         async with worker_session() as db:
-            # Verify we still hold the lease
             job = await JobConfigurationCRUD.get_by_job_key_with_lease(
                 db, job_key, lease_token
             )
-
-            if not job:
+            if job is None:
                 logger.warning("Lost lease for job", extra={"job_key": job_key})
-                return
-
-            # Create execution record
+                return None
+            if by_hand:
+                logger.info(
+                    "Synchronously executing job",
+                    extra={"job_key": job_key, "display_name": job.display_name},
+                )
             execution = await JobExecutionCRUD.create_execution(
                 db,
+                execution_id=execution_id,
                 job_key=job_key,
                 job_name=job.display_name,
                 category=job.category,
                 started_at=datetime.now(UTC),
-                status="running",
+                status=SchedulerExecutionStatus.RUNNING,
+            )
+            return _Started(
+                execution_id=execution_id,
+                started_at=execution.started_at,
+                function_name=job.function_name,
+                parameters=dict(job.parameters or {}),
+                max_runtime_seconds=job.max_runtime_seconds,
             )
 
-            max_runtime_seconds = job.max_runtime_seconds
-            # The run's own limit: a TimeoutError the job raises itself (a
-            # connect or query timeout) is a failure with a cause, not this.
-            deadline = asyncio.timeout(max_runtime_seconds)
-
-            try:
-                # Get the function
-                function_name = job.function_name
-
-                if function_name in self.job_functions:
-                    func = self.job_functions[function_name]
-                    async with deadline:
-                        result = await func(**(job.parameters or {}))
-                else:
-                    raise LookupError(f"Function '{function_name}' not found")
-
-                # Success - update execution
-                execution.completed_at = datetime.now(UTC)
-                execution.duration_seconds = (
-                    execution.completed_at - execution.started_at
-                ).total_seconds()
-                execution.output = result
-
-                # Check if job returned errors - use WARNING status
-                errors = result.get("errors") if isinstance(result, dict) else None
-                has_errors = False
-                if errors is not None:
-                    has_errors = (
-                        len(errors) > 0 if isinstance(errors, list) else errors > 0
-                    )
-                final_status = (
-                    SchedulerExecutionStatus.WARNING
-                    if has_errors
-                    else SchedulerExecutionStatus.SUCCESS
+    async def _call(self, job_key: str, started: _Started, by_hand: bool) -> _Outcome:
+        """Run the job's function within its limit; a failure is an outcome too."""
+        # The run's own limit: a TimeoutError the job raises itself (a connect or
+        # query timeout) is a failure with a cause, not this.
+        deadline = asyncio.timeout(started.max_runtime_seconds)
+        try:
+            func = self.job_functions.get(started.function_name)
+            if func is None:
+                raise LookupError(f"Function '{started.function_name}' not found")
+            async with deadline:
+                result = await func(**started.parameters)
+            return _Outcome(_finished_status(result), datetime.now(UTC), result)
+        except Exception as e:
+            # The limit cancelled the job: whatever its cancellation raised
+            # (TimeoutError, or an error from its own cleanup) is not the cause.
+            if deadline.expired():
+                error = f"Job timed out after {started.max_runtime_seconds} seconds"
+                logger.warning(
+                    "Manual job run failed" if by_hand else "Job timed out",
+                    extra={"job_key": job_key, "error": error},
                 )
-                execution.status = final_status
+            else:
+                error = self._log_failure(job_key, e, by_hand)
+            return _Outcome(
+                SchedulerExecutionStatus.FAILED, datetime.now(UTC), error=error
+            )
 
-                # Update stats and the next run, and reset the retry count on success
+    @staticmethod
+    def _log_failure(job_key: str, error: Exception, by_hand: bool) -> str:
+        """Log a run's failure whole; what its record and its answer say of it."""
+        logger.log(
+            logging.WARNING if by_hand else logging.ERROR,
+            "Manual job run failed" if by_hand else "Job failed",
+            exc_info=error,
+            extra={"job_key": job_key, "error_type": type(error).__name__},
+        )
+        return _readable(error)
+
+    async def _record(
+        self, lease: _Lease, started: _Started, outcome: _Outcome, by_hand: bool
+    ) -> SchedulerRunResult | None:
+        """Record how a run ended: its row, the job's counts and next run, and the
+        lease given back. The answer to a run by hand; None for a scheduled one, and
+        when the job was deleted meanwhile."""
+        job_key, lease_token = lease
+        duration = (outcome.completed_at - started.started_at).total_seconds()
+        failed = outcome.status == SchedulerExecutionStatus.FAILED
+        async with worker_session() as db:
+            # The job's row first, as every write of both takes them.
+            job = await JobConfigurationCRUD.lock(db, job_key)
+            await JobExecutionCRUD.finish(
+                db,
+                started.execution_id,
+                status=outcome.status,
+                completed_at=outcome.completed_at,
+                duration_seconds=duration,
+                output=outcome.output,
+                error_message=outcome.error,
+            )
+            if job is None:
+                logger.warning("Job deleted during its run", extra={"job_key": job_key})
+                return None
+            # Only while this run still holds it.
+            if not await JobConfigurationCRUD.release_lease(db, job_key, lease_token):
+                logger.warning(
+                    "Lease lapsed during the run", extra={"job_key": job_key}
+                )
+            if not failed:
                 await JobConfigurationCRUD.count_success(
                     db,
                     job,
-                    final_status,
+                    outcome.status,
                     datetime.now(UTC),
                     self._calculate_next_run(job),
                 )
-
-                logger.info(
-                    "Job completed with errors"
-                    if has_errors
-                    else "Job completed successfully",
-                    extra={"job_key": job_key, "duration": execution.duration_seconds},
+            elif by_hand:
+                await JobConfigurationCRUD.count_failure(db, job, counts_as_retry=False)
+            else:
+                await self._handle_job_failure(db, job, outcome.error or "")
+            # Nobody waits for the answer of a scheduled run.
+            answer = (
+                SchedulerRunResult(
+                    status=outcome.status,
+                    execution_id=started.execution_id,
+                    duration_seconds=duration,
+                    error=outcome.error,
+                    job=await self._described(db, job),
                 )
-
-            except Exception as e:
-                # The limit cancelled the job: whatever its cancellation raised
-                # (TimeoutError, or an error from its own cleanup) is not the cause.
-                if deadline.expired():
-                    error = f"Job timed out after {max_runtime_seconds} seconds"
-                    logger.warning(
-                        "Job timed out", extra={"job_key": job_key, "error": error}
-                    )
-                else:
-                    error = _readable(e)
-                    logger.exception(
-                        "Job failed",
-                        extra={"job_key": job_key, "error_type": type(e).__name__},
-                    )
-                execution.status = SchedulerExecutionStatus.FAILED
-                execution.error_message = error
-                execution.completed_at = datetime.now(UTC)
-                await self._handle_job_failure(db, job, error)
-
-            finally:
-                # Release the lease only if this run still holds it — worker_session
-                # commits the whole unit on exit.
-                if not await JobConfigurationCRUD.release_lease(
-                    db, job_key, lease_token
-                ):
-                    logger.warning(
-                        "Lease taken over during the run", extra={"job_key": job_key}
-                    )
+                if by_hand
+                else None
+            )
+        if not failed:
+            logger.info(
+                "Job completed with errors"
+                if outcome.status == SchedulerExecutionStatus.WARNING
+                else "Job completed successfully",
+                extra={"job_key": job_key, "duration": duration},
+            )
+        return answer
 
     async def _handle_job_failure(
         self, db: AsyncSession, job: JobConfiguration, error: str
@@ -332,11 +460,9 @@ class SchedulerCoreService:
 
         # retry_limit = 0 means "never auto-disable" (infinite retries)
         if job.retry_limit == 0 or job.retry_count <= job.retry_limit:
-            # Exponential backoff
-            backoff = job.backoff_seconds * (2 ** (job.retry_count - 1))
-            # Cap backoff at 1 hour for infinite retry jobs
-            if job.retry_limit == 0:
-                backoff = min(backoff, 3600)
+            # Exponential backoff, its exponent held to where the cap is long past.
+            doublings = min(job.retry_count - 1, 12)
+            backoff = min(job.backoff_seconds * 2**doublings, MAX_BACKOFF_SECONDS)
             job.next_run_at = datetime.now(UTC) + timedelta(seconds=backoff)
             logger.info(
                 "Job will retry",
@@ -438,11 +564,27 @@ class SchedulerCoreService:
     # Admin API methods
     # =========================================================================
 
+    @staticmethod
+    async def _described(
+        db: AsyncSession, job: JobConfiguration
+    ) -> SchedulerJobResponse:
+        """The job as every answer gives it, with the mean of its runs."""
+        means = await JobExecutionCRUD.mean_durations(db, job.job_key)
+        return SchedulerJobResponse.model_validate(job).model_copy(
+            update={"average_duration": means.get(job.job_key)}
+        )
+
     async def get_all_jobs(self) -> list[SchedulerJobResponse]:
         """Get all job configurations."""
         async with worker_session() as db:
             jobs = await JobConfigurationCRUD.get_all_ordered(db)
-            return [SchedulerJobResponse.model_validate(job) for job in jobs]
+            means = await JobExecutionCRUD.mean_durations(db)
+            return [
+                SchedulerJobResponse.model_validate(job).model_copy(
+                    update={"average_duration": means.get(job.job_key)}
+                )
+                for job in jobs
+            ]
 
     async def get_job(self, job_key: str) -> SchedulerJobResponse:
         """One job configuration.
@@ -454,7 +596,7 @@ class SchedulerCoreService:
             job = await JobConfigurationCRUD.get_by_job_key(db, job_key)
             if not job:
                 raise SchedulerJobNotFoundException(job_key)
-            return SchedulerJobResponse.model_validate(job)
+            return await self._described(db, job)
 
     async def set_job_enabled(
         self, job_key: str, enabled: bool
@@ -477,7 +619,7 @@ class SchedulerCoreService:
                 logger.info(
                     "Set job enabled", extra={"job_key": job_key, "enabled": enabled}
                 )
-            return SchedulerJobResponse.model_validate(job)
+            return await self._described(db, job)
 
     async def toggle_job(self, job_key: str) -> SchedulerJobResponse:
         """
@@ -506,7 +648,7 @@ class SchedulerCoreService:
             logger.info(
                 "Toggled job", extra={"job_key": job_key, "enabled": job.enabled}
             )
-            return SchedulerJobResponse.model_validate(job)
+            return await self._described(db, job)
 
     async def execute_job_synchronously(self, job_key: str) -> SchedulerRunResult:
         """
@@ -527,7 +669,7 @@ class SchedulerCoreService:
                 holds its lease.
         """
         # A task of its own: a request cut off cancels every await of its own
-        # cleanup too, and the run's must finish (its session, its lease).
+        # cleanup too, and the run's must finish (its record, its lease).
         run = asyncio.create_task(self._run_by_hand(job_key))
         self._keep(run)
         try:
@@ -539,12 +681,12 @@ class SchedulerCoreService:
             raise
 
     async def _run_by_hand(self, job_key: str) -> SchedulerRunResult:
-        """Lease the job, run it and give the lease back, however the run ends."""
+        """Lease the job and run it."""
         lease_token = await self._lease_for_manual_run(job_key)
-        try:
-            return await self._run_leased_by_hand(job_key)
-        finally:
-            await self._give_back((job_key, lease_token))
+        result = await self._run_leased((job_key, lease_token), by_hand=True)
+        if result is None:
+            raise SchedulerJobNotFoundException(job_key)
+        return result
 
     async def _lease_for_manual_run(self, job_key: str) -> UUID:
         """Take the job's lease, as the scheduler does for a due job, so no other
@@ -555,6 +697,7 @@ class SchedulerCoreService:
                 raise SchedulerJobNotFoundException(job_key)
             lease_token = uuid4()
             now = datetime.now(UTC)
+            await self._close_lapsed(db, now)
             expires_at = now + timedelta(seconds=job.max_runtime_seconds * 2)
             if not await JobConfigurationCRUD.take_lease(
                 db, job_key, lease_token, now, expires_at
@@ -562,122 +705,6 @@ class SchedulerCoreService:
                 raise SchedulerJobBusyException(job_key)
             self._leases[job_key, lease_token] = asyncio.current_task()
             return lease_token
-
-    async def _run_leased_by_hand(self, job_key: str) -> SchedulerRunResult:
-        """Run a job this call holds the lease of, and record the run."""
-        async with worker_session() as db:
-            job = await JobConfigurationCRUD.get_by_job_key(db, job_key)
-
-            if not job:
-                raise SchedulerJobNotFoundException(job_key)
-
-            logger.info(
-                "Synchronously executing job",
-                extra={"job_key": job_key, "display_name": job.display_name},
-            )
-
-            # Create execution record
-            execution = await JobExecutionCRUD.create_execution(
-                db,
-                job_key=job_key,
-                job_name=job.display_name,
-                category=job.category,
-                started_at=datetime.now(UTC),
-                status="running",
-            )
-
-            # Read before the savepoint: its rollback expires the job's row.
-            max_runtime_seconds = job.max_runtime_seconds
-            # The run's own limit: a TimeoutError the job raises itself (a
-            # connect or query timeout) is a failure with a cause, not this.
-            deadline = asyncio.timeout(max_runtime_seconds)
-
-            # The run and its success bookkeeping share a savepoint: if either
-            # fails (the job, or flushing its output), only they roll back, and
-            # the failure below is still recorded in a live transaction.
-            try:
-                async with db.begin_nested():
-                    function_name = job.function_name
-
-                    if function_name in self.job_functions:
-                        func = self.job_functions[function_name]
-                        async with deadline:
-                            result = await func(**(job.parameters or {}))
-                    else:
-                        raise LookupError(f"Function '{function_name}' not found")
-
-                    # Success
-                    execution.completed_at = datetime.now(UTC)
-                    execution.duration_seconds = (
-                        execution.completed_at - execution.started_at
-                    ).total_seconds()
-                    execution.output = result
-
-                    errors = result.get("errors") if isinstance(result, dict) else None
-                    has_errors = False
-                    if errors is not None:
-                        has_errors = (
-                            len(errors) > 0 if isinstance(errors, list) else errors > 0
-                        )
-                    final_status = (
-                        SchedulerExecutionStatus.WARNING
-                        if has_errors
-                        else SchedulerExecutionStatus.SUCCESS
-                    )
-                    execution.status = final_status
-
-                    # Update job stats
-                    await JobConfigurationCRUD.count_success(
-                        db,
-                        job,
-                        final_status,
-                        datetime.now(UTC),
-                        self._calculate_next_run(job),
-                    )
-
-                    return SchedulerRunResult(
-                        status=final_status,
-                        execution_id=execution.id,
-                        duration_seconds=execution.duration_seconds,
-                        job=SchedulerJobResponse.model_validate(job),
-                    )
-
-            except Exception as e:
-                # The limit cancelled the job: whatever its cancellation raised
-                # (TimeoutError, or an error from its own cleanup) is not the cause.
-                if deadline.expired():
-                    error = f"Job timed out after {max_runtime_seconds} seconds"
-                    logger.warning(
-                        "Manual job run failed",
-                        extra={"job_key": job_key, "error": error},
-                    )
-                else:
-                    error = _readable(e)
-                    logger.warning(
-                        "Manual job run failed",
-                        exc_info=True,
-                        extra={"job_key": job_key, "error_type": type(e).__name__},
-                    )
-
-            # A failed manual run is RETURNED, not raised: raising rolled back
-            # the worker session, so the FAILED execution record and the failed
-            # count vanished and the Run button answered a 500 instead of an
-            # error toast. The savepoint's rollback expired both rows.
-            await JobExecutionCRUD.reload(db, execution)
-            execution.status = SchedulerExecutionStatus.FAILED
-            execution.error_message = error
-            execution.completed_at = datetime.now(UTC)
-            execution.duration_seconds = (
-                execution.completed_at - execution.started_at
-            ).total_seconds()
-            await JobConfigurationCRUD.count_failure(db, job, counts_as_retry=False)
-            return SchedulerRunResult(
-                status=SchedulerExecutionStatus.FAILED,
-                execution_id=execution.id,
-                duration_seconds=execution.duration_seconds,
-                error=error,
-                job=SchedulerJobResponse.model_validate(job),
-            )
 
     async def reset_job(self, job_key: str) -> SchedulerJobResponse:
         """
@@ -698,20 +725,14 @@ class SchedulerCoreService:
             if not job:
                 raise SchedulerJobNotFoundException(job_key)
 
-            old_enabled = job.enabled
-
-            job.retry_count = 0
-            job.failed_runs = 0
-            job.enabled = True
-
-            # Schedule next run if it was disabled
-            if not old_enabled:
-                job.next_run_at = self._calculate_next_run(job)
-
-            job = await JobConfigurationCRUD.save_job(db, job)
+            # In one statement, on the row as it then is: a failing run may turn the
+            # job off between this read and the write.
+            job = await JobConfigurationCRUD.reset(
+                db, job, next_run_if_off=self._calculate_next_run(job)
+            )
 
             logger.info("Job reset", extra={"job_key": job_key})
-            return SchedulerJobResponse.model_validate(job)
+            return await self._described(db, job)
 
     async def get_job_history(
         self, job_key: str, limit: int = 50
@@ -744,7 +765,7 @@ class SchedulerCoreService:
                     run.error_message = MaintenanceJobCoreService.readable_error(
                         run.error_message
                     )
-            return SchedulerJobResponse.model_validate(job), runs
+            return await self._described(db, job), runs
 
 
 # Global instance

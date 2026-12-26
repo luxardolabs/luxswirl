@@ -28,7 +28,7 @@ class JobConfiguration(UUIDBaseModel):
     - Scheduling config (interval, cron, or manual trigger)
     - Lease-based single-runner semantics (SELECT FOR UPDATE SKIP LOCKED)
     - Retry with exponential backoff
-    - Runtime stats (last_run, total_runs, failed_runs, avg_duration)
+    - Runtime stats (last_run, total_runs, failed_runs)
     """
 
     __tablename__ = "job_configurations"
@@ -129,6 +129,8 @@ class JobConfiguration(UUIDBaseModel):
     failed_runs: Mapped[int] = mapped_column(
         Integer, default=0, comment="Total failed runs"
     )
+    # Never written: every answer reads the mean from job_executions
+    # (`JobExecutionCRUD.mean_durations`).
     average_duration: Mapped[float | None] = mapped_column(
         Float, comment="Average execution duration in seconds"
     )

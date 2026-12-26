@@ -247,6 +247,30 @@ def timeago(dt: datetime | None, style: str = "short") -> str:
         return f"{value}{short_suffix} ago"
 
 
+# The units `timeuntil` rounds to, largest first.
+_UNTIL_UNITS = ((604800, "w"), (86400, "d"), (3600, "h"), (60, "min"), (1, "s"))
+
+
+def timeuntil(dt: datetime | None) -> str:
+    """How long from now a planned time is, to the nearest of its largest unit:
+    "in 3 h", "in 40 s", and "now" once it has come.
+
+    Usage:
+        {{ job.next_run_at | timeuntil }}
+    """
+    if dt is None:
+        return "--"
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    seconds = round((dt - datetime.now(UTC)).total_seconds())
+    for size, unit in _UNTIL_UNITS:
+        # The next unit down, rounded up to a whole one of these, is one of these.
+        smaller = next((s for s, _ in _UNTIL_UNITS if s < size), 1)
+        if round(seconds / smaller) * smaller >= size:
+            return f"in {round(seconds / size)} {unit}"
+    return "now"
+
+
 # What an image built without a commit says its commit is.
 _UNSTAMPED = frozenset({"", "dev", "local", "unknown"})
 
@@ -345,6 +369,7 @@ def register_filters(jinja_env: Environment) -> None:
     jinja_env.filters["format_datetime"] = format_datetime
     jinja_env.filters["humanize_number"] = humanize_number
     jinja_env.filters["timeago"] = timeago
+    jinja_env.filters["timeuntil"] = timeuntil
     jinja_env.filters["notification_status_variant"] = notification_status_variant
     jinja_env.filters["approval_status_variant"] = approval_status_variant
     # A check target shown on a page, as the signed-in user's role may read it:

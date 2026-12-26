@@ -2,10 +2,12 @@
 CRUD operations for scheduler models.
 """
 
+from collections.abc import Collection
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enum_model import SchedulerExecutionStatus
@@ -16,11 +18,6 @@ class JobExecutionCRUD:
     """CRUD operations for JobExecution model."""
 
     @staticmethod
-    async def reload(db: AsyncSession, execution: JobExecution) -> None:
-        """Re-read an execution a savepoint rollback expired."""
-        await db.refresh(execution)
-
-    @staticmethod
     async def create_execution(
         db: AsyncSession,
         *,
@@ -29,6 +26,7 @@ class JobExecutionCRUD:
         category: str | None = None,
         started_at: datetime | None = None,
         status: str = "running",
+        execution_id: UUID | None = None,
     ) -> JobExecution:
         """
         Create a new job execution record.
@@ -40,12 +38,13 @@ class JobExecutionCRUD:
             category: Job category
             started_at: When execution started (default: now)
             status: Initial status (default: running)
+            execution_id: The run's id (default: a new one)
 
         Returns:
             Created JobExecution
         """
         execution = JobExecution(
-            id=uuid4(),
+            id=execution_id or uuid4(),
             job_key=job_key,
             job_name=job_name,
             category=category,
@@ -56,6 +55,86 @@ class JobExecutionCRUD:
         await db.flush()
         await db.refresh(execution)
         return execution
+
+    @staticmethod
+    async def finish(
+        db: AsyncSession,
+        execution_id: UUID,
+        *,
+        status: SchedulerExecutionStatus,
+        completed_at: datetime,
+        duration_seconds: float,
+        output: dict[str, Any] | None,
+        error_message: str | None,
+    ) -> None:
+        """Record how a run ended, whatever its row says by then: one that outlived
+        its lease was marked cut off."""
+        values: dict[str, Any] = {
+            "status": status,
+            "completed_at": completed_at,
+            "duration_seconds": duration_seconds,
+            "error_message": error_message,
+        }
+        # Named only when there is one: a None would be stored as JSON's null.
+        if output is not None:
+            values["output"] = output
+        await db.execute(
+            update(JobExecution)
+            .where(JobExecution.id == execution_id)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
+    async def cut_off(
+        db: AsyncSession, execution_id: UUID, error: str, now: datetime
+    ) -> None:
+        """Fail a run that ended without an outcome, unless one was recorded. It has
+        no duration: how long the job takes is not known from it."""
+        await db.execute(
+            update(JobExecution)
+            .where(
+                JobExecution.id == execution_id,
+                JobExecution.status == SchedulerExecutionStatus.RUNNING,
+            )
+            .values(
+                status=SchedulerExecutionStatus.FAILED,
+                error_message=error,
+                completed_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
+    async def cut_off_running(
+        db: AsyncSession, job_keys: Collection[str], error: str
+    ) -> None:
+        """Fail the runs of these jobs still recorded as running. When each ended is
+        not known, so it is left unsaid."""
+        await db.execute(
+            update(JobExecution)
+            .where(
+                JobExecution.job_key.in_(job_keys),
+                JobExecution.status == SchedulerExecutionStatus.RUNNING,
+            )
+            .values(status=SchedulerExecutionStatus.FAILED, error_message=error)
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
+    async def mean_durations(
+        db: AsyncSession, job_key: str | None = None
+    ) -> dict[str, float]:
+        """Each job's mean run time in seconds over its recorded runs, in one
+        statement; of `job_key` alone when given. A job with none is left out."""
+        query = (
+            select(JobExecution.job_key, func.avg(JobExecution.duration_seconds))
+            .where(JobExecution.duration_seconds.is_not(None))
+            .group_by(JobExecution.job_key)
+        )
+        if job_key is not None:
+            query = query.where(JobExecution.job_key == job_key)
+        return {key: float(mean) for key, mean in await db.execute(query)}
 
     @staticmethod
     async def get_by_job_key(
@@ -137,8 +216,7 @@ class JobConfigurationCRUD:
     ) -> None:
         """Count a run that finished, in one statement, and re-read the job.
 
-        A run reads the job and then runs for as long as the job takes, so it adds to
-        the row as stored, never to what it read.
+        It adds to the row as stored, never to what the caller read.
         """
         await db.execute(
             update(JobConfiguration)
@@ -159,9 +237,7 @@ class JobConfigurationCRUD:
         db: AsyncSession, job: JobConfiguration, *, counts_as_retry: bool
     ) -> None:
         """Count a run that failed, in one statement, and re-read the job (see
-        `count_success`). A manual run is no retry. A savepoint's rollback may have
-        expired the job, and reading its id must not load it, so it is re-read first."""
-        await db.refresh(job)
+        `count_success`). A manual run is no retry."""
         await db.execute(
             update(JobConfiguration)
             .where(JobConfiguration.id == job.id)
@@ -181,6 +257,51 @@ class JobConfigurationCRUD:
             select(JobConfiguration).where(JobConfiguration.job_key == job_key)
         )
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def lock(db: AsyncSession, job_key: str) -> JobConfiguration | None:
+        """The job, its row held to the end of the transaction."""
+        result = await db.execute(
+            select(JobConfiguration)
+            .where(JobConfiguration.job_key == job_key)
+            .with_for_update()
+        )
+        return result.scalar_one_or_none()
+
+    @staticmethod
+    async def reset(
+        db: AsyncSession, job: JobConfiguration, *, next_run_if_off: datetime | None
+    ) -> JobConfiguration:
+        """Clear the job's failures and turn it on, in one statement; one that was
+        off, as the row then says, runs next at `next_run_if_off`. The job, re-read."""
+        await db.execute(
+            update(JobConfiguration)
+            .where(JobConfiguration.id == job.id)
+            .values(
+                retry_count=0,
+                failed_runs=0,
+                enabled=True,
+                next_run_at=case(
+                    (JobConfiguration.enabled, JobConfiguration.next_run_at),
+                    else_=next_run_if_off,
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await db.refresh(job)
+        return job
+
+    @staticmethod
+    async def clear_lapsed_leases(db: AsyncSession, now: datetime) -> list[str]:
+        """Clear every lease past its end; the keys of the jobs that held them."""
+        result = await db.execute(
+            update(JobConfiguration)
+            .where(JobConfiguration.lease_expires_at <= now)
+            .values(lease_token=None, lease_expires_at=None)
+            .returning(JobConfiguration.job_key)
+            .execution_options(synchronize_session=False)
+        )
+        return list(result.scalars().all())
 
     @staticmethod
     async def get_by_job_key_with_lease(

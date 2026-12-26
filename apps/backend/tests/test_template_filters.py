@@ -16,6 +16,7 @@ from app.web.template_filters import (
     humanize_seconds,
     notification_status_variant,
     timeago,
+    timeuntil,
 )
 
 pytestmark = pytest.mark.unit
@@ -99,6 +100,36 @@ def test_timeago_reads_a_naive_datetime_as_utc() -> None:
     naive = _ago(hours=2).replace(tzinfo=None)
 
     assert timeago(naive) == "2h ago"
+
+
+@pytest.mark.parametrize(
+    ("delta", "expected"),
+    [
+        ({"seconds": 40}, "in 40 s"),
+        ({"minutes": 5}, "in 5 min"),
+        # The nearest unit, so a time read a moment later still says 3 h.
+        ({"hours": 2, "minutes": 59, "seconds": 50}, "in 3 h"),
+        ({"minutes": 59, "seconds": 50}, "in 1 h"),
+        ({"hours": 23, "minutes": 50}, "in 1 d"),
+        ({"days": 20}, "in 3 w"),
+    ],
+)
+def test_timeuntil_says_how_long_from_now(
+    delta: dict[str, float], expected: str
+) -> None:
+    ahead = datetime.now(UTC) + timedelta(**delta)
+
+    assert timeuntil(ahead) == expected
+    assert timeuntil(ahead.replace(tzinfo=None)) == expected
+
+
+def test_timeuntil_a_time_that_has_come_is_now() -> None:
+    assert timeuntil(_ago(hours=2)) == "now"
+    assert timeuntil(datetime.now(UTC)) == "now"
+
+
+def test_timeuntil_without_a_time_is_a_dash() -> None:
+    assert timeuntil(None) == "--"
 
 
 @pytest.mark.parametrize(

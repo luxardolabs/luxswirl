@@ -407,7 +407,7 @@ The scheduled jobs the web UI's Scheduler page shows, addressed by `job_key`. Ev
 | `POST` | `/api/v1/admin/scheduler/jobs/{job_key}/run`     | Run it now and answer when it ends                                          |
 | `POST` | `/api/v1/admin/scheduler/jobs/{job_key}/reset`   | Clear its retry count and failures, and turn it on                          |
 
-A run is recorded in the job's history either way. A run that fails is still a `200`: its `status` is `failed` and its `error` says why. A job runs once at a time: asking to run one while a run of it (scheduled or by hand) is in progress is a `409`. An unknown `job_key` is a `404`.
+A run is recorded in the job's history either way. A run that fails is still a `200`: its `status` is `failed` and its `error` says why. The history shows a run from its start, as `running`; one cut off by a restart of the server reads `failed`, with no `duration_seconds`, and counts as no failure of the job. `average_duration` is the mean `duration_seconds` of the job's recorded runs (kept 90 days), `null` before the first. A job runs once at a time: asking to run one while a run of it (scheduled or by hand) is in progress is a `409`. An unknown `job_key` is a `404`.
 
 ## Users
 

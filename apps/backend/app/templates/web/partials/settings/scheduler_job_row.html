@@ -48,7 +48,7 @@
         {{ badge("Running", "info") }}
         {% elif job.next_run_at and job.enabled %}
         <span class="text-sm text-dark-text-secondary" title="{{ job.next_run_at | format_datetime(include_date=True) }}">
-            {{ job.next_run_at | timeago }}
+            {{ job.next_run_at | timeuntil }}
         </span>
         {% elif not job.enabled %}
         <span class="text-sm text-dark-text-muted">Disabled</span>
