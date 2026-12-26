@@ -365,6 +365,8 @@ SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]
 # The public hostname, plus localhost: the systemd agent below posts to
 # http://localhost:9000.
 ALLOWED_HOSTS=luxswirl.example.com,localhost
+# No proxy is trusted by name: loopback, where yours connects from, is trusted already.
+SECURITY__TRUSTED_PROXY_HOSTS=[]
 
 # Server
 SERVER__PORT=9000
@@ -470,7 +472,7 @@ ______________________________________________________________________
 
 The Docker Compose install serves HTTPS itself. For your own certificate, or to put it behind a proxy you already run, see [Certificates and reverse proxies](../guides/nginx-ssl.md).
 
-A manual installation has no nginx of its own: point yours at `http://127.0.0.1:9000`, serve HTTPS (sign-in needs it), and send `Host`, `X-Forwarded-For $remote_addr` and `X-Forwarded-Proto https`. The server trusts `X-Forwarded-For` from loopback.
+A manual installation has no nginx of its own: point yours at `http://127.0.0.1:9000`, serve HTTPS (sign-in needs it), and send `Host`, `X-Forwarded-For $remote_addr` and `X-Forwarded-Proto https`. The server trusts `X-Forwarded-For` from loopback. Keep `SECURITY__TRUSTED_PROXY_HOSTS=[]` (Step 5): its default trusts whatever host the name `nginx` resolves to, which a search domain could answer ([Trusted Proxies](server.md#trusted-proxies)).
 
 ______________________________________________________________________
 

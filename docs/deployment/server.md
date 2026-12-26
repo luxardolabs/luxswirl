@@ -124,6 +124,8 @@ FORWARDED_ALLOW_IPS=10.0.0.5        # default: 127.0.0.1, a proxy on the same ho
 
 Two settings cover a proxy whose address is not known in advance, `SECURITY__TRUSTED_PROXY_HOSTS` (names, looked up every 30 seconds) and `SECURITY__TRUSTED_PROXY_NETWORKS` (ranges): [Trusted Proxy Networks](../reference/settings-reference.md#trusted-proxy-networks--what-this-controls).
 
+**Without `compose.yml`, always set `SECURITY__TRUSTED_PROXY_HOSTS`**: to the proxy's fully qualified name, or to `[]` where none is needed. Its default is the bare name `nginx`, which a resolver with search domains (Kubernetes, many company networks) completes, so a host named `nginx` in a searched domain would be believed about every client's address.
+
 ## Database Management
 
 ### Initial Setup
