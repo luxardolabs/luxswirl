@@ -536,7 +536,7 @@ Defaults require at least 8 characters, an uppercase letter, a lowercase letter,
 
 ### Rate Limiting
 
-Rate limits are expressed as `count/period` strings (e.g. login `10/15minutes`, API `100/minute`, registration `5/hour`). Tighten them for extra protection or loosen them for legitimate high-traffic scenarios. When LuxSwirl runs behind a reverse proxy, configure `SECURITY__TRUSTED_PROXY_NETWORKS` (a deployment env var) so the real client IP is used for limiting and audit logs.
+Rate limits are expressed as `count/period` strings (e.g. login `10/15minutes`, API `100/minute`, registration `5/hour`). Tighten them for extra protection or loosen them for legitimate high-traffic scenarios. An install made with `setup.sh` limits each client by its own address; behind a proxy in any other setup, see [Trusted Proxies](../deployment/server.md#trusted-proxies).
 
 ### Network Protection (SSRF)
 
