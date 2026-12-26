@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable
 from typing import Any
+from uuid import UUID
 
 from fastapi import Request, status
 from fastapi.responses import Response
@@ -30,6 +31,24 @@ def run_response(
         ),
     }
     return templates.TemplateResponse(request, _PARTIAL, context)
+
+
+def choice_response(
+    request: Request,
+    current_user: AuthedUser,
+    check_id: UUID,
+    agents: dict[UUID, str],
+) -> Response:
+    """The `agents` that run the check, for one to be chosen to run it now."""
+    return templates.TemplateResponse(
+        request,
+        "partials/checks/check_run_agent.html",
+        {
+            "current_user": current_user,
+            "run_url": request.url_for("checks.run", check_id=check_id).path,
+            "agents": agents,
+        },
+    )
 
 
 async def asked_response(

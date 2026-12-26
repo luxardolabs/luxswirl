@@ -39,6 +39,9 @@ PLACES = 2
 ASK_FOR_SECONDS = 300.0
 # How long the server holds an ask open.
 HOLD_SECONDS = 20
+# The least time from one ask answered with nothing to the next: the server answers at
+# once, not after `HOLD_SECONDS`, while it holds too many of this agent's asks open.
+ASK_EVERY_SECONDS = 2.0
 # The waits between the attempts at an answer the server does not take: it gives a run
 # up a minute past the check's timeout.
 RETRY_DELAYS: tuple[float, ...] = (1, 2, 5, 10, 20)
@@ -115,9 +118,12 @@ class CheckRuns:
                 self._place_freed.clear()
                 await self._place_freed.wait()
                 continue
+            asked = time.monotonic()
             orders = await self._take(free)
             if orders is None:
                 return
+            if not orders:
+                await asyncio.sleep(asked + ASK_EVERY_SECONDS - time.monotonic())
             for order in orders:
                 self._begin(order)
             if orders:

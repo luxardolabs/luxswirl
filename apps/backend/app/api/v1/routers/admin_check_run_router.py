@@ -60,6 +60,7 @@ async def admin_test_check(
             data.to_check_create(),
             asker_id=principal.user.id,
             actor_is_admin=principal.actor_is_admin,
+            token_id=principal.token_id,
         )
     )
 
@@ -87,6 +88,7 @@ async def admin_run_check_now(
             agent_id=data.agent_id if data else None,
             asker_id=principal.user.id,
             actor_is_admin=principal.actor_is_admin,
+            token_id=principal.token_id,
         )
     )
 

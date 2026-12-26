@@ -83,6 +83,7 @@ async def test_an_edit_names_its_agent_and_the_panel_runs_the_check(
             "new.example.com:2",
             False,
         )
+        await answer(client, order["run_id"], FAILED)
         panel = await web.get(f"/check/{check.id}")
         assert f'hx-post="/checks/{check.id}/run"' in panel.text
         ran = await web.post(f"/checks/{check.id}/run")

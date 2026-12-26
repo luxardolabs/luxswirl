@@ -21559,7 +21559,7 @@
     },
     "/api/v1/agent/check-runs/claim": {
       "post": {
-        "description": "The runs handed over, each once: one whose answer is lost is not sent again.",
+        "description": "The runs handed over, each once: one whose answer is lost is not sent again. An\nagent that closed its connection while it waited is handed none.",
         "operationId": "claim_check_runs_api_v1_agent_check_runs_claim_post",
         "parameters": [
           {

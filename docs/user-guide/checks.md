@@ -410,7 +410,7 @@ ______________________________________________________________________
 
 **How long it takes.** The agent hears of the first run when it next reports or sends its heartbeat: within about 10 seconds for one whose checks report all the time, at most its heartbeat interval (60 seconds unless you changed it) for an idle one. It then asks for more for five minutes, so the next try starts within about a second.
 
-**Which agents can.** An agent that is active, online and of this release or later; any other is refused at once, with the reason. A run does not wait behind the agent's other checks or its network scans: two at a time have places of their own. A check that several agents run (replicate) is run now through the API or MCP, which take the agent to use.
+**Which agents can.** An agent that is active, online and of this release or later; any other is refused at once, with the reason. A run does not wait behind the agent's other checks or its network scans: two at a time have places of their own, and one person holds one of them at most, so a second try on the same agent starts when the first has ended. A run that waits says when it is given up. For a check that several agents run (replicate), **Run now** asks which of them is to run it.
 
 An editor can test and run any check but a synthetic one, which is an admin's: its script is code.
 

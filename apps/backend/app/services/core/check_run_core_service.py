@@ -36,12 +36,14 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     CheckNotFoundException,
     CheckRunLimitException,
+    DatabaseException,
     NotFoundException,
     ValidationException,
 )
 from app.core.liveness import handed_off, heartbeat_interval
 from app.core.rate_limit import count_check_run
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor, validate_script
+from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_run_crud import CheckRunCRUD
 from app.db import worker_session
@@ -65,6 +67,7 @@ from app.schemas.check_schema import CheckCreate
 from app.services.core._check_endpoints import vetted_create
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.settings_core_service import SettingsCoreService
@@ -91,13 +94,17 @@ LOOK_AGAIN_SECONDS = 1.0
 # The agent's timeout for a check stored with none.
 DEFAULT_TIMEOUT_SECONDS = 5
 
-NOT_TAKEN = "The agent did not ask for the run in time: it may have lost the server"
+NOT_TAKEN = (
+    "The agent did not take the run in time: it was busy with other runs, or lost the "
+    "server"
+)
 NOT_ANSWERED = "The agent took the run and sent no result in time: it may have stopped"
 NOT_ALLOWED = "Not run: who asked for it may no longer run this check"
 CHANGED = (
     "Not run: the check was changed, moved or deleted before its agent took the run. "
     "Run it again"
 )
+LOST = "Not run: what was to be tried could not be read. Try it again"
 UNREADABLE = "The agent's answer could not be read"
 
 
@@ -141,6 +148,14 @@ def _waiting(who: UUID, seconds: float, most: int) -> Iterator[float]:
             del _waits[who]
 
 
+async def _pause(seconds: float, gone: asyncio.Event) -> None:
+    """Wait `seconds`, or until the caller is `gone`."""
+    try:
+        await asyncio.wait_for(gone.wait(), seconds)
+    except TimeoutError:
+        return
+
+
 def _name(agent: Agent) -> str:
     return agent.agent_name or agent.hostname or str(agent.id)
 
@@ -158,6 +173,7 @@ class CheckRunCoreService:
         *,
         asker_id: UUID,
         actor_is_admin: bool,
+        token_id: UUID | None,
     ) -> CheckRunResponse:
         """Ask the agent to run a check that is not saved. It is judged as a create
         judges it, but for what only a saved check has: a name of its own, a parent,
@@ -188,7 +204,7 @@ class CheckRunCoreService:
                 agent_id=agent_id,
             )
         return await CheckRunCoreService._ask(
-            db, agent, data, asker_id=asker_id, stored=False
+            db, agent, data, asker_id=asker_id, token_id=token_id, stored=False
         )
 
     @staticmethod
@@ -199,6 +215,7 @@ class CheckRunCoreService:
         agent_id: UUID | None,
         asker_id: UUID,
         actor_is_admin: bool,
+        token_id: UUID | None,
     ) -> CheckRunResponse:
         """Ask an agent of a saved check, enabled or not, to run it now. An enabled
         one's result is stored too, as its scheduled runs' are.
@@ -228,8 +245,27 @@ class CheckRunCoreService:
             db, agent, check.accepted_statuses, asker_id
         )
         return await CheckRunCoreService._ask(
-            db, agent, check, asker_id=asker_id, stored=check.enabled
+            db,
+            agent,
+            check,
+            asker_id=asker_id,
+            token_id=token_id,
+            stored=check.enabled,
         )
+
+    @staticmethod
+    async def agents_to_choose(db: AsyncSession, check_id: UUID) -> dict[UUID, str]:
+        """The agents that run a saved check, by name, when one is to be named to run
+        it now; none when only one does, or there is no such check."""
+        check = await CheckCRUD.get_as_stored(db, check_id)
+        if check is None:
+            return {}
+        runners = set(await AgentAssignmentCoreService.agents_running(db, check))
+        if len(runners) < 2:
+            return {}
+        agents = await AgentCRUD.list_active_unloaded(db)
+        names = {agent.id: _name(agent) for agent in agents if agent.id in runners}
+        return dict(sorted(names.items(), key=lambda named: named[1].lower()))
 
     @staticmethod
     def _require_may_run(
@@ -314,9 +350,11 @@ class CheckRunCoreService:
         source: CheckCreate | Check,
         *,
         asker_id: UUID,
+        token_id: UUID | None,
         stored: bool,
     ) -> CheckRunResponse:
         now, run_id = utc_now(), uuid4()
+        expires_at = await CheckRunCoreService._given_up_at(db, agent, asker_id, now)
         run = await CheckRunCRUD.add(
             db,
             CheckRun(
@@ -324,6 +362,7 @@ class CheckRunCoreService:
                 agent_id=agent.id,
                 check_id=source.id if isinstance(source, Check) else None,
                 requested_by=asker_id,
+                token_id=token_id,
                 is_synthetic=source.check_type == SYNTHETIC,
                 stored=stored,
                 status=CheckRunStatus.WAITING,
@@ -334,7 +373,7 @@ class CheckRunCoreService:
                 ),
                 will_retry=False,
                 requested_at=now,
-                expires_at=now + timedelta(seconds=heartbeat_interval(agent)) + MARGIN,
+                expires_at=expires_at,
             ),
         )
         logger.info(
@@ -348,6 +387,20 @@ class CheckRunCoreService:
             },
         )
         return CheckRunCoreService._response(run, now)
+
+    @staticmethod
+    async def _given_up_at(
+        db: AsyncSession, agent: Agent, asker_id: UUID, now: datetime
+    ) -> datetime:
+        """When a run asked for now is given up unless its agent takes it: time for the
+        agent to ask, and for what goes first to end. That is the user's own open
+        runs, one at a time, and the runs that may hold every place there is."""
+        own, running_until = await CheckRunCRUD.ends_ahead(db, agent.id, asker_id, now)
+        ahead = [now + timedelta(seconds=heartbeat_interval(agent))]
+        ahead += [ends + timedelta(seconds=timeout) + MARGIN for ends, timeout in own]
+        if running_until is not None:
+            ahead.append(running_until)
+        return max(ahead) + MARGIN
 
     # ── Reading ───────────────────────────────────────────────────────────────
 
@@ -400,8 +453,8 @@ class CheckRunCoreService:
         elif status == CheckRunStatus.WAITING:
             left = int((run.expires_at - now).total_seconds())
             message = (
-                "The agent takes it as it next reports or sends its heartbeat; it is "
-                f"given up in {left} s"
+                "The agent takes it as it next reports or sends its heartbeat, once "
+                f"your earlier runs there have ended; it is given up in {left} s"
             )
         elif status == CheckRunStatus.RUNNING:
             message = "The agent is running it"
@@ -430,11 +483,17 @@ class CheckRunCoreService:
 
     @staticmethod
     async def claim(
-        agent_id: UUID, verified_key_hash: str | None, *, limit: int, wait: float
+        agent_id: UUID,
+        verified_key_hash: str | None,
+        *,
+        limit: int,
+        wait: float,
+        gone: asyncio.Event,
     ) -> CheckRunClaim:
         """The runs that wait for the agent, at most `limit`, handed over; when none
         does, the first that comes within `wait` seconds. No database connection is
-        held while it waits.
+        held while it waits. Nothing is handed over once the agent is `gone`: a run is
+        handed over once, and one sent to a closed connection would be lost.
 
         Raises:
             AuthenticationException: The agent's key changed meanwhile.
@@ -442,7 +501,7 @@ class CheckRunCoreService:
         """
         with _waiting(agent_id, wait, WAITS_FOR_AGENT) as allowed:
             until = time.monotonic() + allowed
-            while True:
+            while not gone.is_set():
                 async with worker_session() as db:
                     if await CheckRunCRUD.any_waiting(db, agent_id, utc_now()):
                         taken = await CheckRunCoreService.take(
@@ -452,8 +511,9 @@ class CheckRunCoreService:
                             return taken
                 left = until - time.monotonic()
                 if left <= 0:
-                    return CheckRunClaim()
-                await asyncio.sleep(min(LOOK_AGAIN_SECONDS, left))
+                    break
+                await _pause(min(LOOK_AGAIN_SECONDS, left), gone)
+        return CheckRunClaim()
 
     @staticmethod
     async def take(
@@ -468,14 +528,18 @@ class CheckRunCoreService:
         now = utc_now()
         orders: list[CheckRunOrder] = []
         for run in await CheckRunCRUD.lock_waiting(db, agent_id, now, limit):
-            body, run.body = run.body, None
+            body: dict[str, Any] | None = None
             refusal = NOT_ALLOWED
             if await CheckRunCoreService._still_allowed(db, run):
-                refusal = CHANGED
                 if run.check_id is not None:
+                    refusal = CHANGED
                     body = await CheckRunCoreService._saved_form(db, run, run.check_id)
-            else:
-                body = None
+                else:
+                    refusal = LOST
+                    # One that does not decrypt is this run's failure alone.
+                    with contextlib.suppress(DatabaseException):
+                        body = await CheckRunCRUD.body_of(db, run.id)
+            run.body = None
             if body is None:
                 run.status, run.finished_at = CheckRunStatus.FAILED, now
                 run.error, run.stored = refusal, False
@@ -513,6 +577,11 @@ class CheckRunCoreService:
 
     @staticmethod
     async def _still_allowed(db: AsyncSession, run: CheckRun) -> bool:
+        """Whether who asked could ask again: their role, and the token they used."""
+        if run.token_id is not None and not await ApiTokenCoreService.is_live(
+            db, run.token_id
+        ):
+            return False
         if run.is_synthetic:
             return await UserCoreService.is_active_admin(db, run.requested_by)
         return await UserCoreService.is_active_editor(db, run.requested_by)
@@ -575,7 +644,7 @@ async def cleanup_check_runs() -> dict[str, int]:
     that ended over `KEPT_FOR` ago."""
     now = utc_now()
     async with worker_session() as db:
-        deleted = await CheckRunCRUD.forget(
-            db, expired_before=now, ended_before=now - KEPT_FOR
-        )
+        await CheckRunCRUD.clear_expired(db, now)
+    async with worker_session() as db:
+        deleted = await CheckRunCRUD.delete_ended(db, now - KEPT_FOR)
     return {"deleted": deleted}

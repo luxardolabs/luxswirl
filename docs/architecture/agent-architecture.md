@@ -260,7 +260,7 @@ A person can try a check before it is saved, or run a saved one now ([Try a chec
 1. The agent (`apps/agent/app/agent/check_runs.py`) takes its runs with `POST /api/v1/agent/check-runs/claim`, at most as many as it has places for (two, beside the checks' own slots). The server holds that request open for up to 20 seconds, so for the five minutes after a run in which the agent goes on asking, the next starts within about a second. While nobody asks, the agent sends nothing.
 1. It answers with `POST /api/v1/agent/check-runs/{id}/result`. A run with `report` set is also the check's own: its first attempt is answered, and the agent then retries and reports it as it does a scheduled run.
 
-A run is handed over once. One the agent has not taken within its heartbeat interval plus a minute, or not answered within the check's timeout plus a minute, ends as failed, and says which. An agent held out fails its runs in the same transaction, as it does its jobs. Only an agent that names the `check-runs` feature is asked.
+A run is handed over once, and never to a request whose agent has closed its connection, as one that restarted has. A user has one run at a time on an agent, so nobody holds both its places. One the agent has not taken within its heartbeat interval plus a minute, and the time the runs before it may take, or not answered within the check's timeout plus a minute, ends as failed, and says which. An agent held out fails its runs in the same transaction, as it does its jobs. Only an agent that names the `check-runs` feature is asked.
 
 ## Data Model
 

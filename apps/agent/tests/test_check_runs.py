@@ -93,6 +93,7 @@ def serve(monkeypatch: pytest.MonkeyPatch) -> _Server:
     client = httpx.AsyncClient(transport=httpx.MockTransport(fake))
     monkeypatch.setattr(http_client, "_server_client", client)
     monkeypatch.setattr(check_runs, "RETRY_DELAYS", (0.01, 0.01))
+    monkeypatch.setattr(check_runs, "ASK_EVERY_SECONDS", 0.0)
     _Check.attempts = {}
     return fake
 
@@ -202,6 +203,19 @@ async def test_an_agent_at_its_limit_still_answers_and_takes_no_more_than_it_can
     assert max(server.asks) == check_runs.PLACES
     # Two at a time.
     assert server.when["r2"] - server.when["r0"] >= 0.09
+
+
+async def test_an_ask_answered_with_nothing_at_once_is_not_repeated_at_once(
+    server: _Server, agent: _Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the server answers while it holds too many of the agent's asks open."""
+    monkeypatch.setattr(check_runs, "ASK_EVERY_SECONDS", 0.3)
+    agent.runs.told({"check_runs_waiting": True})
+    await asyncio.sleep(1)
+    assert 2 <= len(server.asks) <= 4
+    # A run that comes is taken at the next ask.
+    server.waiting = [_order("r1")]
+    await _until(lambda: "r1" in server.answers)
 
 
 async def test_an_answer_the_server_does_not_take_is_sent_again(

@@ -40,7 +40,8 @@ _WAIT: dict[str, Any] = {
 }
 _HOW = (
     "The agent takes the first run at its next report or heartbeat (usually seconds, "
-    "at most its heartbeat interval), and those of the next 5 minutes at once. "
+    "at most its heartbeat interval), and those of the next 5 minutes at once. It runs "
+    "one of yours at a time: the next waits for it. "
     "`status` says how it stands: finished has a `result`, whether the check passed or "
     "failed; failed has none, and `error` says why; waiting or running: call "
     "get_check_run with its id."
@@ -139,6 +140,7 @@ async def handle_test_check(arguments: dict[str, Any]) -> list[TextContent]:
             data.to_check_create(),
             asker_id=principal().user.id,
             actor_is_admin=principal().actor_is_admin,
+            token_id=principal().token_id,
         )
     return await _once_ended(run.id, wait)
 
@@ -154,6 +156,7 @@ async def handle_run_check_now(arguments: dict[str, Any]) -> list[TextContent]:
             agent_id=agent_id,
             asker_id=principal().user.id,
             actor_is_admin=principal().actor_is_admin,
+            token_id=principal().token_id,
         )
     return await _once_ended(run.id, wait)
 

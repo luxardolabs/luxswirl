@@ -244,9 +244,14 @@ async def run_check_now(
     check_id: Annotated[UUID, Path(description="Check UUID")],
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
+    agent_id: Annotated[
+        UUID | None, Form(description="The agent, when several run it")
+    ] = None,
 ) -> Response:
-    """Run a saved check now."""
-    return await CheckRunViewService.run_now(db, request, current_user, check_id)
+    """Run a saved check now, or offer its agents when several run it."""
+    return await CheckRunViewService.run_now(
+        db, request, current_user, check_id, agent_id
+    )
 
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)

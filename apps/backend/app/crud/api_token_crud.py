@@ -75,6 +75,17 @@ class ApiTokenCRUD:
         return await db.get(ApiToken, token_id)
 
     @staticmethod
+    async def is_live(db: AsyncSession, token_id: UUID, now: datetime) -> bool:
+        """Whether the token is neither revoked nor expired at `now`."""
+        live = await db.scalar(
+            select(ApiToken.id)
+            .where(ApiToken.id == token_id)
+            .where(ApiToken.revoked_at.is_(None))
+            .where(or_(ApiToken.expires_at.is_(None), ApiToken.expires_at > now))
+        )
+        return live is not None
+
+    @staticmethod
     async def count_live_for_user(
         db: AsyncSession, user_id: UUID, now: datetime
     ) -> int:

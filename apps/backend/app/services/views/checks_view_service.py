@@ -635,6 +635,7 @@ class ChecksViewService:
                 ChecksViewService._create_data({**form_kwargs, "display_name": name}),
                 asker_id=current_user.id,
                 actor_is_admin=current_user.role == UserRole.ADMIN,
+                token_id=None,
             )
 
         return await asked_response(request, current_user, ask)

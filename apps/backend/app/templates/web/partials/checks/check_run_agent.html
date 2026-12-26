@@ -1,0 +1,18 @@
+{#
+    Which agent is to run the check now, when several do.
+#}
+{% from "macros/buttons.html" import text_btn %}
+{% from "macros/form_fields.html" import select %}
+<form hx-post="{{ run_url }}" hx-target="#check-run-result" hx-swap="innerHTML"
+      class="rounded-lg border border-dark-border bg-dark-bg-tertiary p-3 text-sm">
+    <label for="check-run-agent" class="block mb-2 text-dark-text-muted">{{ agents | length }} agents run this check. Run it now on:</label>
+    <div class="flex items-center gap-2">
+        {% call select('agent_id', id='check-run-agent', required=true) %}
+        {% for agent_id, name in agents.items() %}
+        <option value="{{ agent_id }}">{{ name }}</option>
+        {% endfor %}
+        {% endcall %}
+        {%- set run_svg -%}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/play.svg" %}</span>{%- endset -%}
+        {{ text_btn(run_svg, 'Run now') }}
+    </div>
+</form>

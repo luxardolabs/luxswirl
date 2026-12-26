@@ -179,6 +179,11 @@ class ApiTokenCoreService:
         )
 
     @staticmethod
+    async def is_live(db: AsyncSession, token_id: UUID) -> bool:
+        """Whether a token still authenticates: neither revoked nor expired."""
+        return await ApiTokenCRUD.is_live(db, token_id, utc_now())
+
+    @staticmethod
     def scopes_for(access: ApiTokenAccess) -> list[str]:
         """The scopes a token created with the web form's `access` choice holds."""
         return list(ACCESS_SCOPES[access])

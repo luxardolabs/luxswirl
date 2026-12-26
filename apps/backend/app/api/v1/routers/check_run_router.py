@@ -8,9 +8,10 @@ for meanwhile is handed over at once.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api._caller_gone import caller_gone
 from app.api.deps import AgentOwnedCheckRun, AuthenticatedAgentIdNoSession
 from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
@@ -34,6 +35,7 @@ router = APIRouter(
     name="api.agent.check_runs.claim",
 )
 async def claim_check_runs(
+    request: Request,
     agent: AuthenticatedAgentIdNoSession,
     limit: Annotated[
         int, Query(ge=1, le=10, description="The most runs the agent has room for")
@@ -42,12 +44,13 @@ async def claim_check_runs(
         int, Query(ge=0, le=25, description="Seconds to wait for one when none waits")
     ] = 0,
 ) -> DataResponse[CheckRunClaim]:
-    """The runs handed over, each once: one whose answer is lost is not sent again."""
-    return DataResponse(
-        data=await CheckRunCoreService.claim(
-            agent.agent_id, agent.key_hash, limit=limit, wait=wait
+    """The runs handed over, each once: one whose answer is lost is not sent again. An
+    agent that closed its connection while it waited is handed none."""
+    async with caller_gone(request) as gone:
+        taken = await CheckRunCoreService.claim(
+            agent.agent_id, agent.key_hash, limit=limit, wait=wait, gone=gone
         )
-    )
+    return DataResponse(data=taken)
 
 
 @router.post(

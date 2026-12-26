@@ -54,6 +54,14 @@ class CheckRun(Base):
         comment="The user who asked, and who may read it",
     )
 
+    token_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("api_tokens.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+        comment="The token it was asked with (NULL = from the web)",
+    )
+
     is_synthetic: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

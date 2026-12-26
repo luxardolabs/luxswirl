@@ -44,6 +44,13 @@ def upgrade() -> None:
             comment="The user who asked, and who may read it",
         ),
         sa.Column(
+            "token_id",
+            sa.Uuid(),
+            sa.ForeignKey("api_tokens.id", ondelete="CASCADE"),
+            nullable=True,
+            comment="The token it was asked with (NULL = from the web)",
+        ),
+        sa.Column(
             "is_synthetic",
             sa.Boolean(),
             nullable=False,
@@ -100,6 +107,7 @@ def upgrade() -> None:
     op.create_index("idx_check_runs_expires_at", "check_runs", ["expires_at"])
     op.create_index("ix_check_runs_check_id", "check_runs", ["check_id"])
     op.create_index("ix_check_runs_requested_by", "check_runs", ["requested_by"])
+    op.create_index("ix_check_runs_token_id", "check_runs", ["token_id"])
 
 
 def downgrade() -> None:
