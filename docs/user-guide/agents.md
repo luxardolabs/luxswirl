@@ -255,7 +255,7 @@ A container on Docker's own network reaches things from an address of its own, w
 - **A site on the agent's own machine.** The site sees the request come from the container's Docker address (usually `172.16.0.0/12`), not from the LAN. An allowlist of LAN addresses answers `403`, and the check fails although the site is up for everyone else. Allow the Docker range (`docker network inspect <network>` shows the exact subnet), or run the agent on the host's network.
 - **Network discovery.** The container cannot see the LAN's netmask, so the network it suggests is a guess (see [Jobs](jobs.md#results)).
 
-The `standalone-agent` profile in `compose.yml` runs an agent on the host's network: `docker compose --profile standalone-agent up -d luxswirl_agent_standalone`. It shares its container name with the bundled `luxswirl_agent`, so one machine runs one or the other.
+The `standalone-agent` profile in `compose.yml` runs an agent on the host's network: `docker compose --profile standalone-agent up -d luxswirl_agent_standalone`. Compose reads the whole file, so that machine's `.env` holds `TAG`, and any value for `POSTGRES_PASSWORD` and `FRONT_NGINX_ADDRESS` (`192.0.2.10`), which the agent never sees. It shares its container name with the bundled `luxswirl_agent`, so one machine runs one or the other.
 
 ### Investigating performance issues
 

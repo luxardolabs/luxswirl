@@ -159,6 +159,31 @@ again() {
   drive survives
 }
 
+# The address the server takes each client for, read from its access log.
+clients() {
+  echo "== the server sees each client's address, and believes its front alone about it"
+  cd "$work/luxswirl"
+  echo "LOG_MODULE_LEVELS='{\"uvicorn.access\":\"INFO\"}'" >> .env
+  ./setup.sh > "$work/clients.log" 2>&1 || { tail -20 "$work/clients.log"; fail "setup did not run again"; }
+  drive asks '/health?by=front'
+  # Another container beside the server, claiming to speak for a client.
+  docker compose exec -T luxswirl_agent python -I -c '
+import urllib.request as r
+r.urlopen(r.Request("http://luxswirl_server:9000/health?by=neighbour", headers={"X-Forwarded-For": "203.0.113.7"}))' </dev/null
+  log=$(docker compose logs --no-log-prefix luxswirl_server 2>&1)
+  seen() { grep -oE '[0-9a-f.:]+ - .{0,2}GET /health\?by='"$1" <<< "$log" | sed 's/:[0-9]* - .*//' | tail -n 1; }
+  front=$(sed -n 's/^FRONT_NGINX_ADDRESS=//p' .env)
+  neighbour=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "luxswirl_agent$STACK_SUFFIX")
+  echo "through the front: $(seen front); from the neighbour at $neighbour: $(seen neighbour)"
+  [ "$(seen neighbour)" = "$neighbour" ] || fail "the server believed another container about a client's address"
+  if [ "$via" = proxy ]; then
+    [ "$(seen front)" = 203.0.113.7 ] || fail "the server does not see the client the proxy names"
+  else
+    case "$(seen front)" in "" | "$front") fail "the server sees its front in place of the client";; 203.0.113.7) fail "a client chose its own address";; esac
+  fi
+  cd /
+}
+
 case "$mode" in
 readme)
   install
@@ -173,6 +198,7 @@ readme)
   grep -q "an operator's own line" "$work/luxswirl/nginx/conf.d/luxswirl.conf" || fail "the backup left out nginx's site"
   drive survives
   again
+  clients
   echo "PASS  the README installs LuxSwirl, its first check reports, and a backup restores"
   ;;
 
@@ -182,6 +208,16 @@ proxy)
   first=$(printf '%s\n' "$first" | sed "s#^\./setup\.sh .*#& $behind#")
   install
   again
+  echo "== an install whose .env has no address for its front gets one, on the network it has"
+  cd "$work/luxswirl"
+  before=$(docker network inspect -f '{{.Id}}' "${COMPOSE_PROJECT_NAME}_luxswirl-front")
+  address=$(sed -n 's/^FRONT_NGINX_ADDRESS=//p' .env)
+  sed -i '/^FRONT_NGINX_ADDRESS=/d' .env
+  ./setup.sh > "$work/address.log" 2>&1 || { tail -20 "$work/address.log"; fail "setup did not give the front an address"; }
+  grep -qx "FRONT_NGINX_ADDRESS=$address" .env || fail "setup gave the front another address, or none"
+  [ "$before" = "$(docker network inspect -f '{{.Id}}' "${COMPOSE_PROJECT_NAME}_luxswirl-front")" ] || fail "setup made a network again that had its range"
+  cd /
+  clients
   echo "PASS  LuxSwirl installs behind a proxy, and answers that proxy alone"
   ;;
 
@@ -216,10 +252,17 @@ operate)
   drive survives
 
   echo "== an upgrade: a backup under the old version, then the new schema"
-  # An older release's install: its name in .env, and its schema, one migration short of this one's.
+  # An older release's install: its name in .env, no address for its front, on a network whose range
+  # Docker chose, and its schema, one migration short of this one's.
+  docker compose rm -sf nginx luxswirl_server 2>/dev/null
+  docker network rm "${COMPOSE_PROJECT_NAME}_luxswirl-front" >/dev/null
+  FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server 2>/dev/null
+  sed -i '/^FRONT_/d' .env
+  export FRONT_NGINX_ADDRESS=192.0.2.10
   new=$(sed -n 's/^TAG=//p' .env)
   docker compose stop luxswirl_server 2>/dev/null
   docker compose run --rm luxswirl_server alembic -c /app/alembic.ini downgrade -1 >/dev/null 2>&1
+  unset FRONT_NGINX_ADDRESS
   sed -i 's/^TAG=.*/TAG=0.0.1/' .env
   ./setup.sh > "$work/upgrade.log" 2>&1 || { tail -20 "$work/upgrade.log"; fail "the upgrade failed"; }
   grep -q "Upgrading from 0.0.1 to $new" "$work/upgrade.log" || fail "setup did not see an upgrade"
@@ -351,6 +394,9 @@ settings)
   if resolves 2>/dev/null; then fail "compose resolved with no TAG: it would run an unnamed version"; fi
   # `make prod-deploy` installs .env.prod on the node as .env, and nothing else.
   printf 'TAG=1\nPOSTGRES_PASSWORD=x\nCOMPOSE_PROFILES=nginx\n' > .env
+  if resolves 2>"$work/front.log"; then fail "compose resolved with no address for the front: the server would believe whatever has none"; fi
+  grep -q FRONT_NGINX_ADDRESS "$work/front.log" || fail "compose did not say the front's address is missing"
+  printf 'FRONT_SUBNET=10.99.7.0/24\nFRONT_NGINX_ADDRESS=10.99.7.10\n' >> .env
   resolves || fail "an env file installed as .env does not resolve"
   # An install set up by hand before setup.sh: .env.prod, naming itself.
   { cat .env; echo ENV=prod; } > .env.prod; rm .env
@@ -419,7 +465,7 @@ settings)
   stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md docs | grep -v ":$(cat VERSION)\$" || :)
   [ -z "$stale" ] || { echo "$stale"; fail "the docs name an image of another release than VERSION"; }
   # Each service the docs start, stop or read the log of is one compose.yml has.
-  known=" $(TAG=x POSTGRES_PASSWORD=x docker compose --profile '*' config --services 2>/dev/null | tr '\n' ' ')"
+  known=" $(TAG=x POSTGRES_PASSWORD=x FRONT_NGINX_ADDRESS=192.0.2.10 docker compose --profile '*' config --services 2>/dev/null | tr '\n' ' ')"
   for s in $(grep -rhoE 'docker compose[^`|&;]* (up -d|restart|stop|start|logs|exec|pull)( -[A-Za-z-]+)* [a-z][a-z_]+' README.md docs | awk '{ print $NF }' | sort -u); do
     case "$known" in *" $s "*) ;; *) fail "the docs name a compose service $s, and there is none";; esac
   done

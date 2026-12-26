@@ -3,7 +3,7 @@
 Run by install_test.sh inside the server image (standard library only), against the published
 address: `admin <setup token>` prints a registration key; `check` approves the agent, creates a
 check and waits for a successful result; `survives` waits for a result newer than the call, on
-the check already there.
+the check already there. `asks <path>` sends one request claiming to come from another address.
 """
 
 import datetime
@@ -168,6 +168,14 @@ def survives() -> None:
     newer_result(token, found["id"], now())
 
 
+def asks(path: str) -> None:
+    """One request. In front of nginx, its X-Forwarded-For is a client's own claim; behind a
+    proxy, it is that proxy's word for the client."""
+    status, text = call("GET", path, **{"X-Forwarded-For": "203.0.113.7"})
+    if status != 200:
+        sys.exit(f"FAIL  GET {path} answered {status}: {text[:600]}")
+
+
 def refused() -> None:
     """A peer that is not the proxy gets no answer at all."""
     try:
@@ -178,6 +186,10 @@ def refused() -> None:
 
 
 if __name__ == "__main__":
-    {"admin": admin, "check": check, "survives": survives, "refused": refused}[
-        sys.argv[1]
-    ](*sys.argv[2:])
+    {
+        "admin": admin,
+        "check": check,
+        "survives": survives,
+        "refused": refused,
+        "asks": asks,
+    }[sys.argv[1]](*sys.argv[2:])

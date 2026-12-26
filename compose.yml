@@ -109,10 +109,14 @@ services:
     expose:
       - "9000"
     # Every app setting — log level, CORS, database URL, secrets, retention —
-    # comes from the environment file. Nothing is set inline here, so this file
-    # never silently overrides what the operator wrote (a compose `environment:`
-    # entry wins over env_file, which is how a dev LOG__LEVEL used to be
-    # ignored).
+    # comes from the environment file. Only the front's address is set inline, so
+    # this file never silently overrides what the operator wrote (a compose
+    # `environment:` entry wins over env_file).
+    environment:
+      # The one peer whose X-Forwarded-For is the client's address (uvicorn reads it at
+      # start): the front, at the address every front below is pinned to. Docker ignores
+      # an empty ipv4_address and gives the front any address, so it is required.
+      FORWARDED_ALLOW_IPS: "${FRONT_NGINX_ADDRESS:?run ./setup.sh, or set it beside FRONT_SUBNET in the env file}"
     env_file:
       # .env, or .env.<env> where the env file sets ENV=<env>. `make prod-deploy`
       # installs the env file on the node as .env, so .env.prod leaves ENV unset.
@@ -199,7 +203,9 @@ services:
     ports:
       - "${HTTP_PORT:-9000}:9000"
     networks:
-      - luxswirl-network
+      luxswirl-front:
+        # The address the server trusts for X-Forwarded-For (FORWARDED_ALLOW_IPS).
+        ipv4_address: ${FRONT_NGINX_ADDRESS:-}
     depends_on:
       luxswirl_server:
         condition: service_healthy
@@ -231,7 +237,9 @@ services:
       - ${NGINX_SSL_DIR:-./nginx/ssl}:/etc/nginx/ssl:ro
     networks:
       luxswirl-front:
-        # The name the server trusts for X-Forwarded-For (security.trusted_proxy_hosts).
+        # The address the server trusts for X-Forwarded-For (FORWARDED_ALLOW_IPS).
+        ipv4_address: ${FRONT_NGINX_ADDRESS:-}
+        # SECURITY__TRUSTED_PROXY_HOSTS' default, answered here and never by outside DNS.
         aliases: [nginx]
       proxy:
         ipv4_address: ${PROXY_ADDRESS:-}
@@ -250,9 +258,8 @@ services:
   # The dev stack's front on the fleet's dev host (`make dev-deploy`). The dev
   # host's edge sends the dev name here over TLS on 443, at this container's
   # pinned dev-edge address; no host port is published, so the edge is the only
-  # way in. It reaches the server at its fixed address on luxswirl-front, and
-  # answers there to `nginx`, the name the server trusts for X-Forwarded-For
-  # (security.trusted_proxy_hosts).
+  # way in. It reaches the server at its fixed address on luxswirl-front, from the
+  # address the server trusts for X-Forwarded-For (FORWARDED_ALLOW_IPS).
   nginx_dev:
     profiles: ["dev-edge"]
     logging: *logging
@@ -268,6 +275,7 @@ services:
     networks:
       luxswirl-front:
         ipv4_address: ${FRONT_NGINX_ADDRESS:-}
+        # As nginx_proxy's.
         aliases: [nginx]
       dev-edge:
         # LuxSwirl's row in the dev edge's address table.
@@ -438,10 +446,10 @@ networks:
   luxswirl-network:
     driver: bridge
   luxswirl-front:
-    # The server and the dev front. On the dev host .env.dev pins it to the
-    # front-network table's 172.28.51.0/24 (the server .20, the front .10, other
-    # containers the upper half). Unset elsewhere, so Docker picks the range and
-    # two stacks on one host never collide.
+    # The server and its front alone. setup.sh writes a range Docker found free on
+    # this machine, so two stacks on one host never collide: the front .10, the
+    # server .20 behind a proxy, other containers the upper half. On the dev host
+    # .env.dev pins it to the front-network table's 172.28.51.0/24.
     driver: bridge
     ipam:
       config:

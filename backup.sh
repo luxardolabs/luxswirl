@@ -33,6 +33,10 @@ agent_data() {
 files="database.dump timescaledb-version env agent.tar nginx.tar"
 sums() { ( cd "$1" && for f in $files; do cksum "$f"; done ); }
 
+# compose.yml resolves only with the front's address. An .env from before it has none until
+# setup.sh chooses it, and a backup, which leaves the front alone, does not wait for that.
+[ -n "$(value FRONT_NGINX_ADDRESS 2>/dev/null)" ] || [ "${1:-}" = restore ] || export FRONT_NGINX_ADDRESS="${FRONT_NGINX_ADDRESS:-192.0.2.10}"
+
 if [ "${1:-}" = restore ]; then
   from=${2:-}
   [ -d "$from" ] || die "give a directory backup.sh wrote: ./backup.sh restore backups/luxswirl-<time>"
@@ -44,6 +48,8 @@ if [ "${1:-}" = restore ]; then
   # The key the backup's stored credentials were written under. A wrong one would lock them.
   [ "$(value SECURITY__FIELD_ENCRYPTION_KEY)" = "$(value SECURITY__FIELD_ENCRYPTION_KEY "$from/env")" ] || \
     die "SECURITY__FIELD_ENCRYPTION_KEY in .env is not the one this backup was made under. Set it to the one in $from/env, then run this again"
+  front_at=$(value FRONT_NGINX_ADDRESS)
+  [ -n "$front_at" ] || ! grep -q 'FRONT_NGINX_ADDRESS:?' compose.yml || die "run ./setup.sh first: .env has no FRONT_NGINX_ADDRESS. Then run this again"
   version=$(value TAG "$from/env")
   tag=${TAG:-$(value TAG)}
   [ "$tag" = "$version" ] || die "this backup is of LuxSwirl $version and this is $tag. Go to that release first: git checkout v$version, and set TAG=$version in .env"
@@ -99,8 +105,11 @@ if [ "${1:-}" = restore ]; then
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
   # nginx looks the server's address up once, when it starts.
+  # Tried beside the front that runs, so at the next address (setup.sh, spare).
+  spare=$((${front_at##*.} + 1)); [ "${front_at%.*}.$spare" != "$(value FRONT_SERVER_ADDRESS)" ] || spare=$((spare + 1))
+  spare="${front_at%.*}.$spare"
   # The backup's site may be one nginx refuses. The one that was here is then put back.
-  if ! message=$(PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 < /dev/null); then
+  if ! message=$(PROXY_ADDRESS='' FRONT_NGINX_ADDRESS="$spare" docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 < /dev/null); then
     printf "backup: nginx refuses the backup's own files, so the ones from before the restore stay:\n%s\n" "$(printf '%s\n' "$message" | grep emerg || :)" >&2
     cp -pR "$kept/conf.d" "$kept/ssl" nginx/
   fi

@@ -104,15 +104,15 @@ LOG__MODULE_LEVELS: '{"luxswirl.services.check": "WARNING", "sqlalchemy": "WARNI
 
 The server reads the client's address from `X-Forwarded-For` only when the request comes from a trusted proxy. Without one it would see every client as the proxy, so they would share one rate-limit bucket and audit logs would record the proxy's address for every event.
 
-By default it trusts loopback and the addresses the name `nginx` resolves to, the proxy the shipped compose file runs, looked up again every 30 seconds:
+**With `compose.yml`** that proxy is the stack's own nginx, and there is nothing to set. `setup.sh` gives nginx a fixed address, `FRONT_NGINX_ADDRESS` in `.env`, and the server is started believing that address alone (`FORWARDED_ALLOW_IPS`). For a proxy of your own in front of nginx, see [Behind Your Own Proxy](../guides/nginx-ssl.md#behind-your-own-proxy).
+
+**Without it**, give the server your proxy's exact address in the environment it starts with:
 
 ```bash
-# .env: the defaults. Both of setup.sh's fronts are named nginx, so an install needs neither.
-SECURITY__TRUSTED_PROXY_HOSTS=["nginx"]
-SECURITY__TRUSTED_PROXY_NETWORKS=["127.0.0.0/8","::1/128"]
+FORWARDED_ALLOW_IPS=10.0.0.5        # default: 127.0.0.1, a proxy on the same host
 ```
 
-For a proxy with another name, list it in `SECURITY__TRUSTED_PROXY_HOSTS`; for one at a fixed address (e.g., AWS ALB on a known subnet), add that range to `SECURITY__TRUSTED_PROXY_NETWORKS`. If LuxSwirl is exposed directly with no proxy in front, set both to `[]`, so `X-Forwarded-For` is ignored entirely. See `docs/reference/settings-reference.md` for full details.
+Two settings cover a proxy whose address is not known in advance, `SECURITY__TRUSTED_PROXY_HOSTS` (names, looked up every 30 seconds) and `SECURITY__TRUSTED_PROXY_NETWORKS` (ranges): [Trusted Proxy Networks](../reference/settings-reference.md#trusted-proxy-networks--what-this-controls).
 
 ## Database Management
 
@@ -330,13 +330,20 @@ services:
 
 `git checkout main && git pull && ./setup.sh`, and roll back, as [Upgrading](installation.md#upgrading) says.
 
-**An install set up by hand, with `.env.prod`**, keeps working as it is:
+**An install set up by hand, with `.env.prod`**, keeps working as it is. `.env.prod` names the network nginx reaches the server on, once: a range no other network on the machine has (`docker network inspect $(docker network ls -q) | grep Subnet` lists those), and nginx's address in it.
+
+```bash
+FRONT_SUBNET=172.28.51.0/24
+FRONT_IP_RANGE=172.28.51.128/25
+FRONT_NGINX_ADDRESS=172.28.51.10
+```
 
 ```bash
 umask 077                       # the dump holds every stored credential
+docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -Fc luxswirl > before-upgrade.dump
+docker compose --env-file .env.prod --profile nginx down     # the database volume stays
 git pull
 sed -i 's/^TAG=.*/TAG='"$(cat VERSION)"'/' .env.prod
-docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -Fc luxswirl > before-upgrade.dump
 docker compose --env-file .env.prod pull
 docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
 docker compose --env-file .env.prod --profile nginx up -d

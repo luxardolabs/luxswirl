@@ -240,6 +240,8 @@ When LuxSwirl runs behind a reverse proxy (nginx, traefik, k8s ingress, AWS ALB,
 
 The chain is every `X-Forwarded-For` line of the request, joined in order, so a proxy may append to the client's line or add one of its own. A hop may be a bare address, `ip:port`, `[v6]` or `[v6]:port`; the port is dropped. A hop that is none of these (`unknown`, an obfuscated name) ends the walk at the last trusted proxy read before it, because whatever stands further left may be the client's own claim.
 
+The server's start applies `FORWARDED_ALLOW_IPS` first, an environment variable that holds the proxy's exact address (default `127.0.0.1`): from that peer, the rightmost `X-Forwarded-For` hop it does not list is the client everywhere, the sign-in included. `compose.yml` sets it to its nginx's fixed address, so an install made with `setup.sh` needs neither setting below.
+
 - **Default** trusts loopback (a proxy on the same host) and whatever the name `nginx` resolves to, which in the shipped compose stack is its own nginx container. No private range is trusted by default: a client on a private network beside the server is a client, not a proxy.
 - **Set** `SECURITY__TRUSTED_PROXY_HOSTS` to your proxy's name, or `SECURITY__TRUSTED_PROXY_NETWORKS` to its exact address or subnet (e.g. a single AWS ALB subnet), when it is not the shipped nginx.
 - **Clear** both (`[]`) if LuxSwirl is exposed directly with no proxy — `X-Forwarded-For` is then ignored entirely and `request.client.host` is the real client.

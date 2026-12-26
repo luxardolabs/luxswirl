@@ -57,7 +57,7 @@ Point the proxy at `http://luxswirl_nginx:80`, or `https://luxswirl_nginx:443` f
 ./setup.sh luxswirl.example.com --port 127.0.0.1:9443
 ```
 
-Then set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open, and run `./setup.sh`. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx`. Do that only while the port is on loopback, where nothing but this host can reach it.
+Then set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open, and run `./setup.sh`. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx` (`setup.sh` says when that has changed). Do that only while the port is on loopback, where nothing but this host can reach it.
 
 ## When a Change Does Not Work
 
@@ -81,5 +81,6 @@ docker exec luxswirl_nginx nginx -t && docker exec luxswirl_nginx nginx -s reloa
 | `400 Invalid host header`                           | The name is not in `ALLOWED_HOSTS`                                                                |
 | `502` from your proxy                               | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env` |
 | `502` from LuxSwirl's nginx                         | The server is down: `docker compose logs luxswirl_server`                                         |
+| `Pool overlaps with other one on this address space` | Another network took LuxSwirl's range while it was down: run `./setup.sh`, which takes a free one  |
 | Port already in use                                 | `./setup.sh --port <another>`                                                                     |
 | An agent logs `certificate verify failed`           | [Agents and a private certificate](#agents-and-a-private-certificate)                             |

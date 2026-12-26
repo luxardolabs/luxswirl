@@ -72,6 +72,13 @@ address() {
   printf '%s' "$ip" | grep -Eqx '((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])' || die "$1 is an IPv4 address: 172.20.0.2"
   printf '%s' "$ip"
 }
+# The address after the front's, or after that the server's: free for a moment's trial of nginx
+# beside the one that runs.
+spare() {
+  local last=$((${FRONT_NGINX_ADDRESS##*.} + 1))
+  [ "${FRONT_NGINX_ADDRESS%.*}.$last" != "$(value FRONT_SERVER_ADDRESS)" ] || last=$((last + 1))
+  printf '%s.%s' "${FRONT_NGINX_ADDRESS%.*}" "$last"
+}
 site() {
   local port; port=$(value HTTP_PORT); port=${port##*:}
   if has_profile proxy || [ "$port" = 443 ]; then printf 'https://%s' "$(value LUXSWIRL_DOMAIN)"
@@ -153,6 +160,11 @@ given=$(value POSTGRES_PASSWORD)
 case "$given" in *[!A-Za-z0-9._~-]*)
   [ -n "$(value DATABASE__URL)" ] || die "POSTGRES_PASSWORD in .env goes into an address, so it holds letters, digits and . _ ~ - alone. Change it, or leave it empty for a generated one";;
 esac
+
+# compose.yml resolves only with the front's address, which an .env from before it has not got:
+# any will do until this run chooses it ("the network nginx reaches the server on", below).
+FRONT_NGINX_ADDRESS=$(value FRONT_NGINX_ADDRESS)
+export FRONT_NGINX_ADDRESS=${FRONT_NGINX_ADDRESS:-192.0.2.10}
 
 # What a run changes is put back when nginx cannot start on it (below).
 running=$(docker compose --profile nginx --profile proxy ps -q nginx nginx_proxy 2>/dev/null || :)
@@ -310,45 +322,87 @@ if [ -z "$(find "$data" -prune -user 1000)" ]; then
     -v "$PWD/$data:/data" "$agent" 1000:1000 /data
 fi
 
-# Behind a proxy, nginx reaches the server at a fixed address (nginx/proxy.conf.template), so
-# their network needs a range of its own: one Docker finds free. Another stack can be given it
-# before this one is made, or while this one is down, so the network is made at once, and another
-# range taken if it was.
-project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}
-if [ "$front" = nginx_proxy ] && ! { [ -n "$(value FRONT_SERVER_ADDRESS)" ] && docker network inspect "${project:-luxswirl}_luxswirl-front" >/dev/null 2>&1; }; then
-  for try in 1 2 3 4 5 6; do
-    if [ "$try" != 1 ] || [ -z "$(value FRONT_SERVER_ADDRESS)" ]; then
-      probe="luxswirl-front-range-$(random_hex 4)"
-      docker network create "$probe" >/dev/null
-      range=$(docker network inspect "$probe" --format '{{(index .IPAM.Config 0).Subnet}}')
-      docker network rm "$probe" >/dev/null
-      base=${range%/*}
-      if [ "${range#*/}" -le 24 ]; then
-        # Docker gives other containers the upper half, so none takes the server's address.
-        export FRONT_SUBNET=$range FRONT_IP_RANGE=${base%.*}.128/25 FRONT_SERVER_ADDRESS=${base%.*}.20
-      else
-        # A small range: Docker gives addresses from its start, and only nginx asks for one.
-        export FRONT_SUBNET=$range FRONT_IP_RANGE='' FRONT_SERVER_ADDRESS=${base%.*}.$((${base##*.} + 10))
-      fi
-    fi
-    if message=$(docker compose up --no-start --no-deps luxswirl_server 2>&1); then break; fi
-    [ "$try" != 6 ] || die "could not make the network nginx reaches the server on: $message"
-  done
-  if [ -n "${FRONT_SUBNET:-}" ]; then
-    put FRONT_SUBNET "$FRONT_SUBNET"
-    put FRONT_IP_RANGE "$FRONT_IP_RANGE"
-    put FRONT_SERVER_ADDRESS "$FRONT_SERVER_ADDRESS"
+# ── the network nginx reaches the server on ──────────────────────────────────
+# The server believes the front alone about a client's address, so the front sits at a fixed one
+# (compose.yml, FORWARDED_ALLOW_IPS), and behind a proxy the server does too
+# (nginx/proxy.conf.template). That takes a range of the network's own: one Docker finds free.
+project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}; project=${project:-luxswirl}
+network="${project}_luxswirl-front"
+subnet_of() { docker network inspect "$1" --format '{{(index .IPAM.Config 0).Subnet}}' 2>/dev/null; }
+# Gives the front and the server their addresses in a range, for compose.
+addresses() {
+  local base=${1%/*} front_at=10 server_at=20
+  export FRONT_SUBNET=$1 FRONT_IP_RANGE=
+  if [ "${1#*/}" -le 24 ]; then
+    # Docker gives other containers the upper half, so none takes either address.
+    FRONT_IP_RANGE=${base%.*}.128/25
+  else
+    # A small range: Docker gives addresses from its start, and only these two ask for one.
+    server_at=$((${base##*.} + 10)) front_at=$((${base##*.} + 11))
   fi
+  export FRONT_NGINX_ADDRESS=${base%.*}.$front_at FRONT_SERVER_ADDRESS=
+  # With the published front the server's own is left to Docker, so a one-off `docker compose run`
+  # of it never asks for the address the running one holds.
+  if [ "$front" = nginx_proxy ] || [ -n "$(value FRONT_SERVER_ADDRESS)" ]; then FRONT_SERVER_ADDRESS=${base%.*}.$server_at; fi
+}
+take_free_range() {
+  local probe free; probe="luxswirl-front-range-$(random_hex 4)"
+  free=$(docker network create "$probe" 2>&1) || die "Docker has no range left for a network: $free"
+  free=$(subnet_of "$probe"); docker network rm "$probe" >/dev/null
+  addresses "$free"
+}
+keep_addresses() {
+  put FRONT_SUBNET "$FRONT_SUBNET"
+  put FRONT_IP_RANGE "$FRONT_IP_RANGE"
+  put FRONT_NGINX_ADDRESS "$FRONT_NGINX_ADDRESS"
+  put FRONT_SERVER_ADDRESS "$FRONT_SERVER_ADDRESS"
+}
+# Another stack can be given the range before this network is made, or while this stack is down, so
+# the network is made at once, and another range taken if it was.
+make_network() {
+  local try
+  for try in 1 2 3 4 5 6; do
+    [ "$try" = 1 ] || take_free_range
+    if message=$(docker compose up --no-start --no-deps luxswirl_server 2>&1); then keep_addresses; return; fi
+  done
+  die "could not make the network nginx reaches the server on: $message"
+}
+has=$(subnet_of "$network" || :)
+range=$(value FRONT_SUBNET)
+replaced=
+if [ -n "$range" ]; then
+  chosen=$(value FRONT_NGINX_ADDRESS); server_chosen=$(value FRONT_SERVER_ADDRESS); given_range=$(value FRONT_IP_RANGE)
+  addresses "$range"
+  # What .env says already stays.
+  FRONT_IP_RANGE=$given_range
+  FRONT_SERVER_ADDRESS=${server_chosen:-$FRONT_SERVER_ADDRESS}
+  [ "$FRONT_NGINX_ADDRESS" != "$FRONT_SERVER_ADDRESS" ] || FRONT_NGINX_ADDRESS=${FRONT_NGINX_ADDRESS%.*}.$((${FRONT_NGINX_ADDRESS##*.} + 1))
+  FRONT_NGINX_ADDRESS=${chosen:-$FRONT_NGINX_ADDRESS}
+elif [ -n "$has" ]; then
+  # One Docker chose the range of: it is this network's own, so it is asked for again.
+  addresses "$has"
+else
+  take_free_range
+fi
+if [ -z "$has" ]; then make_network
+elif [ "$has" = "$range" ]; then keep_addresses
+else
+  # A network's range is fixed when it is made, so this one is made again, and LuxSwirl is down
+  # until the end of this run. What would stop that is said while it still runs.
+  suffix=${STACK_SUFFIX:-$(value STACK_SUFFIX)}
+  strangers=$(docker network inspect "$network" --format '{{range .Containers}}{{println .Name}}{{end}}' | grep -vx -e "luxswirl_server$suffix" -e "luxswirl_nginx$suffix" -e '' || :)
+  [ -z "$strangers" ] || die "the network $network has to be made again, and other containers are on it: $(printf '%s' "$strangers" | tr '\n' ' '). Take each off it (docker network disconnect $network <name>), then run setup again"
+  for id in $running; do
+    message=$(docker exec "$id" nginx -t 2>&1 </dev/null) || die "nginx could not start again on its files as they are now. Correct this, then run setup again:
+$message"
+  done
+  say "Making the network $network again, with fixed addresses"
+  docker compose --profile nginx --profile proxy rm -sf luxswirl_server nginx nginx_proxy >/dev/null 2>&1 || :
+  message=$(docker network rm "$network" 2>&1) || die "could not remove the network $network. Correct this, then run setup again: $message"
+  replaced=1
+  make_network
 fi
 
-# ── migrate, then start ──────────────────────────────────────────────────────
-say "Preparing the database"
-# With no fixed address: the running server has it, on an upgrade.
-message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || die "the database could not be migrated, and the version that ran before is still the one in .env:
-$(printf '%s\n' "$message" | tail -n 20)"
-put TAG "$version"
-say "Starting LuxSwirl $version"
-docker compose up -d --wait --wait-timeout 180 luxswirl_server
 # Starts the front .env names, in place of whichever runs, and waits until it listens: "started"
 # is not listening yet, and the address printed below should answer. Fails with nginx's reason.
 start_front() {
@@ -356,7 +410,7 @@ start_front() {
   ! has_profile proxy || { front=nginx_proxy; other=nginx; listen=443; }
   # nginx judges its whole configuration, certificate and site included, before the front that
   # runs is touched.
-  message=$(PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || { printf '%s\n' "$message" | grep -E 'emerg|rror' || printf '%s\n' "$message"; return 1; }
+  message=$(PROXY_ADDRESS='' FRONT_NGINX_ADDRESS=$(spare) docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || { printf '%s\n' "$message" | grep -E 'emerg|rror' || printf '%s\n' "$message"; return 1; }
   # A port the running front has not got is tried first, while that front still runs.
   want=$(value HTTP_PORT)
   if [ "$front" = nginx ] && ! docker compose --profile nginx port nginx 9000 2>/dev/null | grep -q ":${want##*:}\$"; then
@@ -374,6 +428,21 @@ start_front() {
   docker compose logs --tail 20 "$front" 2>&1
   return 1
 }
+
+# ── migrate, then start ──────────────────────────────────────────────────────
+say "Preparing the database"
+# With no fixed address: the running server has it, on an upgrade.
+if ! message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1); then
+  # The version that ran is still there, unless its network was made again.
+  if [ -n "$replaced" ] && [ -n "$was" ]; then
+    TAG=$was docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null || :
+  fi
+  die "the database could not be migrated, and the version that ran before is still the one in .env:
+$(printf '%s\n' "$message" | tail -n 20)"
+fi
+put TAG "$version"
+say "Starting LuxSwirl $version"
+docker compose up -d --wait --wait-timeout 180 luxswirl_server
 if ! message=$(start_front); then
   if [ -z "$before" ]; then
     die "nginx could not start. Correct this, then run setup again with the right options:
@@ -387,6 +456,7 @@ $message"
   fi
   cat "$before" > .env
   put TAG "$version"
+  keep_addresses
   docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 || :
   again=$(start_front) || die "nginx could not start on the new settings, nor on the ones before them, which are back in .env:
 $message
@@ -407,6 +477,12 @@ if has_profile proxy && [ -z "$(value PROXY_ADDRESS)" ]; then
   start_front >/dev/null || { put PROXY_ADDRESS ""; message=$(start_front) || die "nginx could not start: $message"; }
 fi
 [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
+# A site that takes the client's address from a proxy on this host names the gateway that proxy
+# arrives from (docs/guides/nginx-ssl.md), which is the front network's.
+gateway_of() { docker network inspect "$1" --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null; }
+if [ "$front" = nginx ] && other_gateway=$(gateway_of "${project}_luxswirl-network") && grep -Eq "^[[:space:]]*set_real_ip_from[[:space:]]+${other_gateway//./\\.}(/32)?;" nginx/conf.d/luxswirl.conf; then
+  say "" "nginx/conf.d/luxswirl.conf takes a client's address from $other_gateway, and a proxy on this machine now arrives from $(gateway_of "$network"). Until that line names it, LuxSwirl sees everybody as one client. Change it, then: docker exec $(docker compose ps --format '{{.Name}}' nginx) nginx -s reload"
+fi
 
 say "" "LuxSwirl $version is running: $url"
 [ ! -f "$ssl/self-signed" ] || [ "$(cat "$ssl/self-signed")" != "$(made "$domain")" ] || say "Its certificate is self-signed, so your browser warns once. To use your own, see docs/guides/nginx-ssl.md."
