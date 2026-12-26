@@ -612,7 +612,7 @@ settings)
   sed -i 's#^LUXSWIRL_SERVER_URL=.*#LUXSWIRL_SERVER_URL=https://b.example.com:9444#' .env
   ! ./setup.sh --port 9444 --no-start | grep LUXSWIRL_SERVER_URL || fail "setup asked about an address that is right"
   # On loopback, for a proxy on this machine, the name leads elsewhere than to that port.
-  ./setup.sh --port 127.0.0.1:9443 --no-start | grep -q 'LUXSWIRL_SERVER_URL' || fail "setup did not say that the agent's address may lead nowhere"
+  ./setup.sh --port 127.0.0.1:9443 --no-start | grep LUXSWIRL_SERVER_URL >/dev/null || fail "setup did not say that the agent's address may lead nowhere"
   settle --port 9443
   sed -i -e '/^BUNDLED_AGENT=/d' -e '/^LUXSWIRL_SERVER_URL=/d' .env
   is ALLOWED_HOSTS b.example.com,luxswirl_server "a changed domain"
