@@ -85,6 +85,7 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
             "updated": result["updated"],
             "skipped": result["skipped"],
             "errors_count": len(result["errors"]),
+            "not_linked_count": len(result["not_linked"]),
             "job_id": str(job.id),
         },
     )
@@ -97,9 +98,9 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
 
 def _outcome(result: dict[str, Any], entries: int) -> dict[str, Any]:
     """The import's counts and first errors, as anyone who polls the job may read them.
-    `total` is its entries: one whose check was made and its parent refused is both
-    created and failed."""
-    errors = result["errors"]
+    An entry counts once: made or changed, skipped, or failed (its check is as it was).
+    One made or changed whose parent could not be linked is counted, and told of, apart."""
+    errors, not_linked = result["errors"], result["not_linked"]
     created, updated, skipped = result["created"], result["updated"], result["skipped"]
     message = (
         f"Imported {created + updated} check(s): {created} created, {updated} updated"
@@ -108,6 +109,8 @@ def _outcome(result: dict[str, Any], entries: int) -> dict[str, Any]:
         message += f", {skipped} skipped"
     if errors:
         message += f"; {len(errors)} failed"
+    if not_linked:
+        message += f"; {len(not_linked)} not linked to the parent named"
     return {
         "message": message,
         "total": entries,
@@ -115,8 +118,15 @@ def _outcome(result: dict[str, Any], entries: int) -> dict[str, Any]:
         "updated": updated,
         "skipped": skipped,
         "failure_count": len(errors),
-        "errors": [
-            MaintenanceJobCoreService.readable_error(f"{e['check']}: {e['error']}")
-            for e in errors[:_ERRORS_KEPT]
-        ],
+        "errors": _told(errors),
+        "parent_not_linked_count": len(not_linked),
+        "parent_not_linked": _told(not_linked),
     }
+
+
+def _told(entries: list[dict[str, str]]) -> list[str]:
+    """The first of `entries`, each its check's name and why."""
+    return [
+        MaintenanceJobCoreService.readable_error(f"{e['check']}: {e['error']}")
+        for e in entries[:_ERRORS_KEPT]
+    ]

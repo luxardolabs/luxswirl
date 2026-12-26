@@ -589,7 +589,7 @@ async def test_replace_with_an_older_entry_keeps_what_it_does_not_name(
     assert check.retry_interval_seconds == 90
 
 
-async def test_a_parent_name_the_agent_lacks_is_that_entry_s_error(
+async def test_a_parent_name_the_agent_lacks_is_told_beside_the_check_made(
     worker_db,
 ) -> None:
     """The check is made; the missing parent is reported, never guessed."""
@@ -605,7 +605,9 @@ async def test_a_parent_name_the_agent_lacks_is_that_entry_s_error(
     (check,) = await _checks(worker_db, dst)
     assert check.depends_on_check_id is None
     progress = (await _row(worker_db, job_id)).progress
-    assert "nowhere" in json.dumps(progress), progress
+    assert (progress["created"], progress["failure_count"]) == (1, 0), progress
+    (told,) = progress["parent_not_linked"]
+    assert "nowhere" in told, progress
 
 
 async def test_replace_import_through_the_worker_updates_the_check(worker_db) -> None:

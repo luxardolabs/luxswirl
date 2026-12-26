@@ -88,6 +88,13 @@
     </ul>
     {% if job_errors_cut %}<p class="mt-1 text-xs">Only the first {{ job_errors|length }} errors are kept.</p>{% endif %}
     {% endif %}
+    {% if job_not_linked %}
+    <p class="mt-2 text-xs">Imported, but not linked to the parent named:</p>
+    <ul class="mt-1 max-h-40 overflow-y-auto scrollbar-thin space-y-1 text-xs font-mono break-words">
+        {% for each in job_not_linked %}<li>{{ each }}</li>{% endfor %}
+    </ul>
+    {% if job_not_linked_cut %}<p class="mt-1 text-xs">Only the first {{ job_not_linked|length }} are kept.</p>{% endif %}
+    {% endif %}
     {% if job.status == 'done' %}
     <div class="mt-2">
         {{ btn_refresh(label='Reload the page', size='sm', attrs={'type': 'button', 'hx-on:click': "document.body.dispatchEvent(new CustomEvent('refreshPage'))"}) }}

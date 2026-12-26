@@ -210,6 +210,31 @@ async def test_an_unstorable_name_is_its_entrys_error(
     assert api_body(polled)["progress"]["failure_count"] == 1
 
 
+async def test_a_check_made_without_its_parent_is_told_apart(
+    worker_db, web: AsyncClient
+) -> None:
+    """Every entry was made: nothing failed, and the page still says what is left."""
+    job, shown = await _import(worker_db, web, [{**ENTRY, "depends_on": "nowhere"}])
+
+    assert job.status == "done"
+    assert RELOADS not in shown
+    said = " ".join(shown.split())
+    assert "1 created, 0 updated; 1 not linked to the parent named" in said
+    assert "failed" not in said
+    assert "Imported, but not linked to the parent named:" in said
+    assert "which this agent does not have; it depends on nothing" in said
+
+
+async def test_only_the_first_checks_without_their_parent_are_kept(
+    worker_db, web: AsyncClient
+) -> None:
+    entries = [{**ENTRY, "name": f"c-{n}", "depends_on": "nowhere"} for n in range(51)]
+    job, shown = await _import(worker_db, web, entries)
+
+    assert (job.progress or {})["parent_not_linked_count"] == 51
+    assert "Only the first 50 are kept." in " ".join(shown.split())
+
+
 @pytest.mark.parametrize(
     "content",
     [

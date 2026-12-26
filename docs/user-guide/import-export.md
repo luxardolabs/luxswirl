@@ -118,7 +118,7 @@ The minimal valid check is `name` + `check_type` + `target`; everything else tak
   "depends_on": "api_health" }
 ```
 
-A dependency is linked once every entry is made, so a parent later in the file is found. A `depends_on` name the agent has no check of is that entry's error; the check itself is still made.
+A dependency is linked once every entry is made, so a whole chain (switch, hypervisor, VM, service) links in whatever order its checks are in the file. Of entries that contradict each other (a loop), the first in the file is linked. A parent that cannot be linked never stops the check from being made: the result lists it apart from the errors, under **Imported, but not linked to the parent named**, with the reason (the agent has no check of that name, the link would make a loop, or a chain of more than 8 checks) and whether the check keeps the parent it had.
 
 > ⚠️ Synthetic checks run arbitrary Python and are admin-only — importing them is discouraged for security. See [SECURITY.md](../../SECURITY.md).
 
@@ -126,7 +126,7 @@ ______________________________________________________________________
 
 ## Importing
 
-Pick a mode, **drag and drop** a `.json` file onto the drop zone (or click it to browse — the file browser filters to `.json`), then click **Import Checks**. The result shows counts for **created**, **updated**, **skipped**, and any **errors** (with the first 50 error messages); when any check was skipped or refused it stays on screen until you reload the page. Each check is validated on its own: an entry with an unknown `check_type` or `http_method` is reported in **errors** and the rest still import. If the whole import fails (invalid JSON, no checks, agent not found), an error card explains why.
+Pick a mode, **drag and drop** a `.json` file onto the drop zone (or click it to browse — the file browser filters to `.json`), then click **Import Checks**. The result shows counts for **created**, **updated**, **skipped**, and any **failed** (with the first 50 error messages), each entry counted once, and the checks that were imported but **not linked to the parent named**; when any was skipped, failed or not linked, the result stays on screen until you reload the page. Each check is validated on its own: an entry with an unknown `check_type` or `http_method` is reported in **errors** and the rest still import. If the whole import fails (invalid JSON, no checks, agent not found), an error card explains why.
 
 | Mode                | New checks | Existing checks (matched by `name`) |
 | ------------------- | ---------- | ----------------------------------- |

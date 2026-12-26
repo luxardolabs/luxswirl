@@ -76,7 +76,7 @@ async def test_a_bulk_update_that_changed_nothing_failed(worker_db) -> None:
 
 @pytest.mark.integration
 async def test_an_imports_total_is_its_entries(worker_db) -> None:
-    """The entry is made and its parent refused: one entry, one error."""
+    """The entry is made and its parent refused: one entry, made, and no failure."""
     entry = {
         "name": "c",
         "check_type": "ping",
@@ -89,8 +89,14 @@ async def test_an_imports_total_is_its_entries(worker_db) -> None:
         {"agent_id": str(await _agent(worker_db)), "checks": [entry]},
     )
     progress = (await _ran(worker_db, job)).progress or {}
-    assert (progress["created"], progress["failure_count"]) == (1, 1)
-    assert progress["total"] == 1
+    assert (progress["created"], progress["failure_count"]) == (1, 0)
+    assert (progress["total"], progress["errors"]) == (1, [])
+    assert progress["parent_not_linked_count"] == 1
+    (told,) = progress["parent_not_linked"]
+    assert told.startswith("c: ") and told.endswith("it depends on nothing")
+    assert progress["message"] == (
+        "Imported 1 check(s): 1 created, 0 updated; 1 not linked to the parent named"
+    )
 
 
 @pytest.mark.integration

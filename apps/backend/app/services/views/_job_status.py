@@ -30,7 +30,8 @@ def build_job_status_context(
         admin) or an admin. The core judges the cancel again when it is sent.
         A finished job that failed or skipped entries, or has an error to tell, is
         `job_incomplete`: the partial shows its counts and `job_errors`, and never
-        has the page reloaded over them.
+        has the page reloaded over them. `job_not_linked` is an import's checks that
+        were made or changed without the parent their entry names.
     """
     may_cancel = (
         current_user is not None
@@ -45,6 +46,7 @@ def build_job_status_context(
     progress = job.progress or {}
     errors = progress.get("errors") or []
     failed = progress.get("failure_count") or 0
+    not_linked = progress.get("parent_not_linked") or []
     return {
         "request": request,
         "current_user": current_user,
@@ -55,9 +57,14 @@ def build_job_status_context(
         "job_status_url": request.url_for(
             "maintenance_jobs.status", job_id=job.id
         ).path,
-        "job_incomplete": bool(failed or errors or progress.get("skipped")),
+        "job_incomplete": bool(
+            failed or errors or not_linked or progress.get("skipped")
+        ),
         "job_errors": errors,
         "job_errors_cut": 1 < len(errors) < failed,
+        "job_not_linked": not_linked,
+        "job_not_linked_cut": len(not_linked)
+        < (progress.get("parent_not_linked_count") or 0),
         "can_cancel": may_cancel,
         "job_cancel_url": request.url_for(
             "maintenance_jobs.cancel", job_id=job.id

@@ -181,7 +181,7 @@ An agent's checks, out and back in. Both take an admin's token, as the web UI's 
 | `GET`  | `/api/v1/admin/agents/{id}/checks/export` | The agent's checks: the same document as the web download              |
 | `POST` | `/api/v1/admin/agents/{id}/checks/import` | `{"mode"?, "checks": [...]}`, in the export's form; `202` with the job |
 
-An import takes 1 to 10,000 checks. `mode` is `merge` (the default: a check whose name the agent already has is skipped) or `replace` (it is overwritten). Every entry is held to the export's form when the request arrives: one that is not (an unknown field, or a value outside what a check takes) is a `422` naming it, and nothing is queued. When the job runs, each entry is made on its own, so one the database refuses is that entry's error, never the rest's, and a name met twice in one import is skipped or overwritten like a name the agent had. An unknown agent is a `404`, and one that is not approved a `422`: it keeps the checks it has. An export carries each check's whole configuration, every type's own settings and its dependency included (the fields are in [Import / Export](import-export.md#check-fields)), so an import recreates the checks; under `replace`, a setting an entry leaves out keeps the check's value, and one it names as `null` is cleared.
+An import takes 1 to 10,000 checks. `mode` is `merge` (the default: a check whose name the agent already has is skipped) or `replace` (it is overwritten). Every entry is held to the export's form when the request arrives: one that is not (an unknown field, or a value outside what a check takes) is a `422` naming it, and nothing is queued. When the job runs, each entry is made on its own, so one the database refuses is that entry's error, never the rest's. In the job's `progress`, `created`, `updated`, `skipped` and `failure_count` (with `errors`) count each entry once: a failed one made or changed no check. A check that was made or changed and whose parent could not be linked is counted apart, in `parent_not_linked_count`, and named with the reason in `parent_not_linked` (the first 50). A name met twice in one import is skipped or overwritten like a name the agent had. An unknown agent is a `404`, and one that is not approved a `422`: it keeps the checks it has. An export carries each check's whole configuration, every type's own settings and its dependency included (the fields are in [Import / Export](import-export.md#check-fields)), so an import recreates the checks, linked whatever the order of its entries; under `replace`, a setting an entry leaves out keeps the check's value, and one it names as `null` is cleared.
 
 ### Background jobs
 
@@ -196,14 +196,14 @@ A job runs after the request that queued it, so its owner is judged again when i
 
 ### Dependents
 
-A check can depend on one parent; while the parent is failing, the dependent's alerts are suppressed (see [Alerts → Dependency suppression](alerts.md#dependency-suppression)).
+A check can depend on one parent, which can depend on one of its own, up to 8 checks in a chain; while any check above it is failing, the dependent's alerts are suppressed (see [Alerts → Dependency suppression](alerts.md#dependency-suppression)).
 
 | Method | Path                                   | Role   | Does                                                                             |
 | ------ | -------------------------------------- | ------ | -------------------------------------------------------------------------------- |
-| `GET`  | `/api/v1/admin/checks/{id}/dependents` | any    | The checks that depend on this one (masked for a viewer, as above)               |
+| `GET`  | `/api/v1/admin/checks/{id}/dependents` | any    | The checks that depend on this one itself (masked for a viewer, as above)        |
 | `PUT`  | `/api/v1/admin/checks/{id}/dependents` | editor | `{"dependent_ids": [...]}` becomes the whole set; returns `{"added", "removed"}` |
 
-A replacement refuses a parent that has its own parent, a dependent that is itself a parent, and a check depending on itself (`422`). Attaching or detaching a synthetic check is an admin's.
+A dependent that had another parent is moved, with the checks that depend on it. A replacement refuses a check depending on itself, a dependent the parent itself depends on, at any distance, and a chain of more than 8 checks (`422`); a create or change naming `depends_on_check_id` refuses the same. While another request, or an import, is changing dependencies, a call that adds one can get `409`: send it again. Attaching or detaching a synthetic check is an admin's.
 
 ### Results, history and summary
 
