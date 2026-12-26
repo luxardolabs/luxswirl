@@ -274,6 +274,34 @@ def test_a_search_finds_a_check_by_its_name(
     assert shown and len(shown) <= 50
 
 
+def test_a_checks_dependents_open_for_an_editor_and_not_for_a_viewer(
+    page_as: Callable[[str], Page],
+) -> None:
+    """Read and closed again: nothing is saved."""
+    manage = re.compile(r"^(Manage|Add) dependents")
+    editor = page_as("editor")
+    editor.goto("/dashboard?check_type=http")
+    row = editor.locator("[data-check-id]").get_by_role("heading").first
+    name = row.inner_text().strip()
+    row.click()
+    chain = editor.locator("#check-detail-panel").get_by_role("button", name=manage)
+    chain.click()
+    dialog = editor.get_by_role("dialog")
+    expect(dialog.get_by_text(f"Dependents of {name}", exact=True)).to_be_visible()
+    expect(
+        dialog.get_by_text("What depends on them is suppressed too.")
+    ).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+
+    viewer = page_as("viewer")
+    viewer.goto("/dashboard?check_type=http")
+    viewer.locator("[data-check-id]").get_by_role("heading").first.click()
+    panel = viewer.locator("#check-detail-panel")
+    expect(panel.get_by_role("heading", name=name, exact=True)).to_be_visible()
+    expect(panel.get_by_role("button", name=manage)).to_have_count(0)
+
+
 def test_ticking_a_check_selects_it_and_opens_nothing(
     page_as: Callable[[str], Page],
 ) -> None:

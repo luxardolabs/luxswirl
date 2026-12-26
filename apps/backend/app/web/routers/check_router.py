@@ -58,9 +58,8 @@ async def check_detail_panel(
     return templates.TemplateResponse(
         request,
         "partials/panels/checks/check_detail_panel.html",
-        # Hand the whole view-model through. Re-listing keys here silently dropped
-        # parent_check / parent_latest_result / dependent_count, so the panel's
-        # dependency section never rendered.
+        # The whole view-model, never its keys listed here: one left out is a part
+        # of the panel that silently does not render.
         {"current_user": current_user, "check_id": check_id, **detail},
     )
 

@@ -3,7 +3,10 @@ once what a background job would only spare."""
 
 from __future__ import annotations
 
+import html
+
 import pytest
+from app.models.check_model import Check
 from app.models.maintenance_job_model import MaintenanceJob
 from checks import test_check_forms_save_what_they_show as forms
 from fixtures.factories import make_agent, make_check
@@ -95,3 +98,99 @@ async def test_only_an_editor_is_offered_the_dependents_panel(
     assert offered == (role == "editor")
     # How many depend on it is anyone's to read.
     assert ("1 dependent" in " ".join(page.text.split())) == bool(dependents)
+
+
+async def _chain(db: AsyncSession) -> dict[str, Check]:
+    """switch, hypervisor and a VM under it, with a script under each of the last two."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    made: dict[str, Check] = {}
+    for name, above in (
+        ("switch", None),
+        ("hypervisor", "switch"),
+        ("vm", "hypervisor"),
+        ("host-script", "hypervisor"),
+        ("vm-script", "vm"),
+    ):
+        made[name] = make_check(
+            agent_id=agent.id,
+            display_name=name,
+            check_type="synthetic" if "script" in name else "ping",
+            depends_on_check_id=made[above].id if above else None,
+        )
+        db.add(made[name])
+        await db.flush()
+    return made
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor", "admin"])
+async def test_a_chain_is_anyones_to_read_and_an_editors_to_change(
+    db: AsyncSession, role: str
+) -> None:
+    checks = await _chain(db)
+    middle, leaf = checks["hypervisor"], checks["vm-script"]
+    async with await forms._signed_in(db, role) as web:
+        page = " ".join((await web.get(f"/check/{middle.id}")).text.split())
+        script = " ".join((await web.get(f"/check/{leaf.id}")).text.split())
+        panel = await web.get(f"/checks/{middle.id}/dependents")
+
+    assert "Depends on: switch" in page
+    assert "2 dependents (3 in all)" in page
+    edits = role != "viewer"
+    # The two that go up with a delete are counted, the script an editor may not
+    # detach by hand included: the delete moves it all the same.
+    assert ("Dependents that move up: 2 to 'switch'." in html.unescape(page)) == edits
+    assert (f'hx-get="/checks/{middle.id}/dependents"' in page) == edits
+    # A script that has a parent can be one too, by the hand of any editor.
+    assert (f'hx-get="/checks/{leaf.id}/dependents"' in script) == edits
+    assert ("Click again to delete." in script) is False
+
+    assert (panel.status_code == 200) == edits
+    if not edits:
+        assert "vm" not in panel.text
+        return
+    listed = {
+        name for name, each in checks.items() if f'value="{each.id}"' in panel.text
+    }
+    if role == "admin":
+        assert listed == {"vm", "host-script", "vm-script"}
+        assert "Depends on vm now" in panel.text
+        assert "Not listed here" not in panel.text
+    else:
+        assert listed == {"vm"}
+        assert "Not listed here, and kept: 1" in panel.text
+        assert "script" not in panel.text
+
+
+async def test_an_editors_save_in_a_chain_keeps_the_script_and_moves_the_branch(
+    db: AsyncSession,
+) -> None:
+    """The VM goes to the switch with what depends on it; the script the panel only
+    counted stays where it is."""
+    checks = await _chain(db)
+    async with await forms._signed_in(db, "editor") as web:
+        saved = await web.post(
+            f"/checks/{checks['switch'].id}/dependents",
+            data={
+                "dependent_ids": [str(checks[n].id) for n in ("hypervisor", "vm")],
+                "shown_dependent_ids": [str(checks["hypervisor"].id)],
+            },
+        )
+        emptied = await web.post(
+            f"/checks/{checks['hypervisor'].id}/dependents",
+            data={"shown_dependent_ids": []},
+        )
+    assert (saved.status_code, emptied.status_code) == (200, 200), saved.text[:300]
+    names = {check.id: name for name, check in checks.items()}
+    for check in checks.values():
+        await db.refresh(check)
+    assert {
+        name: names.get(check.depends_on_check_id) for name, check in checks.items()
+    } == {
+        "switch": None,
+        "hypervisor": "switch",
+        "vm": "switch",
+        "host-script": "hypervisor",
+        "vm-script": "vm",
+    }
