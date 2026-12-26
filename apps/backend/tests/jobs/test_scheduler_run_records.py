@@ -26,6 +26,7 @@ from app.models.enum_model import (
     SchedulerTriggerType,
 )
 from app.models.scheduler_model import JobConfiguration, JobExecution
+from app.services.core import scheduler_core_service
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.cleanup_core_service import cleanup_old_job_executions
 from app.services.core.scheduler_core_service import SchedulerCoreService
@@ -156,7 +157,15 @@ async def test_a_run_longer_than_an_idle_transaction_may_last_is_recorded(
 @BY
 @pytest.mark.filterwarnings("ignore::sqlalchemy.exc.SAWarning")
 @pytest.mark.parametrize(
-    "output", [{"at": datetime.now(UTC)}, {"name": "a\x00b"}], ids=["not JSON", "NUL"]
+    "output",
+    [
+        {"at": datetime.now(UTC)},
+        {"name": "a\x00b"},
+        {"name": "\\\x00"},
+        {"name": "\ud800"},
+        {"mean": float("nan")},
+    ],
+    ids=["not JSON", "NUL", "NUL after a backslash", "surrogate", "NaN"],
 )
 async def test_output_that_cannot_be_stored_is_a_recorded_failure(
     worker_db: Maker, by_hand: bool, output: dict[str, Any]
@@ -179,6 +188,123 @@ async def test_output_that_cannot_be_stored_is_a_recorded_failure(
         assert stored.retry_count == 1
         assert stored.next_run_at is not None
         assert stored.next_run_at > datetime.now(UTC)
+
+
+async def test_output_that_only_reads_like_a_nul_is_kept(worker_db: Maker) -> None:
+    await _seed(worker_db)
+
+    async def job() -> dict[str, str]:
+        return {"name": "a\\u0000b"}
+
+    await _run(_service(job), by_hand=True)
+
+    (run,) = await _runs(worker_db)
+    assert run.output == {"name": "a\\u0000b"}
+
+
+@BY
+async def test_a_success_the_database_could_not_take_at_once_is_a_success(
+    worker_db: Maker, by_hand: bool
+) -> None:
+    """The job's row is held past the 5 s a statement may take."""
+    await _seed(worker_db)
+    locked = asyncio.Event()
+    holders: list[asyncio.Task[None]] = []
+
+    async def hold() -> None:
+        async with worker_db() as s:
+            await s.execute(select(JobConfiguration).with_for_update())
+            locked.set()
+            await asyncio.sleep(5.6)
+            await s.rollback()
+
+    async def job() -> dict[str, int]:
+        holders.append(asyncio.create_task(hold()))
+        await locked.wait()
+        return {"deleted": 1}
+
+    await _run(_service(job), by_hand)
+    await asyncio.gather(*holders)
+
+    (run,) = await _runs(worker_db)
+    stored = await _job(worker_db)
+    assert (run.status, run.output) == (
+        SchedulerExecutionStatus.SUCCESS,
+        {"deleted": 1},
+    )
+    assert (stored.total_runs, stored.failed_runs) == (1, 0)
+    assert stored.lease_token is None
+
+
+async def test_an_outcome_whose_first_record_was_not_confirmed_counts_once(
+    worker_db: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The commit landed and its answer was lost, so the record is tried again."""
+    await _seed(worker_db)
+    monkeypatch.setattr(scheduler_core_service, "RECORD_RETRY_DELAYS", (0.0,))
+
+    async def job() -> dict[str, int]:
+        return {"deleted": 1}
+
+    service = _service(job)
+    record = service._record
+    tries = 0
+
+    async def answer_lost(*args: Any) -> Any:
+        nonlocal tries
+        tries += 1
+        answer = await record(*args)
+        if tries == 1:
+            raise ConnectionError("lost")
+        return answer
+
+    monkeypatch.setattr(service, "_record", answer_lost)
+
+    out = await service.execute_job_synchronously(KEY)
+
+    assert tries == 2
+    assert out.status == SchedulerExecutionStatus.SUCCESS
+    stored = await _job(worker_db)
+    assert (stored.total_runs, stored.lease_token) == (1, None)
+
+
+@pytest.mark.parametrize(
+    ("interval", "ahead"),
+    [(3600, 300), (60, 3600)],
+    ids=["due in five minutes", "backed off an hour"],
+)
+async def test_a_run_by_hand_leaves_the_next_within_one_interval(
+    worker_db: Maker, interval: int, ahead: int
+) -> None:
+    due = datetime.now(UTC) + timedelta(seconds=ahead)
+    await _seed(worker_db, interval_seconds=interval, next_run_at=due, retry_count=8)
+
+    async def job() -> dict[str, int]:
+        return {}
+
+    for _ in range(3):
+        await _service(job).execute_job_synchronously(KEY)
+
+    stored = await _job(worker_db)
+    assert stored.next_run_at is not None
+    left = stored.next_run_at - datetime.now(UTC)
+    assert left <= timedelta(seconds=interval)
+    # Still one of the slots the job had.
+    assert (due - stored.next_run_at) % timedelta(seconds=interval) == timedelta(0)
+
+
+async def test_turning_a_job_off_and_on_does_not_put_its_next_run_off(
+    worker_db: Maker,
+) -> None:
+    due = datetime.now(UTC) + timedelta(minutes=55)
+    await _seed(worker_db, next_run_at=due)
+    service = SchedulerCoreService()
+
+    for _ in range(3):
+        await service.set_job_enabled(KEY, False)
+        await service.toggle_job(KEY)
+
+    assert (await _job(worker_db)).next_run_at == due
 
 
 @BY

@@ -25,6 +25,7 @@ from app.models.enum_model import (
     SchedulerTriggerType,
 )
 from app.models.scheduler_model import JobConfiguration, JobExecution
+from app.services.core import scheduler_core_service
 from app.services.core.scheduler_core_service import SchedulerCoreService
 from sqlalchemy import select
 
@@ -291,9 +292,10 @@ class TestManualRunPersists:
     async def test_a_timeout_after_the_job_row_changed_is_still_recorded(
         self, worker_db, monkeypatch
     ):
-        """The savepoint's rollback expires the job row the success bookkeeping
-        changed; the timeout's message must not read it back."""
+        """A success the database keeps refusing to count is recorded as failed."""
         key = await _seed_job(worker_db)
+
+        monkeypatch.setattr(scheduler_core_service, "RECORD_RETRY_DELAYS", ())
 
         async def times_out(*_):
             raise TimeoutError()

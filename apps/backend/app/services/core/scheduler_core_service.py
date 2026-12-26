@@ -6,8 +6,10 @@ database session patterns.
 """
 
 import asyncio
+import json
 import logging
 import random
+import re
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -22,6 +24,7 @@ from app.core.exceptions import (
     SchedulerJobBusyException,
     SchedulerJobNotFoundException,
 )
+from app.core.storable_text import storable_text
 from app.crud.scheduler_crud import JobConfigurationCRUD, JobExecutionCRUD
 from app.db import worker_session
 from app.models.enum_model import SchedulerExecutionStatus
@@ -64,6 +67,11 @@ type _Run = asyncio.Task[None] | asyncio.Task[SchedulerRunResult]
 
 # The longest a failed job waits for its next try.
 MAX_BACKOFF_SECONDS = 3600
+# How long to wait between the tries to record a run's outcome: the job is not run
+# again for a database busy or away a moment.
+RECORD_RETRY_DELAYS = (1.0, 3.0)
+# A NUL as JSON writes it; a backslash of its own before it makes it plain text.
+_JSON_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
 # What the record of a run says that a stop, or the end of its server, cut off.
 CUT_OFF = "Cut off before its outcome was recorded"
 
@@ -101,6 +109,18 @@ def _finished_status(result: dict[str, Any] | None) -> SchedulerExecutionStatus:
         if count > 0
         else SchedulerExecutionStatus.SUCCESS
     )
+
+
+def _require_storable(output: dict[str, Any] | None) -> None:
+    """Refuse an output the history cannot hold.
+
+    Raises:
+        TypeError: It holds a value JSON has no form for.
+        ValueError: It holds a NaN, a NUL or a lone surrogate.
+    """
+    written = json.dumps(output, ensure_ascii=False, allow_nan=False)
+    if _JSON_NUL.search(written) or not storable_text(written):
+        raise ValueError("The job's output holds a character no record can")
 
 
 def _readable(error: Exception) -> str:
@@ -324,12 +344,22 @@ class SchedulerCoreService:
         if started is None:
             return None
         outcome = await self._call(lease[0], started, by_hand)
+        for delay in RECORD_RETRY_DELAYS:
+            try:
+                return await self._record(lease, started, outcome, by_hand)
+            except Exception:
+                logger.warning(
+                    "Job outcome not recorded yet",
+                    exc_info=True,
+                    extra={"job_key": lease[0], "retry_in_seconds": delay},
+                )
+            await asyncio.sleep(delay)
         try:
             return await self._record(lease, started, outcome, by_hand)
         except Exception as e:
             if outcome.status == SchedulerExecutionStatus.FAILED:
                 raise
-            # What the job answered cannot be stored (it is not JSON, say).
+            # A success the database keeps refusing: say that, rather than nothing.
             outcome = replace(
                 outcome,
                 status=SchedulerExecutionStatus.FAILED,
@@ -381,6 +411,7 @@ class SchedulerCoreService:
                 raise LookupError(f"Function '{started.function_name}' not found")
             async with deadline:
                 result = await func(**started.parameters)
+            _require_storable(result)
             return _Outcome(_finished_status(result), datetime.now(UTC), result)
         except Exception as e:
             # The limit cancelled the job: whatever its cancellation raised
@@ -420,7 +451,7 @@ class SchedulerCoreService:
         async with worker_session() as db:
             # The job's row first, as every write of both takes them.
             job = await JobConfigurationCRUD.lock(db, job_key)
-            await JobExecutionCRUD.finish(
+            recorded = await JobExecutionCRUD.finish(
                 db,
                 started.execution_id,
                 status=outcome.status,
@@ -432,23 +463,11 @@ class SchedulerCoreService:
             if job is None:
                 logger.warning("Job deleted during its run", extra={"job_key": job_key})
                 return None
-            # Only while this run still holds it.
-            if not await JobConfigurationCRUD.release_lease(db, job_key, lease_token):
-                logger.warning(
-                    "Lease lapsed during the run", extra={"job_key": job_key}
-                )
-            if not failed:
-                await JobConfigurationCRUD.count_success(
-                    db,
-                    job,
-                    outcome.status,
-                    datetime.now(UTC),
-                    self._calculate_next_run(job),
-                )
-            elif by_hand:
-                await JobConfigurationCRUD.count_failure(db, job, counts_as_retry=False)
+            if recorded:
+                await self._settle(db, job, lease_token, outcome, by_hand)
             else:
-                await self._handle_job_failure(db, job, outcome.error or "")
+                # An earlier try landed though its answer was lost: all is counted.
+                logger.info("Job outcome already recorded", extra={"job_key": job_key})
             # Nobody waits for the answer of a scheduled run.
             answer = (
                 SchedulerRunResult(
@@ -469,6 +488,33 @@ class SchedulerCoreService:
                 extra={"job_key": job_key, "duration": duration},
             )
         return answer
+
+    async def _settle(
+        self,
+        db: AsyncSession,
+        job: JobConfiguration,
+        lease_token: UUID,
+        outcome: _Outcome,
+        by_hand: bool,
+    ) -> None:
+        """Give the run's lease back, count the run and set the job's next."""
+        # Only while this run still holds it.
+        if not await JobConfigurationCRUD.release_lease(db, job.job_key, lease_token):
+            logger.warning(
+                "Lease lapsed during the run", extra={"job_key": job.job_key}
+            )
+        if outcome.status != SchedulerExecutionStatus.FAILED:
+            await JobConfigurationCRUD.count_success(
+                db,
+                job,
+                outcome.status,
+                datetime.now(UTC),
+                self._calculate_next_run(job),
+            )
+        elif by_hand:
+            await JobConfigurationCRUD.count_failure(db, job, counts_as_retry=False)
+        else:
+            await self._handle_job_failure(db, job, outcome.error or "")
 
     async def _handle_job_failure(
         self, db: AsyncSession, job: JobConfiguration, error: str
@@ -520,16 +566,12 @@ class SchedulerCoreService:
         now_utc = datetime.now(UTC)
 
         if job.trigger_type == "interval":
-            # Fixed-rate scheduling: calculate from original scheduled time
+            # Fixed-rate scheduling: the first slot from now, counted in whole
+            # intervals from when the job was SUPPOSED to run, before or after now
+            # (a run by hand, a backoff or a switch off and on comes before it).
             interval = timedelta(seconds=job.interval_seconds or 60)
-
-            # Start from when the job was SUPPOSED to run
             base_time = job.next_run_at or now_utc
-            next_run = base_time + interval
-
-            # If we're behind, advance to next valid slot
-            while next_run <= now_utc:
-                next_run += interval
+            next_run = base_time + interval * ((now_utc - base_time) // interval + 1)
 
             # Apply jitter if configured
             if job.jitter_ms > 0:

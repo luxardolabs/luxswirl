@@ -66,9 +66,9 @@ class JobExecutionCRUD:
         duration_seconds: float,
         output: dict[str, Any] | None,
         error_message: str | None,
-    ) -> None:
-        """Record how a run ended, whatever its row says by then: one that outlived
-        its lease was marked cut off."""
+    ) -> bool:
+        """Record how a run ended; False when its outcome is recorded already. One
+        marked cut off, having outlived its lease, has none yet: no duration."""
         values: dict[str, Any] = {
             "status": status,
             "completed_at": completed_at,
@@ -78,12 +78,17 @@ class JobExecutionCRUD:
         # Named only when there is one: a None would be stored as JSON's null.
         if output is not None:
             values["output"] = output
-        await db.execute(
+        result = await db.execute(
             update(JobExecution)
-            .where(JobExecution.id == execution_id)
+            .where(
+                JobExecution.id == execution_id,
+                JobExecution.duration_seconds.is_(None),
+            )
             .values(**values)
+            .returning(JobExecution.id)
             .execution_options(synchronize_session=False)
         )
+        return result.first() is not None
 
     @staticmethod
     async def cut_off(
