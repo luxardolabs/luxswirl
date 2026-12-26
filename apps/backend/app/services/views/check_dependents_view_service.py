@@ -82,11 +82,16 @@ class CheckDependentsViewService:
         }
         # A candidate under another check moves here when it is ticked: say from where.
         elsewhere = {
-            c.depends_on_check_id
+            c.id: c.depends_on_check_id
             for c in filtered
             if c.depends_on_check_id not in (None, parent_check_id)
         }
-        parent_names = await CheckDependencyCoreService.names_of(db, elsewhere)
+        names = await CheckDependencyCoreService.names_of(db, elsewhere.values())
+        now_under = {
+            check_id: names.get(parent_id)
+            for check_id, parent_id in elsewhere.items()
+            if parent_id is not None
+        }
         shown_ids = [c.id for c in filtered if c.id in current_ids]
         all_types = sorted({c.check_type for c in candidates})
         all_agents = sorted(
@@ -101,9 +106,7 @@ class CheckDependentsViewService:
             "current_user": current_user,
             "parent": parent,
             # Each with the name of the other check it depends on now, if any.
-            "candidates": [
-                (c, parent_names.get(c.depends_on_check_id)) for c in filtered
-            ],
+            "candidates": [(c, now_under.get(c.id)) for c in filtered],
             "current_dependent_ids": current_ids,
             "shown_dependent_ids": shown_ids,
             "hidden_dependent_count": len(current_ids) - len(shown_ids),
