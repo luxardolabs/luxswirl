@@ -8,7 +8,6 @@ chain never loops and holds at most `MAX_DEPENDENCY_CHAIN` checks.
 
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,9 +23,10 @@ from app.core.synthetic_guard import (
 )
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
-from app.crud.check_result_crud import AggregateRow, CheckResultCRUD
+from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
+from app.schemas.check_dependency_schema import DependencyInfo
 from app.schemas.check_schema import (
     CheckInDB,
 )
@@ -36,25 +36,6 @@ from app.shared.logger import get_logger
 _NO_HEARTBEAT = "A heartbeat depends on no check, and none depends on it"
 
 logger = get_logger("luxswirl.services.check_dependency")
-
-
-@dataclass(frozen=True)
-class DependencyInfo:
-    """Where a check stands in its chain, for a page: what it depends on, nearest
-    first, each with its current result (none while it is disabled or silent), how
-    many checks depend on it, and how many with those that depend on them."""
-
-    ancestors: list[tuple[Check, AggregateRow | None]]
-    dependent_count: int
-    descendant_count: int
-
-    @property
-    def on_delete(self) -> str | None:
-        """What a delete of the check does to its dependents (`told_moves`)."""
-        if not self.dependent_count:
-            return None
-        parent = self.ancestors[0][0].display_name if self.ancestors else None
-        return told_moves([(parent, self.dependent_count)])
 
 
 class CheckDependencyCoreService:
@@ -268,6 +249,23 @@ class CheckDependencyCoreService:
         return len(parents)
 
     @staticmethod
+    async def lock_agents_checks_for_delete(db: AsyncSession, agent_id: UUID) -> None:
+        """Hold every check of an agent about to be deleted, and move the checks of
+        other agents that depend on them up. Its checks are locked in id order, as a
+        report locks them: the cascade removes them in the ORM's dependency order.
+
+        Raises:
+            CheckBusyException: See `move_dependents_up`.
+        """
+        moves_to = await CheckDependencyCoreService.hold_where_dependents_go(
+            db, await CheckCRUD.ids_of_agents(db, [agent_id])
+        )
+        await CheckCRUD.lock_for_delete(db, agent_id=agent_id)
+        await CheckDependencyCoreService.move_dependents_up(
+            db, await CheckCRUD.ids_of_agents(db, [agent_id]), moves_to
+        )
+
+    @staticmethod
     async def told_delete(
         db: AsyncSession,
         *,
@@ -347,7 +345,10 @@ class CheckDependencyCoreService:
             else {}
         )
         return DependencyInfo(
-            ancestors=[(check, current.get(check.id)) for check in above],
+            ancestors=[
+                (check, current[check.id].success if check.id in current else None)
+                for check in above
+            ],
             dependent_count=await CheckCRUD.count_dependents(db, check_id),
             descendant_count=len(
                 await CheckDependencyCRUD.descendant_ids(db, [check_id])

@@ -749,7 +749,7 @@ class CheckCoreService:
         if not skip_config_update:
             check.agent.checks_updated_at = utc_now()
             attributes.flag_modified(check.agent, "checks_updated_at")
-            await db.flush()
+            await AgentCRUD.save_agent(db, check.agent)
 
         logger.info(
             "Updated check",

@@ -725,9 +725,9 @@ class CheckDetailViewService:
                     "name": above.display_name,
                     "url": f"{request.url_for('checks.show', check_id=above.id).path}"
                     f"?hours={hours}",
-                    "success": current.success if current else None,
+                    "success": up,
                 }
-                for above, current in dependency_info.ancestors
+                for above, up in dependency_info.ancestors
             ],
             "dependent_count": dependency_info.dependent_count,
             "descendant_count": dependency_info.descendant_count,

@@ -63,7 +63,7 @@
             <div id="dependents-list"
                  class="card max-h-[28rem] overflow-y-auto divide-y divide-dark-border">
                 {% if candidates %}
-                    {% for c in candidates %}
+                    {% for c, depends_on_now in candidates %}
                     <label class="flex items-center gap-3 p-3 hover:bg-dark-bg-tertiary/40 cursor-pointer">
                         {{ checkbox(name="dependent_ids", value=c.id, checked=(c.id in current_dependent_ids), class="w-4 h-4 rounded text-brand-600 bg-dark-bg-primary border-dark-border focus:ring-brand-500") }}
                         <div class="flex items-center gap-1 text-dark-text-muted text-xs uppercase w-12">
@@ -77,9 +77,9 @@
                             <div class="text-xs font-mono text-dark-text-muted truncate" title="{{ c.target|shown_target(current_user) }}">
                                 {{ c.target|shown_target(current_user) }}
                             </div>
-                            {% if c.depends_on_check_id in parent_names %}
+                            {% if depends_on_now %}
                             <div class="text-xs text-dark-text-muted truncate" title="Ticking it moves it here">
-                                Depends on {{ parent_names[c.depends_on_check_id] }} now
+                                Depends on {{ depends_on_now }} now
                             </div>
                             {% endif %}
                         </div>

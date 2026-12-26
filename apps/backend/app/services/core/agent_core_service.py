@@ -897,23 +897,13 @@ class AgentCoreService:
             db, agent_id, actor_is_admin=actor_is_admin
         )
 
-        # What its checks' dependents on other agents move up to is held before them,
-        # as every delete holds a chain from the top.
-        moves_to = await CheckDependencyCoreService.hold_where_dependents_go(
-            db, await CheckCRUD.ids_of_agents(db, [agent_id])
-        )
-        # Its checks locked in id order first, as a report locks them: the cascade
-        # below removes them in the ORM's dependency order.
-        await CheckCRUD.lock_for_delete(db, agent_id=agent_id)
+        await CheckDependencyCoreService.lock_agents_checks_for_delete(db, agent_id)
         # Judged again on the held checks: one placed by selector since the
         # first read, with the placement lock not held, is answered busy.
         if not await CheckCRUD.holds_placement(
             db
         ) and await CheckCRUD.any_placed_by_selector(db, agent_id=agent_id):
             raise CheckBusyException()
-        await CheckDependencyCoreService.move_dependents_up(
-            db, await CheckCRUD.ids_of_agents(db, [agent_id]), moves_to
-        )
         # Its row before its jobs, as a result, a start or a dispatch take
         # them: the delete never waits on one in a cycle.
         await AgentCRUD.lock(db, agent.id)

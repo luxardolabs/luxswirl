@@ -60,8 +60,8 @@ async def _dot(scene: Scene) -> bool | None:
     info = await CheckDependencyCoreService.get_dependency_info(
         scene.db, scene.check.id
     )
-    ((_, latest),) = info.ancestors
-    return None if latest is None else latest.success
+    ((_, up),) = info.ancestors
+    return up
 
 
 @pytest.mark.parametrize(

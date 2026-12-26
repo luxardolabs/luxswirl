@@ -357,7 +357,7 @@ async def test_everything_at_once_ends_with_valid_chains(worker_db: Any) -> None
     """Deletes by every path, edits and imports on two chains, started together:
     nothing deadlocks, nothing dangles, and no check is left without a parent that
     had one above it that stayed."""
-    for seed in range(6):
+    for seed in range(12):
         rng = random.Random(seed)
         ids = await _committed(worker_db, lambda s: _chain(s, 6))
         others = await _committed(worker_db, lambda s: _chain(s, 2))
@@ -372,7 +372,7 @@ async def test_everything_at_once_ends_with_valid_chains(worker_db: Any) -> None
             (_edit(ids[3], ids[0]), False),
             (
                 lambda s, p=ids[3], n=f"imported-{seed}", a=importer: (
-                    CheckTransferCoreService.import_checks(
+                    CheckTransferCoreService.bulk_import_checks(
                         s,
                         a,
                         [

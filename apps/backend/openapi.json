@@ -1367,7 +1367,7 @@
                 "type": "null"
               }
             ],
-            "description": "Parent check this one depends on; notifications suppressed when parent is down",
+            "description": "Parent check this one depends on; its notifications are held while the parent, or a check above it, is down",
             "title": "Depends On Check Id"
           },
           "description": {
@@ -1730,7 +1730,7 @@
                 "type": "null"
               }
             ],
-            "description": "Parent check this one depends on; notifications suppressed when parent is down",
+            "description": "Parent check this one depends on; its notifications are held while the parent, or a check above it, is down",
             "title": "Depends On Check Id"
           },
           "description": {
@@ -2520,7 +2520,7 @@
                 "type": "null"
               }
             ],
-            "description": "Parent check this one depends on; notifications suppressed when parent is down",
+            "description": "Parent check this one depends on; its notifications are held while the parent, or a check above it, is down",
             "title": "Depends On Check Id"
           },
           "description": {

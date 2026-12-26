@@ -70,9 +70,9 @@ MOVE = "Dependents that move up: 2 to 'core <1>'."
 async def test_the_check_panel(db: AsyncSession, editor: AsyncClient) -> None:
     checks = await _site(db)
 
-    edge = await editor.get(f"/checks/{checks['edge'].id}")
-    top = await editor.get(f"/checks/{checks['core <1>'].id}")
-    leaf = await editor.get(f"/checks/{checks['vm-1'].id}")
+    edge = await editor.get(f"/check/{checks['edge'].id}")
+    top = await editor.get(f"/check/{checks['core <1>'].id}")
+    leaf = await editor.get(f"/check/{checks['vm-1'].id}")
 
     assert edge.status_code == top.status_code == leaf.status_code == 200
     assert f"{MOVE} Click again to delete." in _text(edge.text)

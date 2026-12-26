@@ -100,9 +100,11 @@ class CheckDependentsViewService:
             "alerts_page_url": build_alerts_page_url(request),
             "current_user": current_user,
             "parent": parent,
-            "candidates": filtered,
+            # Each with the name of the other check it depends on now, if any.
+            "candidates": [
+                (c, parent_names.get(c.depends_on_check_id)) for c in filtered
+            ],
             "current_dependent_ids": current_ids,
-            "parent_names": parent_names,
             "shown_dependent_ids": shown_ids,
             "hidden_dependent_count": len(current_ids) - len(shown_ids),
             "check_type": check_type,
