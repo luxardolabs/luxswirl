@@ -276,6 +276,7 @@ async def test_tools_listed_are_those_the_role_and_scopes_allow(
         "list_checks",
         "get_check",
         "get_check_result",
+        "get_check_run",
         "get_check_results",
         "get_check_history",
         "get_check_summary",

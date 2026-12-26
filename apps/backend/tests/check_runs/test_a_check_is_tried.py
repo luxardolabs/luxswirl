@@ -17,7 +17,7 @@ from app.models.check_run_model import CheckRun
 from app.models.enum_model import CheckRunStatus
 from app.services.core.check_run_core_service import (
     KEPT_FOR,
-    MAX_OPEN_RUNS,
+    MAX_OPEN_FOR_USER,
     NOT_ANSWERED,
     NOT_TAKEN,
     cleanup_check_runs,
@@ -245,24 +245,20 @@ async def test_the_cleanup_clears_the_body_then_deletes_the_run(
     assert await cleanup_check_runs() == {"deleted": 1}
 
 
-async def test_a_user_and_an_agent_have_only_so_many(
+async def test_a_user_asks_only_so_often_whatever_the_agent(
     db: AsyncSession, client: AsyncClient
 ) -> None:
-    agent = await add_agent(db)
     editor = await token_of(db, "editor")
-    codes = [
-        (
-            await client.post(
-                f"{CHECKS}/test", json=http_body(agent.id), headers=editor
-            )
-        ).status_code
-        for _ in range(CHECK_RUNS_A_MINUTE + 1)
-    ]
-    assert codes[:MAX_OPEN_RUNS] == [202] * MAX_OPEN_RUNS
-    assert set(codes[MAX_OPEN_RUNS:]) == {429}
-    # The user's own count: another agent is no way round it.
-    other = await add_agent(db)
-    past = await client.post(f"{CHECKS}/test", json=http_body(other.id), headers=editor)
+    codes = []
+    for _ in range(CHECK_RUNS_A_MINUTE // MAX_OPEN_FOR_USER):
+        agent = await add_agent(db)
+        for _ in range(MAX_OPEN_FOR_USER):
+            body = http_body(agent.id)
+            got = await client.post(f"{CHECKS}/test", json=body, headers=editor)
+            codes.append(got.status_code)
+    assert codes == [202] * CHECK_RUNS_A_MINUTE
+    body = http_body((await add_agent(db)).id)
+    past = await client.post(f"{CHECKS}/test", json=body, headers=editor)
     assert past.status_code == 429
     assert int(past.headers["Retry-After"]) >= 1
 

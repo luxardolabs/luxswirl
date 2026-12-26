@@ -148,11 +148,15 @@ class CheckExecutor:
         longest = 0.0
         key = str(check.check_id)
         first_in = slots or self.semaphore
-        self._unstarted.add(key)
+        # A run asked for has places of its own: it says nothing of a scheduled one
+        # that still waits.
+        if slots is None:
+            self._unstarted.add(key)
         try:
             await first_in.acquire()
         finally:
-            self._unstarted.discard(key)
+            if slots is None:
+                self._unstarted.discard(key)
         try:
             started_at = time.time()
             result, longest = await self._run(check, timeout, longest)

@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.check_run_model import CheckRun
 from app.models.enum_model import CheckRunStatus
 
+# The first key of the advisory lock an ask of an agent takes.
+_CHECK_RUN_LOCK_CLASS = 1_826_301_572
+
 _OPEN = (CheckRunStatus.WAITING, CheckRunStatus.RUNNING)
 
 
@@ -35,20 +38,35 @@ class CheckRunCRUD:
         )
 
     @staticmethod
-    async def count_open(db: AsyncSession, agent_id: UUID, now: datetime) -> int:
-        """How many runs the agent has yet to answer."""
-        return (
-            await db.scalar(
-                select(func.count())
-                .select_from(CheckRun)
-                .where(
+    async def hold_asks(db: AsyncSession, agent_id: UUID) -> None:
+        """Keep the asks of one agent one at a time until the transaction ends."""
+        await db.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    _CHECK_RUN_LOCK_CLASS, func.hashtext(str(agent_id))
+                )
+            )
+        )
+
+    @staticmethod
+    async def count_open(
+        db: AsyncSession, agent_id: UUID, user_id: UUID, now: datetime
+    ) -> tuple[int, int]:
+        """How many runs the agent has yet to answer, and how many of them the user
+        asked for."""
+        row = (
+            await db.execute(
+                select(
+                    func.count(),
+                    func.count().filter(CheckRun.requested_by == user_id),
+                ).where(
                     CheckRun.agent_id == agent_id,
                     CheckRun.status.in_(_OPEN),
                     CheckRun.expires_at > now,
                 )
             )
-            or 0
-        )
+        ).one()
+        return int(row[0]), int(row[1])
 
     @staticmethod
     async def any_waiting(db: AsyncSession, agent_id: UUID, now: datetime) -> bool:

@@ -25,6 +25,8 @@ AGENT_PROTOCOL = {
     ("POST", "/api/v1/agent/jobs/{job_id}/start"),
     ("POST", "/api/v1/agent/jobs/{job_id}/results"),
     ("POST", "/api/v1/agent/artifacts"),
+    ("POST", "/api/v1/agent/check-runs/claim"),
+    ("POST", "/api/v1/agent/check-runs/{run_id}/result"),
 }
 
 

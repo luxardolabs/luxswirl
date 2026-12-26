@@ -125,6 +125,7 @@ class CheckRuns:
 
     async def _take(self, limit: int) -> list[dict[str, Any]] | None:
         """The runs the server hands over, or None when it did not answer."""
+        headers = self._headers()
         try:
             response = await server_client().post(
                 server_api.check_runs_url(self.config),
@@ -133,13 +134,17 @@ class CheckRuns:
                     "limit": limit,
                     "wait": HOLD_SECONDS,
                 },
-                headers=self._headers(),
+                headers=headers,
                 timeout=HOLD_SECONDS + 10.0,
             )
         except httpx.HTTPError as e:
             logger.warning(
                 "Could not ask for check runs", extra={"error_type": type(e).__name__}
             )
+            return None
+        if server_refused(response) and headers != self._headers():
+            # The key was replaced while the server held the ask open: its refusal is
+            # of the old one.
             return None
         if server_refused(response):
             self.admission.hold(f"its ask for runs is refused {response.status_code}")
@@ -163,7 +168,10 @@ class CheckRuns:
             return
         run_id = str(order.get("run_id"))
         self._in_hand.add(run_id)
-        self._keep(asyncio.create_task(self._run(run_id, order)))
+        run = asyncio.create_task(self._run(run_id, order))
+        # Freed however it ends, cancelled before its first step included.
+        run.add_done_callback(lambda _: self._free(run_id))
+        self._keep(run)
 
     def _keep(self, task: asyncio.Task[None]) -> None:
         def ended(done: asyncio.Task[None]) -> None:
@@ -180,32 +188,27 @@ class CheckRuns:
 
     async def _run(self, run_id: str, order: dict[str, Any]) -> None:
         """Run the check, and answer for it."""
-        try:
-            check = self.build(order.get("check") or {})
-            if check is None:
-                logger.warning(
-                    "A check run names no check that can run", extra={"run_id": run_id}
-                )
-                return
-            if not order.get("report"):
-                result = await self.executor.try_once(check, self._slots)
-                self._free(run_id)
-                await self._answer(run_id, result, will_retry=False)
-                return
-
-            def first(result: dict[str, Any], will_retry: bool) -> None:
-                # Answered beside the run: its retries keep their time, in the
-                # checks' slots, and this place is another run's.
-                self._free(run_id)
-                self._keep(
-                    asyncio.create_task(
-                        self._answer(run_id, result, will_retry=will_retry)
-                    )
-                )
-
-            await self.executor.run_check(check, slots=self._slots, on_first=first)
-        finally:
+        check = self.build(order.get("check") or {})
+        if check is None:
+            logger.warning(
+                "A check run names no check that can run", extra={"run_id": run_id}
+            )
+            return
+        if not order.get("report"):
+            result = await self.executor.try_once(check, self._slots)
             self._free(run_id)
+            await self._answer(run_id, result, will_retry=False)
+            return
+
+        def first(result: dict[str, Any], will_retry: bool) -> None:
+            # Answered beside the run: its retries keep their time, in the checks'
+            # slots, and this place is another run's.
+            self._free(run_id)
+            self._keep(
+                asyncio.create_task(self._answer(run_id, result, will_retry=will_retry))
+            )
+
+        await self.executor.run_check(check, slots=self._slots, on_first=first)
 
     async def _answer(
         self, run_id: str, result: dict[str, Any], *, will_retry: bool

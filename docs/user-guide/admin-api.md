@@ -157,7 +157,7 @@ A viewer's token reads `target`, `connection_string` and a DNS check's `nameserv
 
 A run is `waiting` for its agent, `running`, `finished` with a `result` (whether the check passed or failed), or `failed` with an `error` that says why there is none. What each stores, how long the agent takes and which agents can: [Try a check before you save it](checks.md#try-a-check-before-you-save-it).
 
-A synthetic check is an admin's to run either way, with a token that grants `checks:admin`. Addresses and scripts are judged as at a save. One user asks for at most 30 runs a minute, over the web, this API and MCP together, and an agent has at most 20 to answer; past either, `429`. A run and its result are deleted an hour after it ends.
+A synthetic check is an admin's to run either way, with a token that grants `checks:admin`. Addresses and scripts are judged as at a save. One user asks for at most 30 runs a minute, over the web, this API and MCP together, has at most 5 open on one agent, and an agent has at most 20; past any of them, `429`. At most 4 of a user's requests are held open by `wait` at once: one more is answered as the run is. A run and its result are deleted an hour after it ends.
 
 ### Bulk actions
 

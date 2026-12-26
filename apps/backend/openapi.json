@@ -8408,10 +8408,16 @@
         "example": {},
         "properties": {
           "block_private_networks": {
-            "default": false,
-            "description": "Whether the agent refuses private-network addresses as it connects",
-            "title": "Block Private Networks",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the agent refuses private-network addresses as it connects; null, with no run, changes nothing",
+            "title": "Block Private Networks"
           },
           "runs": {
             "items": {

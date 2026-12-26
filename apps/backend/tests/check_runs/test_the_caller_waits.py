@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from app.models.mcp_tool_call_model import MCPToolCall
+from app.services.core.check_run_core_service import WAITS_FOR_USER
 from fixtures.check_runs import (
     CHECKS,
     PASSED,
@@ -98,3 +99,31 @@ async def test_the_api_waits_too(db: AsyncSession) -> None:
         assert time.monotonic() - began >= 1
         past = await client.get(url, params={"wait": 60}, headers=editor)
         assert past.status_code == 422
+
+
+async def test_only_so_many_of_a_user_are_held_open(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    """One past it is answered at once, as the run is: never a refusal."""
+    async with worker_db() as db:
+        agent = await add_agent(db)
+        body = http_body(agent.id)
+        editor, other = await token_of(db, "editor"), await token_of(db, "admin")
+        await db.commit()
+    async with api() as client:
+        asked = await client.post(f"{CHECKS}/test", json=body, headers=editor)
+        url = f"{CHECKS}/runs/{api_body(asked)['id']}"
+
+        async def held(who: dict[str, str]) -> bool:
+            began = time.monotonic()
+            got = await client.get(url, params={"wait": 3}, headers=who)
+            assert api_body(got)["status"] == "waiting"
+            return time.monotonic() - began >= 3
+
+        many = await asyncio.gather(
+            *(held(editor) for _ in range(WAITS_FOR_USER + 5)), held(other)
+        )
+        assert sum(many[:-1]) == WAITS_FOR_USER
+        assert many[-1] is True
+        # They end, and leave room again.
+        assert await held(editor) is True

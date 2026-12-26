@@ -87,14 +87,19 @@ class _Server:
         return httpx.Response(200, json={"data": {"taken": True}})
 
 
-@pytest.fixture
-def server(monkeypatch: pytest.MonkeyPatch) -> _Server:
+def serve(monkeypatch: pytest.MonkeyPatch) -> _Server:
+    """A server the agent's client reaches, and every check's attempts forgotten."""
     fake = _Server()
     client = httpx.AsyncClient(transport=httpx.MockTransport(fake))
     monkeypatch.setattr(http_client, "_server_client", client)
     monkeypatch.setattr(check_runs, "RETRY_DELAYS", (0.01, 0.01))
     _Check.attempts = {}
     return fake
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> _Server:
+    return serve(monkeypatch)
 
 
 class _Agent:

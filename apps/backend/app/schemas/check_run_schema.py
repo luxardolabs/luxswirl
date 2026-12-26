@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enum_model import CheckErrorType, CheckRunStatus
 from app.schemas.admin_check_result_schema import ShownErrorKind
-from app.schemas.base_schema import BaseSchema
+from app.schemas.base_schema import BaseSchema, StorableJson
 
 # The longest one request waits for a run: many clients give a call up at 60 s.
 MAX_WAIT_SECONDS = 50
@@ -93,16 +93,17 @@ class CheckRunClaim(BaseSchema):
     """The runs an agent takes."""
 
     runs: list[CheckRunOrder] = Field(default_factory=list)
-    block_private_networks: bool = Field(
-        False,
-        description="Whether the agent refuses private-network addresses as it connects",
+    block_private_networks: bool | None = Field(
+        None,
+        description="Whether the agent refuses private-network addresses as it "
+        "connects; null, with no run, changes nothing",
     )
 
 
 class CheckRunAnswer(BaseSchema):
     """What an agent answers for a run."""
 
-    result: dict[str, Any] = Field(
+    result: StorableJson = Field(
         description="The result, in the form of a report's (validated as one)"
     )
     will_retry: bool = Field(
