@@ -644,17 +644,23 @@ ______________________________________________________________________
 
 **Diagnosis**:
 
-```sql
--- Check for slow queries
-docker exec luxswirl_timescaledb psql -U luxswirl -d luxswirl -c "
-  SELECT query, calls, total_time, mean_time
+```bash
+# Once: load pg_stat_statements, which records each query's time (this restarts the database)
+docker compose exec timescaledb psql -U luxswirl -d luxswirl \
+  -c "ALTER SYSTEM SET shared_preload_libraries = 'timescaledb', 'pg_stat_statements'"
+docker compose restart timescaledb
+docker compose exec timescaledb psql -U luxswirl -d luxswirl -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
+
+# The slowest queries since then
+docker compose exec timescaledb psql -U luxswirl -d luxswirl -c "
+  SELECT query, calls, total_exec_time, mean_exec_time
   FROM pg_stat_statements
-  ORDER BY mean_time DESC
+  ORDER BY mean_exec_time DESC
   LIMIT 10;
 "
 
--- Check database size
-SELECT pg_size_pretty(pg_database_size('luxswirl'));
+# Database size
+docker compose exec timescaledb psql -U luxswirl -d luxswirl -c "SELECT pg_size_pretty(pg_database_size('luxswirl'))"
 ```
 
 **Solutions**:

@@ -56,6 +56,16 @@ The database is configured with a **single** connection URL — there are no sep
 | `DATABASE__MAX_OVERFLOW` | No       | `10`          | Max overflow connections                                                                  |
 | `POSTGRES_PASSWORD`      | **Yes**  | -             | Password for the TimescaleDB container (sync with `DATABASE__URL`)                        |
 
+**A TimescaleDB container started without `compose.yml`** needs 1 GB of shared memory. PostgreSQL sorts and joins in `/dev/shm`, which Docker limits to 64 MB by default, and past that a query fails with `could not resize shared memory segment`. `compose.yml` sets it. With `docker run`, add `--shm-size=1g`; on Kubernetes, mount a memory volume there:
+
+```yaml
+    volumeMounts:
+      - { name: dshm, mountPath: /dev/shm }
+volumes:
+  - name: dshm
+    emptyDir: { medium: Memory, sizeLimit: 1Gi }
+```
+
 ### Server Settings
 
 | Variable              | Required | Default       | Description                                          |
@@ -244,9 +254,7 @@ scrape_configs:
 
 ### Grafana Dashboard
 
-Import dashboard JSON (coming soon) or create custom:
-
-**Example queries:**
+Queries for a dashboard over the scraped metrics:
 
 ```promql
 # Check success ratio (luxswirl_check_success is a 1/0 gauge per check)
@@ -255,8 +263,8 @@ avg(luxswirl_check_success)
 # Agent count
 count(luxswirl_agent_up == 1)
 
-# Check latency (95th percentile)
-histogram_quantile(0.95, rate(luxswirl_check_latency_seconds_bucket[5m]))
+# Each check's latency, 95th percentile over the last hour (luxswirl_check_latency_seconds is a gauge)
+quantile_over_time(0.95, luxswirl_check_latency_seconds[1h])
 ```
 
 ## Logging

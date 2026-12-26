@@ -13,7 +13,7 @@ Eight functional check types:
 | Type          | What it does                                                    |
 | ------------- | --------------------------------------------------------------- |
 | **ping**      | ICMP reachability                                               |
-| **http**      | HTTP/HTTPS status, latency, optional content checks             |
+| **http**      | HTTP/HTTPS status, latency and certificate expiry               |
 | **tcp**       | TCP port connectivity                                           |
 | **json**      | Validate a JSON response with a JSONata query                   |
 | **dns**       | DNS record lookups (A, AAAA, MX, TXT, etc.)                     |

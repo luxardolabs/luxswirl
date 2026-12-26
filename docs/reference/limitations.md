@@ -334,21 +334,19 @@ ______________________________________________________________________
 
 ## Operational Limitations
 
-### 13. No Automated Backups
+### 13. Backups Are Scheduled by the Operator
 
 **Current**:
 
-- ❌ No built-in backup automation
+- ✅ `./backup.sh` backs up a Docker Compose install, and `./backup.sh restore` checks a backup is whole before it changes anything
+- ❌ Nothing runs it until the operator schedules it
 - ❌ No point-in-time recovery
-- ❌ No automated backup verification
 
 **Recommendation**:
 
-- Set up manual backup cron job (`pg_dump` daily)
-- Store backups off-server (S3, NAS)
-- Test restore procedure regularly
-
-**Example backup script**: See [Installation](../deployment/installation.md#database-backups)
+- Run it every night from cron, with `KEEP_DAYS`: [Backup and Disaster Recovery](../deployment/installation.md#backup-and-disaster-recovery)
+- Copy backups off the server (S3, NAS)
+- Test a restore regularly
 
 ______________________________________________________________________
 
@@ -471,8 +469,8 @@ If one agent fails, other continues monitoring
 **4. Automated Backups**:
 
 ```bash
-# Cron job: Daily pg_dump backup
-0 2 * * * pg_dump luxswirl | gzip > /backups/luxswirl_$(date +\%Y\%m\%d).sql.gz
+# Every night, keeping two weeks (sudo crontab -e)
+0 2 * * * cd /opt/luxswirl && KEEP_DAYS=14 ./backup.sh /var/backups/luxswirl
 ```
 
 **5. External Server Monitoring**:

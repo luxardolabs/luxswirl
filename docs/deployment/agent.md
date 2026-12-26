@@ -710,10 +710,6 @@ volumes:
   agent_data:
 ```
 
-### Kubernetes
-
-See separate Kubernetes deployment guide (coming soon).
-
 ## Migration from Uptime Kuma
 
 LuxSwirl is compatible with Uptime Kuma check configurations:

@@ -876,16 +876,15 @@ sudo docker compose exec luxswirl_agent curl http://luxswirl_server:9000/health
 **Check slow queries**:
 
 ```sql
--- Connect to database
-sudo -u postgres psql -d luxswirl
+-- In psql: sudo -u postgres psql -d luxswirl
+-- Once: load pg_stat_statements beside TimescaleDB, then restart PostgreSQL
+ALTER SYSTEM SET shared_preload_libraries = 'timescaledb', 'pg_stat_statements';
 
--- Enable pg_stat_statements (if not already)
+-- After the restart
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-
--- View slow queries
-SELECT query, calls, total_time, mean_time
+SELECT query, calls, total_exec_time, mean_exec_time
 FROM pg_stat_statements
-ORDER BY mean_time DESC
+ORDER BY mean_exec_time DESC
 LIMIT 10;
 ```
 

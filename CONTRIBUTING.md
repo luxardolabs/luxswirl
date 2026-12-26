@@ -49,7 +49,7 @@ The stack runs **baked images** (no source mounts), so a code change reaches it 
 # A database of its own, on this machine's loopback, with its own volume: never
 # the stack's (a second server on the stack's volume corrupts it, and compose.yml
 # publishes no database port). Its password is the one in DATABASE__URL below.
-docker run -d --name luxswirl_db_local -p 127.0.0.1:5432:5432 \
+docker run -d --name luxswirl_db_local -p 127.0.0.1:5432:5432 --shm-size=1g \
   -e POSTGRES_DB=luxswirl -e POSTGRES_USER=luxswirl -e POSTGRES_PASSWORD=<POSTGRES_PASSWORD> \
   -v luxswirl_db_local:/var/lib/postgresql/data timescale/timescaledb:latest-pg16
 
