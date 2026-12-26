@@ -62,7 +62,25 @@ Invoke-RestMethod -Method Post -Uri https://luxswirl.example.com/api/v1/ping/<to
 | `405`  | The call was not a `POST`. Opening the address in a browser does nothing, so a chat's link preview never says that a job ran |
 | `429`  | More than 30 calls in a minute                                                                                               |
 
-Whatever else the job sends is ignored.
+### Say why it failed
+
+Send the job's log with the `/fail` call, and the alert carries the end of it:
+
+```bash
+#!/bin/sh
+address=https://luxswirl.example.com/api/v1/ping/<token>
+if /opt/backup.sh > /tmp/backup.log 2>&1; then
+  curl -fsS -m 10 --retry 5 -X POST "$address"
+else
+  tail -c 4000 /tmp/backup.log | curl -fsS -m 10 --retry 5 --data-binary @- "$address/fail"
+fi
+```
+
+The last 4 KB are kept, from the start of a line, as plain text: colors and control characters are dropped. A shorter log needs no `tail`, but a web server in front refuses a body over its limit (10 MB with the nginx LuxSwirl ships), and the call with it. What is sent with a call that does not end in `/fail` is ignored.
+
+An editor reads it in the check's panel, in the failed result (`response_data`) and in the notification log. A viewer does not.
+
+**It leaves LuxSwirl with the alert**, by email or to a webhook, so keep secrets out of what the job sends. Credentials LuxSwirl recognizes are hidden (`password=***`), and addresses are cut to their host in the alert, but it cannot know every form a secret takes. Whoever has the job's address can write this text, so the alert shows it as the job's words, never in the subject, and an email makes no link of an address in it.
 
 ## What it shows
 
@@ -79,7 +97,7 @@ A heartbeat's history, uptime, status page entries and notifications work as any
 
 ## Keeping the address private
 
-Anyone who has the address can say that the job ran, and nothing else. A viewer is not shown it, it is stored encrypted, and LuxSwirl hides it in its logs. A proxy in front of the server may log the addresses it serves.
+Anyone who has the address can say that the job ran or failed, with a text of their own, and nothing else. A viewer is not shown it, it is stored encrypted, and LuxSwirl hides it in its logs. A proxy in front of the server may log the addresses it serves.
 
 If it leaks, choose **New address** in the check's panel, and put the new one in the job. The old one is refused at once.
 

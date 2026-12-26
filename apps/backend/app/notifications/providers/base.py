@@ -108,6 +108,9 @@ class NotificationContext:
     # The alert's finding (an `AlertNews`), when it is not the check's status; read
     # through `told`. Any value is taken: another release may have queued it.
     news: Any = None
+    # What a heartbeat's job said as it failed: the words of whoever holds its
+    # address, so it is shown as theirs, as text, and never in a subject.
+    job_output: str | None = None
 
     @property
     def told(self) -> AlertNews:

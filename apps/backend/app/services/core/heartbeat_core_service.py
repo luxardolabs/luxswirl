@@ -180,9 +180,12 @@ class HeartbeatCoreService:
         )
 
     @staticmethod
-    async def record_call(db: AsyncSession, token: str, *, failed: bool) -> bool:
-        """Record the job's call; whether the token is a heartbeat's address. A
-        disabled one takes the call and stores no result."""
+    async def record_call(
+        db: AsyncSession, token: str, *, failed: bool, output: str | None = None
+    ) -> bool:
+        """Record the job's call, with the `output` it sent of a failure; whether the
+        token is a heartbeat's address. A disabled one takes the call and stores no
+        result."""
         check_id = await HeartbeatCRUD.check_id_of(db, heartbeat_digest(token))
         if check_id is None:
             return False
@@ -196,7 +199,7 @@ class HeartbeatCoreService:
         )
         if check.enabled:
             await HeartbeatCoreService._store(
-                db, check, now, error=FAILED_RUN if failed else None
+                db, check, now, error=FAILED_RUN if failed else None, output=output
             )
         return True
 
@@ -248,7 +251,12 @@ class HeartbeatCoreService:
 
     @staticmethod
     async def _store(
-        db: AsyncSession, check: Check, at: datetime, *, error: str | None
+        db: AsyncSession,
+        check: Check,
+        at: datetime,
+        *,
+        error: str | None,
+        output: str | None = None,
     ) -> None:
         """Store a result, how the check stands by it, and queue it for the check's
         alerts, in one transaction. The first since it was enabled is judged
@@ -269,6 +277,7 @@ class HeartbeatCoreService:
                     "check_id": check.id,
                     "success": error is None,
                     "error": error,
+                    "response_data": output,
                 }
             ],
         )

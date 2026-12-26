@@ -154,6 +154,12 @@
                 {{ confirm_action_btn(label='New address', color='red', hx_post=heartbeat.replace_url, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the old address') }}
                 {% endif %}
             </div>
+            {% if heartbeat.last_output %}
+            <div>
+                <p class="label">The end of what the job sent</p>
+                <pre class="max-h-60 overflow-y-auto scrollbar-thin rounded-lg bg-dark-bg-primary p-3 text-xs font-mono whitespace-pre-wrap break-words text-dark-text-secondary">{{ heartbeat.last_output }}</pre>
+            </div>
+            {% endif %}
             {% if heartbeat.calls %}
             {% include 'partials/panels/heartbeats/heartbeat_address.html' %}
             {% endif %}

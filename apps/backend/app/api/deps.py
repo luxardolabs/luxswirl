@@ -588,16 +588,17 @@ def unknown_heartbeat() -> HTTPException:
 async def require_heartbeat_token(
     token: str,
     request: Request,
-    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> str:
     """The token of the address called, once it is a heartbeat's: the whole
-    credential of a job's call.
+    credential of a job's call. Judged in a session closed before the route reads
+    what the job sends, which takes as long as the job does.
 
     Only a wrong one counts against the caller's address, so a guesser never
     keeps the jobs behind the same address from being heard; a right one has its
     own count, since each call is a stored result.
     """
-    known = await HeartbeatCoreService.is_address(db, token)
+    async with worker_session() as db:
+        known = await HeartbeatCoreService.is_address(db, token)
     wait = (
         count_ping(heartbeat_digest(token))
         if known

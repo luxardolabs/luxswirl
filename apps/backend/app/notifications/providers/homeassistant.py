@@ -171,6 +171,8 @@ class HomeAssistantNotificationProvider(BaseNotificationProvider):
                     if context.error_message
                     else None
                 ),
+                # What a heartbeat's job said as it failed, in its own words
+                "job_output": context.job_output,
                 # Alert information
                 "alert": {
                     "name": context.alert_name,

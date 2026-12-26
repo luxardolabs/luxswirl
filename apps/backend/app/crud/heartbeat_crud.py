@@ -6,10 +6,11 @@ from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
 from app.models.heartbeat_model import Heartbeat
 
 # The most missed heartbeats one pass takes; the next takes the rest.
@@ -38,6 +39,31 @@ class HeartbeatCRUD:
             .execution_options(populate_existing=True)
         )
         return {row.check_id: row for row in rows.scalars()}
+
+    @staticmethod
+    async def last_outputs(
+        db: AsyncSession, check_ids: Sequence[UUID]
+    ) -> dict[UUID, str]:
+        """What the job of each of `check_ids` said as it last failed, while that is
+        its last result."""
+        if not check_ids:
+            return {}
+        rows = await db.execute(
+            select(CheckResult.check_id, CheckResult.response_data)
+            .join(
+                Heartbeat,
+                and_(
+                    Heartbeat.check_id == CheckResult.check_id,
+                    Heartbeat.last_result_at == CheckResult.timestamp,
+                ),
+            )
+            .where(
+                Heartbeat.check_id.in_(check_ids),
+                Heartbeat.last_success.is_(False),
+                CheckResult.response_data.is_not(None),
+            )
+        )
+        return {check_id: output for check_id, output in rows if output}
 
     @staticmethod
     async def save(db: AsyncSession, heartbeat: Heartbeat) -> None:

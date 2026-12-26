@@ -255,7 +255,7 @@ A [heartbeat](heartbeats.md) is a check whose job calls the server. It has route
 {"display_name": "nightly_backup", "period_seconds": 86400, "grace_seconds": 3600}
 ```
 
-`ping_path` in the answer is where on this server the job sends its `POST`; it is a credential, and `null` for a viewer. Two heartbeats never share a name (`409`).
+`ping_path` in the answer is where on this server the job sends its `POST`; it is a credential, and `null` for a viewer. `last_output`, also `null` for a viewer, is the end of what the job sent as it last failed, while it is down for that. Two heartbeats never share a name (`409`).
 
 ## Agents
 

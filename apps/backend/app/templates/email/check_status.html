@@ -46,6 +46,12 @@
                 <span class="value">{{ http_status_code }}</span>
             </div>
             {% endif %}
+            {% if job_output %}
+            <div class="field">
+                <span class="label">{{ job_said }}</span>
+                <pre style="white-space: pre-wrap; word-break: break-word; font-size: 12px; color: #374151; background: #ffffff; border: 1px solid #e5e7eb; padding: 12px;">{{ job_output }}</pre>
+            </div>
+            {% endif %}
         </div>
         <div class="footer">
             Sent by LuxSwirl Monitoring System

@@ -19,6 +19,7 @@ import aiosmtplib
 from aiosmtplib.protocol import normalize_message_line_endings
 from aiosmtplib.typing import Default, SMTPStatus
 
+from app.core.job_output import without_links
 from app.core.mail_address import read_addresses
 from app.models.enum_model import AlertNews
 from app.notifications.config_fields import require_fields
@@ -37,6 +38,8 @@ DEFAULT_SECURITY = "starttls"
 
 # Who a message is from when its From address has no name.
 DEFAULT_SENDER_NAME = "LuxSwirl"
+# What stands over a job's own words.
+JOB_SAID = "The end of what the job sent:"
 
 _RECIPIENT_FIELDS = ("to_email", "cc", "bcc")
 
@@ -258,6 +261,12 @@ class EmailNotificationProvider(BaseNotificationProvider):
         # Body - plain text
         text_template = context.custom_message or self.config.get("custom_message")
         text_body = self.format_message(context, text_template)
+        if context.job_output:
+            # Quoted, so that nothing in it reads as the server's own words.
+            quoted = "\n".join(
+                f"> {line}" for line in without_links(context.job_output).split("\n")
+            )
+            text_body = f"{text_body}\n\n{JOB_SAID}\n{quoted}"
         if context.is_test:
             text_body = f"{TEST_NOTE}\n\n{text_body}"
 
@@ -308,6 +317,10 @@ class EmailNotificationProvider(BaseNotificationProvider):
             error_message=None if context.success else context.error_message,
             detail=context.detail,
             http_status_code=context.http_status_code,
+            job_said=JOB_SAID,
+            job_output=(
+                without_links(context.job_output) if context.job_output else None
+            ),
         )
 
     async def _send_smtp(self, msg: EmailMessage) -> None:

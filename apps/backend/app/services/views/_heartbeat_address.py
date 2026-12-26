@@ -12,7 +12,8 @@ def address_calls(ping_path: str, panel: str) -> list[dict[str, str]]:
             "element_id": f"{panel}-ran",
         },
         {
-            "when": "When it fails, to be told at once",
+            "when": "When it fails, to be told at once. Add --data-binary @job.log to "
+            "send the end of its log with the alert",
             "path": f"{ping_path}/fail",
             "element_id": f"{panel}-failed",
         },

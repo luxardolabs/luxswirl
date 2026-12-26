@@ -94,6 +94,11 @@ class HeartbeatResponse(BaseModel):
         "`/fail` after it when it does not. It is a credential: null for a viewer",
     )
     last_call_at: datetime | None = Field(None, description="When the job last called")
+    last_output: str | None = Field(
+        None,
+        description="The end of what the job sent as it last failed, in its own words, "
+        "while it is down for that. Null for a viewer",
+    )
     due_at: datetime = Field(
         ..., description="When the next call is missed, its grace included"
     )

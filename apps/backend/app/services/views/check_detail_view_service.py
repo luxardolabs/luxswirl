@@ -711,6 +711,7 @@ class CheckDetailViewService:
                 ),
                 "last_call_at": beat.last_call_at,
                 "due_at": beat.due_at,
+                "last_output": beat.last_output,
                 "calls": (
                     address_calls(beat.ping_path, "heartbeat-now")
                     if beat.ping_path

@@ -101,6 +101,7 @@ def _message(
         detail=said.detail,
         custom_subject=said.custom_subject,
         custom_message=said.custom_message,
+        job_output=None if role == UserRole.VIEWER else said.job_output,
     )
 
 

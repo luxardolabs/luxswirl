@@ -26,6 +26,7 @@ from app.core.credential_mask import mask_credentials, mask_url_paths
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.http_header import HeaderRefusedError
+from app.core.job_output import output_to_send
 from app.core.target_origin import masked_error, target_origin, without_target
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -34,7 +35,7 @@ from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.db import worker_session
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import NotificationStatus
+from app.models.enum_model import CheckType, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.notifications.config_fields import ConfigFieldError, read_config
@@ -93,6 +94,7 @@ def kept_payload(context: NotificationContext) -> dict[str, Any]:
             error_message=without_paths(context.error_message),
             detail=without_paths(context.detail),
             viewer_error=without_paths(context.viewer_error),
+            job_output=output_to_send(context.job_output),
             alert_description=mask_url_paths(context.alert_description),
             custom_subject=mask_url_paths(context.custom_subject),
             custom_message=mask_url_paths(context.custom_message),
@@ -124,6 +126,11 @@ def check_notification(check: Check, result: CheckResult) -> NotificationContext
             ran_synthetic=check.ran_synthetic,
             configured=(check.target, check.nameserver),
             error_kind=result.error_kind,
+        ),
+        job_output=(
+            output_to_send(result.response_data)
+            if check.check_type == CheckType.HEARTBEAT and not result.success
+            else None
         ),
     )
 

@@ -134,6 +134,7 @@ Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ `
   "error_message": "Connection timeout after 30 seconds",
   "error_type": "timeout_error",
   "detail": null,
+  "job_output": null,
   "http_status_code": null,
   "alert_name": "API Down",
   "alert_description": "Alerts when production API fails",
@@ -143,7 +144,7 @@ Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ `
 }
 ```
 
-`detail` is what the alert found when its news is not the check's status (an SSL Certificate Expiry alert: "SSL certificate expires in 5 days"), else null. `status` is `success`, `error`, `no_data` (a No Data alert: the check stopped reporting) or `offline` (an Agent Offline alert, whose `check_name` is `Agent <name>` and `check_type` is `agent`). `is_test` is true on a test send alone, so an automation that acts on an outage can leave tests out.
+`detail` is what the alert found when its news is not the check's status (an SSL Certificate Expiry alert: "SSL certificate expires in 5 days"), else null. `job_output` is the end of what a [heartbeat](heartbeats.md#say-why-it-failed)'s job sent as it failed, in its own words, else null: show it as text. `status` is `success`, `error`, `no_data` (a No Data alert: the check stopped reporting) or `offline` (an Agent Offline alert, whose `check_name` is `Agent <name>` and `check_type` is `agent`). `is_test` is true on a test send alone, so an automation that acts on an outage can leave tests out.
 
 **Slack, Discord and PagerDuty do not take this payload.** Each accepts only its own message shape, so a webhook pointed straight at one fails on every send, usually with an HTTP 400. Two ways that work:
 
@@ -177,6 +178,7 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
     "status":  { "current": "error", "previous": "success", "success": false, "is_recovery": false },
     "performance": { "latency_ms": 2345.67, "http_status_code": null },
     "error":   { "message": "Connection timeout after 30 seconds", "type": "timeout_error" },
+    "job_output": null,
     "alert":   { "name": "API Down", "description": "Alerts when production API fails", "detail": null, "consecutive_failures": 3 },
     "timestamp": "2024-01-15T14:32:01Z",
     "is_test": false
@@ -184,7 +186,7 @@ Sends a webhook to Home Assistant for use in automations, dashboards, and the co
 }
 ```
 
-`name`, `status` (`up` or `down`) and `msg` are the short form, for an automation that reads top-level fields; `data` has the whole of it. `error` is null when there is no error message (a recovery), and `alert.detail` is the webhook payload's `detail`.
+`name`, `status` (`up` or `down`) and `msg` are the short form, for an automation that reads top-level fields; `data` has the whole of it. `error` is null when there is no error message (a recovery), and `alert.detail` and `job_output` are the webhook payload's.
 
 `data.status.current` is one of the webhook payload's four words, never `up` or `down`. **Test** posts a check named `Test Check` of type `test`, with `success` true and no agent id; a test sent over the API or MCP can carry a real check's latest result instead. Either has `data.is_test` true and a `msg` that starts `TEST: `, and nothing in the notification log.
 

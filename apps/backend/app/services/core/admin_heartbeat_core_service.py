@@ -1,7 +1,8 @@
 """
 Admin heartbeat core service - heartbeats as the admin API, MCP and the web serve them.
 
-The address a job calls is a credential, so a viewer is not shown it.
+The address a job calls is a credential, and what it says as it fails can hold one,
+so a viewer is shown neither.
 """
 
 from collections.abc import Sequence
@@ -40,13 +41,14 @@ class AdminHeartbeatCoreService:
         ids = [check.id for check, _ in rows]
         beats = await HeartbeatCRUD.get_many(db, ids)
         day = await CheckResultCoreService.get_24h_stats_batch(db, ids)
+        viewer = role == UserRole.VIEWER
+        said = {} if viewer else await HeartbeatCRUD.last_outputs(db, ids)
         served = []
         for check, success in rows:
             beat = beats.get(check.id)
             if beat is None:
                 continue
             stats = day.get(check.id)
-            viewer = role == UserRole.VIEWER
             served.append(
                 HeartbeatResponse(
                     id=check.id,
@@ -64,6 +66,7 @@ class AdminHeartbeatCoreService:
                     if viewer
                     else route_path("api.ping.store", token=beat.token),
                     last_call_at=beat.last_call_at,
+                    last_output=said.get(check.id),
                     due_at=beat.due_at,
                     latest_status=(
                         CheckHealthStatus.UNKNOWN

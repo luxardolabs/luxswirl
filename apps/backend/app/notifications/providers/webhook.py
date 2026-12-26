@@ -164,6 +164,7 @@ class WebhookNotificationProvider(BaseNotificationProvider):
             "error_message": context.error_message,
             "error_type": context.error_type,
             "detail": context.detail,
+            "job_output": context.job_output,
             "http_status_code": context.http_status_code,
             "alert_name": context.alert_name,
             "alert_description": context.alert_description,

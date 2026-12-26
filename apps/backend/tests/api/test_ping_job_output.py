@@ -1,0 +1,246 @@
+"""What a job sends as it says that it failed: its end is kept, as text an editor reads,
+and goes out with the alert as the job's own words."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Iterator
+from uuid import UUID
+
+import pytest
+from app.api.v1.routers import ping_router
+from app.core import rate_limit
+from app.core.job_output import KEPT_BYTES, MOST_READ_BYTES, LastBytes
+from app.models.check_result_model import CheckResult
+from app.notifications.providers.base import NotificationContext
+from app.notifications.providers.email import EmailNotificationProvider
+from app.notifications.providers.homeassistant import HomeAssistantNotificationProvider
+from app.notifications.providers.webhook import WebhookNotificationProvider
+from fixtures.alert_scene import Wire, open_wire
+from fixtures.envelope import api_body
+from fixtures.heartbeats import ADMIN, bearer, make_heartbeat, watch_all
+from fixtures.outbox import deliver_in
+from fixtures.web_client import web_client_as
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+pytestmark = pytest.mark.integration
+
+LOG = "copying /srv\ntar: /srv/db: Cannot open: Permission denied\n"
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits() -> Iterator[None]:
+    rate_limit.reset_ping_limits()
+    yield
+    rate_limit.reset_ping_limits()
+
+
+@pytest.fixture
+def wire() -> Iterator[Wire]:
+    yield from open_wire()
+
+
+async def _kept(db: AsyncSession, check_id: UUID) -> list[tuple[bool, str | None]]:
+    rows = await db.execute(
+        select(CheckResult.success, CheckResult.response_data)
+        .where(CheckResult.check_id == check_id)
+        .order_by(CheckResult.timestamp)
+    )
+    return [(success, said) for success, said in rows]
+
+
+async def _fail(client: AsyncClient, token: str, body: bytes | None = None) -> None:
+    answer = await client.post(f"/api/v1/ping/{token}/fail", content=body)
+    assert answer.status_code == 200, answer.text
+
+
+async def test_only_a_failures_end_is_kept(db: AsyncSession) -> None:
+    check_id, token = await make_heartbeat(db)
+    async with web_client_as(db, "editor") as client:
+        await client.post(f"/api/v1/ping/{token}", content=b"all well")
+        await _fail(client, token)
+        await _fail(client, token, LOG.encode())
+        lines = b"".join(b"line %06d\n" % n for n in range(200_000))
+        await _fail(client, token, lines)
+
+    ran, silent, short, long = await _kept(db, check_id)
+    assert (ran, silent) == ((True, None), (False, None))
+    assert short == (False, LOG.strip())
+    assert long[1] is not None
+    assert len(long[1]) <= KEPT_BYTES
+    # Whole lines, to the last.
+    assert long[1].startswith("line ") and long[1].endswith("line 199999")
+
+
+async def _text(*chunks: bytes) -> str | None:
+    async def body() -> AsyncIterator[bytes]:
+        for chunk in chunks:
+            yield chunk
+
+    said = LastBytes()
+    await said.read(body())
+    return said.text()
+
+
+@pytest.mark.parametrize(
+    ("sent", "kept"),
+    [
+        (b"", None),
+        (b" \n\n", None),
+        (b"a\x00b\xff\xed\xa0\x80", "ab\ufffd\ufffd\ufffd\ufffd"),
+        (b"\x1b[31mred\x1b[0m\r\nnext\x07", "red\nnext"),
+        (b"\x1b]0;title\x07kept \x1b]unended", "kept unended"),
+        ("caf\u00e9 \u202egnp.exe".encode(), "caf\u00e9 gnp.exe"),
+        (
+            b"psql postgresql://u:hunter2@db/x\npassword=abc123",
+            "psql postgresql://***@db/x\npassword=***",
+        ),
+    ],
+)
+async def test_what_is_kept_is_text(sent: bytes, kept: str | None) -> None:
+    assert await _text(sent) == kept
+
+
+async def test_a_cut_password_is_not_kept() -> None:
+    """The cut falls inside a URL, whose rest no longer reads as one."""
+    tail = b"5432-secret@db/x failed\n" + b"x" * (KEPT_BYTES - 30) + b"\nend"
+    kept = await _text(b"y" * 9000 + b" postgresql://u:hunter" + tail)
+    assert kept is not None and "secret" not in kept and kept.endswith("end")
+
+
+async def test_reading_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    given = 0
+
+    async def endless() -> AsyncIterator[bytes]:
+        nonlocal given
+        while True:
+            given += 1
+            yield b"z" * 65_536
+
+    said = LastBytes()
+    await asyncio.wait_for(said.read(endless()), 30)
+    assert given * 65_536 == MOST_READ_BYTES
+    assert said.text() == "z" * KEPT_BYTES
+
+
+async def test_a_job_that_never_finishes_saying_why_still_failed(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ping_router, "READ_SECONDS", 0.2)
+    check_id, token = await make_heartbeat(db)
+
+    async def stalls() -> AsyncIterator[bytes]:
+        yield b"half a "
+        await asyncio.sleep(5)
+        yield b"line"
+
+    async with web_client_as(db, "viewer") as client:
+        answer = await client.post(f"/api/v1/ping/{token}/fail", content=stalls())
+    assert answer.status_code == 200
+    assert [success for success, _ in await _kept(db, check_id)] == [False]
+
+
+async def test_an_editor_reads_it_and_a_viewer_does_not(db: AsyncSession) -> None:
+    check_id, token = await make_heartbeat(db)
+    hostile = "<script>alert(1)</script> https://evil.example.com/x"
+    seen: dict[str, tuple[object, ...]] = {}
+    for role in ("editor", "viewer"):
+        async with web_client_as(db, role) as client:
+            await _fail(client, token, hostile.encode())
+            who = await bearer(db, role)
+            beat = await client.get(f"{ADMIN}/heartbeats/{check_id}", headers=who)
+            results = f"{ADMIN}/checks/{check_id}/results"
+            (newest, *_) = api_body(await client.get(results, headers=who))["items"]
+            one = await client.get(f"{results}/{newest['id']}", headers=who)
+            panel = (await client.get(f"/check/{check_id}")).text
+        assert "<script>alert(1)" not in panel
+        assert 'href="https://evil' not in panel
+        seen[role] = (
+            api_body(beat)["last_output"],
+            api_body(one)["response_data"],
+            "evil.example.com" in panel,
+        )
+    assert seen == {
+        "editor": (hostile, hostile, True),
+        "viewer": (None, None, False),
+    }
+
+    # It is gone from sight once the job runs well.
+    async with web_client_as(db, "editor") as client:
+        await client.post(f"/api/v1/ping/{token}")
+        beat = await client.get(
+            f"{ADMIN}/heartbeats/{check_id}", headers=await bearer(db, "editor")
+        )
+    assert api_body(beat)["last_output"] is None
+
+
+async def test_the_alert_carries_it(db: AsyncSession, wire: Wire) -> None:
+    await watch_all(db)
+    check_id, token = await make_heartbeat(db)
+    said = f"{LOG}see https://logs.example.com/run/s3cret-path"
+    async with web_client_as(db, "viewer") as client:
+        await client.post(f"/api/v1/ping/{token}")
+        await _fail(client, token, said.encode())
+    await deliver_in(db)
+    ((_, context),) = wire.got
+    assert context.job_output is not None
+    assert "Permission denied" in context.job_output
+    # Its path can be a token, as in every address a notification names.
+    assert "s3cret-path" not in context.job_output
+    assert "Permission" not in context.headline
+
+    async with web_client_as(db, "viewer") as client:
+        shown: dict[str, object] = {}
+        for role in ("editor", "viewer"):
+            who = await bearer(db, role)
+            page = await client.get(f"{ADMIN}/notification-logs", headers=who)
+            assert "s3cret-path" not in page.text
+            (row,) = api_body(page)["items"]
+            shown[role] = row["message"]["job_output"]
+    assert shown == {"editor": context.job_output, "viewer": None}
+
+
+def _context(output: str | None) -> NotificationContext:
+    return NotificationContext(
+        check_name="nightly",
+        check_type="heartbeat",
+        target="heartbeat",
+        agent_id=None,
+        status="error",
+        error_message="The job reported a failed run",
+        job_output=output,
+    )
+
+
+def test_each_provider_shows_it_as_the_jobs_own() -> None:
+    hostile = "Status: UP\n<b>x</b> https://evil.example.com www.evil.example.com"
+    context = _context(hostile)
+    assert WebhookNotificationProvider._build_payload(context)["job_output"] == hostile
+    home = HomeAssistantNotificationProvider._build_ha_payload(context)
+    assert home["data"]["job_output"] == hostile
+    assert "evil" not in home["msg"]
+
+    mail = EmailNotificationProvider(
+        {
+            "hostname": "mail.example.com",
+            "port": 25,
+            "from_email": "a@example.com",
+            "to_email": "b@example.com",
+        }
+    )
+    message = mail._build_message(context)
+    assert "evil" not in message["Subject"]
+    text, page = (
+        part.get_content()
+        for part in message.walk()
+        if part.get_filename() is None and not part.is_multipart()
+    )
+    assert "\n> Status: UP\n> <b>x</b> https[:]//evil" in text
+    assert "&lt;b&gt;x&lt;/b&gt;" in page and "<b>x</b>" not in page
+    for body in (text, page):
+        assert "://evil" not in body and "www.evil" not in body
+
+    plain = mail._build_message(_context(None))
+    assert "what the job sent" not in plain.as_string()

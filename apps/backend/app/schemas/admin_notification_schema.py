@@ -113,6 +113,11 @@ class NotificationMessage(BaseModel):
     detail: str | None = Field(None, description="A certificate alert's finding")
     custom_subject: str | None = Field(None, description="The alert's own subject")
     custom_message: str | None = Field(None, description="The alert's own text")
+    job_output: str | None = Field(
+        None,
+        description="The end of what a heartbeat's job sent as it failed, in its own "
+        "words. Null for a viewer",
+    )
 
 
 class AdminNotificationLog(BaseModel):

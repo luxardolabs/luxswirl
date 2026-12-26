@@ -65,7 +65,8 @@ class AdminCheckResultDetail(AdminCheckResult):
     response_data: str | None = Field(
         None,
         description="The first 4 KB of the answer, for a failed result of a check whose "
-        "`keep_failed_answer` was on; null for any other, and always for a viewer",
+        "`keep_failed_answer` was on, or the end of what a heartbeat's job sent as it "
+        "failed; null for any other, and always for a viewer",
     )
     artifacts: list[CheckArtifactResponse] = Field(default_factory=list)
 
