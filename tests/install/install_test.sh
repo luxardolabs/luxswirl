@@ -380,12 +380,13 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
   sed -i "s/^    http2 on;/    http2 on;\n    real_ip_header X-Forwarded-For;\n    set_real_ip_from $(gateway);/" nginx/conf.d/luxswirl.conf
   ./setup.sh > "$work/range.log" 2>&1
   ! grep -q 'arrives from' "$work/range.log" || fail "setup said a site is out of date that is not"
-  docker network create "$proxy" >/dev/null; range=$(docker network inspect "$proxy" --format '{{(index .IPAM.Config 0).Subnet}}'); docker network rm "$proxy" >/dev/null
+  # From the range kept for tests (RFC 2544): Docker gives it to no other network meanwhile.
+  range="198.$((18 + RANDOM % 2)).$((RANDOM % 256)).0/24"
   for size in 24 28; do
     wanted="${range%/*}/$size"
     sed -i "s#^FRONT_SUBNET=.*#FRONT_SUBNET=$wanted#" .env
     ./setup.sh > "$work/range.log" 2>&1 || { tail -5 "$work/range.log"; fail "setup did not take the range $wanted from .env"; }
-    grep -qx "FRONT_SUBNET=$wanted" .env || fail "setup took another range than .env's"
+    grep -qx "FRONT_SUBNET=$wanted" .env || { grep '^The range' "$work/range.log" || :; fail "setup took another range than .env's"; }
     grep -q "arrives from $(gateway)\." "$work/range.log" || fail "setup did not say where a proxy on this machine arrives from now"
     drive survives
   done
