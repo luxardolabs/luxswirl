@@ -41,6 +41,7 @@ from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import (
+    DATABASE_CHECK_TYPES,
     UNADMITTED_AGENT_STATUSES,
     AssignmentMode,
     BulkCheckOutcome,
@@ -693,6 +694,12 @@ class CheckCoreService:
             )
             # Force SQLAlchemy to detect the JSONB change
             attributes.flag_modified(check, "check_config")
+        if "connection_string" in config_updates or (
+            type_changes and check.check_type not in DATABASE_CHECK_TYPES
+        ):
+            # An earlier release's column, read when the config has none: what is
+            # written takes its place, and no type change takes it up unjudged.
+            check.connection_string_encrypted = None
 
         judged_after = judging(check, update_data)
         if (judged_after.mode, judged_after.selector) != (

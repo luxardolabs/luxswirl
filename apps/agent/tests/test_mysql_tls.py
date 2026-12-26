@@ -183,6 +183,10 @@ UNREAD_OPTIONS = [
     "%3fuseSSL%3dtrue",
     "/ssl=true",
     "&ssl",
+    ";SSL Mode=Required",
+    ";SSL%20Mode=Required",
+    "&ssl[ca]=/etc/ca.pem",
+    "&requireSSL",
 ]
 
 

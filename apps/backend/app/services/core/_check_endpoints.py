@@ -60,7 +60,7 @@ def _settled_create(data: CheckCreate) -> CheckCreate:
 def _changes(sent: str | None, stored: str | None) -> bool:
     """Whether an edit changes a stored address: every form sends one back without
     the space an earlier release stored around it."""
-    return (sent or "").strip() != (stored or "").strip()
+    return (sent or "").strip(" ") != (stored or "").strip(" ")
 
 
 def _settle_update(check: Check, update_data: MutableMapping[str, Any]) -> None:

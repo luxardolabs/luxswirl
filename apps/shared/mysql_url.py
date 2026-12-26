@@ -15,11 +15,10 @@ TLS_ON = frozenset({"true", "1", "yes", "required"})
 TLS_OFF = frozenset({"false", "0", "no"})
 
 # TLS asked for in the database's name, where another separator than `?` puts it
-# (`/db&ssl=true`, `/db;ssl-mode=REQUIRED`, `/db%3Fssl=true`): the login would go out in
-# plain text before the server refused the name.
-_TLS_IN_NAME = re.compile(
-    r"(ssl|tls)[\w-]*\s*=|[?&;,]\s*(ssl|tls)\s*([?&;,]|$)", re.IGNORECASE
-)
+# (`/db&ssl=true`, `/db;SSL Mode=Required`, `/db%3FuseSSL`): the login would go out in
+# plain text before the server refused the name. Broad on purpose: a name like
+# `r&d_tls` is refused with it, and one like `ssl_certs` is not.
+_TLS_IN_NAME = re.compile(r"(ssl|tls)[^=]*=|[?&;,|].*(ssl|tls)", re.IGNORECASE)
 
 # None quotes the URL, nor names the option: in a password holding a `?` or a `#`, what
 # follows it is read as one.

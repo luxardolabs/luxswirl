@@ -21,12 +21,13 @@ from app.core.check_target_validator import (
     validate_check_target,
 )
 from app.core.exceptions import ValidationException
-from app.models.enum_model import DATABASE_CHECK_TYPES
+from app.models.enum_model import DATABASE_CHECK_TYPES, CheckType
 from app.schemas.setting_schema import NetworkProtection
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_target
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.shared.mysql_url import mysql_options_refusal
 from app.shared.ssrf import (
     SsrfBlockedError,
     UnallowableTargetError,
@@ -262,6 +263,10 @@ class CheckPreviewCoreService:
         # swallowed-exceptions: every failure here is the probe's answer, shown
         # to the operator as the preview row's status.
         try:
+            if check_type == CheckType.MYSQL:
+                refusal = mysql_options_refusal(full_url)
+                if refusal:
+                    return "error", refusal, None
             hosts = extract_hosts(full_url, database=database)
             if len(hosts) > HOSTS_PER_URL:
                 return (

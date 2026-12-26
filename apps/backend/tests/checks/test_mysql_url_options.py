@@ -16,7 +16,10 @@ from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.schemas.check_schema import CheckCreate, CheckUpdate
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_preview_core_service import CheckPreviewCoreService
+from app.services.core.settings_core_service import SettingsCoreService
 from fixtures.factories import make_agent, make_check
+from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -39,6 +42,8 @@ UNREAD = [
     "&ssl=true",
     ";ssl-mode=REQUIRED",
     "%3Fssl=true",
+    ";SSL Mode=Required",
+    "&useSSL",
 ]
 
 
@@ -84,7 +89,7 @@ async def test_a_new_check_with_an_option_it_does_not_read_is_refused(
 
 @pytest.mark.parametrize(
     "options",
-    ["", "?ssl=true", "?ssl=FALSE", "?ssl=required", "_ssl", "-a=b", "&a;b", "&d_tls"],
+    ["", "?ssl=true", "?ssl=FALSE", "?ssl=required", "_ssl", "-a=b", "&a;b"],
 )
 async def test_what_the_check_reads_is_taken(db: AsyncSession, options: str) -> None:
     agent = await _agent(db)
@@ -176,3 +181,45 @@ async def test_a_tcp_check_stored_with_no_port_keeps_its_other_edits(
         db, check.id, CheckUpdate(description="kept", target="192.0.2.10")
     )
     assert edited.description == "kept"
+
+
+@pytest.mark.parametrize(
+    ("url", "status"), [(URL, "unknown"), (STORED, "error")], ids=["control", "unread"]
+)
+async def test_the_bulk_preview_says_what_the_save_refuses(
+    db: AsyncSession, url: str, status: str
+) -> None:
+    protection = await SettingsCoreService.get_network_protection(db)
+    async with AsyncClient() as http:
+        row = await CheckPreviewCoreService._probe_target(
+            "mysql", url, protection, http
+        )
+    assert row[0] == status
+    assert ("ssl=true" in row[1]) is (status == "error")
+    assert SECRET not in row[1]
+
+
+async def test_a_connection_string_in_the_old_column_is_cleared(
+    db: AsyncSession,
+) -> None:
+    """An earlier release kept it in a column of its own, still read."""
+    check = await _stored(db, target=URL, connection_string_encrypted=f"{URL}?ssl=true")
+    assert check.connection_string == f"{URL}?ssl=true"
+    edited = await CheckCoreService.update_check(
+        db, check.id, CheckUpdate(connection_string=None)
+    )
+    assert edited.connection_string is None
+
+
+async def test_one_left_in_the_old_column_is_not_taken_up_by_a_change_of_type(
+    db: AsyncSession,
+) -> None:
+    """The change judges the target it names; the agent would have read the column."""
+    check = await _stored(
+        db, check_type="ping", target="192.0.2.10", connection_string_encrypted=STORED
+    )
+    edited = await CheckCoreService.update_check(
+        db, check.id, CheckUpdate(check_type="mysql", target=URL)
+    )
+    assert edited.connection_string is None
+    assert edited.target == URL
