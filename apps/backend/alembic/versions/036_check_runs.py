@@ -4,7 +4,7 @@ A run waits here for its agent, its body encrypted until the agent takes it, and
 holds the answer for an hour. The downgrade drops the runs with the table.
 
 Revision ID: 7a41c0d95be2
-Revises: 5d2c9b7e4f13
+Revises: 8e3b6f1d0c72
 Create Date: 2026-12-26
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "7a41c0d95be2"
-down_revision = "5d2c9b7e4f13"
+down_revision = "8e3b6f1d0c72"
 branch_labels = None
 depends_on = None
 
