@@ -9,6 +9,7 @@ Handles internal health monitoring including:
 """
 
 import asyncio
+import contextlib
 import resource
 import time
 from typing import Any
@@ -61,6 +62,8 @@ class HealthMonitor:
 
         # Control flag (set by parent)
         self.running = False
+        # Wakes the watchdog from its wait, or a stop spends its whole time on it.
+        self._stop = asyncio.Event()
 
         # Tracking
         self.last_heartbeat_time = time.time()
@@ -144,13 +147,18 @@ class HealthMonitor:
                     )
 
                 last_queue_size = current_queue_size
-                await asyncio.sleep(self.watchdog_interval)
+                await self._wait()
 
             except Exception:
                 self.logger.exception("Error in watchdog monitor")
-                await asyncio.sleep(self.watchdog_interval)
+                await self._wait()
 
         self.logger.info("Watchdog monitor stopped")
+
+    async def _wait(self) -> None:
+        """Wait out the watchdog's interval, or until the stop."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._stop.wait(), self.watchdog_interval)
 
     def _get_resource_metrics(self) -> dict[str, Any]:
         """
@@ -261,7 +269,9 @@ class HealthMonitor:
     def start(self) -> None:
         """Start the health monitor."""
         self.running = True
+        self._stop.clear()
 
     def stop(self) -> None:
         """Stop the health monitor."""
         self.running = False
+        self._stop.set()

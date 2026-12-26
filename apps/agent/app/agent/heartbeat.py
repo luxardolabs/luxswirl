@@ -793,13 +793,13 @@ class HeartbeatSender:
             return {}
 
     async def correct_shutdown_heartbeat(self, run_id: str, seconds: float) -> None:
-        """Say the stop again, within `seconds`, when what is left on disk is no
-        longer what it said: the stop stored the results the server did not take,
-        or the replay it cut off had sent some."""
-        if self._said_stored is None or seconds <= 0:
+        """Say the stop again, within `seconds`, when the server did not say it took
+        it, or what is left on disk is no longer what it said: the stop stored the
+        results the server did not take, or the replay it cut off had sent some."""
+        if seconds <= 0:
             return
         figures = await self._stored_figures()
-        if figures and figures != self._said_stored:
+        if self._said_stored is None or (figures and figures != self._said_stored):
             await self.send_shutdown_heartbeat(run_id, seconds=seconds, stored=figures)
 
     async def send_shutdown_heartbeat(
