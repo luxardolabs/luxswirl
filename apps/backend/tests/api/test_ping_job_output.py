@@ -112,6 +112,8 @@ async def test_what_is_kept_is_text(sent: bytes, kept: str | None) -> None:
 
 
 REASON = "tar: Cannot open: Permission denied"
+# No key is written out whole here, or a scan for secrets would find one.
+KIND = "RSA PRIVATE KEY"
 
 
 @pytest.mark.parametrize(
@@ -136,6 +138,20 @@ REASON = "tar: Cannot open: Permission denied"
         "remote: gh" + "p_hunter2" + "a" * 30,
         "db:\n  password: |\n    hunter2\n    hunter2\n  user: bob",
         '{\n "password":\n  "hunter2"\n}',
+        '{\n  "tokens": [\n    "hunter2"\n  ]\n}',
+        '{\n  "secret": {\n    "value": "hunter2"\n  }\n}',
+        "passwords:\n- hunter2\n- hunter2",
+        "token:\n  hunter2",
+        'Parameters: {"user"=>"u", "password"=>"hunter2"}',
+        "[password] => hunter2",
+        "STATEMENT:  ALTER ROLE bob PASSWORD 'hunter2';",
+        "DB_PASSWORD=abc&hunter2",
+        "+ export DB_PASS=ab#hunter2",
+        "APP_SECRET=ab;hunter2",
+        "+ curl -u bob" + ":hunter2 https://a.example.com",
+        "got a bad token: hunter2 was refused",
+        "could not use token: Bearer hunter2",
+        "sk-ant-" + "hunter2" * 3,
     ],
 )
 async def test_a_logs_credentials_are_hidden(line: str) -> None:
@@ -157,6 +173,9 @@ async def test_a_logs_credentials_are_hidden(line: str) -> None:
         f'{{"token_count": 5, "error": "{REASON}"}}',
         f"--no-token-check --token -v {REASON}",
         f"password: |\n  hunter2\n{REASON}",
+        f"expected '-----BEGIN {KIND}-----' in /etc/k\n{REASON}",
+        f"{REASON}\nno -----END {KIND}----- in /etc/k",
+        f"Enter password:\n{REASON}",
     ],
 )
 async def test_the_reason_survives_the_masking(log: str) -> None:
@@ -165,7 +184,26 @@ async def test_the_reason_survives_the_masking(log: str) -> None:
     assert REASON in (kept or "") and REASON in (output_to_send(kept) or "")
 
 
-KIND = "RSA PRIVATE KEY"
+@pytest.mark.parametrize(
+    ("log", "why"),
+    [
+        ('failed to get token: Post "https://a/t": deadline exceeded', "deadline"),
+        ("02:00:00 read secret: open /run/x: permission denied", "permission denied"),
+        ("Error saving credentials: exit status 1, disk full", "disk full"),
+        ("x.service: Failed to load credentials: No such file", "such file"),
+        ("./backup.sh: line 3: token: unbound variable", "variable"),
+        ("cat: token: No such file or directory", "file or directory"),
+        ("TokenExpiredError: jwt expired", "jwt expired"),
+        ("botocore.NoCredentialsError: Unable to locate any", "Unable to locate"),
+        ("java.security.InvalidKeyException: Illegal key size", "Illegal key"),
+        ("wrong passphrase: cannot decrypt archive", "decrypt archive"),
+    ],
+)
+async def test_a_reason_after_a_secrets_name_survives(log: str, why: str) -> None:
+    """`what failed: why` is how most programs say it."""
+    assert why in (await _text(log.encode()) or "")
+
+
 KEY = (
     f"-----BEGIN {KIND}-----\n{'Ab1+' * 16}\n{'Cd2/' * 16}\nEf3=\n-----END {KIND}-----"
 )
@@ -178,7 +216,12 @@ KEY = (
         # Its start was cut off, or its end never came.
         (f"{KEY[40:]}\n{REASON}", f"***\n***\n***\n***\n{REASON}"),
         (f"{REASON}\n{KEY[32:]}\nend", f"{REASON}\n***\n***\n***\n***\nend"),
-        (f"{REASON}\n{KEY[:120]}", f"{REASON}\n***"),
+        (f"{REASON}\n{KEY[:120]}", f"{REASON}\n***\n***\n***"),
+        # PGP's, whose last lines are short.
+        (
+            f"{'Ab1+' * 16}\nCd2=\n=x9Zq\n-----END PGP {KIND[4:]} BLOCK-----",
+            "***\n***\n***\n***",
+        ),
     ],
 )
 async def test_a_private_key_is_not_kept(log: str, kept: str) -> None:
@@ -194,6 +237,8 @@ async def test_a_forms_field_is_read_as_what_was_put_in_it() -> None:
 
 @pytest.mark.parametrize("length", [5000, 9000, 20_000])
 async def test_a_long_line_is_not_lost_to_a_short_one_after_it(length: int) -> None:
+    whole = await _text(b"w" * length + b"\nexit 1")
+    assert whole is not None and len(whole) == KEPT_BYTES
     kept = await _text(b"why " * (length // 4) + b"\nexit 1\n")
     assert kept is not None and kept.endswith("why \nexit 1")
     assert KEPT_BYTES - 8 <= len(kept) <= KEPT_BYTES

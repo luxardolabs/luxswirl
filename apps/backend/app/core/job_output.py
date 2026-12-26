@@ -66,10 +66,10 @@ def _is_enough(lines: str) -> bool:
 def _from_a_start(text: str) -> str:
     """`text`, cut at an unknown place, from its first whole line; from its first whole
     value when little follows that line, and all of it when it is one value."""
-    _, _, lines = text.partition("\n")
+    line, _, lines = text.partition("\n")
     if _is_enough(lines):
         return lines
-    end = _VALUE_END.search(text)
+    end = _VALUE_END.search(line)
     return text[end.end() :] if end and text[end.end() :].strip() else text
 
 
