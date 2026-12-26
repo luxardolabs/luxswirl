@@ -285,20 +285,28 @@ Before migrations run (`alembic upgrade head`) and again before the server serve
 A changed key reaches the server only when its container is recreated: after editing the env file, run `docker compose up -d`. `docker compose restart` keeps the old key.
 
 - **"SECURITY\_\_FIELD_ENCRYPTION_KEY is not this database's key: none of the N stored encrypted values decrypt under it"**: set `SECURITY__FIELD_ENCRYPTION_KEY` to the key the server has always used, and run `docker compose up -d`. Nothing was changed. Remove no rows.
-- **"N stored encrypted values do not decrypt under SECURITY\_\_FIELD_ENCRYPTION_KEY (M do)"**: two keys wrote this database, typically because the server once ran under the wrong key. Neither the count nor the server can tell which key is right: only you know which key the server has always used. Set that one and run `docker compose up -d`. If it still names values, each was written or edited under the other key, which still reads it: a check named for one column (for example `checks.check_config`) may hold every other column under the right key.
+- **"N stored encrypted values do not decrypt under SECURITY\_\_FIELD_ENCRYPTION_KEY (M do)"**: more than one key wrote this database, typically because the server once ran under another key. Neither the count nor the server can tell which key is right: only you know which key the server has always used. Set that one and run `docker compose up -d`. If it still names values, each was written or edited under another key, which still reads it: a check named for one column (for example `checks.check_config`) may hold every other column under the right key. Remove no rows: re-encrypt them.
 
-#### Re-encrypt the values the other key wrote
+#### Re-encrypt the values other keys wrote
 
-With the right key set in the env file and the other key in a file of its own, re-encrypt what the other key wrote. The command runs without the server, takes the other key on standard input (never as an argument, which `ps` and the shell history would show), and judges every stored value before writing any:
+Set the right key in the env file. Put **every other key this server ever ran under** in a file of its own, one a line. Look for them in each backup's `env` file (`./backup.sh` keeps the key there), in older copies of the env file, in a password manager, and in `data/server/field_encryption_key`. A key that turns out to have written nothing does no harm, and the right key may be among them.
 
 ```bash
-docker compose run --rm --no-deps -T luxswirl_server python -m app.scripts.reencrypt_fields < other-key.txt
+docker compose run --rm --no-deps -T luxswirl_server python -m app.scripts.reencrypt_fields < other-keys.txt
 docker compose up -d
 ```
 
-Each value the other key wrote is re-encrypted under `SECURITY__FIELD_ENCRYPTION_KEY` and named in the output, and any value still stored in plaintext is encrypted; values the configured key already reads are left as they are, so running it again changes nothing. A value neither key decrypts refuses the run with nothing changed, naming each one as `<table>.<column> id=<row>`: that is a third key, or a lost one. Delete `other-key.txt` afterwards.
+The command runs without the server, takes the keys on standard input (never as an argument, which `ps` and the shell history would show), and judges every stored value before writing any. Each value another key wrote is re-encrypted under `SECURITY__FIELD_ENCRYPTION_KEY` and named in the output, and any value still stored in plaintext is encrypted; values the configured key already reads are left as they are, so running it again changes nothing. Delete `other-keys.txt` once the server has started, and keep its keys somewhere private for as long as you keep a backup made before this run: that backup's values still need them.
 
-Removing a named row is the last step, for when no key you have reads it: it deletes the row, and for a check every result, artifact and alert link with it. Remove only what the key the server has always used still names:
+When an upgrade is what stopped, the env file still names the version you had: put `TAG=<the new version>` before `docker compose run`, and run `./setup.sh` again in place of `docker compose up -d`.
+
+- **"N stored encrypted values decrypt under no key given: neither SECURITY\_\_FIELD_ENCRYPTION_KEY nor the K other key(s) read them"**: nothing was changed, and every such value is listed as `<table>.<column> id=<row>`. Another key wrote them. Check that K is the number of other keys you meant to give (a repeat and the right key itself are not counted), look for the missing one in the places above, and run the command again with all of them.
+
+#### Remove what no key reads
+
+This is the last step, for a key that is lost for good: it deletes the row, and for a check its other settings, every result, artifact and alert link with it. Take a [backup](../deployment/installation.md#backup-and-disaster-recovery) first.
+
+Remove only the rows that command listed when you gave it every key you have. Never remove a row because the server or the upgrade named it (another key may read it), nor one named by a release whose message says "nor the other key": it tried a single key.
 
 ```bash
 # A check: its results, artifacts and alert links go with it, and its agent reloads its checks.
@@ -307,7 +315,7 @@ docker compose exec timescaledb psql -U luxswirl -c "WITH gone AS (DELETE FROM c
 docker compose exec timescaledb psql -U luxswirl -c "DELETE FROM maintenance_jobs WHERE id = '<id>'"
 ```
 
-Then run `docker compose up -d`, and recreate any check you removed.
+Then run the re-encrypt command again with the same keys: the values it can read are still to be re-encrypted. When it finishes, run `docker compose up -d`, and recreate any check you removed.
 
 A running server whose processes hold different keys can also log `Maintenance queue stopped: this job's parameters do not decrypt`, naming a `job_id`: the job stays queued and nothing behind it starts. Start every process under the same key; the next start then judges that job as above.
 

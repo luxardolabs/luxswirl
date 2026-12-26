@@ -1,20 +1,20 @@
-"""Re-encrypt under SECURITY__FIELD_ENCRYPTION_KEY the stored values another key wrote.
+"""Re-encrypt under SECURITY__FIELD_ENCRYPTION_KEY the stored values other keys wrote.
 
-When the server once ran under the wrong key, both the server and
+When the server once ran under another key, both the server and
 `alembic upgrade` refuse to start, naming each value the configured key cannot
-read. Give this command the other key (the one those values were written
-under) on standard input, never as an argument, which `ps` and the shell
-history would show:
+read. Give this command every other key the server ever ran under, one a line,
+on standard input, never as an argument, which `ps` and the shell history
+would show:
 
     docker compose run --rm --no-deps -T luxswirl_server \\
-        python -m app.scripts.reencrypt_fields < other-key.txt
+        python -m app.scripts.reencrypt_fields < other-keys.txt
 
 It runs without the server (the server is what refuses to start), judges every
 stored encrypted value first, and writes only when each one decrypts under the
-configured key or the other one: those the other key wrote are re-encrypted
+configured key or one of the others: those another key wrote are re-encrypted
 under the configured key, and values still stored in plaintext are encrypted.
-A value neither key reads refuses the run, with nothing changed. Exit status 0
-when it ran, 1 when it refused.
+A value no key given reads refuses the run, with nothing changed and each such
+value named. Exit status 0 when it ran, 1 when it refused.
 """
 
 import asyncio
@@ -31,16 +31,24 @@ from app.schemas.field_encryption_schema import ReencryptionReport
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
 
 
-def _read_key(stream: TextIO) -> str:
-    """The other key: prompted for without echo on a terminal, else the first line."""
+def _read_keys(stream: TextIO) -> list[str]:
+    """The other keys: on a terminal, prompted for without echo until an empty
+    answer; else one a line, blank lines and a byte-order mark passed over."""
     if stream.isatty():
-        return getpass.getpass("The other field-encryption key: ")
-    return stream.readline().strip()
+        keys: list[str] = []
+        while key := getpass.getpass(
+            f"Other field-encryption key {len(keys) + 1} (empty when there are no more): "
+        ).strip():
+            keys.append(key)
+        return keys
+    lines = (line.strip() for line in stream.read().lstrip("\ufeff").splitlines())
+    return [line for line in lines if line]
 
 
 def _summary(report: ReencryptionReport) -> list[str]:
     lines = [
-        f"Re-encrypted {len(report.reencrypted)} value(s) the other key wrote.",
+        f"Re-encrypted {len(report.reencrypted)} value(s) written under the "
+        f"{report.other_keys} other key(s) given.",
         f"Encrypted {len(report.encrypted)} value(s) stored in plaintext.",
         f"Left {report.already_readable} value(s) the configured key already reads.",
     ]
@@ -54,11 +62,11 @@ def _summary(report: ReencryptionReport) -> list[str]:
     return lines
 
 
-async def reencrypt(other_key: str) -> int:
-    """Run the repair with ``other_key``: 0 when it ran, 1 when it refused."""
+async def reencrypt(other_keys: list[str]) -> int:
+    """Run the repair with ``other_keys``: 0 when it ran, 1 when it refused."""
     try:
         async with worker_session() as db:
-            report = await FieldEncryptionCoreService.reencrypt_from(db, other_key)
+            report = await FieldEncryptionCoreService.reencrypt_from(db, other_keys)
     except (ValidationException, UnreadableEncryptedValuesException) as refused:
         print(f"Refused: {refused.message}", file=sys.stderr)
         return 1
@@ -68,14 +76,14 @@ async def reencrypt(other_key: str) -> int:
 
 
 def main(stdin: TextIO | None = None) -> int:
-    other_key = _read_key(stdin if stdin is not None else sys.stdin)
-    if not other_key:
+    other_keys = _read_keys(stdin if stdin is not None else sys.stdin)
+    if not other_keys:
         print(
-            "Refused: no key on standard input (pipe the other key's file in)",
+            "Refused: no key on standard input (pipe in the file of other keys)",
             file=sys.stderr,
         )
         return 1
-    return asyncio.run(reencrypt(other_key))
+    return asyncio.run(reencrypt(other_keys))
 
 
 if __name__ == "__main__":

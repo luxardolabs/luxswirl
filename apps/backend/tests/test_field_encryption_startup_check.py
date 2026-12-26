@@ -141,7 +141,7 @@ async def test_a_value_stored_before_encryption_does_not_vouch_for_a_wrong_key(
     assert "none of the 5 stored encrypted values" in message
 
 
-async def test_two_keys_are_named_without_choosing_one_or_removing_rows(
+async def test_several_keys_are_named_without_choosing_one_or_removing_rows(
     db: AsyncSession, field_key: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two keys wrote this database: each one names exactly what it cannot
@@ -165,7 +165,7 @@ async def test_two_keys_are_named_without_choosing_one_or_removing_rows(
             f"{3 * len(named)} stored encrypted values do not decrypt under "
             f"SECURITY__FIELD_ENCRYPTION_KEY ({decrypted} do)"
         )
-        assert "Two keys wrote this database" in message
+        assert "More than one key wrote this database" in message
         assert "app.scripts.reencrypt_fields" in message
         assert "not this database's key" not in message
         assert "remove" not in message.lower()

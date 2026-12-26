@@ -8,10 +8,10 @@ writes anything, every stored encrypted value (each check's columns, each
 maintenance job's params) is decrypted, and one that does not decrypt stops
 it with its table, column and row named.
 
-When two keys wrote the database, `reencrypt_from` is the repair: given the
-other key, it re-encrypts every value that key wrote under the configured one
-(and encrypts any value still stored in plaintext), refusing, with nothing
-written, while some value decrypts under neither.
+When several keys wrote the database, `reencrypt_from` is the repair: given
+every other key at once, it re-encrypts each value they wrote under the
+configured one (and encrypts any value still stored in plaintext), refusing,
+with nothing written, while some value decrypts under none of them.
 """
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -56,13 +56,13 @@ _SET_THE_KEY = (
     "Set SECURITY__FIELD_ENCRYPTION_KEY to the key this database was written "
     f"with and start again {_GUIDE}."
 )
-# The key decrypts some values and not others: two keys wrote this database,
-# and nothing here can tell which is the right one.
-_TWO_KEYS = (
-    "Two keys wrote this database. Start under the key the server has always "
-    "used; the values it still names were written under the other one, which "
-    "still reads them: re-encrypt them with `python -m app.scripts.reencrypt_fields` "
-    f"{_GUIDE}."
+# The key decrypts some values and not others: several keys wrote this database,
+# and nothing here can tell which is the right one, or how many there were.
+_SEVERAL_KEYS = (
+    "More than one key wrote this database. Start under the key the server has "
+    "always used; each value it still names was written under another key, which "
+    "still reads it: give every other key this server ever ran under to "
+    f"`python -m app.scripts.reencrypt_fields` {_GUIDE}."
 )
 
 
@@ -71,6 +71,40 @@ def _named(names: list[str]) -> str:
     if len(names) > _NAMED:
         shown += f", and {len(names) - _NAMED} more"
     return shown
+
+
+def _usable_keys(given: Sequence[str]) -> list[str]:
+    """``given`` stripped, without repeats or the configured key.
+
+    Raises:
+        ValidationException: One is not a Fernet key (named by its place: a
+            mistyped key is nearly the key), or none is left.
+    """
+    configured = settings.security.field_encryption_key.strip()
+    keys: list[str] = []
+    for place, key in enumerate((key.strip() for key in given), start=1):
+        refused = fernet_key_error(key)
+        if refused is not None:
+            raise ValidationException(
+                f"Other key {place} of {len(given)} is refused: {refused}"
+            )
+        if key != configured and key not in keys:
+            keys.append(key)
+    if not keys:
+        raise ValidationException(
+            "The only key given is SECURITY__FIELD_ENCRYPTION_KEY itself: give "
+            "every other key the named values may have been written under"
+        )
+    return keys
+
+
+def _read_under(keys: list[str], stored: str) -> str | None:
+    """The plaintext the first of ``keys`` that decrypts ``stored`` reads."""
+    for key in keys:
+        plaintext = decrypt_with(key, stored)
+        if plaintext is not None:
+            return plaintext
+    return None
 
 
 class _Tally:
@@ -114,7 +148,7 @@ class _Tally:
                 f"{count} stored encrypted values do not decrypt under "
                 f"SECURITY__FIELD_ENCRYPTION_KEY ({self.decrypted} do)"
             )
-            repair = _TWO_KEYS
+            repair = _SEVERAL_KEYS
         return f"{verdict}: {_named(self.unreadable)}. {repair}"
 
 
@@ -175,31 +209,27 @@ class FieldEncryptionCoreService:
             await FieldEncryptionCoreService.require_readable(db)
 
     @staticmethod
-    async def reencrypt_from(db: AsyncSession, other_key: str) -> ReencryptionReport:
-        """Re-encrypt under the configured key every stored value ``other_key``
-        wrote, and encrypt every value stored in plaintext.
+    async def reencrypt_from(
+        db: AsyncSession, other_keys: Sequence[str]
+    ) -> ReencryptionReport:
+        """Re-encrypt under the configured key every stored value one of
+        ``other_keys`` wrote, and encrypt every value stored in plaintext.
 
-        Every value is judged before anything is written: one that decrypts
-        under neither key refuses the run, and nothing changes. A value the
-        configured key decrypts is left byte for byte, so a second run writes
-        nothing. A plaintext value whose token would not fit its column is left
-        and named.
+        The keys are taken together because a value none of them reads refuses
+        the run: one key at a time could never repair a database three wrote.
+        Every value is judged before anything is written, so a refused run
+        changes nothing. A value the configured key decrypts is left byte for
+        byte, so a second run writes nothing. A plaintext value whose token
+        would not fit its column is left and named.
 
         Raises:
-            ValidationException: ``other_key`` is not a Fernet key, or is the
-                configured key.
+            ValidationException: One of ``other_keys`` is not a Fernet key, or
+                none of them is other than the configured key.
             UnreadableEncryptedValuesException: Some stored value decrypts
-                under neither key; the message names up to 20 of them.
+                under no key given; the message names every one, since rows
+                are removed by that list alone.
         """
-        other_key = other_key.strip()
-        refused = fernet_key_error(other_key)
-        if refused is not None:
-            raise ValidationException(f"The other key is refused: {refused}")
-        if other_key == settings.security.field_encryption_key.strip():
-            raise ValidationException(
-                "The other key is SECURITY__FIELD_ENCRYPTION_KEY itself: give "
-                "the key the named values were written under"
-            )
+        keys = _usable_keys(other_keys)
 
         already = 0
         reencrypted: list[str] = []
@@ -221,7 +251,7 @@ class FieldEncryptionCoreService:
                     continue
                 # Tried before the token shape: Fernet skips what is not base64, so a
                 # token stored wrapped or quoted still decrypts, and is no plaintext.
-                other_plaintext = decrypt_with(other_key, stored)
+                other_plaintext = _read_under(keys, stored)
                 if other_plaintext is not None:
                     plaintext = other_plaintext
                     outcome = reencrypted
@@ -242,12 +272,18 @@ class FieldEncryptionCoreService:
                 writes.append((table, row.id, values))
 
         if unreadable:
+            names = "\n".join(f"  {name}" for name in unreadable)
             message = (
-                f"{len(unreadable)} stored encrypted values decrypt under neither "
-                f"SECURITY__FIELD_ENCRYPTION_KEY nor the other key: "
-                f"{_named(unreadable)}. Nothing was changed {_GUIDE}."
+                f"{len(unreadable)} stored encrypted values decrypt under no key "
+                "given: neither SECURITY__FIELD_ENCRYPTION_KEY nor the "
+                f"{len(keys)} other key(s) read them:\n{names}\n"
+                "Nothing was changed. Another key wrote them: run this again with "
+                f"every key this server ever ran under {_GUIDE}."
             )
-            logger.error("Re-encryption refused", extra={"detail": message})
+            logger.error(
+                "Re-encryption refused",
+                extra={"unreadable": len(unreadable), "other_keys": len(keys)},
+            )
             raise UnreadableEncryptedValuesException(message)
 
         for table, row_id, values in writes:
@@ -262,6 +298,7 @@ class FieldEncryptionCoreService:
             },
         )
         return ReencryptionReport(
+            other_keys=len(keys),
             already_readable=already,
             reencrypted=reencrypted,
             encrypted=encrypted,

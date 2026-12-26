@@ -11,10 +11,12 @@ class ReencryptionReport(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    other_keys: int
+    """The keys tried beside the configured one."""
     already_readable: int
     """Values the configured key decrypted: left as they were."""
     reencrypted: list[str]
-    """Values the other key wrote: re-encrypted under the configured key."""
+    """Values another key wrote: re-encrypted under the configured key."""
     encrypted: list[str]
     """Values stored in plaintext: encrypted under the configured key."""
     left_too_long: list[str]
