@@ -4,6 +4,7 @@ sign-in from a browser that still holds one. A copy of its cookie stops working.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
@@ -115,12 +116,32 @@ async def test_a_sign_in_that_makes_no_session_leaves_the_one_held(
         assert await AuthCoreService().verify_session(s, held) is not None
 
 
+@pytest.fixture
+def sign_in_events() -> Iterator[list[str]]:
+    """The sign-in events the app logs, in order."""
+    events: list[str] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            event = str(getattr(record, "event", ""))
+            if event.startswith(("auth.login.", "auth.failure.")):
+                events.append(event)
+
+    keep = Keep()
+    log = logging.getLogger("luxswirl")
+    log.addHandler(keep)
+    yield events
+    log.removeHandler(keep)
+
+
 async def test_a_sign_in_waits_for_a_request_on_the_held_session_only_so_long(
     worker_db: async_sessionmaker[AsyncSession],
     auth_on: None,
     monkeypatch: pytest.MonkeyPatch,
+    sign_in_events: list[str],
 ) -> None:
-    """Past the wait it is refused as busy, not cut off by the statement timeout."""
+    """Past the wait it is refused as busy, not cut off by the statement timeout,
+    and the log says refused: a success is logged once there is a session."""
     monkeypatch.setattr(AuthCoreService, "LOGIN_LOCK_WAIT_MS", 200)
     held = await _committed(worker_db)
     form = {"username": "browser", "password": "TestPass123!"}
@@ -140,6 +161,7 @@ async def test_a_sign_in_waits_for_a_request_on_the_held_session_only_so_long(
 
     assert busy.status_code == 429, busy.text
     assert after.status_code == 302, after.text
+    assert sign_in_events == ["auth.failure.busy", "auth.login.success"]
 
 
 @pytest.mark.parametrize("before", ["same", "other"])

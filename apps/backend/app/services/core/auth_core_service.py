@@ -324,17 +324,6 @@ class AuthCoreService:
         user.failed_login_attempts = 0
         user.locked_until = None
         user.last_login_at = utc_now()
-
-        logger.info(
-            "Successful login",
-            extra={
-                "event": "auth.login.success",
-                "user_id": str(user.id),
-                "username": username,
-                "client_ip": client_ip,
-                "user_agent": user_agent,
-            },
-        )
         return CurrentUserResponse.model_validate(user)
 
     async def create_session(
@@ -459,12 +448,23 @@ class AuthCoreService:
 
         return False
 
-    async def end_held_session(self, db: AsyncSession, token: str) -> None:
+    async def end_held_session(
+        self,
+        db: AsyncSession,
+        token: str,
+        *,
+        user_id: UUID,
+        client_ip: str | None = None,
+        user_agent: str | None = None,
+    ) -> None:
         """End the session a browser still holds as it signs in again.
 
         Args:
             db: Database session
             token: The browser's plain session token; one no session has is ignored
+            user_id: The user signing in, for audit logging
+            client_ip: Client IP address, for audit logging
+            user_agent: Client user agent, for audit logging
 
         Raises:
             LoginBusyException: If a request still running on that session held
@@ -477,6 +477,15 @@ class AuthCoreService:
         except DBAPIError as exc:
             if not _lock_wait_ran_out(exc):
                 raise
+            logger.warning(
+                "Login attempt refused: a request still runs on the browser's session",
+                extra={
+                    "event": "auth.failure.busy",
+                    "user_id": str(user_id),
+                    "client_ip": client_ip,
+                    "user_agent": user_agent,
+                },
+            )
             raise LoginBusyException(
                 "This browser's last session is still finishing a request. "
                 "Try again in a moment."
