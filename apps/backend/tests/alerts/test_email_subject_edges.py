@@ -14,7 +14,11 @@ from app.core.datetime_utils import utc_now
 from app.crud.check_result_crud import CheckResultCRUD
 from app.models.notification_log_model import NotificationLog
 from app.notifications.news import shortened
-from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
+from app.schemas.check_result_schema import (
+    AgentReportRequest,
+    CheckResultCreate,
+    ReportDelivery,
+)
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from fixtures.alert_inbox import (
@@ -240,10 +244,18 @@ async def test_up_waits_for_every_agent(db: AsyncSession) -> None:
 
 
 async def measured(
-    box: Inbox, who: int, ago: float, ok: bool, *, clock: float = 0, **result: Any
+    box: Inbox,
+    who: int,
+    ago: float,
+    ok: bool,
+    *,
+    clock: float = 0,
+    delivery: ReportDelivery | None = None,
+    **result: Any,
 ) -> None:
     """A result agent `who` measured `ago` seconds ago, by a clock `clock` seconds
-    off (negative: slow), sent as the agent sends it: with its own clock's time."""
+    off (negative: slow), sent as the agent sends it: with its own clock's time, and
+    what it says of when its results were due (`delivery`)."""
     check = box.scene.check
     off = timedelta(seconds=clock)
     now = utc_now()
@@ -252,6 +264,7 @@ async def measured(
         AgentReportRequest(
             agent_id=box.scene.agents[who].id,
             timestamp=now + off,
+            delivery=delivery,
             checks=[
                 CheckResultCreate(
                     timestamp=now - timedelta(seconds=ago) + off,
@@ -337,6 +350,42 @@ async def test_a_certificate_is_not_ok_while_a_slow_clock_s_agent_sees_the_old_o
         await measured(box, 0, 5, True, metrics=certificate(90))
 
     assert box.subjects[-1].startswith("⚠️ CERTIFICATE: "), box.subjects
+
+
+# ── An agent that was cut off, its stored results still to come ──────────────
+
+MORE = ReportDelivery(stored_left=True)
+STORED = ReportDelivery(stored=True, stored_left=False)
+
+
+async def test_a_certificate_is_not_ok_while_a_cut_off_agent_s_results_wait(
+    db: AsyncSession,
+) -> None:
+    """Agent 1 last said the old certificate, and is sending what it stored."""
+    async with two_agents(db, "ssl_cert_expiry", {"days_thresholds": [30]}) as box:
+        await measured(box, 1, 40, True, metrics=certificate(5))
+        await measured(box, 1, 20, True, delivery=MORE, metrics=certificate(5))
+        await measured(box, 0, 5, True, metrics=certificate(90))
+
+    assert box.subjects[-1].startswith("⚠️ CERTIFICATE: "), box.subjects
+
+
+async def test_an_end_found_in_a_cut_and_the_outage_after_it_each_say_their_news(
+    db: AsyncSession,
+) -> None:
+    """DOWN is told, the link goes, the check comes back and fails again: the stored
+    results arrive after the newest one."""
+    async with inbox(db, "status_change", STATUS) as box:
+        await measured(box, 0, 300, False, error="Connection refused")
+        await measured(box, 0, 5, False, delivery=MORE, error="Connection timeout")
+        assert box.subjects == [f"🔴 DOWN: {NAME} - Connection refused"]
+        await measured(box, 0, 150, True, delivery=STORED, latency_ms=50)
+
+    assert box.subjects == [
+        f"🔴 DOWN: {NAME} - Connection refused",
+        f"✅ UP: {NAME}",
+        f"🔴 DOWN: {NAME} - Connection timeout",
+    ]
 
 
 # ── An agent whose clock is fast, its results still stored ───────────────────
