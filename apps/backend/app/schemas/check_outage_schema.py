@@ -2,10 +2,24 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from app.core.latency_threshold import latency_breaches, threshold_value
 from app.models.check_result_model import CheckResult
+
+
+@dataclass(frozen=True)
+class CutOff:
+    """A span of a check's results its agent could not send when they were due,
+    as the alerts of the first result decided after them read it."""
+
+    since: datetime
+    until: datetime
+    # Whose results they are, on a check several agents each run; None for a check
+    # one agent at a time speaks for.
+    agent_id: UUID | None
 
 
 @dataclass(frozen=True)

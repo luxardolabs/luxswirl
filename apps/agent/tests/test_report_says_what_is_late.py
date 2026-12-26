@@ -2,11 +2,13 @@
 
 The server tells no outage that was over when it arrived, and only the agent knows
 which results it held back: all it reads back from its disk, and in its first live
-report after a cut those from before the server was reached again.
+report after a cut those from before the server was reached again. It says too whether
+more is to follow, so the server judges a backlog once it has it whole.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -88,7 +90,8 @@ async def test_what_was_stored_is_late_whole(tmp_path: Path) -> None:
 
     replayed = server.got[-1]
     assert replayed["checks"] == batch
-    assert replayed["late_through"] == replayed["timestamp"]
+    # Said outright: a clock set right since may leave its stamps in the future.
+    assert (replayed["stored"], replayed["late_through"]) == (True, None)
 
 
 @pytest.mark.parametrize("failure", [0, 503])
@@ -106,6 +109,7 @@ async def test_the_first_live_report_after_a_cut_says_until_when_it_lasted(
     assert await reporter.send_batch(after)
 
     first, later = server.got[-2:]
+    assert not first["stored"] and not later["stored"]
     assert first["checks"] == during
     assert during[0]["timestamp"] <= first["late_through"] <= first["timestamp"]
     # It goes on naming that moment: a slow run from before it reports after.
@@ -133,4 +137,73 @@ async def test_a_stored_batch_sent_in_parts_is_late_in_each(tmp_path: Path) -> N
     await _replay(reporter)
     parts = [body for body in server.got if len(body["checks"]) == 1]
     assert len(parts) == 2
-    assert all(body["late_through"] == body["timestamp"] for body in parts)
+    assert all(body["stored"] for body in parts)
+
+
+async def _store(reporter: Reporter, count: int) -> None:
+    for _ in range(count):
+        await reporter._in_storage(reporter._store_batch_to_db_sync, _batch())
+
+
+async def test_each_report_says_whether_more_is_to_follow(tmp_path: Path) -> None:
+    server = _Server()
+    reporter = await _reporter(tmp_path, server)
+    reporter.batch_size = 2
+    await reporter.send_batch(_batch())
+    await _store(reporter, 4)
+    await reporter.send_batch(_batch())
+    await _replay(reporter)
+    await reporter.send_batch(_batch())
+
+    said = [(body["stored"], body["stored_left"]) for body in server.got]
+    assert said == [
+        (False, False),
+        (False, True),
+        (True, True),
+        (True, False),
+        (False, False),
+    ]
+
+
+async def test_a_backlog_that_does_not_go_is_not_waited_for(tmp_path: Path) -> None:
+    """The live reports go and the stored ones do not: the server would wait for
+    what does not come. After the next cut it is waited for again."""
+    server = _Server(200, 503, 503, 200, 0, 0, 200, 200)
+    reporter = await _reporter(tmp_path, server)
+    await _store(reporter, 1)
+    await reporter.send_batch(_batch())
+    pending = await reporter._in_storage(reporter._process_stored_reports_sync)
+    reporter._replay_stuck = not await reporter._replay_pending(pending)
+    await reporter.send_batch(_batch())
+    assert [server.got[0]["stored_left"], server.got[3]["stored_left"]] == [True, False]
+
+    await reporter.send_batch(_batch())
+    await reporter.send_batch(_batch())
+    await reporter.send_batch(_batch())
+    assert [body["stored_left"] for body in server.got[-2:]] == [True, True]
+
+
+async def test_a_result_a_size_limit_holds_is_not_waited_for(tmp_path: Path) -> None:
+    server = _Server(413)
+    reporter = await _reporter(tmp_path, server)
+    await _store(reporter, 1)
+    await _replay(reporter)
+    await reporter.send_batch(_batch())
+    assert server.got[-1]["stored_left"] is False
+
+
+async def test_a_backlog_goes_without_a_pause(tmp_path: Path) -> None:
+    """Three hours cut off are some 675 batches: read five at a time, ten seconds
+    apart, they took over twenty minutes."""
+    server = _Server()
+    reporter = await _reporter(tmp_path, server)
+    await _store(reporter, 40)
+    task = asyncio.create_task(reporter.process_stored_reports())
+    try:
+        async with asyncio.timeout(8):
+            while not server.got or server.got[-1]["stored_left"]:
+                await asyncio.sleep(0.05)
+    finally:
+        reporter.running = False
+        await asyncio.wait({task}, timeout=5)
+    assert sum(len(body["checks"]) for body in server.got) == 40

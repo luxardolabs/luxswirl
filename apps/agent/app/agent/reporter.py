@@ -51,6 +51,8 @@ _CREATE_INDEX = (
     "CREATE INDEX IF NOT EXISTS idx_created_at ON pending_batches(created_at)"
 )
 
+# Between two fetches of a backlog that is going through.
+_BETWEEN_REPLAYS_SECONDS = 0.1
 # How long a stop tries to send the results it still holds before it stores them.
 FINAL_SEND_SECONDS = 2.0
 
@@ -137,6 +139,8 @@ class Reporter:
         # enough that a batch was given up on; and whether that cut goes on.
         self._cut_through: datetime | None = None
         self._cut_off = False
+        # Whether stored batches fail to go while the live ones do.
+        self._replay_stuck = False
 
         # Metrics
         self.metrics = {
@@ -631,7 +635,7 @@ class Reporter:
                 untried.extend(part)
                 continue
             outcome, status_code, detail = await self._post_batch(
-                part, stored=created_at is not None
+                part, stored=None if created_at is None else frozenset()
             )
             if outcome is Delivery.SENT:
                 sent += len(part)
@@ -654,38 +658,72 @@ class Reporter:
             return Delivery.TOO_LARGE, unsent
         return (Delivery.PERMANENT if permanent else Delivery.SENT), unsent
 
-    def _payload(self, batch: list[dict[str, Any]], *, stored: bool) -> dict[str, Any]:
-        """The report of `batch` as it is sent now.
+    def _stored_left_sync(self, sending: frozenset[int]) -> bool:
+        """Whether batches wait on the disk, but those in `sending` and those a
+        size refusal holds."""
+        conn = self._get_db()
+        try:
+            passed_over = json.dumps(sorted(sending | self._size_held))
+            return bool(
+                conn.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pending_batches "
+                    "WHERE id NOT IN (SELECT value FROM json_each(?)))",
+                    (passed_over,),
+                ).fetchone()[0]
+            )
+        finally:
+            conn.close()
 
-        `late_through` says which of its results could not be sent when they were
-        due: each whose run began by then. All of a batch read back from the disk,
-        and in a fresh one those from before the server was reached again.
+    async def _stored_left(self, stored: frozenset[int] | None) -> bool:
+        """Whether more of what this agent stored is to follow the report. One whose
+        stored batches do not go through while its live ones do says no: the
+        server would wait for them."""
+        if not self.enable_local_storage or not self._db_initialized:
+            return False
+        if stored is None and self._replay_stuck and not self._cut_off:
+            return False
+        try:
+            return await self._in_storage(self._stored_left_sync, stored or frozenset())
+        # swallowed-exceptions: logged where it is raised; none can be sent
+        except StorageUnavailableError:
+            return False
+
+    async def _payload(
+        self, batch: list[dict[str, Any]], *, stored: frozenset[int] | None
+    ) -> dict[str, Any]:
+        """The report of `batch` as it is sent now; `stored` are the rows it was
+        read back from, None for a live one.
+
+        It says which of its results could not be sent when they were due: all of
+        a stored batch, and in a live one each whose run began by `late_through`,
+        before the server was reached again. And whether more is to follow, so
+        the server judges them once it has them all.
         """
         now = datetime.now(UTC)
-        late = now if stored else self._cut_through
+        late = self._cut_through
         return {
             "agent_id": str(self.config.get("agent_id", "unknown")),
             # The agent's clock as it sends, as an ISO-8601 UTC string, as the
             # results carry theirs: the server judges the clock by it, and reads
             # a number past 2e10 as milliseconds.
             "timestamp": now.isoformat(),
-            "late_through": late.isoformat() if late else None,
+            "stored": stored is not None,
+            "late_through": late.isoformat() if late and stored is None else None,
+            "stored_left": await self._stored_left(stored),
             "checks": batch,
         }
 
-    def _note_unreached(self, *, stored: bool, given_up: bool = False) -> None:
-        """Keep when the server was last out of reach. A failed attempt that a
-        retry makes good is no cut: a batch given up on is what begins one."""
-        if stored:
-            return
+    def _note_unreached(self, *, given_up: bool = False) -> None:
+        """Keep when the server was last out of reach of a live report. A failed
+        attempt that a retry makes good is no cut: a batch given up on begins one."""
         self._cut_off = self._cut_off or given_up
         if self._cut_off:
             self._cut_through = datetime.now(UTC)
 
     async def _post_batch(
-        self, batch: list[dict[str, Any]], *, stored: bool = False
+        self, batch: list[dict[str, Any]], *, stored: frozenset[int] | None = None
     ) -> tuple[Delivery, int | None, str]:
-        """POST a batch (`stored`: read back from the disk), retrying transient
+        """POST a batch (`stored`: the rows it was read back from), retrying transient
         failures up to `max_retries`.
 
         A permanent refusal or a 413 returns at once: resending the same
@@ -711,7 +749,7 @@ class Reporter:
                     extra={"attempt": attempt + 1, "max_retries": self.max_retries},
                 )
 
-            body = _encoded_report(self._payload(batch, stored=stored))
+            body = _encoded_report(await self._payload(batch, stored=stored))
             try:
                 if not self.client:
                     await self.start()
@@ -734,8 +772,8 @@ class Reporter:
                 status_code = resp.status_code
                 outcome = classify_response(status_code, resp.text)
                 if outcome is Delivery.SENT:
-                    if not stored:
-                        self._cut_off = False
+                    if stored is None and self._cut_off:
+                        self._cut_off = self._replay_stuck = False
                     self.logger.info(
                         "Successfully sent batch", extra={"batch_size": len(batch)}
                     )
@@ -755,19 +793,22 @@ class Reporter:
                     "Failed to send results",
                     extra={"status_code": status_code, "response_text": detail},
                 )
-                self._note_unreached(stored=stored)
+                if stored is None:
+                    self._note_unreached()
                 if self._stopped():
                     break
                 await asyncio.sleep(self.retry_delay)
                 continue
 
             self.metrics["send_failures"] += 1
-            self._note_unreached(stored=stored)
+            if stored is None:
+                self._note_unreached()
             if self._stopped():
                 break
             await asyncio.sleep(self.retry_delay)
 
-        self._note_unreached(stored=stored, given_up=True)
+        if stored is None:
+            self._note_unreached(given_up=True)
         return Delivery.TRANSIENT, status_code, detail
 
     def _dead_letter_batch_sync(
@@ -1033,7 +1074,9 @@ class Reporter:
             not yet sent stay pending), True otherwise.
         """
         combined = [check for stored in group for check in stored.checks]
-        outcome, status_code, detail = await self._post_batch(combined, stored=True)
+        outcome, status_code, detail = await self._post_batch(
+            combined, stored=frozenset(stored.row_id for stored in group)
+        )
 
         if outcome is Delivery.SENT:
             for stored in group:
@@ -1095,23 +1138,23 @@ class Reporter:
         )
         return True
 
-    async def _replay_pending(self, pending: list[StoredBatch]) -> None:
-        """Replay one fetch of stored batches, combined up to `batch_size` per POST."""
+    async def _replay_pending(self, pending: list[StoredBatch]) -> bool:
+        """Replay one fetch of stored batches, combined up to `batch_size` per POST.
+        False when a failure that will pass, or the stop, ended it."""
         group: list[StoredBatch] = []
         size = 0
         for stored in pending:
             if self._stopped():
-                return
+                return False
             # Send before adding if appending would exceed the cap.
             if group and size + len(stored.checks) > self.batch_size:
                 if not await self._replay_group(group):
-                    return
+                    return False
                 group, size = [], 0
             group.append(stored)
             size += len(stored.checks)
 
-        if group and not self._stopped():
-            await self._replay_group(group)
+        return bool(group and not self._stopped() and await self._replay_group(group))
 
     async def process_stored_reports(self) -> None:
         """Process stored reports in the background."""
@@ -1129,7 +1172,12 @@ class Reporter:
                         "Found stored batches to process",
                         extra={"pending_count": len(pending)},
                     )
-                    await self._replay_pending(pending)
+                    self._replay_stuck = not await self._replay_pending(pending)
+                    # The rest follows at once: the server holds back what it
+                    # tells of this agent's checks until it has it all.
+                    if not self._replay_stuck and await self._stored_left(frozenset()):
+                        await asyncio.sleep(_BETWEEN_REPLAYS_SECONDS)
+                        continue
 
                 # Check if we should continue running
                 if self._stopped():

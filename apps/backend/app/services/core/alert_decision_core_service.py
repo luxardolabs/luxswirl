@@ -12,11 +12,12 @@ each notification decided is written as a `pending` row of
 `notification_logs`, and the check's cursor moves to the newest result taken of
 an agent that runs it, all committed together. The delivery worker sends the rows.
 
-A late result, one its agent was cut off and could not send when it was due, is
-history once a newer one is stored: an outage that began and ended meanwhile sends
-nothing, whichever of the agent's live and stored reports arrives first
-(`_sort_late`). The newest one alone can say something, and when it is late itself it
-waits a little for a newer one before it is decided as it stands.
+An agent that was cut off sends what it stored beside its live results, in either
+order. While it says that more is to follow, its results wait (`_sort_waiting`), and
+are then decided together. Its late results of a check are history once a newer one is
+stored: they are never decided, so an outage that began and ended meanwhile sends
+nothing. The first result decided after them is judged with them behind it: the end
+of an outage told before the cut is told, and one still going on is.
 """
 
 import zlib
@@ -31,13 +32,16 @@ from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.liveness import GRACE_SECONDS
 from app.crud.alert_crud import AlertCRUD
-from app.crud.alert_decision_crud import AlertDecisionCRUD, LateResult
+from app.crud.alert_decision_crud import AlertDecisionCRUD, WaitingResult
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
+from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode
+from app.schemas.check_outage_schema import CutOff
+from app.schemas.check_result_schema import ReportDelivery
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
@@ -52,15 +56,30 @@ _INSTANT = timedelta(microseconds=1)
 
 
 @dataclass
-class _Late:
-    """A check's queued late results, sorted by what they still say."""
+class _Waiting:
+    """A check's queued results that wait or are late, by what is done with them."""
 
-    # A newer result is stored: they say nothing.
+    # Left queued: more of their agent's are to follow.
+    held: set[datetime] = field(default_factory=set)
+    # Late, with a newer one stored: dropped undecided.
     history: set[datetime] = field(default_factory=set)
-    # Whether a newer one is still to come is not known yet: left queued.
-    waiting: set[datetime] = field(default_factory=set)
+    # Late, the newest there is, and nothing more came: decided as it stands.
+    ready: set[datetime] = field(default_factory=set)
     # Each agent's span of results that say nothing, or not yet.
     unspoken: dict[UUID, tuple[datetime, datetime]] = field(default_factory=dict)
+    # The history the next result decided is judged with.
+    cut_offs: list[CutOff] = field(default_factory=list)
+
+    def before(self, result: CheckResult) -> CutOff | None:
+        """The history `result` is the first decided after, taken once."""
+        for cut_off in self.cut_offs:
+            if cut_off.until <= result.timestamp and cut_off.agent_id in (
+                None,
+                result.agent_id,
+            ):
+                self.cut_offs.remove(cut_off)
+                return cut_off
+        return None
 
 
 class AlertDecisionCoreService:
@@ -77,44 +96,60 @@ class AlertDecisionCoreService:
         db: AsyncSession,
         result_keys: Sequence[tuple[UUID, datetime]],
         *,
-        late_through: datetime | None = None,
-        report_interval: int | None = None,
+        delivery: ReportDelivery | None = None,
+        agent: Agent | None = None,
     ) -> int:
         """Queue the stored results an enabled alert evaluates, in the
         report's transaction; how many were queued.
-
-        Those stamped up to `late_through` are late: of each check's the newest
-        alone is queued, since a newer one is stored for every other, and waits
-        for the agent's next report (it sends one every `report_interval`
-        seconds) before it is decided. The keys are then one agent's.
 
         A check no alert evaluates queues nothing, and its results are never
         decided: an alert attached to it later decides the results stored
         after. The keys are those the report itself stored: a result stored
         before (a report sent again after its answer was lost) was queued then.
+
+        `delivery` is what `agent` says of when the results were due. Of each
+        check's late ones the newest alone is queued, since a newer one is stored
+        for every other, and it waits for a live result (one is sent each report
+        interval). While the agent says that more is to follow, all its results
+        wait, each report putting off when they are due, so that a backlog is
+        whole when it is judged; the report that says no more frees them.
         """
         alerted = await AlertCoverageCoreService.checks_with_result_alerts(
             db, {check_id for check_id, _ in result_keys}
         )
         keys = [key for key in result_keys if key[0] in alerted]
+        if delivery is None or agent is None:
+            await AlertDecisionCRUD.enqueue(db, keys)
+            return len(keys)
+        due_at = utc_now() + timedelta(
+            seconds=GRACE_SECONDS + (agent.report_interval or _REPORT_INTERVAL_SECONDS)
+        )
         late: dict[UUID, list[datetime]] = {}
-        if late_through is not None:
-            for check_id, timestamp in keys:
-                if timestamp <= late_through:
-                    late.setdefault(check_id, []).append(timestamp)
-            keys = [key for key in keys if key[1] > late_through]
-            due_at = utc_now() + timedelta(
-                seconds=GRACE_SECONDS + (report_interval or _REPORT_INTERVAL_SECONDS)
+        in_time: list[tuple[UUID, datetime]] = []
+        for check_id, timestamp in keys:
+            if delivery.stored or (
+                delivery.late_through is not None and timestamp <= delivery.late_through
+            ):
+                late.setdefault(check_id, []).append(timestamp)
+            else:
+                in_time.append((check_id, timestamp))
+        waiting = [
+            (check_id, WaitingResult(max(stamps), agent.id, due_at, min(stamps)))
+            for check_id, stamps in late.items()
+        ]
+        if delivery.stored_left:
+            waiting += [
+                (check_id, WaitingResult(timestamp, agent.id, due_at))
+                for check_id, timestamp in in_time
+            ]
+        else:
+            await AlertDecisionCRUD.enqueue(db, in_time)
+        if delivery.stored_left is not None:
+            await AlertDecisionCRUD.set_waiting(
+                db, agent.id, due_at, due_at if delivery.stored_left else None
             )
-            await AlertDecisionCRUD.enqueue_late(
-                db,
-                [
-                    (check_id, LateResult(max(stamps), min(stamps), due_at))
-                    for check_id, stamps in late.items()
-                ],
-            )
-        await AlertDecisionCRUD.enqueue(db, keys)
-        return len(keys) + len(late)
+        await AlertDecisionCRUD.enqueue_waiting(db, waiting)
+        return len(in_time) + len(late)
 
     @staticmethod
     async def checks_awaiting_decision(db: AsyncSession, limit: int) -> list[UUID]:
@@ -132,8 +167,8 @@ class AlertDecisionCoreService:
         a check deleted meanwhile has nothing left to decide. Each queued
         result that is not stale (`_undecided`) is evaluated in its own
         savepoint, oldest first, against the decisions committed before it; a
-        stale one is dropped, and so is a late one a newer result makes history,
-        while a late one still waiting for a newer is left (`_sort_late`). The queue entries taken are removed, and no
+        stale one is dropped, and so is a late one that is history; one that waits
+        is left (`_sort_waiting`). The queue entries taken are removed, and no
         other, and the cursor moved to the newest of them that an agent running
         the check reported, with the notification rows written.
 
@@ -158,11 +193,15 @@ class AlertDecisionCoreService:
         running = await AgentAssignmentCoreService.agents_running(db, check)
         if not await AlertCoverageCoreService.checks_with_result_alerts(db, {check_id}):
             return await AlertDecisionCoreService._drop_queue(db, check_id, running)
-        late = await AlertDecisionCoreService._sort_late(db, check, running)
+        waiting = await AlertDecisionCoreService._sort_waiting(db, check, running)
         queued = await AlertDecisionCRUD.queued_for_check(
-            db, check_id, limit, waiting=late.waiting
+            db,
+            check_id,
+            limit,
+            waiting=waiting.held | waiting.history | waiting.ready,
         )
-        if not queued:
+        queued = sorted([*queued, *waiting.ready])
+        if not queued and not waiting.history:
             return 0
         results = await CheckResultCRUD.list_for_check_at(db, check_id, queued)
         fresh, decided = await AlertDecisionCoreService._undecided(
@@ -170,13 +209,15 @@ class AlertDecisionCoreService:
         )
         evaluated = 0
         for check_result in fresh:
-            if check_result.timestamp in late.history:
-                continue
             # swallowed-exceptions: one result's failed evaluation is logged with its id and rolled back to its savepoint; the check's later results must still be decided, and the queue must move past it
             try:
                 async with db.begin_nested():
                     await AlertEvaluationCoreService.evaluate_check_result(
-                        db, check_result, decided=decided, unspoken=late.unspoken
+                        db,
+                        check_result,
+                        decided=decided,
+                        unspoken=waiting.unspoken,
+                        cut_off=waiting.before(check_result),
                     )
                 evaluated += 1
             except Exception:
@@ -184,7 +225,10 @@ class AlertDecisionCoreService:
                     "Error evaluating alerts for check result",
                     extra={"check_result_id": str(check_result.id)},
                 )
-        await AlertDecisionCRUD.dequeue(db, check_id, queued)
+        await AlertDecisionCoreService._judge_after(
+            db, check, running, waiting, decided
+        )
+        await AlertDecisionCRUD.dequeue(db, check_id, [*queued, *waiting.history])
         of_running = [r.timestamp for r in results if r.agent_id in running]
         if of_running:
             await AlertDecisionCRUD.move_cursor(db, check_id, max(of_running))
@@ -193,17 +237,17 @@ class AlertDecisionCoreService:
                 "Stale results skipped: a newer one was decided first",
                 extra={"check_id": str(check_id), "stale": len(results) - len(fresh)},
             )
-        if taken := late.history.intersection(queued):
+        if waiting.history:
             logger.info(
                 "Late results not decided: a newer one says how the check is",
-                extra={"check_id": str(check_id), "late": len(taken)},
+                extra={"check_id": str(check_id), "late": len(waiting.history)},
             )
         if evaluated:
             logger.debug(
                 "Decided alerts for check results",
                 extra={"check_id": str(check_id), "alerts_evaluated": evaluated},
             )
-        return len(queued)
+        return len(queued) + len(waiting.history)
 
     @staticmethod
     async def judge_again(db: AsyncSession, check_id: UUID) -> bool:
@@ -267,69 +311,114 @@ class AlertDecisionCoreService:
         return result
 
     @staticmethod
-    async def _sort_late(
-        db: AsyncSession, check: Check, running: Collection[UUID]
-    ) -> _Late:
-        """What each of the check's queued late results still says.
-
-        One says nothing once a newer result is stored: of its own agent, for
-        one of the several that each run a replicate check, and of any agent for
-        a check one agent at a time speaks for (or an agent that does not run it
-        now). The newest waits until it is due, or until a newer one makes it
-        history; the late results it is the newest of are then all behind it.
-
-        Until one of an agent's results is decided after them, its late ones are
-        `unspoken`: a sibling's result is judged with that agent as it was before
-        it was cut off, never by its history.
-        """
-        sorted_late = _Late()
-        queued = await AlertDecisionCRUD.late_queued(db, check.id)
-        if not queued:
-            return sorted_late
-        now = utc_now()
-        agent_of = {
-            result.timestamp: result.agent_id
-            for result in await CheckResultCRUD.list_for_check_at(
-                db, check.id, [each.timestamp for each in queued]
+    async def _judge_after(
+        db: AsyncSession,
+        check: Check,
+        running: Collection[UUID],
+        waiting: _Waiting,
+        decided: dict[UUID, datetime],
+    ) -> None:
+        """Judge the check's newest result again with the history that arrived after
+        it was decided (an agent from before it said that more was to follow)."""
+        for cut_off in waiting.cut_offs:
+            results = await AlertCRUD.latest_results_by_agent(
+                db,
+                check.id,
+                [cut_off.agent_id] if cut_off.agent_id else running,
+                at_or_before=utc_now() + RESULT_CLOCK_TOLERANCE,
             )
-        }
-        own_word = (
-            set(running) & set(agent_of.values())
-            if check.assignment_mode == AssignmentMode.REPLICATE
-            else set[UUID]()
-        )
-        newest_of = {
+            result = max(results, key=lambda each: each.timestamp, default=None)
+            if result is None or result.timestamp <= cut_off.until:
+                continue
+            # swallowed-exceptions: a failed evaluation is logged with its id and rolled back to its savepoint; the queue must move past the history
+            try:
+                async with db.begin_nested():
+                    await AlertEvaluationCoreService.evaluate_check_result(
+                        db,
+                        result,
+                        decided=decided,
+                        unspoken=waiting.unspoken,
+                        cut_off=cut_off,
+                        again=True,
+                    )
+            except Exception:
+                logger.exception(
+                    "Error judging a check again after its late results",
+                    extra={"check_id": str(check.id)},
+                )
+
+    @staticmethod
+    async def _sort_waiting(
+        db: AsyncSession, check: Check, running: Collection[UUID]
+    ) -> _Waiting:
+        """What is done with each of the check's results that wait or are late.
+
+        One in time waits until it is due. The late ones are taken together: they
+        wait while a newer one does, or while the newest of them does; they are
+        history once a newer result is stored; else the newest is decided as it
+        stands, the others its history. A newer result is one of the same agent
+        for one of the several that each run a replicate check, and of any agent
+        for a check one agent at a time speaks for (or an agent that does not run
+        it now).
+
+        Until one of an agent's results is decided after them, its results here
+        are `unspoken`: a sibling's result is judged with that agent as it was
+        before it was cut off, never by its history.
+        """
+        sorted_out = _Waiting()
+        rows = await AlertDecisionCRUD.waiting_for_check(db, check.id)
+        if not rows:
+            return sorted_out
+        now = utc_now()
+        each_runs = check.assignment_mode == AssignmentMode.REPLICATE
+        groups: dict[UUID | None, list[WaitingResult]] = {}
+        for row in rows:
+            own_word = each_runs and row.agent_id in running
+            groups.setdefault(row.agent_id if own_word else None, []).append(row)
+        newest_of: dict[UUID | None, datetime] = {
             result.agent_id: result.timestamp
             for result in await AlertCRUD.latest_results_by_agent(
-                db, check.id, own_word, at_or_before=now + RESULT_CLOCK_TOLERANCE
+                db,
+                check.id,
+                [agent_id for agent_id in groups if agent_id],
+                at_or_before=now + RESULT_CLOCK_TOLERANCE,
             )
         }
-        newest = (await CheckResultCRUD.newest_result_times(db, [check.id])).get(
-            check.id
-        )
-        for each in queued:
-            agent_id = agent_of.get(each.timestamp)
-            # One retention has dropped since is history.
-            last = newest_of.get(agent_id, newest) if agent_id else newest
-            if agent_id is None or (last is not None and each.timestamp < last):
-                sorted_late.history.add(each.timestamp)
-                end = each.timestamp + _INSTANT
-            elif each.due_at > now:
-                sorted_late.waiting.add(each.timestamp)
-                end = each.timestamp + _INSTANT
-            else:
-                end = each.timestamp
-            if agent_id is None:
-                continue
-            begin, _ = sorted_late.unspoken.get(agent_id, (each.late_from, end))
-            begin = min(begin, each.late_from)
-            sorted_late.unspoken[agent_id] = (begin, end)
-            if each.timestamp in sorted_late.waiting and begin < each.late_from:
-                # Those behind it leave the queue now: it speaks for them too.
-                await AlertDecisionCRUD.begin_late_at(
-                    db, check.id, each.timestamp, begin
+        if None in groups:
+            newest = await CheckResultCRUD.newest_result_times(db, [check.id])
+            if check.id in newest:
+                newest_of[None] = newest[check.id]
+
+        for agent_id, group in groups.items():
+            held = [row for row in group if row.late_from is None and row.due_at > now]
+            sorted_out.held.update(row.timestamp for row in held)
+            late = [row for row in group if row.late_from is not None]
+            end = _INSTANT
+            if late:
+                last = late[-1]
+                stamps = {row.timestamp for row in late}
+                newest_at = newest_of.get(agent_id)
+                followed = newest_at is None or newest_at > last.timestamp
+                if any(row.timestamp > last.timestamp for row in held) or (
+                    not followed and last.due_at > now
+                ):
+                    sorted_out.held |= stamps
+                else:
+                    if not followed:
+                        sorted_out.ready.add(last.timestamp)
+                        end = timedelta(0)
+                    sorted_out.history |= stamps - sorted_out.ready
+                    since = min(row.late_from or row.timestamp for row in late)
+                    sorted_out.cut_offs.append(CutOff(since, last.timestamp, agent_id))
+            for row in [*held, *late]:
+                since, until = sorted_out.unspoken.get(
+                    row.agent_id, (row.timestamp, row.timestamp)
                 )
-        return sorted_late
+                sorted_out.unspoken[row.agent_id] = (
+                    min(since, row.late_from or row.timestamp),
+                    max(until, row.timestamp + end),
+                )
+        return sorted_out
 
     @staticmethod
     async def _undecided(

@@ -197,6 +197,17 @@ class CheckUptime(BaseSchema):
     last_failure_at: datetime | None = None
 
 
+class ReportDelivery(BaseSchema):
+    """What a report says of when its results were due, as its alerts are decided."""
+
+    # Every result is late: its agent could not send it when it was due.
+    stored: bool = False
+    # Those stamped up to then are.
+    late_through: datetime | None = None
+    # Whether more late ones are to follow; None from an agent that does not say.
+    stored_left: bool | None = None
+
+
 class AgentReportRequest(BaseSchema):
     """An agent report whose every result has passed validation.
 
@@ -209,8 +220,8 @@ class AgentReportRequest(BaseSchema):
         None, max_length=128, description="Agent run ID"
     )
     timestamp: ReportTimestamp = Field(None, description="Report timestamp")
-    late_through: datetime | None = Field(
-        None, description="As `AgentReportSubmission.late_through`; None: none is late"
+    delivery: ReportDelivery | None = Field(
+        None, description="What the agent says of when these were due"
     )
     # Cap the batch — report_batch_size defaults to 5000, so 10k is generous headroom
     # while bounding an unbounded-write DoS from a malicious/compromised agent.
@@ -252,10 +263,19 @@ class AgentReportSubmission(BaseSchema):
         None, max_length=128, description="Agent run ID"
     )
     timestamp: ReportTimestamp = Field(None, description="Report timestamp")
+    stored: bool = Field(
+        False,
+        description="Whether the report was read back from the agent's disk: it could "
+        "not send any of these results when they were due",
+    )
     late_through: datetime | None = Field(
         None,
-        description="The agent could not send the results stamped up to then when "
-        "they were due, by its own clock; null when it sent every one in time",
+        description="In a live report, the agent could not send the results stamped up "
+        "to then when they were due, by its own clock; null when it could send all",
+    )
+    stored_left: bool = Field(
+        False,
+        description="Whether results the agent stored are still to follow this report",
     )
     # Cap the batch: report_batch_size defaults to 5000, so 10k is generous
     # headroom while bounding an unbounded-write DoS from a hostile agent.

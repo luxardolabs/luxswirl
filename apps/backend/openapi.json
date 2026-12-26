@@ -4928,8 +4928,20 @@
                 "type": "null"
               }
             ],
-            "description": "The agent could not send the results stamped up to then when they were due, by its own clock; null when it sent every one in time",
+            "description": "In a live report, the agent could not send the results stamped up to then when they were due, by its own clock; null when it could send all",
             "title": "Late Through"
+          },
+          "stored": {
+            "default": false,
+            "description": "Whether the report was read back from the agent's disk: it could not send any of these results when they were due",
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "stored_left": {
+            "default": false,
+            "description": "Whether results the agent stored are still to follow this report",
+            "title": "Stored Left",
+            "type": "boolean"
           },
           "timestamp": {
             "anyOf": [

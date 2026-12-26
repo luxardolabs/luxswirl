@@ -2,8 +2,10 @@
 Alert CRUD - database queries for alerts, alert mappings, and notification logs.
 """
 
+import operator
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -13,6 +15,7 @@ from sqlalchemy import (
     delete,
     func,
     literal,
+    not_,
     or_,
     select,
     true,
@@ -23,6 +26,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, lazyload, selectinload
 
+from app.core.latency_threshold import threshold_value
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
@@ -40,6 +44,16 @@ from app.models.notification_provider_model import NotificationProvider
 # leaving out the undelivered would decide one state twice before its first
 # notification was delivered.
 DEDUP_RELEVANT_STATUSES = tuple(status.value for status in NotificationStatus)
+
+
+# A latency threshold's comparisons (`core.latency_threshold.latency_breaches`), in SQL.
+_BREACHES = {
+    ">": operator.gt,
+    ">=": operator.ge,
+    "<": operator.lt,
+    "<=": operator.le,
+    "==": operator.eq,
+}
 
 
 class AlertCRUD:
@@ -287,6 +301,46 @@ class AlertCRUD:
             .options(lazyload("*"))
         )
         return list(result.scalars().all())
+
+    @staticmethod
+    async def first_good_result(
+        db: AsyncSession,
+        check_id: UUID,
+        since: datetime,
+        before: datetime,
+        *,
+        agent_id: UUID | None,
+        threshold: Mapping[str, Any] | None,
+    ) -> CheckResult | None:
+        """The check's first result from `since`, before `before`, that passed, or,
+        with a latency `threshold` (`core.latency_threshold`), whose latency is on its
+        safe side; `agent_id`'s alone when named."""
+        conditions = [
+            CheckResult.check_id == check_id,
+            CheckResult.timestamp >= since,
+            CheckResult.timestamp < before,
+        ]
+        if agent_id is not None:
+            conditions.append(CheckResult.agent_id == agent_id)
+        if threshold is None:
+            conditions.append(CheckResult.success.is_(True))
+        else:
+            value = threshold_value(dict(threshold))
+            breaches = _BREACHES.get(str(threshold.get("operator", ">")))
+            if value is None or breaches is None:
+                return None
+            conditions += [
+                CheckResult.latency_ms.is_not(None),
+                not_(breaches(CheckResult.latency_ms, value)),
+            ]
+        result = await db.execute(
+            select(CheckResult)
+            .where(*conditions)
+            .order_by(CheckResult.timestamp)
+            .limit(1)
+            .options(lazyload("*"))
+        )
+        return result.scalar_one_or_none()
 
     @staticmethod
     async def provider_enabled_on_alert(

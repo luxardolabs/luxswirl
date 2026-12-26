@@ -8,7 +8,18 @@ from datetime import datetime
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, or_, select, true, update
+from sqlalchemy import (
+    DateTime,
+    case,
+    delete,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,14 +34,15 @@ from app.models.check_result_model import CheckResult
 _ALERT_DECISION_LOCK_CLASS = 1_826_301_558
 
 
-class LateResult(NamedTuple):
-    """The newest of a check's late results in one report, as it is queued."""
+class WaitingResult(NamedTuple):
+    """A queued result that waits for the rest of its agent's."""
 
     timestamp: datetime
-    # The oldest of them.
-    late_from: datetime
-    # When it is decided if no newer result has arrived.
+    agent_id: UUID
+    # When it is decided if its agent says no more.
     due_at: datetime
+    # The oldest of the late results it is the newest of; None for one in time.
+    late_from: datetime | None = None
 
 
 class AlertDecisionCRUD:
@@ -55,70 +67,87 @@ class AlertDecisionCRUD:
         )
 
     @staticmethod
-    async def enqueue_late(
-        db: AsyncSession, late: Collection[tuple[UUID, LateResult]]
+    async def enqueue_waiting(
+        db: AsyncSession, waiting: Collection[tuple[UUID, WaitingResult]]
     ) -> None:
-        """Queue each check's newest late result, in key order as `enqueue`."""
-        if not late:
+        """Queue each check's result that waits, in key order as `enqueue`."""
+        if not waiting:
             return
         rows = [
             {
                 "check_id": check_id,
                 "result_timestamp": each.timestamp,
-                "late_from": each.late_from,
+                "agent_id": each.agent_id,
                 "due_at": each.due_at,
+                "late_from": each.late_from,
             }
-            for check_id, each in sorted(late)
+            for check_id, each in sorted(waiting, key=lambda row: (row[0], row[1][0]))
         ]
         await db.execute(
             pg_insert(AlertDecisionQueue).values(rows).on_conflict_do_nothing()
         )
 
     @staticmethod
-    async def late_queued(db: AsyncSession, check_id: UUID) -> list[LateResult]:
-        """A check's queued late results, oldest first."""
+    async def set_waiting(
+        db: AsyncSession, agent_id: UUID, late_due_at: datetime, due_at: datetime | None
+    ) -> None:
+        """Move when an agent's waiting results are due: the late ones to
+        `late_due_at`, those in time to `due_at` (None: at once). A row a decision
+        holds is passed over, never waited for: it is being decided."""
+        queue = AlertDecisionQueue
+        held = (
+            select(queue.check_id, queue.result_timestamp)
+            .where(queue.agent_id == agent_id, queue.due_at.is_not(None))
+            .with_for_update(skip_locked=True)
+            .cte("waiting")
+        )
+        await db.execute(
+            update(queue)
+            .where(
+                queue.check_id == held.c.check_id,
+                queue.result_timestamp == held.c.result_timestamp,
+            )
+            .values(
+                due_at=case(
+                    (queue.late_from.is_not(None), late_due_at),
+                    else_=literal(due_at, DateTime(timezone=True)),
+                )
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
+    async def waiting_for_check(
+        db: AsyncSession, check_id: UUID
+    ) -> list[WaitingResult]:
+        """A check's queued results that wait or are late, oldest first."""
         queue = AlertDecisionQueue
         result = await db.execute(
-            select(queue.result_timestamp, queue.late_from, queue.due_at)
-            .where(
-                queue.check_id == check_id,
-                queue.due_at.is_not(None),
+            select(
+                queue.result_timestamp, queue.agent_id, queue.due_at, queue.late_from
             )
+            .where(queue.check_id == check_id, queue.due_at.is_not(None))
             .order_by(queue.result_timestamp)
         )
         return [
-            LateResult(timestamp, late_from, due_at)
-            for timestamp, late_from, due_at in result.all()
-            if late_from is not None and due_at is not None
+            WaitingResult(timestamp, agent_id, due_at, late_from)
+            for timestamp, agent_id, due_at, late_from in result.all()
+            if agent_id is not None and due_at is not None
         ]
-
-    @staticmethod
-    async def begin_late_at(
-        db: AsyncSession, check_id: UUID, timestamp: datetime, late_from: datetime
-    ) -> None:
-        """Move where the late results a queued one is the newest of begin."""
-        await db.execute(
-            update(AlertDecisionQueue)
-            .where(
-                AlertDecisionQueue.check_id == check_id,
-                AlertDecisionQueue.result_timestamp == timestamp,
-            )
-            .values(late_from=late_from)
-        )
 
     @staticmethod
     async def checks_with_queued(
         db: AsyncSession, limit: int, now: datetime | None = None
     ) -> list[UUID]:
         """Up to `limit` checks with queued results to decide, the longest waiting
-        first; one whose every queued result still waits for a newer one (`due_at`
-        after `now`, the database's time by default) is left out.
+        first; one whose every queued result still waits (`due_at` after `now`, the
+        database's time by default) is left out.
 
         Read from the queue's primary key alone, one probe per check with
         queued results however many each has: the distinct checks are walked
         one key at a time (a recursive skip over the index), and each one's
         oldest entry to decide is the first index entry under it past those
-        that wait (one per report that brought late results).
+        that wait.
         """
         queue = AlertDecisionQueue
         anchor = (

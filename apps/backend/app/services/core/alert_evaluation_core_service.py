@@ -47,7 +47,7 @@ from app.models.enum_model import AlertTriggerType, CheckType, NotificationStatu
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
-from app.schemas.check_outage_schema import CheckView
+from app.schemas.check_outage_schema import CheckView, CutOff
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
@@ -90,6 +90,7 @@ class AlertEvaluationCoreService:
         *,
         decided: Mapping[UUID, datetime] | None = None,
         unspoken: Mapping[UUID, tuple[datetime, datetime]] | None = None,
+        cut_off: CutOff | None = None,
         again: bool = False,
     ) -> None:
         """
@@ -104,6 +105,8 @@ class AlertEvaluationCoreService:
                 (`CheckOutageCoreService.view`)
             unspoken: Where each agent's late results lie that say nothing, or
                 not yet (the same)
+            cut_off: The late results this is the first decided after
+                (`_tell_end_in`)
             again: Judge the check's newest result once more, for what is due by
                 the time alone (`AlertDecisionCoreService.judge_again`)
         """
@@ -152,6 +155,17 @@ class AlertEvaluationCoreService:
             # swallowed-exceptions: one alert's failure is logged with its id and rolled back in its savepoint; the other alerts on the check must still fire
             try:
                 async with db.begin_nested():
+                    if cut_off is not None:
+                        await AlertEvaluationCoreService._tell_end_in(
+                            db,
+                            alert,
+                            check,
+                            check_result,
+                            cut_off,
+                            view=view,
+                            decided=decided,
+                            unspoken=unspoken,
+                        )
                     if held_since is not None and (
                         await AlertHoldCoreService.still_held(
                             db, alert, check, check_result, view, held_since
@@ -177,6 +191,59 @@ class AlertEvaluationCoreService:
                         "check_id": str(check.id),
                     },
                 )
+
+    @staticmethod
+    async def _tell_end_in(
+        db: AsyncSession,
+        alert: Alert,
+        check: Check,
+        check_result: CheckResult,
+        cut_off: CutOff,
+        *,
+        view: CheckView,
+        decided: Mapping[UUID, datetime] | None,
+        unspoken: Mapping[UUID, tuple[datetime, datetime]] | None,
+    ) -> None:
+        """Tell the end, among results that came late, of an outage told before them,
+        when `check_result` finds another going on: that one is a new outage, told
+        as one. With none going on `check_result` tells of the end itself, and an
+        outage that began and ended among them is told by nobody."""
+        config = alert.trigger_config
+        by_latency = alert.trigger_type == AlertTriggerType.THRESHOLD
+        goes_on = view.breached(config) if by_latency else not check_result.success
+        if not goes_on:
+            return
+        told = await AlertEvaluationCoreService._breach_row(db, alert, check)
+        if told is None:
+            return
+        good = await AlertCRUD.first_good_result(
+            db,
+            check.id,
+            max(cut_off.since, told.check_result_timestamp or cut_off.since),
+            check_result.timestamp,
+            agent_id=cut_off.agent_id,
+            threshold=config if by_latency else None,
+        )
+        if good is None:
+            return
+        await AlertCRUD.load_result_check_and_agent(db, good)
+        # Its own agent as it was then, not as it is known to be since.
+        then = await CheckOutageCoreService.view(
+            db,
+            check,
+            good,
+            {who: at for who, at in (decided or {}).items() if who != good.agent_id},
+            {who: at for who, at in (unspoken or {}).items() if who != good.agent_id},
+        )
+        if not (then.clear(config) if by_latency else then.up):
+            return
+        if await AlertEvaluationCoreService._should_fire_alert(
+            db, alert, check, good, view=then
+        ):
+            await AlertEvaluationCoreService._fire_alert(
+                db, alert, check, good, view=then
+            )
+        await AlertEvaluationCoreService._note_cleared(db, alert, check, good, then)
 
     @staticmethod
     async def _already_judged(

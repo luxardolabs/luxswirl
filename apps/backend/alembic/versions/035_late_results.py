@@ -1,10 +1,11 @@
-"""late_results — a queued result its agent could not send in time.
+"""late_results — queued results that wait for the rest of their agent's.
 
-An agent that was cut off sends what it stored once it is back. Its newest result of a
-check is queued with where the late ones begin (`late_from`) and waits until `due_at`
-for a newer one, so an outage that was over when it arrived is not told.
+An agent that was cut off sends what it stored once it is back. Until it says that it
+has sent it all, its results wait for each other (`agent_id`, `due_at`), and its newest
+late result of a check says where the late ones begin (`late_from`), so an outage that
+was over when it arrived is not told.
 
-Both are NULL for every result queued before, and for one an earlier release queues:
+All are NULL for every result queued before, and for one an earlier release queues:
 those are decided at once, as before.
 
 Revision ID: 8e3b6f1d0c72
@@ -39,12 +40,30 @@ def upgrade() -> None:
             "due_at",
             sa.DateTime(timezone=True),
             nullable=True,
-            comment="When a late result is decided if no newer one has arrived; "
-            "NULL for one sent in time",
+            comment="When the result is decided if its agent says no more; NULL for "
+            "at once",
         ),
+    )
+    op.add_column(
+        "alert_decision_queue",
+        sa.Column(
+            "agent_id",
+            sa.Uuid(),
+            nullable=True,
+            comment="The agent a waiting result waits for; NULL for one that does "
+            "not wait",
+        ),
+    )
+    op.create_index(
+        "ix_alert_decision_queue_waiting",
+        "alert_decision_queue",
+        ["agent_id"],
+        postgresql_where=sa.text("due_at IS NOT NULL"),
     )
 
 
 def downgrade() -> None:
+    op.drop_index("ix_alert_decision_queue_waiting", "alert_decision_queue")
+    op.drop_column("alert_decision_queue", "agent_id")
     op.drop_column("alert_decision_queue", "due_at")
     op.drop_column("alert_decision_queue", "late_from")

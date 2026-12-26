@@ -10,16 +10,18 @@ cursor (`AlertDecisionCursor`) to the newest result it decided, all in one
 short transaction per check. A queued result no newer than its check's cursor
 is stale (a newer one was decided first) and is dropped undecided.
 
-A late result (its agent was cut off and could not send it when it was due) says
-nothing once a newer one is stored: an outage that was over when it arrived is not
-told. So of each check's late results in a report only the newest is queued, with
-where they begin (`late_from`), and it waits for a newer one until `due_at`.
+An agent that was cut off sends what it stored once it is back, by a loop of its own
+beside its live reports. While it says that more is to follow, its results wait
+(`due_at`), so they are judged together, in the order they were measured, whichever
+came first. Of its late results of a check in a report only the newest is queued, with
+where they begin (`late_from`): one a newer result follows is never decided, so an
+outage that was over when it arrived is not told.
 """
 
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Uuid
+from sqlalchemy import DateTime, ForeignKey, Index, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base_model import Base
@@ -52,7 +54,21 @@ class AlertDecisionQueue(Base):
     due_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
-        comment="When a late result is decided if no newer one has arrived; NULL for one sent in time",
+        comment="When the result is decided if its agent says no more; NULL for at once",
+    )
+
+    agent_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        nullable=True,
+        comment="The agent a waiting result waits for; NULL for one that does not wait",
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_alert_decision_queue_waiting",
+            "agent_id",
+            postgresql_where=text("due_at IS NOT NULL"),
+        ),
     )
 
 

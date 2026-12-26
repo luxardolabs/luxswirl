@@ -43,6 +43,7 @@ from app.schemas.check_result_schema import (
     AgentReportSubmission,
     CheckResultCreate,
     RecentCheckResult,
+    ReportDelivery,
     StatusBarResult,
     metrics_json,
 )
@@ -60,6 +61,7 @@ logger = get_logger("luxswirl.services.check_result")
 # How old a result from an agent that does not say which are late may be and still be
 # in time: a check runs, and its result waits for its batch, for less.
 LATE_UNSAID = timedelta(minutes=10)
+_FIRST_YEAR_OVER = datetime(2, 1, 1, tzinfo=UTC)
 
 
 class _ClockNote(NamedTuple):
@@ -162,16 +164,22 @@ class CheckResultCoreService:
         return valid, refused
 
     @staticmethod
-    def _late_through(submission: AgentReportSubmission) -> datetime | None:
-        """Up to when the submission's results are late: could not be sent when
-        they were due. The agent says so. One from before it did is judged by how
-        old each result was, by its own clock, as it sent them."""
-        if "late_through" in submission.model_fields_set:
+    def _delivery(submission: AgentReportSubmission) -> ReportDelivery:
+        """Which of the submission's results could not be sent when they were due,
+        and whether more are to follow, as the agent says. One from before it did
+        is judged by how old each result was, by its own clock, as it sent them."""
+        if "stored_left" in submission.model_fields_set:
             late_through = submission.late_through
-            return None if late_through is None else _in_utc(late_through)
-        if submission.timestamp is None:
-            return None
-        return _in_utc(submission.timestamp) - LATE_UNSAID
+            return ReportDelivery(
+                stored=submission.stored,
+                late_through=None if late_through is None else _in_utc(late_through),
+                stored_left=submission.stored_left,
+            )
+        sent_at = submission.timestamp
+        # A clock in year 1 has nothing older.
+        if sent_at is None or _in_utc(sent_at) < _FIRST_YEAR_OVER:
+            return ReportDelivery()
+        return ReportDelivery(late_through=_in_utc(sent_at) - LATE_UNSAID)
 
     @staticmethod
     async def process_agent_submission(
@@ -190,7 +198,7 @@ class CheckResultCoreService:
             agent_id=submission.agent_id,
             agent_run_id=submission.agent_run_id,
             timestamp=submission.timestamp,
-            late_through=CheckResultCoreService._late_through(submission),
+            delivery=CheckResultCoreService._delivery(submission),
             checks=valid,
         )
         result = await CheckResultCoreService.process_agent_report(
@@ -518,8 +526,8 @@ class CheckResultCoreService:
         await AlertDecisionCoreService.queue_report_results(
             db,
             [(result.check_id, result.timestamp) for result in inserted_results],
-            late_through=report.late_through,
-            report_interval=agent.report_interval,
+            delivery=report.delivery,
+            agent=agent,
         )
 
         # The agent row is written last, so a report holds no write lock on
