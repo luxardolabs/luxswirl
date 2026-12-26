@@ -185,9 +185,10 @@ def private_page(page_as: Callable[[str], Page]) -> Iterator[Page]:
         editor.get_by_label("Name").fill(PRIVATE_NAME)
         editor.get_by_label("Slug").fill(PRIVATE_PATH.rpartition("/")[2])
         editor.get_by_label("Make this status page publicly accessible").uncheck()
-        editor.get_by_role("button", name="Create Status Page").click()
+        # The list reloads itself with the new page in it.
+        with editor.expect_event("load"):
+            editor.get_by_role("button", name="Create Status Page").click()
         expect(editor.get_by_role("dialog")).to_have_count(0)
-        editor.goto("/status-pages")
         expect(_row(editor)).to_contain_text("Private")
         yield editor
     finally:
@@ -211,6 +212,7 @@ def test_a_private_status_page_opens_for_who_may_see_it(
             anchor.click()
             expect(reader).to_have_url(re.compile(PRIVATE_PATH + "$"))
             expect(reader.get_by_role("heading", name=PRIVATE_NAME)).to_be_visible()
+            reader.wait_for_load_state()  # left half loaded, its files count as failed
 
     anon_page.goto(PRIVATE_PATH)
     expect(anon_page).to_have_url(re.compile(r"/login\?"))
