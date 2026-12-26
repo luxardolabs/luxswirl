@@ -47,6 +47,7 @@ from app.services.core._agent_heartbeat import (
     apply_heartbeat,
     heartbeat_metric,
     is_from_a_stopped_run,
+    restarted_at,
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
@@ -676,8 +677,17 @@ class AgentCoreService:
             return agent
 
         received_at = utc_now()
+        began = restarted_at(agent, heartbeat, received_at)
         apply_heartbeat(agent, heartbeat, received_at)
         await AgentCRUD.save_agent(db, agent)
+        if began is not None:
+            await CheckRunCRUD.fail_begun_before(
+                db,
+                agent_id,
+                began,
+                received_at,
+                "The agent restarted before it answered the run",
+            )
 
         metric = heartbeat_metric(agent, heartbeat, received_at)
         await AgentCRUD.add_metric(db, metric)

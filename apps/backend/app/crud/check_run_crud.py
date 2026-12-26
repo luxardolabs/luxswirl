@@ -101,27 +101,23 @@ class CheckRunCRUD:
         return int(row[0]), int(row[1])
 
     @staticmethod
-    async def ends_ahead(
-        db: AsyncSession, agent_id: UUID, user_id: UUID, now: datetime
-    ) -> tuple[Sequence[tuple[datetime, int]], datetime | None]:
-        """What a new run of the user may have to wait for: when each open run of
-        theirs is given up, with its timeout, and when the last run in hand is."""
-        own = await db.execute(
-            select(CheckRun.expires_at, CheckRun.timeout_seconds).where(
+    async def list_open(
+        db: AsyncSession, agent_id: UUID, now: datetime
+    ) -> Sequence[CheckRun]:
+        """The runs the agent has yet to answer (at most `MAX_OPEN_RUNS`)."""
+        rows = await db.scalars(
+            select(CheckRun)
+            .options(
+                defer(CheckRun.body, raiseload=True),
+                defer(CheckRun.result, raiseload=True),
+            )
+            .where(
                 CheckRun.agent_id == agent_id,
-                CheckRun.requested_by == user_id,
                 CheckRun.status.in_(_OPEN),
                 CheckRun.expires_at > now,
             )
         )
-        running = await db.scalar(
-            select(func.max(CheckRun.expires_at)).where(
-                CheckRun.agent_id == agent_id,
-                CheckRun.status == CheckRunStatus.RUNNING,
-                CheckRun.expires_at > now,
-            )
-        )
-        return [(ends, timeout) for ends, timeout in own], running
+        return rows.all()
 
     @staticmethod
     async def any_waiting(db: AsyncSession, agent_id: UUID, now: datetime) -> bool:
@@ -212,6 +208,23 @@ class CheckRunCRUD:
             .values(
                 status=CheckRunStatus.FAILED, error=error, finished_at=now, body=None
             )
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
+    async def fail_begun_before(
+        db: AsyncSession, agent_id: UUID, begun: datetime, now: datetime, error: str
+    ) -> None:
+        """Fail every run the agent was handed before `begun`, when it started: the
+        process that took it is gone. The caller holds its row."""
+        await db.execute(
+            update(CheckRun)
+            .where(
+                CheckRun.agent_id == agent_id,
+                CheckRun.status == CheckRunStatus.RUNNING,
+                CheckRun.started_at < begun,
+            )
+            .values(status=CheckRunStatus.FAILED, error=error, finished_at=now)
             .execution_options(synchronize_session=False)
         )
 

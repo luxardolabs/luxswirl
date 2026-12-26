@@ -1,6 +1,6 @@
 """What one heartbeat says, as the agent's row and as a point of its history."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
@@ -31,6 +31,29 @@ def is_from_a_stopped_run(agent: Agent, heartbeat: AgentHeartbeat) -> bool:
         and heartbeat.agent_run_id is not None
         and str(heartbeat.agent_run_id) == agent.agent_run_id
     )
+
+
+# A heartbeat's uptime is measured this long before it arrives, at most.
+_UPTIME_LAG = timedelta(seconds=10)
+# Thirty years: a figure past it is no uptime, and no date can be told from it.
+_LONGEST_UPTIME = 10**9
+
+
+def restarted_at(
+    agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime
+) -> datetime | None:
+    """When the agent's process began, by the server's clock, in the first heartbeat of
+    a new one; None in any other. Never late: a check run handed to this process
+    before its first heartbeat was read is not taken for its predecessor's."""
+    if (
+        heartbeat.agent_run_id is None
+        or agent.agent_run_id is None
+        or str(heartbeat.agent_run_id) == agent.agent_run_id
+        or heartbeat.uptime_seconds is None
+    ):
+        return None
+    up = min(heartbeat.uptime_seconds, _LONGEST_UPTIME)
+    return received_at - timedelta(seconds=up) - _UPTIME_LAG
 
 
 def apply_heartbeat(

@@ -87,6 +87,10 @@ WAITS_FOR_AGENT = 2
 # Past the agent's heartbeat interval, and past the check's own timeout: how much
 # longer a run is waited for before it is given up.
 MARGIN = timedelta(seconds=60)
+# How many runs an agent has in hand at once (`PLACES`, apps/agent), and the longest one
+# waits for those before it, however many they are.
+AGENT_PLACES = 2
+LONGEST_WAIT = timedelta(minutes=30)
 # How long a run is kept once it ended.
 KEPT_FOR = timedelta(hours=1)
 # How often a waiting request looks again.
@@ -394,13 +398,22 @@ class CheckRunCoreService:
     ) -> datetime:
         """When a run asked for now is given up unless its agent takes it: time for the
         agent to ask, and for what goes first to end. That is the user's own open
-        runs, one at a time, and the runs that may hold every place there is."""
-        own, running_until = await CheckRunCRUD.ends_ahead(db, agent.id, asker_id, now)
-        ahead = [now + timedelta(seconds=heartbeat_interval(agent))]
-        ahead += [ends + timedelta(seconds=timeout) + MARGIN for ends, timeout in own]
-        if running_until is not None:
-            ahead.append(running_until)
-        return max(ahead) + MARGIN
+        runs, one at a time, or every place's share of all there are. Each counts for
+        the longest it may run, never for when it is itself given up: that has the
+        waiting of those before it in it, and would grow with every ask."""
+        own = every = held = timedelta()
+        for run in await CheckRunCRUD.list_open(db, agent.id, now):
+            if run.status == CheckRunStatus.RUNNING:
+                longest = run.expires_at - now
+                held = max(held, longest)
+            else:
+                longest = timedelta(seconds=run.timeout_seconds) + MARGIN
+                every += longest
+            if run.requested_by == asker_id:
+                own += longest
+        asks = timedelta(seconds=heartbeat_interval(agent))
+        ahead = max(asks, own, held + every / AGENT_PLACES)
+        return now + min(ahead, LONGEST_WAIT) + MARGIN
 
     # ── Reading ───────────────────────────────────────────────────────────────
 
@@ -531,14 +544,16 @@ class CheckRunCoreService:
             body: dict[str, Any] | None = None
             refusal = NOT_ALLOWED
             if await CheckRunCoreService._still_allowed(db, run):
-                if run.check_id is not None:
-                    refusal = CHANGED
-                    body = await CheckRunCoreService._saved_form(db, run, run.check_id)
-                else:
-                    refusal = LOST
-                    # One that does not decrypt is this run's failure alone.
-                    with contextlib.suppress(DatabaseException):
-                        body = await CheckRunCRUD.body_of(db, run.id)
+                refusal = LOST if run.check_id is None else CHANGED
+                # One that does not decrypt is this run's failure alone.
+                with contextlib.suppress(DatabaseException):
+                    body = (
+                        await CheckRunCRUD.body_of(db, run.id)
+                        if run.check_id is None
+                        else await CheckRunCoreService._saved_form(
+                            db, run, run.check_id
+                        )
+                    )
             run.body = None
             if body is None:
                 run.status, run.finished_at = CheckRunStatus.FAILED, now

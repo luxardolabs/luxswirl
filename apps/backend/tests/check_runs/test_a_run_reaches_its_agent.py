@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import uvicorn
@@ -139,6 +139,73 @@ async def test_a_run_waits_for_what_goes_before_it(db: AsyncSession) -> None:
     assert max(waits) < timedelta(seconds=900)
 
 
+async def test_a_run_behind_other_users_waits_for_them_too(db: AsyncSession) -> None:
+    agent = await add_agent(db)
+    async with api() as client:
+        for asked in range(4):
+            who = await token_of(db, "editor")
+            await _ask(client, agent.id, who, timeout_seconds=300)
+            if asked == 1:
+                assert len(await orders(client, agent.id)) == 2
+        last = await _ask(client, agent.id, await token_of(db, "editor"))
+    run = await db.get_one(CheckRun, UUID(last["id"]))
+    waits = run.expires_at - run.requested_at
+    assert timedelta(minutes=10) < waits <= timedelta(minutes=31)
+
+
+async def test_a_deadline_does_not_grow_with_every_ask(db: AsyncSession) -> None:
+    """A script that always has its next run waiting behind the one in hand."""
+    agent = await add_agent(db)
+    who = await token_of(db, "editor")
+    async with api() as client:
+        before = await _ask(client, agent.id, who)
+        for _ in range(10):
+            latest = await _ask(client, agent.id, who)
+            assert len(await orders(client, agent.id)) == 1
+            await answer(client, before["id"], PASSED)
+            before = latest
+    run = await db.get_one(CheckRun, UUID(before["id"]))
+    assert run.expires_at - run.requested_at < timedelta(minutes=5)
+
+
+@pytest.mark.parametrize("again", [True, False], ids=["restarted", "same-process"])
+async def test_a_restarted_agents_run_ends_at_its_first_heartbeat(
+    db: AsyncSession, again: bool
+) -> None:
+    """Its user's next run does not wait for the lost one's time to pass."""
+    run_id = uuid4()
+    agent = await add_agent(db, agent_run_id=str(run_id))
+    one, two = await token_of(db, "editor"), await token_of(db, "editor")
+    async with api() as client:
+        lost = await _ask(client, agent.id, one, timeout_seconds=300)
+        await orders(client, agent.id)
+        await db.execute(
+            update(CheckRun).values(started_at=utc_now() - timedelta(minutes=1))
+        )
+        # Handed to the new process already, before its first heartbeat was read.
+        fresh = await _ask(client, agent.id, two)
+        await orders(client, agent.id)
+        beat = await client.post(
+            "/api/v1/agent/heartbeat",
+            json={
+                "agent_id": str(agent.id),
+                "timestamp": utc_now().isoformat(),
+                "agent_run_id": str(uuid4() if again else run_id),
+                "uptime_seconds": 3,
+            },
+            headers={"Authorization": f"Bearer {KEY}"},
+        )
+        assert beat.status_code == 200, beat.text
+        ended = [
+            api_body(await client.get(f"{CHECKS}/runs/{run['id']}", headers=who))
+            for run, who in ((lost, one), (fresh, two))
+        ]
+    assert [run["status"] for run in ended] == (
+        ["failed", "running"] if again else ["running", "running"]
+    )
+    assert ("restarted" in (ended[0]["error"] or "")) is again
+
+
 @pytest.mark.parametrize("ended", ["revoked_at", "expires_at", None])
 async def test_a_run_ends_with_the_token_it_was_asked_with(
     db: AsyncSession, ended: str | None
@@ -176,6 +243,26 @@ async def test_a_body_that_does_not_decrypt_is_its_own_runs_failure(
         assert [r["run_id"] for r in await orders(client, agent.id)] == [good["id"]]
         read = api_body(await client.get(url, headers=one))
     assert (read["status"], read["error"]) == ("failed", LOST)
+
+
+async def test_a_saved_check_that_does_not_decrypt_fails_alone(
+    db: AsyncSession,
+) -> None:
+    agent = await add_agent(db)
+    check = make_check(agent_id=agent.id, target=TARGET)
+    db.add(check)
+    await db.flush()
+    one, two = await token_of(db, "editor"), await token_of(db, "editor")
+    async with api() as client:
+        asked = await client.post(f"{CHECKS}/{check.id}/run", headers=one)
+        assert asked.status_code == 202, asked.text
+        good = await _ask(client, agent.id, two)
+        foreign = Fernet(Fernet.generate_key()).encrypt(b"x").decode()
+        await db.execute(
+            text("UPDATE checks SET target = :target WHERE id = :id"),
+            {"target": foreign, "id": check.id},
+        )
+        assert [r["run_id"] for r in await orders(client, agent.id)] == [good["id"]]
 
 
 async def test_the_cleanup_holds_no_run_while_it_deletes_others(
