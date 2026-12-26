@@ -122,7 +122,7 @@ class WebAuthViewService:
                 db,
                 held,
                 user_id=user_id,
-                client_ip=ip_address,
+                ip_address=ip_address,
                 user_agent=user_agent,
             )
         _, token = await self.auth_service.create_session(

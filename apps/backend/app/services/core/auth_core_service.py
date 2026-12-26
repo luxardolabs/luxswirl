@@ -454,7 +454,7 @@ class AuthCoreService:
         token: str,
         *,
         user_id: UUID,
-        client_ip: str | None = None,
+        ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> None:
         """End the session a browser still holds as it signs in again.
@@ -463,7 +463,7 @@ class AuthCoreService:
             db: Database session
             token: The browser's plain session token; one no session has is ignored
             user_id: The user signing in, for audit logging
-            client_ip: Client IP address, for audit logging
+            ip_address: Client IP address, for audit logging
             user_agent: Client user agent, for audit logging
 
         Raises:
@@ -482,7 +482,7 @@ class AuthCoreService:
                 extra={
                     "event": "auth.failure.busy",
                     "user_id": str(user_id),
-                    "client_ip": client_ip,
+                    "client_ip": ip_address,
                     "user_agent": user_agent,
                 },
             )
