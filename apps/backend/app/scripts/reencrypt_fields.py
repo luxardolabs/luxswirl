@@ -18,7 +18,6 @@ value named. When every other key is lost, `--no-other-key` judges the
 values under the configured key alone, to name them. Exit status 0 when it ran, 1 when it refused.
 """
 
-import argparse
 import asyncio
 import getpass
 import sys
@@ -32,6 +31,8 @@ from app.core.exceptions import (
 from app.db.database import worker_session
 from app.schemas.field_encryption_schema import ReencryptionReport
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
+
+_NO_OTHER_KEY = "--no-other-key"
 
 
 def _read_keys(stream: TextIO) -> list[str]:
@@ -79,30 +80,22 @@ async def reencrypt(other_keys: list[str]) -> int:
 
 
 def main(stdin: TextIO | None = None, argv: Sequence[str] = ()) -> int:
-    parser = argparse.ArgumentParser(
-        prog="python -m app.scripts.reencrypt_fields",
-        description="Re-encrypt the stored values other field-encryption keys "
-        "wrote. The other keys are read from standard input, one a line.",
-    )
-    parser.add_argument(
-        "--no-other-key",
-        action="store_true",
-        help="every other key is lost: judge the values under the configured key",
-    )
-    asked, unknown = parser.parse_known_args(argv)
-    if unknown:
+    no_other_key = list(argv) == [_NO_OTHER_KEY]
+    if argv and not no_other_key:
         # Not repeated: it can be a key.
         print(
-            "Refused: an argument is not one this command takes (keys go on "
-            "standard input, one a line)",
+            f"Refused: the one argument this command takes is {_NO_OTHER_KEY}, for "
+            "when there is no other key to give. Keys go on standard input, one a line",
             file=sys.stderr,
         )
         return 1
     stream = stdin if stdin is not None else sys.stdin
-    if asked.no_other_key:
+    if not stream.isatty():
+        print("Reading other keys from standard input", file=sys.stderr)
+    if no_other_key:
         if not stream.isatty() and _read_keys(stream):
             print(
-                "Refused: --no-other-key is for when there is no other key to give, "
+                f"Refused: {_NO_OTHER_KEY} is for when there is no other key to give, "
                 "and standard input holds one: leave the option out",
                 file=sys.stderr,
             )

@@ -32,7 +32,7 @@ _FERNET_MIN_BYTES = 57
 _FERNET_ALPHABET = re.compile(r"[A-Za-z0-9_-]+={0,2}")
 # The version byte and the four zero bytes a timestamp starts with until 2106.
 _FERNET_START = "gAAAAA"
-_AROUND_A_TOKEN = re.compile(r"\A[^A-Za-z0-9_-]+|[^A-Za-z0-9_=-]+\Z")
+_NOT_BASE64 = re.compile(r"[^A-Za-z0-9+/_=-]+")
 
 
 def _is_fernet_token(value: str) -> bool:
@@ -113,10 +113,11 @@ def holds_token(stored: str) -> bool:
     """Whether ``stored`` is a token some key wrote, though line-wrapped or quoted.
 
     ``is_token`` judges what a column reads back; this judges what may be encrypted
-    or removed, so it takes for a token what some key could still decrypt whatever
-    was put around it. Every token starts alike, which text run together does not.
+    or removed, so it reads ``stored`` as Fernet's decoder does, which passes over
+    every character that is not base64 and takes either base64 alphabet. Every token
+    starts alike, which text run together does not.
     """
-    token = _AROUND_A_TOKEN.sub("", "".join(stored.split()))
+    token = _NOT_BASE64.sub("", stored).replace("+", "-").replace("/", "_")
     return token.startswith(_FERNET_START) and _is_fernet_token(token)
 
 

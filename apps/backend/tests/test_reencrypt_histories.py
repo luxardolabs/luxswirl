@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import time
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -379,12 +380,13 @@ def test_no_other_key_is_refused_while_keys_are_piped_in(
     assert key not in err
 
 
+@pytest.mark.parametrize("form", ["{}", "--other-key={}", "--no-other-key={}"])
 def test_a_key_given_as_an_argument_is_refused_unprinted(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], form: str
 ) -> None:
     key = new_key()
 
-    assert reencrypt_fields.main(io.StringIO(""), [key]) == 1
+    assert reencrypt_fields.main(io.StringIO(""), [form.format(key)]) == 1
 
     out = capsys.readouterr()
     assert "standard input" in out.err
@@ -416,17 +418,54 @@ def test_the_guide_reads_this_installs_own_container() -> None:
     line = re.search(r"`(docker inspect -f [^`]*)`", guide())
 
     assert line
-    assert '"$(docker compose ps -aq luxswirl_server)"' in line[1]
+    assert " $(docker compose ps -aq luxswirl_server) |" in line[1]
 
 
-@pytest.mark.parametrize("shape", ['["%s"]', "%s,", '\\"%s\\"', "(%s)"])
-async def test_other_wrappings_a_key_still_reads(
+def _shapes(token: str) -> dict[str, str]:
+    """A token as it can sit in a column that its key still decrypts."""
+    return {
+        "listed": f'["{token}"]',
+        "escaped": f'\\"{token}\\"',
+        "bracketed": f"({token}),",
+        "continued": f"{token[:76]}\\\n{token[76:]}",
+        "mailed": f"> {token[:76]}\n> {token[76:]}",
+        "zero-width": f"{token[:40]}\u200b{token[40:]}",
+        "other-alphabet": token.replace("-", "+").replace("_", "/"),
+    }
+
+
+@pytest.mark.parametrize("shape", list(_shapes("")))
+async def test_whatever_its_key_still_decrypts_is_named_without_that_key(
     db: AsyncSession, field_key: str, shape: str
 ) -> None:
     lost = new_key()
-    stored = shape % tok(lost, "https://x.test")
-    assert Fernet(lost.encode()).decrypt(stored.encode()) == b"https://x.test"
-    assert holds_token(stored)
+    token = tok(lost, "https://x.test/a/b")
+    while not ("-" in token[8:] and "_" in token[8:]):
+        token = tok(lost, "https://x.test/a/b")
+    stored = _shapes(token)[shape]
+    assert Fernet(lost.encode()).decrypt(stored.encode()) == b"https://x.test/a/b"
+    row = await check(db, target=stored)
+
+    with pytest.raises(UnreadableEncryptedValuesException):
+        await SVC.reencrypt_from(db, [])
+
+    assert await raw(db, "target", row) == stored
+
+
+def test_a_long_value_is_judged_at_once() -> None:
+    started = time.monotonic()
+
+    assert not holds_token("a" + "#" * 100_000 + "a")
+
+    assert time.monotonic() - started < 1
+
+
+def test_the_guides_command_for_a_lost_key_waits_for_no_input() -> None:
+    """`-T` leaves standard input a pipe that stays open: without a file it hangs."""
+    commands = re.findall(r"`([^`]*--no-other-key[^`]*)`", guide())
+
+    assert commands
+    assert all(command.endswith("< /dev/null") for command in commands)
 
 
 async def test_empty_and_odd_values_keep_what_they_read(

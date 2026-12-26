@@ -291,7 +291,7 @@ A changed key reaches the server only when its container is recreated: after edi
 
 #### Re-encrypt the values other keys wrote
 
-1. Add to `other-keys.txt` **every other key this server ever ran under**, one a line: the bare key, not the `NAME=` before it. The one the env file held when the server refused to start comes first. Look for the rest in each backup's `env` file (`./backup.sh` keeps the key there), in older copies of the env file, in a password manager, and in `data/server/field_encryption_key`. If you changed the env file already, the server's container still holds the key it last ran under until it is recreated: `docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -aq luxswirl_server)" | grep FIELD_ENCRYPTION_KEY`. A key that turns out to have written nothing does no harm, and the right key may be among them.
+1. Add to `other-keys.txt` **every other key this server ever ran under**, one a line: the bare key, not the `NAME=` before it. The one the env file held when the server refused to start comes first. Look for the rest in each backup's `env` file (`./backup.sh` keeps the key there), in older copies of the env file, in a password manager, and in `data/server/field_encryption_key`. If you changed the env file already, the server's container still holds the key it last ran under until it is recreated: `docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $(docker compose ps -aq luxswirl_server) | grep FIELD_ENCRYPTION_KEY`, adding every key it prints. A key that turns out to have written nothing does no harm, and the right key may be among them.
 1. Set the right key in the env file.
 1. Run the command, then start the server:
 
@@ -305,7 +305,7 @@ The command runs without the server, takes the keys on standard input (never as 
 
 When an upgrade is what stopped, the env file still names the version you had: put `TAG=<the new version>` beside `FRONT_SERVER_ADDRESS=''`, and run `./setup.sh` again in place of `docker compose up -d`. With `sudo`, both go after it (`sudo TAG=... docker compose run ...`), or they are dropped.
 
-- **"N stored encrypted values decrypt under no key given: neither SECURITY\_\_FIELD_ENCRYPTION_KEY nor the K other key(s) read them"**: nothing was changed, and every such value is listed as `<table>.<column> id=<row>`. Another key wrote them. Check that K is the number of other keys you meant to give (a repeat and the right key itself are not counted), look for the missing one in the places above, and run the command again with all of them. Only when you have no other key at all, so that `other-keys.txt` would be empty, put `--no-other-key` after `reencrypt_fields` in place of the file: it lists what the right key alone does not read.
+- **"N stored encrypted values decrypt under no key given: neither SECURITY\_\_FIELD_ENCRYPTION_KEY nor the K other key(s) read them"**: nothing was changed, and every such value is listed as `<table>.<column> id=<row>`. Another key wrote them. Check that K is the number of other keys you meant to give (a repeat and the right key itself are not counted), look for the missing one in the places above, and run the command again with all of them. Only when you have no other key at all, so that `other-keys.txt` would be empty, end the command with `python -m app.scripts.reencrypt_fields --no-other-key < /dev/null` instead: it lists what the right key alone does not read.
 
 #### Remove what no key reads
 
@@ -320,7 +320,7 @@ docker compose exec timescaledb psql -U luxswirl -c "WITH gone AS (DELETE FROM c
 docker compose exec timescaledb psql -U luxswirl -c "DELETE FROM maintenance_jobs WHERE id = '<id>'"
 ```
 
-Then run the re-encrypt command again with the same keys: the values it can read are still to be re-encrypted. When it finishes, run `docker compose up -d`, and recreate any check you removed.
+Then run the same re-encrypt command again: the values it can read are still to be re-encrypted. When it finishes, run `docker compose up -d`, and recreate any check you removed.
 
 A running server whose processes hold different keys can also log `Maintenance queue stopped: this job's parameters do not decrypt`, naming a `job_id`: the job stays queued and nothing behind it starts. Start every process under the same key; the next start then judges that job as above.
 
