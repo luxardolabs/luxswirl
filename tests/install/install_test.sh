@@ -298,7 +298,9 @@ operate)
   no_addresses
   refuses_first 'docker network connect'
   docker network connect --alias side "${COMPOSE_PROJECT_NAME}_luxswirl-front" "luxswirl-side-$run"
-  docker create --name "luxswirl-idle-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "${COMPOSE_PROJECT_NAME}_luxswirl-front" nginx:1.31-alpine >/dev/null
+  # One that ran and is stopped: Docker looks its network up by id when it starts again.
+  docker run -d --name "luxswirl-idle-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "${COMPOSE_PROJECT_NAME}_luxswirl-front" nginx:1.31-alpine >/dev/null
+  docker stop "luxswirl-idle-$run" >/dev/null
   ./setup.sh > "$work/side.log" 2>&1 || { tail -5 "$work/side.log"; fail "setup did not run with another container on nginx's network"; }
   drive asks /side/
   drive survives
