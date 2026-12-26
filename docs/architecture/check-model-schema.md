@@ -87,7 +87,7 @@ These are **not** database columns. They are read-only Python properties on the 
 | `verify_ssl`        | bool \| None       | `verify_ssl`        | http / json      |
 | `expected_status`   | int \| None        | `expected_status`   | http / json      |
 | `accepted_statuses` | list[str] \| None  | `accepted_statuses` | http / json      |
-| `assertions`        | list[dict] \| None | `assertions`        | http             |
+| `assertions`        | list[dict] \| None | `assertions`        | http / json      |
 | `json_path`         | str \| None        | `json_path`         | json             |
 | `expected_value`    | str \| None        | `expected_value`    | json             |
 | `record_type`       | str \| None        | `record_type`       | dns              |

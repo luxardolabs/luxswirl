@@ -36,12 +36,17 @@ def _status_rule(typed: str | None) -> dict[str, Any]:
 
 
 def _assertions(
-    on: list[str] | None, op: list[str] | None, value: list[str] | None
+    on: list[str] | None,
+    query: list[str] | None,
+    op: list[str] | None,
+    value: list[str] | None,
 ) -> list[dict[str, Any]] | None:
     """The assertion rows, each posted as one of each field; None for none. A row cut
     short goes on as it is, for the check's schema to refuse."""
-    rows = zip_longest(on or (), op or (), value or ())
-    return [{"on": o, "op": p, "value": v} for o, p, v in rows] or None
+    # The page's rows and the queries' are never posted together: one type has each.
+    subject = "query" if query else "on"
+    rows = zip_longest(query or on or (), op or (), value or ())
+    return [{subject: s, "op": o, "value": v} for s, o, v in rows] or None
 
 
 @dataclass(kw_only=True)
@@ -60,8 +65,9 @@ class CheckFormFields:
     http_method: Annotated[str | None, Form()] = None
     # One code, or several codes and classes: "200", "200, 401, 3xx".
     expected_status: Annotated[str | None, Form()] = None
-    # What the check asserts of the page, one of each field a row.
+    # What the check asserts of the page, or of what a query finds, one of each a row.
     assertion_on: Annotated[list[str] | None, Form()] = None
+    assertion_query: Annotated[list[str] | None, Form()] = None
     assertion_op: Annotated[list[str] | None, Form()] = None
     assertion_value: Annotated[list[str] | None, Form()] = None
     json_path: Annotated[str | None, Form()] = None
@@ -96,6 +102,7 @@ class CheckFormFields:
         fields |= _status_rule(self.expected_status)
         fields["assertions"] = _assertions(
             fields.pop("assertion_on"),
+            fields.pop("assertion_query"),
             fields.pop("assertion_op"),
             fields.pop("assertion_value"),
         )

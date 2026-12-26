@@ -11,9 +11,11 @@ from pydantic import AfterValidator, BeforeValidator, Field, WithJsonSchema
 from app.schemas.base_schema import storable_json
 from app.shared.check_assertion import (
     MAX_ASSERTIONS,
+    MAX_QUERY_CHARS,
     MAX_VALUE_CHARS,
     PAGE_OPERATORS,
     PAGE_SUBJECTS,
+    QUERY_OPERATORS,
     parse_assertions,
 )
 
@@ -36,8 +38,47 @@ _PAGE_ENTRY = {
     },
     "required": ["on", "op", "value"],
 }
+_QUERY_ENTRY = {
+    "type": "object",
+    "description": "What a json check asserts of what a query finds",
+    "properties": {
+        "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": MAX_QUERY_CHARS,
+            "description": "A JSONata expression",
+        },
+        "op": {
+            "type": "string",
+            "enum": list(QUERY_OPERATORS),
+            "description": "`matches` finds a Python regular expression; `age_lt` "
+            "holds for a time (ISO 8601, or Unix seconds or milliseconds) less than "
+            "`value` ago; `exists` and `not_empty` take no value",
+        },
+        "value": {
+            "description": "Compared as the type the query finds. `between` takes two "
+            "numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`",
+            "anyOf": [
+                {"type": "string", "maxLength": MAX_VALUE_CHARS},
+                {"type": "number"},
+                {"type": "boolean"},
+                {
+                    "type": "array",
+                    "items": {"anyOf": [{"type": "string"}, {"type": "number"}]},
+                    "minItems": 2,
+                    "maxItems": 2,
+                },
+            ],
+        },
+    },
+    "required": ["query", "op"],
+}
 _DOCUMENTED = WithJsonSchema(
-    {"type": "array", "maxItems": MAX_ASSERTIONS, "items": _PAGE_ENTRY}
+    {
+        "type": "array",
+        "maxItems": MAX_ASSERTIONS,
+        "items": {"anyOf": [_PAGE_ENTRY, _QUERY_ENTRY]},
+    }
 )
 _DESCRIPTION = Field(
     description="What the answer must hold, beside its status: every entry, or the "

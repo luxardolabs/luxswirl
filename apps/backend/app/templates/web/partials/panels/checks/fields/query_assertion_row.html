@@ -1,0 +1,17 @@
+{% from 'macros/form_fields.html' import select, textarea %}
+{% from 'macros/buttons.html' import icon_btn %}
+{# One assertion on what a query finds. `entry` is a stored one, or none for a row to fill in. #}
+{%- set entry = entry|default(none) %}
+{%- set stored = entry.value|default('') if entry else '' %}
+{%- set bare = entry and entry.op in ('exists', 'not_empty') %}
+{%- set trash %}<span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
+<div class="flex items-start gap-2" data-assertion>
+    {{ textarea(name="assertion_query", id=false, rows="1", value=entry.query if entry else '', placeholder="readings[-1].time", class="input flex-1", required=true, attrs={'aria-label': 'JSONata query', 'maxlength': '500'}) }}
+    {% call select(name="assertion_op", id=false, class="input w-40", attrs={'aria-label': 'How it is compared'}) %}
+        {% for value, label in [('eq', 'equals'), ('ne', 'does not equal'), ('exists', 'exists'), ('not_empty', 'is not empty'), ('gt', 'is over'), ('lt', 'is under'), ('between', 'is between'), ('contains', 'contains'), ('matches', 'matches regex'), ('age_lt', 'is newer than')] %}
+        <option value="{{ value }}" {% if entry and entry.op == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    {% endcall %}
+    {{ textarea(name="assertion_value", id=false, rows="1", value=stored if stored is string else stored|join(', '), placeholder="ok", class="input flex-1" ~ (' invisible' if bare else ''), required=not bare, attrs={'aria-label': 'Value', 'maxlength': '500'}) }}
+    {{ icon_btn(trash, color='red', title='Remove assertion', attrs={'data-remove-assertion': true}) }}
+</div>

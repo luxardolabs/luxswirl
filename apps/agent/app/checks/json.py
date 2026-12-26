@@ -15,6 +15,7 @@ from app.agent.http_client import check_client
 from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import JsonQuestion
+from app.checks._configured_assertions import configured_assertions
 from app.checks._lookups import LookupTimeoutError
 from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
@@ -47,6 +48,11 @@ class JSONCheck(BaseCheck):
                 "JSON check target must start with http:// or https://"
             )
         accepted_statuses(config)
+
+        if configured_assertions(config) and not (
+            {"json_path", "expected_value"} & config.keys()
+        ):
+            return
 
         # Check for JSON path
         if "json_path" not in config:
@@ -198,11 +204,12 @@ class JSONCheck(BaseCheck):
         verdict = await answer(
             http_response.content,
             JsonQuestion(
-                path=cfg["json_path"],
-                expected=cfg["expected_value"],
+                path=cfg.get("json_path"),
+                expected=cfg.get("expected_value"),
                 # equals, contains, regex, gt, lt, etc.
                 comparison=cfg.get("comparison_type", "equals"),
                 seconds=deadline - time.monotonic(),
+                assertions=configured_assertions(cfg),
             ),
             host=parsed.hostname or "",
         )

@@ -953,37 +953,103 @@
             "anyOf": [
               {
                 "items": {
-                  "description": "What an http check asserts of the page",
-                  "properties": {
-                    "on": {
-                      "description": "The page's title, or its whole body as sent",
-                      "enum": [
-                        "title",
-                        "body"
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "op": {
-                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
-                      "enum": [
-                        "contains",
-                        "not_contains",
-                        "matches"
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
                       ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "maxLength": 500,
-                      "minLength": 1,
-                      "type": "string"
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "on",
-                    "op",
-                    "value"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "maxItems": 20,
                 "type": "array"
@@ -1363,37 +1429,103 @@
             "anyOf": [
               {
                 "items": {
-                  "description": "What an http check asserts of the page",
-                  "properties": {
-                    "on": {
-                      "description": "The page's title, or its whole body as sent",
-                      "enum": [
-                        "title",
-                        "body"
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "op": {
-                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
-                      "enum": [
-                        "contains",
-                        "not_contains",
-                        "matches"
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
                       ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "maxLength": 500,
-                      "minLength": 1,
-                      "type": "string"
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "on",
-                    "op",
-                    "value"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "maxItems": 20,
                 "type": "array"
@@ -1783,37 +1915,103 @@
             "anyOf": [
               {
                 "items": {
-                  "description": "What an http check asserts of the page",
-                  "properties": {
-                    "on": {
-                      "description": "The page's title, or its whole body as sent",
-                      "enum": [
-                        "title",
-                        "body"
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "op": {
-                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
-                      "enum": [
-                        "contains",
-                        "not_contains",
-                        "matches"
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
                       ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "maxLength": 500,
-                      "minLength": 1,
-                      "type": "string"
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "on",
-                    "op",
-                    "value"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "maxItems": 20,
                 "type": "array"
@@ -2608,37 +2806,103 @@
             "anyOf": [
               {
                 "items": {
-                  "description": "What an http check asserts of the page",
-                  "properties": {
-                    "on": {
-                      "description": "The page's title, or its whole body as sent",
-                      "enum": [
-                        "title",
-                        "body"
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "op": {
-                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
-                      "enum": [
-                        "contains",
-                        "not_contains",
-                        "matches"
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
                       ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "maxLength": 500,
-                      "minLength": 1,
-                      "type": "string"
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "on",
-                    "op",
-                    "value"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "maxItems": 20,
                 "type": "array"
@@ -6339,37 +6603,103 @@
             "anyOf": [
               {
                 "items": {
-                  "description": "What an http check asserts of the page",
-                  "properties": {
-                    "on": {
-                      "description": "The page's title, or its whole body as sent",
-                      "enum": [
-                        "title",
-                        "body"
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "op": {
-                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
-                      "enum": [
-                        "contains",
-                        "not_contains",
-                        "matches"
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
                       ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "maxLength": 500,
-                      "minLength": 1,
-                      "type": "string"
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "on",
-                    "op",
-                    "value"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "maxItems": 20,
                 "type": "array"
@@ -6754,37 +7084,103 @@
             "anyOf": [
               {
                 "items": {
-                  "description": "What an http check asserts of the page",
-                  "properties": {
-                    "on": {
-                      "description": "The page's title, or its whole body as sent",
-                      "enum": [
-                        "title",
-                        "body"
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "op": {
-                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
-                      "enum": [
-                        "contains",
-                        "not_contains",
-                        "matches"
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
                       ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "maxLength": 500,
-                      "minLength": 1,
-                      "type": "string"
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "on",
-                    "op",
-                    "value"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "maxItems": 20,
                 "type": "array"
@@ -7396,37 +7792,103 @@
             "anyOf": [
               {
                 "items": {
-                  "description": "What an http check asserts of the page",
-                  "properties": {
-                    "on": {
-                      "description": "The page's title, or its whole body as sent",
-                      "enum": [
-                        "title",
-                        "body"
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
                       ],
-                      "type": "string"
+                      "type": "object"
                     },
-                    "op": {
-                      "description": "`matches` finds a Python regular expression. Each is case-sensitive",
-                      "enum": [
-                        "contains",
-                        "not_contains",
-                        "matches"
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
                       ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "maxLength": 500,
-                      "minLength": 1,
-                      "type": "string"
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "on",
-                    "op",
-                    "value"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "maxItems": 20,
                 "type": "array"

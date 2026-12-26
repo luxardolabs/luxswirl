@@ -1,5 +1,5 @@
 """What a check asks of an answer: a JSONata query compared with the expected value,
-or what it asserts of a page's text.
+or what it asserts of a page's text or of what several queries find.
 
 A query, or a pattern with a repeat in it, can take minutes over a few kilobytes, and
 nothing stops Python in the middle of one: not a cancelled task, nor a query's own
@@ -17,19 +17,23 @@ import re
 import resource
 import signal
 import sys
-from dataclasses import asdict, dataclass
+import time
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 import jsonata
+from jsonata.utils import Utils
 
 from app.checks._assertions import (
     BAD_PATTERN,
     QUICK_SEARCH_COST,
+    failure,
     page_failures,
     quick_on_page,
     search_cost,
 )
 from app.checks._charset import answer_text
+from app.checks._json_assertions import NOTHING, named, value_failure
 
 # The most of an answer, and of a query's text, that is read in the agent itself.
 _QUICK_BYTES = 64 * 1024
@@ -69,13 +73,27 @@ type Failure = Literal[
 
 @dataclass(frozen=True)
 class JsonQuestion:
-    """Whether what `path` finds in a JSON answer compares with `expected`."""
+    """Whether what `path` finds in a JSON answer compares with `expected`, when there
+    is a `path`, and what each of `assertions` finds is as it says."""
 
-    path: str
+    path: str | None
     expected: Any
     comparison: str
-    # What is left of the run's time: the query ends itself past it.
+    # What is left of the run's time: the queries together end themselves past it.
     seconds: float
+    assertions: list[dict[str, Any]] = field(default_factory=list)
+
+    def queries(self) -> list[str]:
+        """Every query it asks, in order."""
+        asked = [] if self.path is None else [self.path]
+        return [*asked, *(each["query"] for each in self.assertions)]
+
+    def patterns(self) -> list[str]:
+        """Every pattern it searches for."""
+        compared = self.comparison == "regex" and isinstance(self.expected, str)
+        asked = [self.expected] if compared else []
+        matched = (each["value"] for each in self.assertions if each["op"] == "matches")
+        return [*asked, *matched]
 
 
 @dataclass(frozen=True)
@@ -111,8 +129,8 @@ class JSONPathError(Exception):
     """Exception for JSON path resolution errors."""
 
 
-def _failed(error: str, failure: Failure) -> Verdict:
-    return Verdict(False, error[:_MAX_ERROR_CHARS], failure)
+def _failed(error: str, kind: Failure | None) -> Verdict:
+    return Verdict(False, error[:_MAX_ERROR_CHARS], kind)
 
 
 def _query_parts(node: Any) -> float:
@@ -150,19 +168,32 @@ def _query_parts(node: Any) -> float:
     return parts
 
 
-def _is_quick_query(size: int, path: str) -> bool:
-    """Whether the query `path` of an answer of `size` bytes is bounded."""
-    if size > _QUICK_BYTES or len(path) > _QUICK_PATH_CHARS:
-        return False
+def _query_cost(size: int, path: str) -> float:
+    """What the query `path` of an answer of `size` bytes costs; infinite for one with
+    no bound."""
     if not path:
-        return True
+        return 0
     try:
         parts = _query_parts(jsonata.Jsonata(path).ast)
     # swallowed-exceptions: a query that does not parse is refused at once, by name,
     # wherever it is run.
     except Exception:
-        return True
-    return size * parts <= _QUICK_QUERY_COST
+        return 0
+    return size * parts
+
+
+def _is_quick_json(size: int, question: JsonQuestion) -> bool:
+    """Whether every query together, of an answer of `size` bytes, is bounded."""
+    queries = question.queries()
+    if size > _QUICK_BYTES or sum(map(len, queries)) > _QUICK_PATH_CHARS:
+        return False
+    cost = sum(_query_cost(size, each) for each in queries)
+    if cost > _QUICK_QUERY_COST:
+        return False
+    # No text a query finds is longer than what the query reads.
+    longest = max(size, int(cost))
+    searched = sum(search_cost(each, longest) for each in question.patterns())
+    return searched <= QUICK_SEARCH_COST
 
 
 def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
@@ -197,10 +228,23 @@ def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
     if not path:
         return json_data
 
+    found = _found(json_data, path, seconds)
+    return None if found is NOTHING else found
+
+
+def _found(json_data: Any, path: str, seconds: float) -> Any:
+    """What the query `path` finds, a null as None and nothing as `NOTHING`.
+
+    Raises:
+        JSONPathError, TimeoutError: As `_resolve_json_path`.
+    """
     try:
         # Compile and evaluate the JSONata expression
         expr = jsonata.Jsonata(path, timeout=max(0, int(seconds * 1000)))
-        return expr.evaluate(json_data)
+        # Converted, a null could not be told from nothing.
+        expr.set_output_convert_nulls(False)
+        found = expr.evaluate(json_data)
+        return NOTHING if found is None else Utils.convert_nulls(found)
 
     except MemoryError:
         raise
@@ -342,13 +386,53 @@ def _compared(actual: Any, question: JsonQuestion) -> Verdict:
     return _failed(error or "", "content_mismatch" if known else "invalid_config")
 
 
-def _json_verdict(content: bytes, question: JsonQuestion, *, quick: bool) -> Verdict:
+def _path_verdict(parsed: Any, question: JsonQuestion, path: str) -> Verdict:
+    """The verdict on what `path` finds beside the expected value.
+
+    Raises:
+        TimeoutError: The query ran past the question's time.
+    """
+    try:
+        actual = _resolve_json_path(parsed, path, question.seconds)
+    except JSONPathError as e:
+        return _failed(f"JSON path error: {e}", "invalid_response")
+    return _compared(actual, question)
+
+
+def _asserted(
+    parsed: Any, number: int, entry: dict[str, Any], seconds: float
+) -> Verdict:
+    """The verdict on the assertion `entry`, the `number`th of its check.
+
+    Raises:
+        TimeoutError: The query ran past `seconds`.
+    """
+    query = entry["query"]
+    try:
+        said = value_failure(entry, _found(parsed, query, seconds))
+    except JSONPathError as e:
+        said = f"{named(query)} cannot be asked: {e}"
+        return _failed(failure(number, said), "invalid_response")
+    except BAD_PATTERN as e:
+        return _failed(failure(number, f"the pattern: {e}"), "invalid_config")
+    return _failed(failure(number, said), "content_mismatch") if said else PASSED
+
+
+def _together(verdicts: list[Verdict]) -> Verdict:
+    """One verdict of several: every failure's words, and the first one's kind."""
+    failed = [each for each in verdicts if each.failure]
+    if not failed:
+        return PASSED
+    return _failed("; ".join(each.error or "" for each in failed), failed[0].failure)
+
+
+def _json_verdict(content: bytes, question: JsonQuestion) -> Verdict:
     """The verdict on a JSON answer.
 
     Raises:
-        _NotQuickError: `quick` was asked, and the comparison is not bounded.
         MemoryError: It takes more memory than its process may use.
     """
+    until = time.monotonic() + question.seconds
     try:
         parsed = json.loads(content)
     except MemoryError:
@@ -356,17 +440,16 @@ def _json_verdict(content: bytes, question: JsonQuestion, *, quick: bool) -> Ver
     # swallowed-exceptions: the failure IS the check result, sent with its reason.
     except Exception as e:
         return _failed(f"Failed to parse response as JSON: {e}", "invalid_response")
+    verdicts = []
     try:
-        actual = _resolve_json_path(parsed, question.path, question.seconds)
-    except JSONPathError as e:
-        return _failed(f"JSON path error: {e}", "invalid_response")
+        if question.path is not None:
+            verdicts.append(_path_verdict(parsed, question, question.path))
+        for number, entry in enumerate(question.assertions, start=1):
+            left = until - time.monotonic()
+            verdicts.append(_asserted(parsed, number, entry, left))
     except TimeoutError as e:
         return _failed(str(e), "timeout_error")
-    if quick and question.comparison == "regex":
-        searched = isinstance(actual, str) and isinstance(question.expected, str)
-        if searched and search_cost(question.expected, len(actual)) > QUICK_SEARCH_COST:
-            raise _NotQuickError
-    return _compared(actual, question)
+    return _together(verdicts)
 
 
 def _page_verdict(content: bytes, question: PageQuestion) -> Verdict:
@@ -379,22 +462,15 @@ def _page_verdict(content: bytes, question: PageQuestion) -> Verdict:
     return _failed("; ".join(failures), "content_mismatch") if failures else PASSED
 
 
-class _NotQuickError(Exception):
-    """The question is not bounded: it is for a process of its own."""
-
-
 def quick_verdict(content: bytes, question: Question) -> Verdict | None:
     """The verdict on a question bounded by its shape, or None for any other."""
     if isinstance(question, PageQuestion):
         if not quick_on_page(len(content), question.assertions):
             return None
         return _page_verdict(content, question)
-    if not _is_quick_query(len(content), question.path):
+    if not _is_quick_json(len(content), question):
         return None
-    try:
-        return _json_verdict(content, question, quick=True)
-    except _NotQuickError:
-        return None
+    return _json_verdict(content, question)
 
 
 def encoded_question(question: Question, size: int, max_memory: int) -> bytes:
@@ -415,7 +491,7 @@ def decoded_verdict(line: bytes) -> tuple[Verdict, bool]:
 
 def _verdict(asked: dict[str, Any], content: bytes) -> Verdict:
     if asked["kind"] == "json":
-        return _json_verdict(content, JsonQuestion(**asked["question"]), quick=False)
+        return _json_verdict(content, JsonQuestion(**asked["question"]))
     return _page_verdict(content, PageQuestion(**asked["question"]))
 
 

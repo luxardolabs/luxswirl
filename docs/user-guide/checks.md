@@ -163,8 +163,9 @@ An HTTP check with JSON-response validation using JSONata queries (Uptime Kuma c
 
 - **Target** (required): full URL (same as HTTP). **Method** (optional, default GET).
 - The request carries `Content-Type: application/json`, no body and no headers of your own.
-- **JSON Path** (required): a JSONata query expression (examples below).
-- **Expected Value** (required): the text the query's result must equal, written without quotes (`ok`, `200`, `true`), as follows.
+- **JSON Path**: a JSONata query expression (examples below).
+- **Expected Value**: the text the query's result must equal, written without quotes (`ok`, `200`, `true`), as follows. The two go together, and are left blank when assertions alone judge the answer.
+- **Assertions** (optional): several queries, each with a comparison of its own, described [below](#json-assertions).
 - **Verify SSL** (optional): create form pre-checks it; the global `check.default_verify_ssl` setting is seeded false.
 
 | The query's result                   | Equals                                                                                            |
@@ -175,7 +176,7 @@ An HTTP check with JSON-response validation using JSONata queries (Uptime Kuma c
 | `null`, or a path that finds nothing | Nothing: the check fails                                                                          |
 | An array or an object                | Nothing: make it a value with a function, such as `$count(...)` or `$join(...)`                   |
 
-Equality is the only comparison. For any other, put it in the query and expect `true`: `queue.depth < 100`, `$contains(status, "ok")`, `$not(maintenance)`.
+Equality is the only comparison the expected value makes. For any other, use an assertion, or put it in the query and expect `true`: `queue.depth < 100`, `$contains(status, "ok")`, `$not(maintenance)`.
 
 **JSONata query examples:**
 
@@ -190,7 +191,43 @@ $sum(orders.*.total)                     // sum function → 1250.50
 users[age > 18 and status="active"]      // predicate → array of adult active users
 ```
 
-**Succeeds** when the request returns 200, the body is valid JSON, the query runs without error, and its result equals the expected value. **Reports** latency and, on a failure, the value found. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch. Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
+#### JSON assertions
+
+Each assertion is a JSONata query, a comparison and a value, at most 20 on a check, and every one must hold. A failure names each that does not, by its place in the list, with what was found: `Assertion 2: queue.depth is not under 100: found 250`.
+
+| Comparison         | `op`        | Holds when the query finds                                                            |
+| ------------------ | ----------- | ------------------------------------------------------------------------------------- |
+| **equals**         | `eq`        | The value, compared as the type found: `5` equals `5` and `"5"`, `true` equals `true` |
+| **does not equal** | `ne`        | Something else                                                                        |
+| **exists**         | `exists`    | Anything, a `null` or an empty list included                                          |
+| **is not empty**   | `not_empty` | Anything but `null`, `""`, `[]` and `{}`                                              |
+| **is over**        | `gt`        | A larger number, or a text that reads as one (`"12.5"`)                               |
+| **is under**       | `lt`        | A smaller one                                                                         |
+| **is between**     | `between`   | A number from the lower to the higher, both included: `1, 10` (`[1, 10]` in the API)  |
+| **contains**       | `contains`  | A text that holds the value, or a list that has it as an item                         |
+| **matches regex**  | `matches`   | A text, or a number, in which the Python regular expression is found                  |
+| **is newer than**  | `age_lt`    | A time less than this long ago: `90s`, `10m`, `2h`, `1d`                              |
+
+A query that finds nothing fails every comparison, `does not equal` too, so a misspelt path never passes. A list or an object equals nothing: use `$count(...)`, or a query that picks one item.
+
+A failure quotes at most 200 characters of a text, and of a list or an object only its size. Editors, admins and an alert's recipients read it; a viewer reads `Response did not match what the check expects`. A query that does not parse is found when the check runs, not when it is saved.
+
+They need an agent that can judge them, as [page assertions](#page-assertions) do, and are not judged by a server put back to a release from before them; a check with no JSON path then fails.
+
+#### How old the data is
+
+A service can answer while the data behind it stopped arriving. **is newer than** catches it: `readings[-1].time` newer than `10m`, or `$max(readings.$toMillis(time))` for the newest of a list in no order.
+
+It reads a time in ISO 8601 (one that names no zone is taken as UTC), and Unix seconds or milliseconds, as a number or as text. One it cannot read fails, saying so. So does one over 5 minutes ahead of the agent's clock: it is in another zone than it says, or a clock is wrong, and it would look fresh for as long.
+
+The single query can ask the same on any agent, with the expected value `true`; a failure then says only that `true` was expected:
+
+```javascript
+$millis() - $toMillis(updated_at) < 600000       // an ISO 8601 time, under 10 minutes old
+$millis() - updated_at * 1000 < 600000           // Unix seconds
+```
+
+**Succeeds** when the status is one the check expects, the body is valid JSON, every query runs without error, the single query's result equals the expected value, and every assertion holds. **Reports** latency and, on a failure, the value found. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch. Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
 
 ```
 Display Name: API Status Check

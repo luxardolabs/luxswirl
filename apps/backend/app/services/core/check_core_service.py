@@ -694,6 +694,9 @@ class CheckCoreService:
         )
 
         type_changes = check_type != check.check_type
+        if type_changes:
+            # What one type asserts of its answer another cannot judge.
+            config_updates.setdefault("assertions", None)
         judged_before = judging(check)
         if config_updates or type_changes:
             # Merge into existing check_config; a new type drops the old one's fields.

@@ -20,6 +20,18 @@ function addRow(button) {
 }
 
 /**
+ * Show the value of a row whose operator compares with one. It stays posted, blank, where
+ * it is not shown: a row posts one of each field
+ */
+function updateValue(operator) {
+    const value = operator.closest('[data-assertion]').querySelector('[name="assertion_value"]');
+    const compared = !['exists', 'not_empty'].includes(operator.value);
+    value.classList.toggle('invisible', !compared);
+    value.required = compared;
+    if (!compared) value.value = '';
+}
+
+/**
  * Initialize the assertion rows
  */
 export function init() {
@@ -27,5 +39,8 @@ export function init() {
         const add = e.target.closest('[data-add-assertion]');
         if (add) addRow(add);
         e.target.closest('[data-remove-assertion]')?.closest('[data-assertion]').remove();
+    });
+    document.addEventListener('change', (e) => {
+        if (e.target.matches('[name="assertion_op"]')) updateValue(e.target);
     });
 }

@@ -46,6 +46,7 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
         "verify_ssl",
         "expected_status",
         "accepted_statuses",
+        "assertions",
         "json_path",
         "expected_value",
     ),
