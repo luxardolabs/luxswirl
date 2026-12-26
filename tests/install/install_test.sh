@@ -276,6 +276,30 @@ operate)
   docker compose run --rm luxswirl_server alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the upgrade did not migrate"
   drive survives
 
+  echo "== an upgrade nginx could not start after is refused first, and an option can put it right"
+  mkdir "$work/pair"; cp nginx/ssl/fullchain.pem nginx/ssl/privkey.pem "$work/pair/"
+  echo broken > nginx/ssl/privkey.pem
+  no_addresses
+  refuses_first() {
+    if ./setup.sh > "$work/first-try.log" 2>&1; then fail "setup ran on files nginx refuses"; fi
+    ! grep -q '^Making the network' "$work/first-try.log" && grep -q "$1" "$work/first-try.log" || { cat "$work/first-try.log"; fail "setup did not say why before it changed anything"; }
+  }
+  refuses_first 'cannot load certificate key'
+  ./setup.sh --ssl-dir "$work/pair" > "$work/repaired.log" 2>&1 || { tail -5 "$work/repaired.log"; fail "--ssl-dir did not put it right"; }
+  drive survives
+
+  echo "== a container the operator's site names goes on being reached"
+  docker run -d --rm --name "luxswirl-side-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "${COMPOSE_PROJECT_NAME}_luxswirl-network" nginx:1.31-alpine >/dev/null
+  sed -i "s#^    location / {#    location /side/ { proxy_pass http://side:80/; }\n    location / {#" nginx/conf.d/luxswirl.conf
+  no_addresses
+  refuses_first 'docker network connect'
+  docker network connect --alias side "${COMPOSE_PROJECT_NAME}_luxswirl-front" "luxswirl-side-$run"
+  ./setup.sh > "$work/side.log" 2>&1 || { tail -5 "$work/side.log"; fail "setup did not run with another container on nginx's network"; }
+  drive asks /side/
+  drive survives
+  docker rm -f "luxswirl-side-$run" >/dev/null
+  sed -i '/location .side/d' nginx/conf.d/luxswirl.conf
+
   echo "== a migration that fails says why, and what ran before runs again, its network made again or not"
   version_is() { docker compose exec -T timescaledb psql -q -U luxswirl -d luxswirl -tAc "UPDATE alembic_version SET version_num = '$1'" </dev/null; }
   head=$(docker compose exec -T timescaledb psql -U luxswirl -d luxswirl -tAc 'SELECT version_num FROM alembic_version' </dev/null)

@@ -378,6 +378,19 @@ make_network() {
   done
   die "could not make the network nginx reaches the server on: $message"
 }
+# Whether nginx could start on the settings in .env, beside whatever runs: in a container of its
+# own on the network as it is, where the server's name is given an address, since it may be down.
+try_front() {
+  local files=(-v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/nginx/conf.d:/etc/nginx/conf.d:ro") out dir=$ssl
+  case "$dir" in /*) ;; *) dir="$PWD/$dir";; esac
+  if [ "$front" = nginx_proxy ]; then
+    files=(-v "$PWD/nginx/proxy.conf.template:/etc/nginx/templates/default.conf.template:ro" -e PROXY_FROM="$(value PROXY_FROM)" -e FRONT_SERVER_ADDRESS=192.0.2.20)
+  fi
+  out=$(docker run --rm --network "$network" --add-host luxswirl_server:192.0.2.20 "${files[@]}" -v "$dir:/etc/nginx/ssl:ro" nginx:1.31-alpine nginx -t 2>&1 </dev/null) && return 0
+  printf '%s\n' "$out" | grep -E 'emerg|rror' || printf '%s\n' "$out"
+  case "$out" in *"host not found"*) say "A container that nginx's site names has to be on nginx's own network: docker network connect $network <name>";; esac
+  return 1
+}
 has=$(subnet_of "$network" || :)
 range=$(value FRONT_SUBNET)
 replaced=
@@ -399,19 +412,29 @@ if [ -z "$has" ]; then make_network
 elif [ "$has" = "$range" ]; then keep_addresses
 else
   # A network's range is fixed when it is made, so this one is made again, and LuxSwirl is down
-  # until the end of this run. What would stop that is said while it still runs.
+  # until the end of this run. nginx's files are tried first, while it still runs. Containers of
+  # the operator's own that are on the network (nginx's site may name one) are put back on it.
   suffix=${STACK_SUFFIX:-$(value STACK_SUFFIX)}
-  strangers=$(docker network inspect "$network" --format '{{range .Containers}}{{println .Name}}{{end}}' | grep -vx -e "luxswirl_server$suffix" -e "luxswirl_nginx$suffix" -e '' || :)
-  [ -z "$strangers" ] || die "the network $network has to be made again, and other containers are on it: $(printf '%s' "$strangers" | tr '\n' ' '). Take each off it (docker network disconnect $network <name>), then run setup again"
-  for id in $running; do
-    message=$(docker exec "$id" nginx -t 2>&1 </dev/null) || die "nginx could not start again on its files as they are now. Correct this, then run setup again:
+  guests=$(docker network inspect "$network" --format '{{range .Containers}}{{println .Name}}{{end}}' | grep -vx -e "luxswirl_server$suffix" -e "luxswirl_nginx$suffix" -e '' || :)
+  if ! message=$(try_front); then
+    [ -z "$before" ] || cat "$before" > .env
+    die "nginx could not start again on its files and settings as they are now, so LuxSwirl was left as it was. Correct this, then run setup again:
 $message"
-  done
+  fi
   say "Making the network $network again, with fixed addresses"
   docker compose --profile nginx --profile proxy rm -sf luxswirl_server nginx nginx_proxy >/dev/null 2>&1 || :
+  joined=
+  for other in $guests; do
+    joined+="$(docker inspect --format "{{range (index .NetworkSettings.Networks \"$network\").Aliases}}--alias {{.}} {{end}}" "$other") $network $other"$'\n'
+    docker network disconnect "$network" "$other"
+  done
   message=$(docker network rm "$network" 2>&1) || die "could not remove the network $network. Correct this, then run setup again: $message"
   replaced=1
   make_network
+  while read -r other; do
+    # shellcheck disable=SC2086  # options and their values
+    [ -z "$other" ] || docker network connect $other || say "Could not put a container back on the network: docker network connect $other"
+  done <<< "$joined"
 fi
 
 # Starts the front .env names, in place of whichever runs, and waits until it listens: "started"
@@ -493,12 +516,12 @@ fi
 # On a loopback port every client arrives from there, so a site that names only others is out of date.
 gateway_of() { docker network inspect "$1" --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null; }
 if [ "$front" = nginx ] && gateway=$(gateway_of "$network"); then
-  trusted=$(sed -nE 's/^[[:space:]]*set_real_ip_from[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?);.*/\1/p' nginx/conf.d/luxswirl.conf)
+  trusted=$(sed 's/#.*//' nginx/conf.d/luxswirl.conf | tr ';{}' '\n\n\n' | sed -nE "s/^[[:space:]]*set_real_ip_from[[:space:]]+[\"']?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?)[\"']?[[:space:]]*\$/\1/p")
   stale=
   case "$(value HTTP_PORT)" in 127.*) stale=$trusted;; esac
   other_gateway=$(gateway_of "${project}_luxswirl-network" || :)
   for address in $trusted; do
-    [ "${address%/32}" != "$other_gateway" ] || stale=$trusted
+    if [ -n "$other_gateway" ] && within "$other_gateway" "$address"; then stale=$trusted; fi
   done
   for address in $trusted; do
     if within "$gateway" "$address"; then stale=; fi

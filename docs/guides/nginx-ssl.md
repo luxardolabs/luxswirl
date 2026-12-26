@@ -71,6 +71,8 @@ Setup makes a change to the domain, port, certificate or proxy, and puts the set
 docker exec luxswirl_nginx nginx -t && docker exec luxswirl_nginx nginx -s reload
 ```
 
+A site that names another container (`proxy_pass http://grafana:3000`) reaches it on nginx's own network, so that container joins it: `docker network connect luxswirl_luxswirl-front <container>`.
+
 `nginx/luxswirl.conf.example` is the current template, to compare with after an upgrade.
 
 ## Troubleshooting
