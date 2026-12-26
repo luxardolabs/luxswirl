@@ -18,7 +18,7 @@ import pytest_asyncio
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AuthorizationException
-from app.core.liveness import stopped_at
+from app.core.liveness import handed_off, stopped_at
 from app.core.rate_limit import limiter
 from app.main import app
 from app.models.agent_model import Agent
@@ -142,7 +142,7 @@ async def test_a_long_stopped_agent_is_still_one_that_was_stopped(
 async def test_an_agent_that_went_silent_is_no_clean_stop(
     web: AsyncClient, db: AsyncSession
 ) -> None:
-    agent = await _agent(db, "cut-off")
+    agent = await _agent(db, "cut-off", api_key_hash="h")
     await _beat(db, agent, agent_run_id=RUN)
     agent.last_seen = utc_now() - timedelta(minutes=30)
     await db.flush()
@@ -400,3 +400,31 @@ async def test_archive_drops_and_restore_does_not_raise(
     assert await _series(web, DEAD, "kept-arch") is None
     await AgentCoreService.restore_agent(db, agent.id)
     assert (await web.get("/metrics")).status_code == 200
+
+
+async def test_a_revoked_agent_is_not_said_to_be_stopped(
+    web: AsyncClient, db: AsyncSession
+) -> None:
+    """Its next run is refused, so nobody can tell whether it started again. Its
+    distribute checks stay with the agent that took them over."""
+    agent = await _agent(db, "stop-revoked", api_key_hash="h")
+    await _stop(db, agent)
+    assert "stopped cleanly" in await _card(web, "stop-revoked")
+    await AgentCoreService.revoke_agent_key(db, agent.id)
+
+    assert stopped_at(agent) is None
+    assert "stopped cleanly" not in await _card(web, "stop-revoked")
+    assert handed_off(agent, utc_now())
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["runs", "stopped"])
+async def test_deleting_a_stopped_agent_does_not_say_it_still_runs(
+    web: AsyncClient, db: AsyncSession, stopped: bool
+) -> None:
+    agent = await _agent(db, "stop-delete")
+    await _beat(db, agent, agent_run_id=RUN)
+    if stopped:
+        await _stop(db, agent)
+    page = await web.get(f"/agents/{agent.id}/delete-impact")
+    assert page.status_code == 200
+    assert ("still running" in page.text) is not stopped

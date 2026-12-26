@@ -53,6 +53,31 @@ async def test_a_stop_is_not_held_up_by_the_run_loop(
     assert burnt < 1, burnt
 
 
+async def test_a_second_signal_waits_for_the_stop_under_way(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A second stop ran beside the first and could end the process before the first
+    had stored what the agent held."""
+    async with loops._running(monkeypatch, tmp_path, []) as (agent, loop):
+        await asyncio.sleep(0.3)
+        real, begun, ended = agent.lifecycle_manager.shutdown, [], []
+
+        async def slow(*args: Any) -> None:
+            begun.append(1)
+            await asyncio.sleep(0.4)
+            await real(*args)
+            ended.append(1)
+
+        monkeypatch.setattr(agent.lifecycle_manager, "shutdown", slow)
+        first = asyncio.create_task(agent.shutdown())
+        await asyncio.sleep(0.1)
+        await asyncio.wait_for(agent.shutdown(), 8)
+        assert (len(begun), len(ended)) == (1, 1)
+        await first
+        await asyncio.wait({loop}, timeout=5)
+        assert loop.done()
+
+
 @pytest.mark.parametrize("stop_after", [0, 0.3], ids=["at once", "in the checks fetch"])
 async def test_a_stop_asked_for_while_the_agent_starts_ends_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stop_after: float

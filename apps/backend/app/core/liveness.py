@@ -90,24 +90,28 @@ def handed_off(agent: Agent, now: datetime) -> bool:
     A shutdown hands over at once, since nothing will run its checks; the
     silence alerts still wait for `agent_offline`, so a restart does not page.
     """
-    return stopped_at(agent) is not None or agent_offline(agent, now)
+    return agent.status == AgentStatus.OFFLINE or agent_offline(agent, now)
 
 
 def handed_off_at(agent: Agent) -> datetime:
     """When `agent`'s distributed checks went to another agent (see
     `handed_off`)."""
-    return stopped_at(agent) or offline_at(agent)
+    if agent.status == AgentStatus.OFFLINE:
+        return agent.last_seen or agent.created_at
+    return offline_at(agent)
 
 
 def stopped_at(agent: Agent) -> datetime | None:
     """When `agent` said it was stopping, by the server's clock; None while it runs,
     and for one that went silent without a word (it was killed, or its host or its
     network went down). The heartbeat that says so is its last until it starts again.
-    None too for one held out (paused, disabled, archived, rejected): its heartbeats are
-    refused, so nobody knows whether it started again."""
-    if agent.status != AgentStatus.OFFLINE or agent.approval_status not in (
+    None too for one held out (paused, disabled, archived, rejected) or whose key was
+    revoked: its heartbeats are refused, so nobody knows whether it started again."""
+    held_out = agent.approval_status not in (
         AgentApprovalStatus.ACTIVE,
         AgentApprovalStatus.PENDING,
-    ):
+    )
+    revoked = agent.api_key_hash is None and agent.recovery_secret_voided_at is not None
+    if agent.status != AgentStatus.OFFLINE or held_out or revoked:
         return None
     return agent.last_seen or agent.created_at

@@ -100,6 +100,7 @@ class LuxSwirlAgent:
         # shutdown() sets it from another task.
         self.running = False
         self._stop_requested = asyncio.Event()
+        self._stopping: asyncio.Task[None] | None = None
 
         # Strong references to the in-flight check tasks. asyncio keeps only a
         # WEAK reference to a running task, so a bare `create_task(...)` whose
@@ -460,6 +461,14 @@ class LuxSwirlAgent:
             signal: Optional signal that triggered shutdown
         """
         self._stop_requested.set()
+        # One stop, however many signals: a second beside the first would end the
+        # process before the first has stored what it holds.
+        if self._stopping is None or (self._stopping.done() and self.running):
+            self._stopping = asyncio.create_task(self._shut_down(signal))
+        await asyncio.shield(self._stopping)
+
+    async def _shut_down(self, signal: signals.Signals | None) -> None:
+        """The stop itself (`shutdown`)."""
         # Update task references for lifecycle manager
         self.lifecycle_manager.result_processor_task = self.result_processor_task
         self.lifecycle_manager.self_monitor_task = self.self_monitor_task
@@ -534,7 +543,7 @@ class LuxSwirlAgent:
         # Start all module components
         self.result_processor.running = True
         self.heartbeat_sender.start()
-        self.health_monitor.running = True
+        self.health_monitor.start()
         self.lifecycle_manager.running = True
 
         # Start result processor

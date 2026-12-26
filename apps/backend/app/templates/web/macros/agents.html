@@ -23,7 +23,7 @@
                     {% endif %}
                     {% if stopped_at %}
                     <span title="The agent said it was stopping {{ stopped_at|timeago }}, and has not been heard from since: it was stopped, not cut off">{{ badge('stopped cleanly ' ~ (stopped_at|format_datetime(include_date=True)), 'neutral') }}</span>
-                    {% elif is_stale and item.agent.approval_status == 'active' %}
+                    {% elif is_stale and item.agent.approval_status == 'active' and item.agent.has_api_key %}
                     <span title="No heartbeat since then, and no word that the agent was stopping: it was killed, or its host or its network went down">{{ badge('went silent ' ~ (item.agent.last_seen|format_datetime(include_date=True)), 'danger') }}</span>
                     {% endif %}
                     {% if item.agent.dead_letter_count and item.agent.dead_letter_count > 0 %}

@@ -336,8 +336,11 @@ class AgentsViewService:
         # rejected, answered with its status), so `last_seen` says nothing
         # about whether it still runs. Its confirmation always warns.
         held = agent.approval_status in _HELD_STATUSES
-        live = not held and seen_live(
-            agent.last_seen, agent.heartbeat_interval, utc_now()
+        # One that said it was stopping does not run, however lately it was seen.
+        live = (
+            not held
+            and agent.stopped_at is None
+            and seen_live(agent.last_seen, agent.heartbeat_interval, utc_now())
         )
         urls = build_agent_urls(request, agent_id)
         return {
