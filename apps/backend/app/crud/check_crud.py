@@ -12,12 +12,14 @@ from sqlalchemy import (
     Row,
     Select,
     String,
+    Uuid,
     and_,
     any_,
     cast,
     delete,
     func,
     inspect,
+    literal,
     or_,
     select,
     text,
@@ -572,6 +574,37 @@ class CheckCRUD:
             return held
 
         return await CheckCRUD._within_request_wait(db, take)
+
+    @staticmethod
+    async def hold_dependents_of(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> dict[UUID, UUID | None] | None:
+        """The checks that depend on one of `check_ids`, whose rows the transaction
+        holds, each with that parent as stored now, held in id order FOR NO KEY
+        UPDATE: an edit pointing one elsewhere is waited for and seen. A request
+        waits at most part of its statement timeout; None when that wait ran out."""
+
+        async def take() -> dict[UUID, UUID | None]:
+            # unbounded-reads: a delete moves every check that depends on what it removes
+            rows = await db.execute(
+                select(Check.id, Check.depends_on_check_id)
+                .where(
+                    Check.depends_on_check_id
+                    == any_(literal(list(check_ids), ARRAY(Uuid)))
+                )
+                .order_by(Check.id)
+                .with_for_update(key_share=True)
+            )
+            return {row.id: row.depends_on_check_id for row in rows}
+
+        return await CheckCRUD._within_request_wait(db, take)
+
+    @staticmethod
+    async def ids_of_agents(db: AsyncSession, agent_ids: Collection[UUID]) -> set[UUID]:
+        """The checks the agents own, by id."""
+        # unbounded-reads: an agent's delete removes every check it owns
+        rows = await db.scalars(select(Check.id).where(Check.agent_id.in_(agent_ids)))
+        return set(rows)
 
     @staticmethod
     async def agent_ids_of(db: AsyncSession, check_ids: Collection[UUID]) -> set[UUID]:

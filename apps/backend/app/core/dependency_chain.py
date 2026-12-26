@@ -5,7 +5,7 @@ switch, a hypervisor, a VM, a service. A chain never loops and holds at most
 `MAX_DEPENDENCY_CHAIN` checks, so every walk along one is a fixed size.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from uuid import UUID
 
 # The most checks one chain holds, from the check that depends on nothing down.
@@ -58,6 +58,19 @@ class DependencyLinks:
             found |= level
         return found
 
+    def moved_up(self, deleted: Collection[UUID]) -> dict[UUID, UUID | None]:
+        """Where a delete of `deleted` leaves each check that depends on one of
+        them and stays: under the nearest check above it that stays, or None. A
+        chain only loses checks by it, so it stays a valid one."""
+        gone = set(deleted)
+        moved: dict[UUID, UUID | None] = {}
+        for each in gone & self._children.keys():
+            stay = [check for check in self.ancestors(each) if check not in gone]
+            for child in self._children[each] - gone:
+                # Never the child itself, which a loop stored by hand has above it.
+                moved[child] = next((check for check in stay if check != child), None)
+        return moved
+
     def cut(self, check_id: UUID) -> None:
         """Have `check_id` depend on nothing."""
         parent = self._parents.pop(check_id, None)
@@ -75,6 +88,31 @@ class DependencyLinks:
         return chain_refusal(
             check_id, [parent_id, *self.ancestors(parent_id)], self.height(check_id)
         )
+
+
+# The most checks a delete's confirmation names as where dependents move to.
+_MOVES_NAMED = 3
+
+
+def told_moves(moves: Sequence[tuple[str | None, int]]) -> str | None:
+    """What a delete does to the checks that depend on what it removes, for its
+    confirmation: how many go to each check, by name (None for those left with no
+    parent). None when it moves none."""
+    to = sorted(
+        ((name, count) for name, count in moves if name is not None),
+        key=lambda move: (-move[1], move[0]),
+    )
+    said = []
+    if to:
+        named = [f"{count} to '{name}'" for name, count in to[:_MOVES_NAMED]]
+        if rest := to[_MOVES_NAMED:]:
+            others = "another" if len(rest) == 1 else f"{len(rest)} others"
+            named.append(f"{sum(count for _, count in rest)} to {others}")
+        said.append(f"Dependents that move up: {', '.join(named)}.")
+    alone = sum(count for name, count in moves if name is None)
+    if alone:
+        said.append(f"Dependents left with no parent: {alone}.")
+    return " ".join(said) or None
 
 
 def chain_refusal(check_id: UUID | None, above: list[UUID], height: int) -> str | None:

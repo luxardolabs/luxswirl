@@ -36,6 +36,7 @@ from app.schemas.pagination_schema import build_pagination
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.settings_core_service import SettingsCoreService
@@ -353,6 +354,11 @@ class AgentsViewService:
             ),
             "result_count": await CheckResultCoreService.count_deleted_with_agent(
                 db, agent_id
+            ),
+            "on_delete": await CheckDependencyCoreService.told_delete(
+                db,
+                agent_id=agent_id,
+                actor_is_admin=current_user.role == UserRole.ADMIN,
             ),
             "live": live,
             "held": held,

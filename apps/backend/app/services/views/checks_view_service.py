@@ -957,6 +957,30 @@ class ChecksViewService:
         return job, f"{verb} {len(ids)} check(s) in background…"
 
     @staticmethod
+    async def build_bulk_delete_impact_context(
+        db: AsyncSession,
+        request: Request,
+        form: BulkActionForm,
+        current_user: AuthedUser,
+    ) -> dict[str, Any]:
+        """What a delete of the selection does, for its confirming click.
+
+        Raises:
+            ValidationException: See `_selected_ids`.
+        """
+        ids = await ChecksViewService._selected_ids(db, form, current_user)
+        return {
+            "request": request,
+            "current_user": current_user,
+            "check_count": len(ids),
+            "on_delete": await CheckDependencyCoreService.told_delete(
+                db,
+                check_ids=ids,
+                actor_is_admin=current_user.role == UserRole.ADMIN,
+            ),
+        }
+
+    @staticmethod
     async def enqueue_bulk_modify(
         db: AsyncSession, form: BulkModifyForm, current_user: AuthedUser
     ) -> tuple[MaintenanceJobResponse, int]:

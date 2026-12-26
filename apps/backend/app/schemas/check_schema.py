@@ -595,6 +595,7 @@ class DashboardUrls:
     heartbeat_form: str
     summary: str
     bulk_action: str
+    bulk_delete_impact: str
     bulk_modify: str
 
 

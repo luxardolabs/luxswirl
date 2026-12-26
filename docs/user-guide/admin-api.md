@@ -203,7 +203,7 @@ A check can depend on one parent, which can depend on one of its own, up to 8 ch
 | `GET`  | `/api/v1/admin/checks/{id}/dependents` | any    | The checks that depend on this one itself (masked for a viewer, as above)        |
 | `PUT`  | `/api/v1/admin/checks/{id}/dependents` | editor | `{"dependent_ids": [...]}` becomes the whole set; returns `{"added", "removed"}` |
 
-A dependent that had another parent is moved, with the checks that depend on it. A replacement refuses a check depending on itself, a dependent the parent itself depends on, at any distance, and a chain of more than 8 checks (`422`); a create or change naming `depends_on_check_id` refuses the same. While another request, or an import, is changing dependencies, a call that adds one can get `409`: send it again. Attaching or detaching a synthetic check is an admin's.
+A dependent that had another parent is moved, with the checks that depend on it. A replacement refuses a check depending on itself, a dependent the parent itself depends on, at any distance, and a chain of more than 8 checks (`422`); a create or change naming `depends_on_check_id` refuses the same. When a check is deleted (by itself, in bulk or with its agent), the checks that depend on it move up to its own parent, or to the nearest check above that stays; a bulk delete's job says how many in `moved_up_count`. While another request, or an import, is changing dependencies, a call that adds one can get `409`: send it again. Attaching or detaching a synthetic check is an admin's.
 
 ### Results, history and summary
 

@@ -164,7 +164,8 @@ TOOLS: list[Tool] = [
         description=(
             "Delete an agent, its checks and all their results, for good, in the "
             "background. A replicate or distribute check it owns stops on the other "
-            "agents that run it too. Returns the queued job: read its outcome with "
+            "agents that run it too, and other agents' checks that depend on its "
+            "checks move up. Returns the queued job: read its outcome with "
             "get_maintenance_job. An agent that owns a synthetic check is an "
             "admin's to delete."
         ),

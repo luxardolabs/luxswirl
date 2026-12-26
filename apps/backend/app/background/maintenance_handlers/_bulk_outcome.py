@@ -50,6 +50,9 @@ async def finish(
     message = f"{verb} {done} of {total} check(s)"
     if failed:
         message += f"; {failed} failed"
+    moved_up = result.get("moved_up")
+    if moved_up:
+        message += f"; {moved_up} dependent(s) moved up"
     progress = {
         "message": message,
         "processed": total,
@@ -61,6 +64,8 @@ async def finish(
             for e in result["errors"][:_ERRORS_KEPT]
         ],
     }
+    if moved_up is not None:
+        progress["moved_up_count"] = moved_up
     if done == 0 and failed:
         raise JobFailed("; ".join(progress["errors"]), progress)
     await MaintenanceJobCoreService.update_progress(db, job.id, progress)

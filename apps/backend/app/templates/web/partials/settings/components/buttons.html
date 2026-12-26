@@ -387,6 +387,10 @@
                     {{ confirm_action_btn(label='Delete Job', color='red', hx_post='#') }}
                     <span class="text-xs text-dark-text-muted">confirm_action_btn</span>
                 </div>
+                <div class="flex flex-col items-center gap-1">
+                    {{ delete_icon_button(delete_url='#', target_id='components-delete-demo', armed_note="Dependents that move up: 3 to 'switch'.") }}
+                    <span class="text-xs text-dark-text-muted">armed_note</span>
+                </div>
             </div>
         </div>
 

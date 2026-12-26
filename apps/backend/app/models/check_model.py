@@ -210,8 +210,8 @@ class Check(UUIDBaseModel):
         lazy="selectin",
     )
 
-    # The database clears a deleted parent's dependents (ON DELETE SET NULL),
-    # on each row as it is then: an edit that moved a dependent elsewhere
+    # A delete moves a check's dependents to its parent itself; the database clears
+    # those left (ON DELETE SET NULL), on each row as it is then: an edit that moved a dependent elsewhere
     # meanwhile is kept, where the ORM would null it from a stale read.
     dependent_checks: Mapped[list[Check]] = relationship(
         "Check",

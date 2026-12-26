@@ -55,7 +55,7 @@
                     {{ icon_edit(hx_get=check_urls.edit_form, hx_target='#panel-container') }}
 
                     <!-- Delete -->
-                    {{ delete_icon_button(delete_url=check_urls.delete, target_id='check-' ~ check.id) }}
+                    {{ delete_icon_button(delete_url=check_urls.delete, target_id='check-' ~ check.id, armed_note=on_delete or '') }}
                 </div>
                 {% endif %}
             </div>

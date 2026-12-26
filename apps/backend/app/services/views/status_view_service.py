@@ -387,6 +387,7 @@ class StatusViewService:
             heartbeat_form=u("heartbeats.new"),
             summary=u("dashboard.summary"),
             bulk_action=u("checks.bulk_action"),
+            bulk_delete_impact=u("checks.bulk_delete_impact"),
             bulk_modify=u("checks.bulk_modify"),
         )
 

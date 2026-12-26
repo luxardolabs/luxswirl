@@ -731,6 +731,7 @@ class CheckDetailViewService:
             ],
             "dependent_count": dependency_info.dependent_count,
             "descendant_count": dependency_info.descendant_count,
+            "on_delete": dependency_info.on_delete,
             "stats": {
                 "total_checks": stats.total or 0,
                 "successful": stats.successful or 0,

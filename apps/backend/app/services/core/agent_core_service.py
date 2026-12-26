@@ -48,6 +48,7 @@ from app.services.core._agent_heartbeat import (
     is_from_a_stopped_run,
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.settings_core_service import SettingsCoreService
@@ -858,7 +859,8 @@ class AgentCoreService:
         db: AsyncSession, agent_id: UUID, *, actor_is_admin: bool
     ) -> None:
         """
-        Delete an agent (and cascade delete checks and results).
+        Delete an agent (and cascade delete checks and results). A check of another
+        agent that depends on one of its moves up to the nearest above that stays.
 
         Args:
             db: Database session
@@ -895,6 +897,11 @@ class AgentCoreService:
             db, agent_id, actor_is_admin=actor_is_admin
         )
 
+        # What its checks' dependents on other agents move up to is held before them,
+        # as every delete holds a chain from the top.
+        moves_to = await CheckDependencyCoreService.hold_where_dependents_go(
+            db, await CheckCRUD.ids_of_agents(db, [agent_id])
+        )
         # Its checks locked in id order first, as a report locks them: the cascade
         # below removes them in the ORM's dependency order.
         await CheckCRUD.lock_for_delete(db, agent_id=agent_id)
@@ -904,6 +911,9 @@ class AgentCoreService:
             db
         ) and await CheckCRUD.any_placed_by_selector(db, agent_id=agent_id):
             raise CheckBusyException()
+        await CheckDependencyCoreService.move_dependents_up(
+            db, await CheckCRUD.ids_of_agents(db, [agent_id]), moves_to
+        )
         # Its row before its jobs, as a result, a start or a dispatch take
         # them: the delete never waits on one in a cycle.
         await AgentCRUD.lock(db, agent.id)

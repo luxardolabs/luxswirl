@@ -263,6 +263,18 @@ class AgentCRUD:
         )
 
     @staticmethod
+    async def list_stale_ids(db: AsyncSession, cutoff: datetime) -> list[UUID]:
+        """The agents `lock_stale_agents` would lock, read unheld."""
+        # unbounded-reads: the cleanup deletes every stale agent, whose checks' dependents it moves first
+        rows = await db.scalars(
+            select(Agent.id).where(
+                Agent.last_seen < cutoff,
+                Agent.approval_status.not_in(_KEPT_WHEN_STALE),
+            )
+        )
+        return list(rows)
+
+    @staticmethod
     async def lock_stale_agents(db: AsyncSession, cutoff: datetime) -> list[UUID]:
         """Lock the agents with last_seen older than cutoff, and their checks;
         their ids, for the caller to fail their jobs and delete them

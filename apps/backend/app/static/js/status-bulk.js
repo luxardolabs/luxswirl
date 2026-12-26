@@ -16,7 +16,15 @@ function setSelectAll(on) {
     document.getElementById('status-bulk-config').dataset.selectAll = String(on);
 }
 
-let deleteClickTime = 0; // Double-click tracker for delete
+// A delete's first click arms it for this long, and asks the server what it does.
+const DELETE_ARMED_MS = 10000;
+let deleteDisarm = null; // the timer that disarms it; null while it is not armed
+
+function disarmDelete() {
+    clearTimeout(deleteDisarm);
+    deleteDisarm = null;
+    document.getElementById('bulk-delete-impact')?.replaceChildren();
+}
 
 // Toggle selection mode
 function toggleSelectionMode() {
@@ -45,6 +53,7 @@ function toggleSelectionMode() {
 
 // Update selection count
 function updateSelectionCount() {
+    disarmDelete(); // What it said is of the selection there was.
     const { total, perPage } = shownList();
     const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page)');
     const checked = document.querySelectorAll('.check-select:not(#select-all-page):checked');
@@ -94,6 +103,7 @@ function toggleSelectAll(checked) {
 
 // Select all matching checks (across all pages)
 function selectAllMatching() {
+    disarmDelete();
     setSelectAll(true);
 
     const selectionCount = document.getElementById('selection-count');
@@ -147,18 +157,8 @@ function bulkAction(action) {
         return;
     }
 
-    // For delete, require double-click within 2 seconds
-    if (action === 'delete') {
-        const now = Date.now();
-        if (now - deleteClickTime < 2000) {
-            // Double-click detected, proceed with delete
-            deleteClickTime = 0;
-        } else {
-            // First click, set timer
-            deleteClickTime = now;
-            return;
-        }
-    }
+    const confirmed = action !== 'delete' || deleteDisarm !== null;
+    disarmDelete();
 
     // Populate hidden form and submit via HTMX
     const form = document.getElementById('bulk-action-form');
@@ -176,6 +176,14 @@ function bulkAction(action) {
             input.value = id;
             container.appendChild(input);
         });
+    }
+
+    if (!confirmed) {
+        deleteDisarm = setTimeout(disarmDelete, DELETE_ARMED_MS);
+        htmx.ajax('POST', form.dataset.deleteImpact, {
+            source: form, target: '#bulk-delete-impact', swap: 'innerHTML',
+        });
+        return;
     }
 
     // Submit via HTMX (will handle HX-Trigger automatically)
@@ -241,6 +249,7 @@ function bulkModify() {
 // Leave selection mode: no boxes shown or ticked, no toolbar, no Modify panel
 function leaveSelectionMode() {
     if (!document.getElementById('status-bulk-config')) return;
+    disarmDelete();
     document.querySelectorAll('.check-select').forEach(cb => {
         cb.classList.add('hidden');
         cb.checked = false;

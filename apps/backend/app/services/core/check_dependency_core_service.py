@@ -6,13 +6,14 @@ while any enabled check above it is down, a check's notifications are held. A
 chain never loops and holds at most `MAX_DEPENDENCY_CHAIN` checks.
 """
 
+from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependency_chain import chain_refusal
+from app.core.dependency_chain import chain_refusal, told_moves
 from app.core.exceptions import (
     CheckBusyException,
     ValidationException,
@@ -46,6 +47,14 @@ class DependencyInfo:
     ancestors: list[tuple[Check, AggregateRow | None]]
     dependent_count: int
     descendant_count: int
+
+    @property
+    def on_delete(self) -> str | None:
+        """What a delete of the check does to its dependents (`told_moves`)."""
+        if not self.dependent_count:
+            return None
+        parent = self.ancestors[0][0].display_name if self.ancestors else None
+        return told_moves([(parent, self.dependent_count)])
 
 
 class CheckDependencyCoreService:
@@ -193,6 +202,99 @@ class CheckDependencyCoreService:
                     f"'{parent.display_name}': {refused}"
                 )
             links.link(child.id, parent.id)
+
+    @staticmethod
+    async def where_dependents_go(
+        db: AsyncSession, deleted: Collection[UUID]
+    ) -> set[UUID]:
+        """The checks that a delete of `deleted` moves its dependents to, read
+        unheld."""
+        links = await CheckDependencyCRUD.links(db)
+        return {parent for parent in links.moved_up(deleted).values() if parent}
+
+    @staticmethod
+    async def hold_where_dependents_go(
+        db: AsyncSession, deleted: Collection[UUID]
+    ) -> set[UUID]:
+        """Hold, FOR KEY SHARE, the checks that a delete of `deleted` moves its
+        dependents to (`move_dependents_up`); returns them. It comes before the
+        delete holds any row: a delete holds what is above a check before the check,
+        so two that meet in one chain wait for each other in one direction.
+
+        Raises:
+            CheckBusyException: Another write holds one past a request's wait.
+        """
+        kept = await CheckDependencyCoreService.where_dependents_go(db, deleted)
+        if kept and await CheckCRUD.hold_rows(db, (), key_share_ids=kept) is None:
+            raise CheckBusyException()
+        return kept
+
+    @staticmethod
+    async def move_dependents_up(
+        db: AsyncSession, deleted: Collection[UUID], held: Collection[UUID]
+    ) -> int:
+        """Have each check that depends on one of `deleted`, whose rows are held for
+        their delete, depend on the nearest check above it that stays; how many moved.
+        One with none above it is left to the foreign key, which clears its parent.
+
+        A chain only loses checks by it, so it is judged by nobody and needs no chain
+        lock: whatever another write adds meanwhile was judged on the longer chain.
+        It is no change of the dependent's own, a synthetic one's included: it says
+        only when its notifications are held.
+
+        `held` is what `hold_where_dependents_go` returned, and any other check of
+        the delete's that no other delete can remove meanwhile.
+
+        Raises:
+            CheckBusyException: The chain changed since, or another write holds a
+                dependent past a request's wait; nothing is to be deleted.
+        """
+        dependents = await CheckCRUD.hold_dependents_of(db, deleted)
+        if dependents is None:
+            raise CheckBusyException()
+        # Read once every row a link of these chains is written on is held.
+        up = (await CheckDependencyCRUD.links(db)).moved_up(deleted)
+        parents = {child: parent for child, parent in up.items() if parent is not None}
+        if not parents.keys() <= dependents.keys() or not (
+            set(parents.values()) <= set(held)
+        ):
+            raise CheckBusyException()
+        await CheckDependencyCRUD.move(db, parents)
+        if parents:
+            logger.info(
+                "Moved the dependents of deleted checks up",
+                extra={"moved": len(parents), "to": len(set(parents.values()))},
+            )
+        return len(parents)
+
+    @staticmethod
+    async def told_delete(
+        db: AsyncSession,
+        *,
+        check_ids: Collection[UUID] = (),
+        agent_id: UUID | None = None,
+        actor_is_admin: bool,
+    ) -> str | None:
+        """What a delete of `check_ids`, or of an agent's checks, does to those that
+        depend on them, for its confirmation; None when none does. Synthetic checks
+        only an admin's delete removes are left out for anyone else."""
+        deleted = (
+            await CheckCRUD.ids_of_agents(db, [agent_id])
+            if agent_id is not None
+            else set(check_ids)
+        )
+        if not actor_is_admin:
+            deleted -= await CheckDependencyCRUD.synthetic_among(db, deleted)
+        counts = Counter(
+            (await CheckDependencyCRUD.links(db)).moved_up(deleted).values()
+        )
+        names = await CheckDependencyCoreService.names_of(db, counts)
+        return told_moves(
+            [
+                (names.get(parent) if parent is not None else None, count)
+                for parent, count in counts.items()
+            ]
+        )
 
     @staticmethod
     async def ancestors(db: AsyncSession, check_id: UUID) -> list[Check]:

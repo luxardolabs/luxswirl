@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import CheckBusyException
 from app.crud.agent_crud import AgentCRUD
 from app.crud.artifact_crud import ArtifactCRUD
 from app.crud.check_crud import CheckCRUD
@@ -23,6 +24,7 @@ from app.crud.scheduler_crud import JobExecutionCRUD
 from app.crud.session_crud import SessionCRUD
 from app.db import worker_session
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
@@ -92,13 +94,36 @@ async def delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int | None:
     time (`CheckCRUD.hold_bulk_check_writes`), as a delete by hand; the agents are
     locked before their jobs, which are failed, pending ones too, since nothing
     will run them. While another such write holds the lock past the wait a
-    transaction is allowed, nothing is deleted and the answer is None: the next
-    run tries again."""
+    transaction is allowed, or the dependencies of the checks change meanwhile,
+    nothing is deleted and the answer is None: the next run tries again. The checks
+    of other agents that depend on a deleted one move up."""
+    # swallowed-exceptions: a chain changed while the locks were taken, which nothing was changed for; the next run reads it again, and the caller warns
+    try:
+        async with db.begin_nested():
+            return await _delete_stale_agents(db, cutoff)
+    except CheckBusyException:
+        return None
+
+
+async def _delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int | None:
+    """`delete_stale_agents`, in its savepoint."""
     if not await CheckCRUD.hold_bulk_check_writes(db):
         return None
+    stale_checks = await CheckCRUD.ids_of_agents(
+        db, await AgentCRUD.list_stale_ids(db, cutoff)
+    )
+    # What the dependents of their checks move up to, held before their checks.
+    moves_to = await CheckDependencyCoreService.hold_where_dependents_go(
+        db, stale_checks
+    )
     stale_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
+    locked = await CheckCRUD.ids_of_agents(db, stale_ids)
     kept = await _owners_of_shared_checks(db, stale_ids)
     stale_ids = [agent_id for agent_id in stale_ids if agent_id not in kept]
+    # A kept agent's checks are locked too, so one is as good to move to.
+    await CheckDependencyCoreService.move_dependents_up(
+        db, await CheckCRUD.ids_of_agents(db, stale_ids), moves_to | locked
+    )
     await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
     return await AgentCRUD.delete_by_ids(db, stale_ids)
 

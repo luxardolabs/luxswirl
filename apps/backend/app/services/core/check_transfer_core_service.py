@@ -411,7 +411,7 @@ class CheckTransferCoreService:
         # Before any entry's row: the dependency lock on every parent its
         # entries name, as a single delete of one takes it before its row,
         # so the link pass never waits for a parent's lock while holding an
-        # entry a delete's SET NULL waits for. Never on the entries
+        # entry a delete that moves it waits for. Never on the entries
         # themselves, so a write pointing a check at an entry goes through.
         # And on every existing entry it will link or unlink (an overwritten
         # entry that names its parent, or none): a delete or edit of that

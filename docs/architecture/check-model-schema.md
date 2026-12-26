@@ -62,11 +62,11 @@ Inherited from `UUIDBaseModel` (`UUIDPrimaryKeyMixin` + `TimestampMixin`).
 
 ### Agent assignment and dependencies
 
-| Column                | Type        | Nullable | Default  | Purpose                                                                                                                                                                           |
-| --------------------- | ----------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `assignment_mode`     | VARCHAR(20) | NOT NULL | `manual` | How the check is assigned to agents: `manual`, `replicate`, or `distribute`.                                                                                                      |
-| `agent_selector`      | JSON        | NULL     | —        | Selector used by `replicate`/`distribute` modes, e.g. `{"tags": [...]}` or `{"agent_ids": [...]}`. Plaintext JSON (not encrypted). A stored value no rule reads matches no agent. |
-| `depends_on_check_id` | UUID        | NULL     | —        | FK to `checks.id`, `ON DELETE SET NULL`. Parent check this one depends on; notifications are suppressed while the parent is down.                                                 |
+| Column                | Type        | Nullable | Default  | Purpose                                                                                                                                                                                                                                                                   |
+| --------------------- | ----------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assignment_mode`     | VARCHAR(20) | NOT NULL | `manual` | How the check is assigned to agents: `manual`, `replicate`, or `distribute`.                                                                                                                                                                                              |
+| `agent_selector`      | JSON        | NULL     | —        | Selector used by `replicate`/`distribute` modes, e.g. `{"tags": [...]}` or `{"agent_ids": [...]}`. Plaintext JSON (not encrypted). A stored value no rule reads matches no agent.                                                                                         |
+| `depends_on_check_id` | UUID        | NULL     | —        | FK to `checks.id`, `ON DELETE SET NULL`. Parent check this one depends on; notifications are suppressed while the parent, or a check above it, is down. A delete moves a check's dependents to its parent first, so the foreign key clears only those with nothing above. |
 
 ## Encryption
 

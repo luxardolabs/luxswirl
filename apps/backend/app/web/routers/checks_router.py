@@ -358,6 +358,29 @@ async def bulk_action(
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)
 @router.post(
+    "/checks/bulk-delete-impact",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="checks.bulk_delete_impact",
+)
+async def bulk_delete_impact(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: EditorUserWeb,
+    form: Annotated[BulkActionForm, Form()],
+) -> HTMLResponse:
+    """What a delete of the selection does, asked for by its first click. A POST, as
+    the selection can be too long for an address; it changes nothing."""
+    context = await ChecksViewService.build_bulk_delete_impact_context(
+        db, request, form, current_user
+    )
+    return templates.TemplateResponse(
+        request, "partials/checks/bulk_delete_impact.html", context
+    )
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.post(
     "/checks/bulk-modify",
     response_class=HTMLResponse,
     include_in_schema=False,

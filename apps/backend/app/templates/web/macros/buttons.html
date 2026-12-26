@@ -381,13 +381,15 @@
    ajax_source: selector of the element htmx treats as the request's source
        (default: the button).
    page_version_from: selector of the element whose data-page-version goes out as
-       the X-Page-Version header, read at the confirming click. #}
+       the X-Page-Version header, read at the confirming click.
+   armed_note: what the action does besides, shown under the button while it waits
+       for the confirming click, which then has longer to come. #}
 
 {% macro confirm_action_btn(icon_svg='', label='', color='red',
                             hx_post='', hx_delete='', hx_get='',
                             hx_target='body', hx_swap='none', after='',
                             timeout=3000, title='Confirm', extra_classes='',
-                            ajax_source='', page_version_from='') %}
+                            ajax_source='', page_version_from='', armed_note='') %}
 {%- set method = 'DELETE' if hx_delete else ('GET' if hx_get else 'POST') -%}
 {%- set url = hx_delete or hx_get or hx_post -%}
 {%- set palette = {
@@ -406,8 +408,9 @@
 } -%}
 {%- set p = palette.get(color, palette.red) -%}
 {%- set size_class = 'px-3 py-1.5 text-sm gap-1.5' if label else 'p-1.5 w-7 h-7' -%}
+{% if armed_note %}<span class="relative inline-flex" x-data="{ confirm: false }">{% endif %}
 <button type="button"
-    x-data="{ confirm: false }"
+    {% if not armed_note %}x-data="{ confirm: false }"{% endif %}
     data-ajax-method="{{ method }}"
     data-ajax-url="{{ url }}"
     data-ajax-target="{{ hx_target }}"
@@ -418,7 +421,7 @@
     data-armed-class="{{ p.armed }}"
     data-normal-class="{{ p.normal }}"
     data-confirm-title="{{ title }}"
-    data-confirm-timeout="{{ timeout }}"
+    data-confirm-timeout="{{ 10000 if armed_note else timeout }}"
     @click="if (confirm) { sendConfirmedAction($el); confirm = false; } else { confirm = true; setTimeout(() => confirm = false, Number($el.dataset.confirmTimeout)); }"
     :class="confirm ? $el.dataset.armedClass : $el.dataset.normalClass"
     :title="confirm ? 'Click again to confirm' : $el.dataset.confirmTitle"
@@ -427,16 +430,17 @@
     class="{{ size_class }} flex items-center justify-center rounded border transition-all duration-150 {{ extra_classes }}">
     <span class="btn-idle-only inline-flex">{{ icon_svg | safe }}</span>{{ _busy_spinner() }}{% if label %}<span>{{ label }}</span>{% endif %}
 </button>
+{% if armed_note %}<span x-show="confirm" style="display: none" role="status" class="absolute right-0 top-full mt-1 z-10 w-64 p-2 text-xs rounded border border-dark-border bg-dark-bg-tertiary text-dark-text-primary">{{ armed_note }} Click again to delete.</span></span>{% endif %}
 {% endmacro %}
 
 
 {# Thin wrappers — forward to confirm_action_btn with preset icon + color. #}
 {% macro delete_icon_button(delete_url, target_id, title='Delete', extra_classes='',
                             hx_target='', hx_swap='outerHTML', timeout=3000,
-                            ajax_source='', page_version_from='') %}
+                            ajax_source='', page_version_from='', armed_note='') %}
 {%- set _target = hx_target if hx_target else '#' ~ target_id -%}
 {%- set svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset -%}
-{{ confirm_action_btn(icon_svg=svg, color='red', hx_delete=delete_url, hx_target=_target, hx_swap=hx_swap, title=title, timeout=timeout, extra_classes=extra_classes, ajax_source=ajax_source, page_version_from=page_version_from) }}
+{{ confirm_action_btn(icon_svg=svg, color='red', hx_delete=delete_url, hx_target=_target, hx_swap=hx_swap, title=title, timeout=timeout, extra_classes=extra_classes, ajax_source=ajax_source, page_version_from=page_version_from, armed_note=armed_note) }}
 {% endmacro %}
 
 {% macro cancel_icon_button(hx_post, hx_target='body', hx_swap='outerHTML',

@@ -118,6 +118,8 @@
                         {{ icon_btn(clear_x_svg, color='orange', title='Clear selection', extra_attrs='data-clear-selection') }}
                         </div>
                     </div>
+                    <!-- What a delete does, filled by its first click -->
+                    <div id="bulk-delete-impact" class="mb-2 empty:hidden" role="status"></div>
                     <!-- Select all notice (second row) -->
                     <div id="select-all-notice" class="hidden text-sm text-dark-text-muted">
                         <span id="select-all-link" class="text-brand-400 hover:text-brand-300 cursor-pointer underline"></span>
@@ -128,10 +130,11 @@
                 <!-- Hidden form for bulk actions. JS populates `action`,
                      `select_all`, and `check_ids` then triggers htmx submit. -->
                 {# bulk-action: visible Delete icon button is data-bulk-action="delete";
-                   its first click arms (2s window in status-bulk.js), second click
-                   submits this hidden form. No browser confirm. #}
+                   its first click arms (10 s in status-bulk.js) and asks what the delete
+                   does (data-delete-impact), second click submits this hidden form. No browser confirm. #}
                 <form id="bulk-action-form" class="hidden"
                     hx-post="{{ dashboard_urls.bulk_action }}"
+                    data-delete-impact="{{ dashboard_urls.bulk_delete_impact }}"
                     hx-swap="none"
                 >
                     <input type="hidden" name="action" id="bulk-action-type">

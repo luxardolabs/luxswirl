@@ -68,8 +68,9 @@ TOOLS: list[Tool] = [
     Tool(
         name="delete_check",
         description=(
-            "Delete a check and all its results, for good. To stop a check and keep "
-            "its history, use disable_check."
+            "Delete a check and all its results, for good. The checks that depend on "
+            "it (list_check_dependents) move up to its own parent. To stop a check "
+            "and keep its history, use disable_check."
         ),
         inputSchema={
             "type": "object",
@@ -143,6 +144,7 @@ TOOLS: list[Tool] = [
         name="bulk_delete_checks",
         description=(
             f"Delete many checks and all their results, for good. {_WHOLE_SELECTION} "
+            "Checks that depend on them move up to the nearest check above that stays. "
             "`filters` takes no status here: name checks chosen by their health by "
             f"check_ids. {_READ_THE_JOB}"
         ),

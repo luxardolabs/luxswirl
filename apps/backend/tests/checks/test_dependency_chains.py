@@ -202,17 +202,6 @@ async def test_dependents_are_judged_on_the_chains_as_they_will_be(
 
 
 @pytest.mark.integration
-async def test_a_deleted_middle_leaves_its_dependents_at_the_top(
-    db: AsyncSession,
-) -> None:
-    chain = await _chain(db, 4)
-    await CheckCoreService.delete_check(db, chain[1])
-    db.expire_all()
-
-    assert await CheckDependencyCRUD.ancestor_ids(db, chain[3]) == [chain[2]]
-
-
-@pytest.mark.integration
 async def test_the_pickers_offer_what_a_save_takes(db: AsyncSession) -> None:
     chain = await _chain(db, 6)
     pair = await _chain_named(db, ["pair-1", "pair-2"])

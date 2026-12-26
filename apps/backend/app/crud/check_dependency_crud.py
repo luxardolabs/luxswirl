@@ -4,10 +4,10 @@ Each walk is one recursive statement that stops at the longest chain a write may
 make, so it ends even on a loop no write of ours stores.
 """
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from uuid import UUID
 
-from sqlalchemy import func, literal, select
+from sqlalchemy import func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.selectable import CTE
@@ -120,6 +120,35 @@ class CheckDependencyCRUD:
         if back_to is not None:
             further = further.where(below.id != back_to)
         return down.union_all(further)
+
+    @staticmethod
+    async def move(db: AsyncSession, parents: Mapping[UUID, UUID]) -> None:
+        """Have each check, its row held, depend on what `parents` gives it. The
+        session's copies are not brought up to date."""
+        if parents:
+            await db.execute(
+                update(Check),
+                [
+                    {"id": check_id, "depends_on_check_id": parent_id}
+                    for check_id, parent_id in parents.items()
+                ],
+                execution_options={"synchronize_session": None},
+            )
+
+    @staticmethod
+    async def synthetic_among(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> set[UUID]:
+        """Those of `check_ids` that are synthetic."""
+        if not check_ids:
+            return set()
+        return set(
+            await db.scalars(
+                select(Check.id).where(
+                    Check.id.in_(check_ids), Check.check_type == CheckType.SYNTHETIC
+                )
+            )
+        )
 
     @staticmethod
     async def linkable_among(db: AsyncSession, check_ids: Iterable[UUID]) -> set[UUID]:

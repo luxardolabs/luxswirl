@@ -882,14 +882,16 @@ class CheckCoreService:
         db: AsyncSession, check_id: UUID, *, actor_is_admin: bool = False
     ) -> None:
         """Delete a check; a synthetic one only for an admin, judged under its
-        agent's synthetic guard."""
+        agent's synthetic guard. The checks that depend on it move up to its parent."""
         # The dependency lock on the check before its row, as a bulk delete
         # and every write pointing a check at a parent take it: its delete
-        # clears its dependents' parent, so it must not cross one of them.
+        # writes its dependents' parent, so it must not cross one of them.
+        moves_to = await CheckDependencyCoreService.where_dependents_go(db, [check_id])
         check = await CheckCoreService._get_check_to_change(
             db,
             check_id,
             for_delete=True,
+            key_share_ids=moves_to,
             dependency_ids=[check_id],
             placed=lambda held: (
                 actor_is_admin and CheckCoreService._placed_by_selector(held, {})
@@ -898,6 +900,7 @@ class CheckCoreService:
         if check.check_type == SYNTHETIC:
             require_admin_actor(actor_is_admin=actor_is_admin)
         await CheckCoreService._require_placement_held(db, check, {})
+        await CheckDependencyCoreService.move_dependents_up(db, [check_id], moves_to)
 
         # Get agent before deleting check
         await CheckCRUD.load_agent(db, check)
@@ -1009,8 +1012,11 @@ class CheckCoreService:
         bulk_check_delete job), never inside a web request. A non-admin's
         synthetic checks are left alone and counted as failures.
 
+        The checks that depend on one of them move up to the nearest check above it
+        that stays (`moved_up` of them).
+
         Returns:
-            {"success_count", "failure_count", "errors"}
+            {"success_count", "failure_count", "errors", "moved_up"}
         """
         asked = check_ids
         # swallowed-exceptions: a DB failure (a lock waited on past the timeout included) is reported as failures; the savepoint keeps the worker's session committable, which is what delivers that report
@@ -1045,6 +1051,9 @@ class CheckCoreService:
                     ]
                 if not await CheckCRUD.hold_dependency(db, removable):
                     raise CheckBusyException()
+                moves_to = await CheckDependencyCoreService.hold_where_dependents_go(
+                    db, removable
+                )
                 # A check set aside here is refused, never judged again: one
                 # retyped off synthetic meanwhile would be removed without its
                 # dependency lock.
@@ -1071,6 +1080,10 @@ class CheckCoreService:
                         "send it again"
                         for check_id in sorted(placed)
                     ]
+                # One it spares, its dependency lock held, no other delete removes.
+                moved_up = await CheckDependencyCoreService.move_dependents_up(
+                    db, check_ids, moves_to | kept
+                )
                 affected = await CheckCoreService._touch_agents_of(db, check_ids)
                 success_count = await CheckCRUD.bulk_delete_by_ids(db, check_ids)
         except SQLAlchemyError as e:
@@ -1080,7 +1093,9 @@ class CheckCoreService:
             "Bulk deleted checks",
             extra={"success_count": success_count, "affected_agent_count": affected},
         )
-        return with_refused(bulk_outcome(check_ids, success_count), refused)
+        return with_refused(bulk_outcome(check_ids, success_count), refused) | {
+            "moved_up": moved_up
+        }
 
     @staticmethod
     async def bulk_modify(

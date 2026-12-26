@@ -126,7 +126,7 @@ A synthetic check runs a script on the agent's host, so an agent change that mov
 
 ### Deleting an agent
 
-**Delete** is at the bottom of the agent's **Edit** panel. Deleting removes the agent, every check it owns and their stored results, plus any results it reported for other agents' checks, and it cannot be undone. A replicate or distribute check the agent owns stops on every other agent that runs it too. Clicking **Delete** shows how many checks and stored results go with it, and how many of those checks other agents run now, then asks for the agent's name (its hostname if it has no name); the delete runs only when the typed name matches. To stop an agent while keeping its checks and history, **Pause**, **Disable** or **Archive** it instead.
+**Delete** is at the bottom of the agent's **Edit** panel. Deleting removes the agent, every check it owns and their stored results, plus any results it reported for other agents' checks, and it cannot be undone. A replicate or distribute check the agent owns stops on every other agent that runs it too. Another agent's check that depends on one of its checks moves up to the nearest check above that stays, and the confirmation says how many do. Clicking **Delete** shows how many checks and stored results go with it, and how many of those checks other agents run now, then asks for the agent's name (its hostname if it has no name); the delete runs only when the typed name matches. To stop an agent while keeping its checks and history, **Pause**, **Disable** or **Archive** it instead.
 
 ### Archiving an agent
 
