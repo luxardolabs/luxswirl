@@ -140,6 +140,8 @@ The admin account is created through the token-gated `/setup` page on first laun
 
 ### Database Maintenance
 
+The server vacuums its tables and refreshes its aggregates by itself, as jobs on the Scheduler page: [Maintenance jobs](../user-guide/database-health.md#maintenance-jobs).
+
 **Check database size:**
 
 ```bash
@@ -475,10 +477,10 @@ docker stats luxswirl_server luxswirl_timescaledb
 
 **Solutions:**
 
-- Enable compression: See database maintenance
+- Compress sooner: [Database Defaults](../user-guide/settings.md#database-defaults)
 - Adjust retention: Default 90 days
 - Add more CPU/RAM: Update your compose file
-- Tune PostgreSQL: See database tuning guide
+- [Tune PostgreSQL](installation.md#postgresql-tuning)
 
 ### Database Performance Issues
 
