@@ -18,6 +18,7 @@ from app.shared.ssrf import (
     assert_ip_allowed,
     assert_target_allowed,
     extract_host,
+    resolve_host,
 )
 
 METADATA_IP = "169.254.169.254"  # AWS/GCP/Azure IMDS
@@ -141,3 +142,8 @@ def test_validate_check_target_allows_public():
 def test_validate_check_target_private_blocked_when_requested():
     with pytest.raises(CheckTargetBlockedError):
         validate_check_target("http://192.168.1.10/", block_private_networks=True)
+
+
+def test_a_name_dns_cannot_carry_resolves_to_nothing():
+    """The resolver refuses a label past 63 characters with a UnicodeError."""
+    assert resolve_host("a" * 64) == []

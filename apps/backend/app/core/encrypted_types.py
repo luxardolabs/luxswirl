@@ -30,6 +30,9 @@ JsonContainer = dict[str, Any] | list[Any]
 _FERNET_VERSION = 0x80
 _FERNET_MIN_BYTES = 57
 _FERNET_ALPHABET = re.compile(r"[A-Za-z0-9_-]+={0,2}")
+# The version byte and the four zero bytes a timestamp starts with until 2106.
+_FERNET_START = "gAAAAA"
+_AROUND_A_TOKEN = re.compile(r"\A[^A-Za-z0-9_-]+|[^A-Za-z0-9_=-]+\Z")
 
 
 def _is_fernet_token(value: str) -> bool:
@@ -110,9 +113,11 @@ def holds_token(stored: str) -> bool:
     """Whether ``stored`` is a token some key wrote, though line-wrapped or quoted.
 
     ``is_token`` judges what a column reads back; this judges what may be encrypted
-    or removed, so it takes for a token whatever some key could still decrypt.
+    or removed, so it takes for a token what some key could still decrypt whatever
+    was put around it. Every token starts alike, which text run together does not.
     """
-    return _is_fernet_token("".join(stored.split()).strip("\"'"))
+    token = _AROUND_A_TOKEN.sub("", "".join(stored.split()))
+    return token.startswith(_FERNET_START) and _is_fernet_token(token)
 
 
 def canonical_key(key: str) -> str:

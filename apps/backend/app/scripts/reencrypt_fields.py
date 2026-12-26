@@ -14,8 +14,8 @@ stored encrypted value first, and writes only when each one decrypts under the
 configured key or one of the others: those another key wrote are re-encrypted
 under the configured key, and values still stored in plaintext are encrypted.
 A value no key given reads refuses the run, with nothing changed and each such
-value named. When every other key is lost, `--no-other-key` reads no input and
-judges the values under the configured key alone, to name them. Exit status 0 when it ran, 1 when it refused.
+value named. When every other key is lost, `--no-other-key` judges the
+values under the configured key alone, to name them. Exit status 0 when it ran, 1 when it refused.
 """
 
 import argparse
@@ -89,9 +89,26 @@ def main(stdin: TextIO | None = None, argv: Sequence[str] = ()) -> int:
         action="store_true",
         help="every other key is lost: judge the values under the configured key",
     )
-    if parser.parse_args(argv).no_other_key:
+    asked, unknown = parser.parse_known_args(argv)
+    if unknown:
+        # Not repeated: it can be a key.
+        print(
+            "Refused: an argument is not one this command takes (keys go on "
+            "standard input, one a line)",
+            file=sys.stderr,
+        )
+        return 1
+    stream = stdin if stdin is not None else sys.stdin
+    if asked.no_other_key:
+        if not stream.isatty() and _read_keys(stream):
+            print(
+                "Refused: --no-other-key is for when there is no other key to give, "
+                "and standard input holds one: leave the option out",
+                file=sys.stderr,
+            )
+            return 1
         return asyncio.run(reencrypt([]))
-    other_keys = _read_keys(stdin if stdin is not None else sys.stdin)
+    other_keys = _read_keys(stream)
     if not other_keys:
         print(
             "Refused: no key on standard input (pipe in the file of other keys)",

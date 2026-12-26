@@ -415,7 +415,8 @@ def resolve_host(host: str) -> list[str]:
         return list(
             dict.fromkeys(info[4][0] for info in infos if isinstance(info[4][0], str))
         )
-    except socket.gaierror, OSError:
+    except OSError, UnicodeError:
+        # UnicodeError: a name DNS cannot carry (a label past 63 characters).
         return []
 
 

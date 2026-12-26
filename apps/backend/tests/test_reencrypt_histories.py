@@ -17,7 +17,12 @@ import pytest
 from _paths import REPO_ROOT
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
-from app.core.encrypted_types import EncryptedJSON, EncryptedString
+from app.core.encrypted_types import (
+    EncryptedJSON,
+    EncryptedString,
+    holds_token,
+    is_token,
+)
 from app.core.exceptions import (
     UnreadableEncryptedValuesException,
     ValidationException,
@@ -344,3 +349,118 @@ async def test_the_guides_removal_sql_runs(db: AsyncSession, field_key: str) -> 
         text("SELECT count(*) FROM check_results WHERE check_id = :i"), {"i": row}
     )
     assert left == 0
+
+
+PROSE = (
+    "gMail login and inbox flow for the support team including the archive "
+    "and search pages test"
+)
+
+
+def test_no_other_key_is_refused_while_keys_are_piped_in(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Added to the guide's own command, the key file is still there: judged without
+    it, the values it reads would be listed as read by none."""
+    runs: list[list[str]] = []
+
+    async def reencrypt(keys: list[str]) -> int:
+        runs.append(keys)
+        return 0
+
+    monkeypatch.setattr(reencrypt_fields, "reencrypt", reencrypt)
+    key = new_key()
+
+    assert reencrypt_fields.main(io.StringIO(f"\n{key}\n"), ["--no-other-key"]) == 1
+
+    assert runs == []
+    err = capsys.readouterr().err
+    assert "--no-other-key" in err
+    assert key not in err
+
+
+def test_a_key_given_as_an_argument_is_refused_unprinted(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    key = new_key()
+
+    assert reencrypt_fields.main(io.StringIO(""), [key]) == 1
+
+    out = capsys.readouterr()
+    assert "standard input" in out.err
+    assert key not in out.out + out.err
+
+
+async def test_prose_target_under_the_configured_key_does_not_refuse_the_repair(
+    db: AsyncSession, field_key: str
+) -> None:
+    await check(db, target=tok(field_key, PROSE))
+    await SVC.require_readable(db)
+    other = new_key()
+    await check(db, target=tok(other, "https://t.test"))
+    report = await SVC.reencrypt_from(db, [other])
+    assert len(report.reencrypted) == 1
+
+
+async def test_prose_plaintext_target_does_not_refuse_the_start(
+    db: AsyncSession, field_key: str
+) -> None:
+    assert not is_token(PROSE)
+    await check(db, target=PROSE)
+    await SVC.require_readable(db)
+
+
+def test_the_guide_reads_this_installs_own_container() -> None:
+    """A second install (`./setup.sh --name staging`) has a suffix to its containers'
+    names, and the first one's key read in place of its own would look like the one."""
+    line = re.search(r"`(docker inspect -f [^`]*)`", guide())
+
+    assert line
+    assert '"$(docker compose ps -aq luxswirl_server)"' in line[1]
+
+
+@pytest.mark.parametrize("shape", ['["%s"]', "%s,", '\\"%s\\"', "(%s)"])
+async def test_other_wrappings_a_key_still_reads(
+    db: AsyncSession, field_key: str, shape: str
+) -> None:
+    lost = new_key()
+    stored = shape % tok(lost, "https://x.test")
+    assert Fernet(lost.encode()).decrypt(stored.encode()) == b"https://x.test"
+    assert holds_token(stored)
+
+
+async def test_empty_and_odd_values_keep_what_they_read(
+    db: AsyncSession, field_key: str
+) -> None:
+    other = new_key()
+    row = await check(
+        db,
+        target=tok(other, tok(field_key, tok(other, "https://deep.test"))),
+        connection_string_encrypted="",
+        check_config=json.dumps({"token": tok(other, "inner")}),
+    )
+    before = await raw(db, "check_config", row)
+    await SVC.reencrypt_from(db, [other])
+    f = Fernet(field_key.encode())
+    assert f.decrypt((await raw(db, "target", row)).encode()) == b"https://deep.test"
+    stored = await raw(db, "connection_string_encrypted", row)
+    assert f.decrypt(stored.encode()) == b""
+    assert f.decrypt((await raw(db, "check_config", row)).encode()).decode() == before
+    again = await SVC.reencrypt_from(db, [other])
+    assert not again.reencrypted
+    assert not again.encrypted
+
+
+async def test_the_guides_removal_removes_a_heartbeat(
+    db: AsyncSession, field_key: str
+) -> None:
+    beat, _ = await make_heartbeat(db)
+    agent_id = await db.scalar(
+        text("SELECT agent_id FROM checks WHERE id = :i"), {"i": beat}
+    )
+    db.add(make_check_result(check_id=beat, agent_id=agent_id))
+    await db.flush()
+    statement = re.findall(r'psql -U luxswirl -c "(.*)"', guide())[0]
+    result = await db.execute(text(statement.replace("<id>", str(beat))))
+    assert result.rowcount == 1
+    assert await db.scalar(text("SELECT count(*) FROM heartbeats")) == 0
