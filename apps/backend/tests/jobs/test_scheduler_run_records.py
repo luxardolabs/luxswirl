@@ -644,3 +644,24 @@ async def test_the_page_shows_the_mean_and_the_time_to_the_next_run(
     assert "avg -" in rows["never_ran"]
     assert re.search(r"> in (40|39|38|37|36|35) s <", rows["never_ran"])
     assert "in the future" not in page
+
+
+async def test_the_page_shows_a_job_whose_run_is_going_as_running(
+    worker_db: Maker,
+) -> None:
+    now = datetime.now(UTC)
+    await _seed(
+        worker_db, lease_token=uuid4(), lease_expires_at=now + timedelta(minutes=5)
+    )
+    await _seed(
+        worker_db, job_key="waiting", next_run_at=now + timedelta(hours=3, minutes=1)
+    )
+    async with _admin_client(worker_db) as client:
+        page = (await client.get("/scheduler")).text
+
+    rows = {
+        key: page.split(f'id="job-row-{key}"')[1].split("</tr>")[0]
+        for key in (KEY, "waiting")
+    }
+    assert "Running" in rows[KEY]
+    assert "Running" not in rows["waiting"]
