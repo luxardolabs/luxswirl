@@ -120,12 +120,16 @@ if has_profile standalone-agent; then
   [ -n "$(value LUXSWIRL_SERVER_URL)" ] || die "the agent on this machine's network needs the address people open, in .env: LUXSWIRL_SERVER_URL=https://luxswirl.example.com:9000"
 else
   [ -z "$(value BUNDLED_AGENT)" ] || die "BUNDLED_AGENT=0 in .env turns the agent off, and COMPOSE_PROFILES there does not name the one that takes its place: add ,standalone-agent to it, or remove BUNDLED_AGENT"
-  # One started by hand beside the server, before .env could name it: its container has the bundled
-  # one's name. This run would put the bundled agent in its place, off this machine's network.
+fi
+# One started by hand beside this install's server, before .env could name it: its container has the
+# bundled one's name. Starting the bundled agent would put that in its place, off this machine's network.
+spare_agent_by_hand() {
+  local project byhand
+  ! has_profile standalone-agent || return 0
   project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}
   byhand=$(docker ps -a --filter "label=com.docker.compose.project=${project:-luxswirl}" --filter label=com.docker.compose.service=luxswirl_agent_standalone --format '{{.Names}}' | grep -vx "luxswirl_agent_host${STACK_SUFFIX:-$(value STACK_SUFFIX)}" || :)
   [ -z "$byhand" ] || die "the agent on this machine's network ($byhand) was started by hand, and .env does not name it. To keep it, add ,standalone-agent to COMPOSE_PROFILES in .env, and the lines BUNDLED_AGENT=0 and LUXSWIRL_SERVER_URL=<the address people open>. For the bundled agent in its place: docker rm -f $byhand. Then run setup again"
-fi
+}
 
 # ── ./setup.sh agent <key> ───────────────────────────────────────────────────
 if [ "${1:-}" = agent ]; then
@@ -133,6 +137,7 @@ if [ "${1:-}" = agent ]; then
   key=${2:-}
   [ -n "$key" ] || die "give the registration key: Settings > Registration Keys > Create Key, then ./setup.sh agent <key>"
   case "$key" in *[!A-Za-z0-9_-]*) die "that is not a registration key: it holds letters, digits, - and _ alone";; esac
+  spare_agent_by_hand
   put LUXSWIRL_AUTH_KEY "$key"
   start_agent
   say "" "The agent is starting. Approve it on the Agents page, then create your first check."
@@ -193,6 +198,9 @@ given=$(value POSTGRES_PASSWORD)
 case "$given" in *[!A-Za-z0-9._~-]*)
   [ -n "$(value DATABASE__URL)" ] || die "POSTGRES_PASSWORD in .env goes into an address, so it holds letters, digits and . _ ~ - alone. Change it, or leave it empty for a generated one";;
 esac
+
+# With no key, or before the first start, this run starts no agent.
+[ -z "$(value TAG)" ] || [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || spare_agent_by_hand
 
 # compose.yml resolves only with the front's address, which an .env from before it has not got:
 # any will do until this run chooses it ("the network nginx reaches the server on", below).
@@ -266,6 +274,15 @@ if [ -n "$old_site" ] && [ "$old_site" != "$url" ]; then
   # The address without a port, set by hand for a proxy on this host (docs/guides/nginx-ssl.md).
   [ "$old_domain" = "$domain" ] || swap_origin "https://$old_domain" "https://$domain"
   put ALLOWED_HOSTS "$(value ALLOWED_HOSTS | tr ',' '\n' | sed "s/^$(printf '%s' "$old_domain" | sed 's/\./\\./g')\$/$domain/" | tr '\n' ',' | sed 's/,$//')"
+fi
+# The agent on this machine's network reaches the server as people do.
+if has_profile standalone-agent && [ -n "$old_site" ]; then
+  reports_to=$(value LUXSWIRL_SERVER_URL)
+  case "${reports_to%/}" in
+    "$old_site") put LUXSWIRL_SERVER_URL "$url";;
+    "https://$old_domain") put LUXSWIRL_SERVER_URL "https://$domain";;
+    *) [ "$old_site" = "$url" ] || say "The agent on this machine's network reports to $reports_to. If that changed too, set LUXSWIRL_SERVER_URL in .env, then run ./setup.sh";;
+  esac
 fi
 for host in "$domain" luxswirl_server; do
   case ",$(value ALLOWED_HOSTS)," in *",$host,"*) ;; *) put ALLOWED_HOSTS "$(value ALLOWED_HOSTS),$host";; esac
