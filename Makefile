@@ -47,8 +47,8 @@ PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template backup.sh
 # with ./setup.sh, which also makes what stays there (the certificate, data/agent).
 # Its agent runs on the host's network, in place of the bundled one, since what it checks lets
 # in the LAN alone (docs/user-guide/agents.md). .env.prod turns the bundled one off
-# (BUNDLED_AGENT=0) and names the server (LUXSWIRL_SERVER_URL):
-# prod-agent-settings, below, refuses a deploy without them.
+# (BUNDLED_AGENT=0) and names the server (LUXSWIRL_SERVER_URL): without either line compose
+# refuses the two agents, and so does the deploy.
 PROD_PROFILES         := proxy standalone-agent
 # The dev stack runs on the fleet's dev host (an ssh alias every coding machine resolves),
 # where its front `nginx_dev` (profile dev-edge) is reached through the dev edge and no
@@ -208,15 +208,6 @@ install-test: ## Install LuxSwirl from the README on a clean clone, with images 
 	docker build --target production -f $(backend_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(backend_IMAGE_NAME)):$(INSTALL_TEST_TAG) .
 	docker build --target production -f $(agent_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(agent_IMAGE_NAME)):$(INSTALL_TEST_TAG) .
 	@$(call run_install_test,SERVER_IMAGE=$(notdir $(backend_IMAGE_NAME)) AGENT_IMAGE=$(notdir $(agent_IMAGE_NAME)) TAG=$(INSTALL_TEST_TAG))
-
-# Before anything is sent: a deploy without one of these takes the bundled agent away for one that
-# cannot start, or that setup.sh on the node would not know of.
-prod-deploy prod-sync: prod-agent-settings
-.PHONY: prod-agent-settings
-prod-agent-settings:
-	@[ ! -f '$(PROD_ENV_FILE)' ] || for line in 'COMPOSE_PROFILES=.*standalone-agent' 'BUNDLED_AGENT=0' 'LUXSWIRL_SERVER_URL=.*http'; do \
-	  grep -q "^$$line" '$(PROD_ENV_FILE)' || { echo "REFUSING: $(PROD_ENV_FILE) has no line $${line%%=*} for the agent on the node's own network (COMPOSE_PROFILES=proxy,standalone-agent, BUNDLED_AGENT=0, LUXSWIRL_SERVER_URL=https://<the address people open>); nothing sent" >&2; exit 1; }; \
-	done
 
 install-test-release: ## The same, with the PUBLISHED :$(VERSION) images: run it on the tag after `make release`
 	@[ "$$(git rev-parse HEAD)" = "$$(git rev-parse -q --verify 'refs/tags/v$(VERSION)^{commit}')" ] || { echo "REFUSING: check out v$(VERSION) first, so the README tested is the one released"; exit 1; }

@@ -310,10 +310,10 @@ services:
     logging: *logging
     profiles: ["standalone-agent"]
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?run ./setup.sh or set TAG in the env file}
-    # A name of its own beside BUNDLED_AGENT=0, so a plain `up` (a deploy) takes the bundled
-    # one's container away and starts this one. Without it the two have one name, and compose
-    # refuses to run both.
-    container_name: luxswirl_agent${BUNDLED_AGENT:+_host}${STACK_SUFFIX:-}
+    # A name of its own beside BUNDLED_AGENT=0 and a server to report to, so a plain `up` (a
+    # deploy) takes the bundled one's container away and starts this one. Without either the two
+    # have one name, and compose refuses to run both.
+    container_name: luxswirl_agent${LUXSWIRL_SERVER_URL:+${BUNDLED_AGENT:+_host}}${STACK_SUFFIX:-}
     hostname: luxswirl_agent${STACK_SUFFIX:-}
     # 1 with BUNDLED_AGENT=0 or unset. Any other value would run both agents on one data
     # directory: with it this is more than 1, which compose refuses for a named container.
@@ -332,8 +332,8 @@ services:
       # a required `:?` variable, nor one nested in `${BUNDLED_AGENT:+...}`:
       # compose interpolates every service in the file (2.24 the nested one too),
       # so a required value here would break `up` for the dev, prod and test
-      # invocations that never start this profile. Left unset, it reaches the
-      # agent empty and the agent refuses to start, naming the variable.
+      # invocations that never start this profile. On an agent-only node it then
+      # reaches the agent empty, and the agent refuses to start, naming the variable.
       LUXSWIRL_SERVER_URL: ${LUXSWIRL_SERVER_URL:-}
     network_mode: host
     restart: always
