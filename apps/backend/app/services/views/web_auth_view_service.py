@@ -92,11 +92,16 @@ class WebAuthViewService:
         self,
         db: AsyncSession,
         user_id: UUID,
+        *,
+        request: Request,
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> str:
         """
         Create session for web user and return the cookie token.
+
+        The session the browser's cookie still names, whoever's it is, ends
+        first: the new cookie takes its place, so nobody could log it out.
 
         The Session row itself stays below the seam — the caller sets a cookie,
         which needs the token and nothing else.
@@ -104,12 +109,16 @@ class WebAuthViewService:
         Args:
             db: Database session
             user_id: The authenticated user's id
+            request: The sign-in request, whose session cookie is read
             ip_address: Client IP address
             user_agent: Client user agent
 
         Returns:
             The plain session token to set as the cookie value.
         """
+        held = request.cookies.get(settings.security.session_cookie_name)
+        if held:
+            await self.auth_service.logout(db, held)
         _, token = await self.auth_service.create_session(
             db, user_id, ip_address=ip_address, user_agent=user_agent
         )

@@ -123,7 +123,7 @@ async def login_submit(
 
     # Create session
     token = await web_auth.create_session(
-        db, user.id, ip_address=client_ip, user_agent=user_agent
+        db, user.id, request=request, ip_address=client_ip, user_agent=user_agent
     )
 
     logger.info(
