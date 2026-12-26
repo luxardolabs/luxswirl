@@ -118,7 +118,7 @@ class WebAuthViewService:
         """
         held = request.cookies.get(settings.security.session_cookie_name)
         if held:
-            await self.auth_service.logout(db, held)
+            await self.auth_service.end_held_session(db, held)
         _, token = await self.auth_service.create_session(
             db, user_id, ip_address=ip_address, user_agent=user_agent
         )

@@ -255,18 +255,20 @@ class CheckBusyException(LuxSwirlException):
 
 class LoginBusyException(LuxSwirlException):
     """Raised when a sign-in waited too long behind other sign-ins for the same
-    username: they are judged one at a time, so the lockout sees every guess."""
+    username (they are judged one at a time, so the lockout sees every guess), or
+    behind a request still running on the session it ends."""
 
     status_code = 429
     error_code = "LOGIN_BUSY"
 
-    def __init__(self) -> None:
-        super().__init__(
-            message=(
-                "Too many sign-in attempts for this username at once. "
-                "Try again in a moment."
-            ),
-        )
+    def __init__(
+        self,
+        message: str = (
+            "Too many sign-in attempts for this username at once. "
+            "Try again in a moment."
+        ),
+    ) -> None:
+        super().__init__(message=message)
 
 
 class StalePageException(LuxSwirlException):

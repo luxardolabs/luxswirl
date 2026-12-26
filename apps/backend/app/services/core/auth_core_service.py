@@ -459,6 +459,40 @@ class AuthCoreService:
 
         return False
 
+    async def end_held_session(self, db: AsyncSession, token: str) -> None:
+        """End the session a browser still holds as it signs in again.
+
+        Args:
+            db: Database session
+            token: The browser's plain session token; one no session has is ignored
+
+        Raises:
+            LoginBusyException: If a request still running on that session held
+                it past LOGIN_LOCK_WAIT_MS
+        """
+        try:
+            session = await SessionCRUD.get_by_token_hash_locked(
+                db, self.hash_token(token), lock_wait_ms=self.LOGIN_LOCK_WAIT_MS
+            )
+        except DBAPIError as exc:
+            if not _lock_wait_ran_out(exc):
+                raise
+            raise LoginBusyException(
+                "This browser's last session is still finishing a request. "
+                "Try again in a moment."
+            ) from exc
+        if session is None:
+            return
+        await SessionCRUD.delete_session(db, session)
+        logger.info(
+            "Session ended by a new sign-in from its browser",
+            extra={
+                "event": "auth.session.replaced",
+                "user_id": str(session.user_id),
+                "session_id": str(session.id),
+            },
+        )
+
     async def get_user_sessions(
         self, db: AsyncSession, user_id: UUID
     ) -> list[SessionResponse]:

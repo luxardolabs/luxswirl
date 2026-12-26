@@ -9,12 +9,13 @@ from collections.abc import AsyncIterator, Iterator
 import pytest
 import pytest_asyncio
 from app.core.config import settings
+from app.core.exceptions import LoginBusyException
 from app.core.rate_limit import limiter
 from app.main import app
 from app.services.core.auth_core_service import AuthCoreService
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 pytestmark = pytest.mark.integration
 
@@ -63,13 +64,95 @@ async def _signed_in(db: AsyncSession, username: str) -> str:
     return token
 
 
+async def test_a_sign_in_reads_the_configured_cookie(
+    client: AsyncClient,
+    db: AsyncSession,
+    auth_on: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = await _signed_in(db, "browser")
+    monkeypatch.setattr(settings.security, "session_cookie_name", "renamed_session")
+    client.cookies.set("renamed_session", held)
+
+    resp = await client.post(
+        "/login", data={"username": "browser", "password": "TestPass123!"}
+    )
+
+    assert resp.status_code == 302, resp.text
+    assert await AuthCoreService().verify_session(db, held) is None
+
+
+async def _committed(worker_db: async_sessionmaker[AsyncSession]) -> str:
+    async with worker_db() as s:
+        token = await _signed_in(s, "browser")
+        await s.commit()
+    return token
+
+
+async def test_a_sign_in_that_makes_no_session_leaves_the_one_held(
+    worker_db: async_sessionmaker[AsyncSession],
+    auth_on: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The old session ends in the transaction that makes the new one."""
+    held = await _committed(worker_db)
+
+    async def fails(*args: object, **kwargs: object) -> None:
+        raise LoginBusyException("no session is made")
+
+    monkeypatch.setattr(AuthCoreService, "create_session", fails)
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="https://test",
+        cookies={settings.security.session_cookie_name: held},
+    ) as browser:
+        resp = await browser.post(
+            "/login", data={"username": "browser", "password": "TestPass123!"}
+        )
+
+    assert resp.status_code == 429
+    async with worker_db() as s:
+        assert await AuthCoreService().verify_session(s, held) is not None
+
+
+async def test_a_sign_in_waits_for_a_request_on_the_held_session_only_so_long(
+    worker_db: async_sessionmaker[AsyncSession],
+    auth_on: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Past the wait it is refused as busy, not cut off by the statement timeout."""
+    monkeypatch.setattr(AuthCoreService, "LOGIN_LOCK_WAIT_MS", 200)
+    held = await _committed(worker_db)
+    form = {"username": "browser", "password": "TestPass123!"}
+    async with (
+        worker_db() as running,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="https://test",
+            cookies={settings.security.session_cookie_name: held},
+        ) as browser,
+    ):
+        assert await AuthCoreService().verify_session(running, held) is not None
+        await running.flush()
+        busy = await browser.post("/login", data=form)
+        await running.commit()
+        after = await browser.post("/login", data=form)
+
+    assert busy.status_code == 429, busy.text
+    assert after.status_code == 302, after.text
+
+
 @pytest.mark.parametrize("before", ["same", "other"])
 async def test_a_sign_in_ends_the_session_the_browser_held(
     client: AsyncClient, db: AsyncSession, auth_on: None, before: str
 ) -> None:
-    """Whoever's it was; another browser's session stays."""
+    """Whoever's it was; another browser's session stays, the same user's too."""
     held = await _signed_in(db, "browser")
     elsewhere = await _signed_in(db, "neighbour")
+    auth = AuthCoreService()
+    holder = await auth.verify_session(db, held)
+    assert holder is not None
+    _, phone = await auth.create_session(db, holder.user_id)
     cookie = settings.security.session_cookie_name
     client.cookies.set(cookie, held)
 
@@ -82,8 +165,8 @@ async def test_a_sign_in_ends_the_session_the_browser_held(
     )
 
     assert resp.status_code == 302, resp.text
-    auth = AuthCoreService()
     assert await auth.verify_session(db, held) is None
+    assert await auth.verify_session(db, phone) is not None
     assert await auth.verify_session(db, elsewhere) is not None
     fresh = resp.cookies[cookie]
     assert fresh != held
