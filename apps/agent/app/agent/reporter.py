@@ -701,6 +701,10 @@ class Reporter:
         """
         now = datetime.now(UTC)
         late = self._cut_through
+        if late is not None and late > now:
+            # Kept while the clock ran ahead, set right since: it would name every
+            # result from now on.
+            late = self._cut_through = None
         return {
             "agent_id": str(self.config.get("agent_id", "unknown")),
             # The agent's clock as it sends, as an ISO-8601 UTC string, as the
@@ -1191,10 +1195,12 @@ class Reporter:
 
             # swallowed-exceptions: logged where it is raised; the next pass tries again
             except StorageUnavailableError:
+                self._replay_stuck = True
                 await asyncio.sleep(5)
             # swallowed-exceptions: the replay loop must outlive one bad pass, or stored batches never drain
             except Exception:
                 self.logger.exception("Error in stored reports processor")
+                self._replay_stuck = True
 
                 # Check if we should continue running
                 if self._stopped():

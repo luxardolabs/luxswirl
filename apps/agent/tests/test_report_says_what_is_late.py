@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from app.agent import reporter as module
 from app.agent.reporter import Reporter
 
 pytestmark = pytest.mark.unit
@@ -56,8 +58,8 @@ async def _reporter(
     return reporter
 
 
-def _batch() -> list[dict[str, Any]]:
-    stamp = datetime.now(UTC).isoformat()
+def _batch(at: datetime | None = None) -> list[dict[str, Any]]:
+    stamp = (at or datetime.now(UTC)).isoformat()
     return [{"check_id": "c1", "timestamp": stamp, "success": True}]
 
 
@@ -207,3 +209,79 @@ async def test_a_backlog_goes_without_a_pause(tmp_path: Path) -> None:
         reporter.running = False
         await asyncio.wait({task}, timeout=5)
     assert sum(len(body["checks"]) for body in server.got) == 40
+
+
+async def _recorded(
+    tmp_path: Path, answer: Callable[[], int]
+) -> tuple[Reporter, list[dict[str, Any]]]:
+    """A reporter, and what it sent, each report answered by `answer` (0: no route)."""
+    got: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        got.append(json.loads(request.content))
+        if not (status := answer()):
+            raise httpx.ConnectError("no route")
+        return httpx.Response(status, text="")
+
+    return await _reporter(tmp_path, handler), got
+
+
+@pytest.mark.parametrize("ahead", [0, 30], ids=["control", "clock-was-ahead"])
+async def test_the_end_of_the_cut_is_never_in_the_future(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ahead: int
+) -> None:
+    shift = [timedelta(minutes=ahead)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return datetime.now(tz) + shift[0]
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    up = [False]
+    reporter, got = await _recorded(tmp_path, lambda: 200 if up[0] else 0)
+    await reporter.send_batch(_batch(module.datetime.now(UTC)))
+    up[0], shift[0] = True, timedelta(0)  # the link is back, and NTP with it
+    await reporter.send_batch(_batch(module.datetime.now(UTC)))
+    await reporter.send_batch(_batch(module.datetime.now(UTC)))
+    last = got[-1]
+    # None, once the clock was set right: it would name every result from then on.
+    cut = last["late_through"] or ""
+    assert bool(cut) is not bool(ahead)
+    assert cut <= last["timestamp"] and last["checks"][0]["timestamp"] > cut
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["control", "disk-full"])
+async def test_a_batch_that_cannot_be_removed_is_not_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, full: bool
+) -> None:
+    """The disk is full: each stored batch is taken by the server and stays on the
+    disk. The live reports must not say for ever that more is to follow."""
+    reporter, got = await _recorded(tmp_path, lambda: 200)
+    for _ in range(7):
+        await reporter._in_storage(
+            reporter._store_batch_to_db_sync, _batch(module.datetime.now(UTC))
+        )
+
+    def fails(row_id: int) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    if full:
+        monkeypatch.setattr(reporter, "_delete_stored_batch_sync", fails)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(module.asyncio, "sleep", lambda s: real_sleep(min(s, 0.01)))
+    task = asyncio.create_task(reporter.process_stored_reports())
+    async with asyncio.timeout(15):
+        while not (
+            reporter._replay_stuck if full else got and not got[-1]["stored_left"]
+        ):
+            await real_sleep(0.02)
+    await reporter.send_batch(_batch(module.datetime.now(UTC)))
+    live = (
+        got[-1]
+        if not got[-1]["stored"]
+        else next(b for b in reversed(got) if not b["stored"])
+    )
+    reporter.running = False
+    await asyncio.wait({task}, timeout=5)
+    assert live["stored_left"] is False

@@ -168,14 +168,19 @@ class CheckResultCoreService:
         """Which of the submission's results could not be sent when they were due,
         and whether more are to follow, as the agent says. One from before it did
         is judged by how old each result was, by its own clock, as it sent them."""
+        sent_at = submission.timestamp
         if "stored_left" in submission.model_fields_set:
             late_through = submission.late_through
+            # A moment past the report's own time is no cut that has ended.
+            if late_through is not None and (
+                sent_at is None or _in_utc(late_through) > _in_utc(sent_at)
+            ):
+                late_through = None
             return ReportDelivery(
                 stored=submission.stored,
                 late_through=None if late_through is None else _in_utc(late_through),
                 stored_left=submission.stored_left,
             )
-        sent_at = submission.timestamp
         # A clock in year 1 has nothing older.
         if sent_at is None or _in_utc(sent_at) < _FIRST_YEAR_OVER:
             return ReportDelivery()

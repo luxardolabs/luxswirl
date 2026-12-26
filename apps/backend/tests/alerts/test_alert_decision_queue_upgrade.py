@@ -73,6 +73,7 @@ async def _upgrade(worker_db: Any) -> None:
     """Run migration 022 again over what is stored now: its tables dropped
     and made anew, its cursors seeded, in one committed transaction."""
     async with worker_db() as s:
+        await s.run_sync(lambda sync: _run(sync.connection(), "downgrade", _LATER))
         await s.run_sync(lambda sync: _run(sync.connection(), "downgrade"))
         await s.run_sync(lambda sync: _run(sync.connection(), "upgrade"))
         await s.run_sync(lambda sync: _run(sync.connection(), "upgrade", _LATER))

@@ -11,11 +11,11 @@ short transaction per check. A queued result no newer than its check's cursor
 is stale (a newer one was decided first) and is dropped undecided.
 
 An agent that was cut off sends what it stored once it is back, by a loop of its own
-beside its live reports. While it says that more is to follow, its results wait
-(`due_at`), so they are judged together, in the order they were measured, whichever
-came first. Of its late results of a check in a report only the newest is queued, with
-where they begin (`late_from`): one a newer result follows is never decided, so an
-outage that was over when it arrived is not told.
+beside its live reports. While it says that more is to follow (`AgentBacklog`), its
+results wait, so they are judged together, in the order they were measured, whichever
+came first. Of its late results of a check only the newest is queued, with where they
+begin (`late_from`): one a newer result follows is never decided, so an outage that was
+over when it arrived is not told.
 """
 
 from datetime import datetime
@@ -51,24 +51,50 @@ class AlertDecisionQueue(Base):
         comment="Timestamp of the oldest of the late results this one is the newest of; NULL for one sent in time",
     )
 
-    due_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        comment="When the result is decided if its agent says no more; NULL for at once",
-    )
-
     agent_id: Mapped[UUID | None] = mapped_column(
         Uuid,
         nullable=True,
-        comment="The agent a waiting result waits for; NULL for one that does not wait",
+        comment="The agent whose other results it waits for; NULL for one decided at once",
     )
 
     __table_args__ = (
         Index(
-            "ix_alert_decision_queue_waiting",
+            "ix_alert_decision_queue_agent",
             "agent_id",
-            postgresql_where=text("due_at IS NOT NULL"),
+            "check_id",
+            postgresql_where=text("agent_id IS NOT NULL"),
         ),
+    )
+
+
+class AgentBacklog(Base):
+    """What an agent that was cut off last said of the results it stored."""
+
+    __tablename__ = "agent_backlogs"
+
+    agent_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        primary_key=True,
+        comment="The agent",
+    )
+
+    since: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        comment="When it first said that more was to follow, this time",
+    )
+
+    more_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="Until when its results wait for the rest; NULL once it has sent it all",
+    )
+
+    late_until: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        comment="Until when its newest late result of a check waits for a newer one",
     )
 
 

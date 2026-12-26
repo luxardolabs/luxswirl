@@ -65,7 +65,7 @@ async def _reporting(
 
     async def give(name: str) -> None:
         await queue.put({"success": True, "display_name": name})
-        await asyncio.sleep(0.6)
+        await asyncio.sleep(1.2)
 
     try:
         yield give

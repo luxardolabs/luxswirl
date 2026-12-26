@@ -4,27 +4,20 @@ and each check's decision cursor.
 """
 
 from collections.abc import Collection, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import (
-    DateTime,
-    case,
-    delete,
-    exists,
-    func,
-    literal,
-    or_,
-    select,
-    true,
-    update,
-)
+from sqlalchemy import case, delete, exists, false, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent_model import Agent
-from app.models.alert_decision_model import AlertDecisionCursor, AlertDecisionQueue
+from app.models.alert_decision_model import (
+    AgentBacklog,
+    AlertDecisionCursor,
+    AlertDecisionQueue,
+)
 from app.models.check_result_model import CheckResult
 
 # The first key of the two-key advisory locks that keep one check's alert
@@ -34,15 +27,17 @@ from app.models.check_result_model import CheckResult
 _ALERT_DECISION_LOCK_CLASS = 1_826_301_558
 
 
-class WaitingResult(NamedTuple):
-    """A queued result that waits for the rest of its agent's."""
+class AgentResult(NamedTuple):
+    """A queued result of an agent that was cut off."""
 
     timestamp: datetime
     agent_id: UUID
-    # When it is decided if its agent says no more.
-    due_at: datetime
     # The oldest of the late results it is the newest of; None for one in time.
     late_from: datetime | None = None
+    # Whether more of its agent's results are to follow, and whether a late one
+    # still waits for a newer.
+    more: bool = False
+    settling: bool = False
 
 
 class AlertDecisionCRUD:
@@ -67,72 +62,142 @@ class AlertDecisionCRUD:
         )
 
     @staticmethod
-    async def enqueue_waiting(
-        db: AsyncSession, waiting: Collection[tuple[UUID, WaitingResult]]
+    async def enqueue_of_agent(
+        db: AsyncSession, results: Collection[tuple[UUID, AgentResult]]
     ) -> None:
-        """Queue each check's result that waits, in key order as `enqueue`."""
-        if not waiting:
+        """Queue each check's result that waits for its agent's others, in key order
+        as `enqueue`."""
+        if not results:
             return
         rows = [
             {
                 "check_id": check_id,
                 "result_timestamp": each.timestamp,
                 "agent_id": each.agent_id,
-                "due_at": each.due_at,
                 "late_from": each.late_from,
             }
-            for check_id, each in sorted(waiting, key=lambda row: (row[0], row[1][0]))
+            for check_id, each in sorted(results, key=lambda row: (row[0], row[1][0]))
         ]
         await db.execute(
             pg_insert(AlertDecisionQueue).values(rows).on_conflict_do_nothing()
         )
 
     @staticmethod
-    async def set_waiting(
-        db: AsyncSession, agent_id: UUID, late_due_at: datetime, due_at: datetime | None
-    ) -> None:
-        """Move when an agent's waiting results are due: the late ones to
-        `late_due_at`, those in time to `due_at` (None: at once). A row a decision
-        holds is passed over, never waited for: it is being decided."""
+    async def take_late(
+        db: AsyncSession, agent_id: UUID, check_ids: Collection[UUID]
+    ) -> dict[UUID, AgentResult]:
+        """Take the late result queued for each of these checks of an agent, so a
+        later one can stand for both: a check has one, however long the backlog.
+        One a decision holds is passed over, never waited for."""
         queue = AlertDecisionQueue
-        held = (
+        free = (
             select(queue.check_id, queue.result_timestamp)
-            .where(queue.agent_id == agent_id, queue.due_at.is_not(None))
-            .with_for_update(skip_locked=True)
-            .cte("waiting")
-        )
-        await db.execute(
-            update(queue)
             .where(
-                queue.check_id == held.c.check_id,
-                queue.result_timestamp == held.c.result_timestamp,
+                queue.agent_id == agent_id,
+                queue.check_id.in_(list(check_ids)),
+                queue.late_from.is_not(None),
             )
-            .values(
-                due_at=case(
-                    (queue.late_from.is_not(None), late_due_at),
-                    else_=literal(due_at, DateTime(timezone=True)),
+            .with_for_update(skip_locked=True)
+            .cte("free")
+        )
+        taken = await db.execute(
+            delete(queue)
+            .where(
+                queue.check_id == free.c.check_id,
+                queue.result_timestamp == free.c.result_timestamp,
+            )
+            .returning(queue.check_id, queue.result_timestamp, queue.late_from)
+            .execution_options(synchronize_session=False)
+        )
+        late: dict[UUID, AgentResult] = {}
+        for check_id, timestamp, late_from in taken.all():
+            began = late_from or timestamp
+            other = late.get(check_id)
+            if other is not None:
+                timestamp = max(timestamp, other.timestamp)
+                began = min(began, other.late_from or began)
+            late[check_id] = AgentResult(timestamp, agent_id, began)
+        return late
+
+    @staticmethod
+    async def more_to_follow(
+        db: AsyncSession,
+        agent_id: UUID,
+        now: datetime,
+        wait: timedelta,
+        most: timedelta,
+    ) -> None:
+        """The agent says that more is to follow: its results wait for `wait` from
+        `now`, and for at most `most` since it first said so (a backlog heard of
+        again after its wait ran out is a new one)."""
+        backlog = AgentBacklog
+        insert = pg_insert(backlog).values(
+            agent_id=agent_id,
+            since=now,
+            more_until=now + wait,
+            late_until=now + wait,
+        )
+        since = case((backlog.late_until < now, now), else_=backlog.since)
+        await db.execute(
+            insert.on_conflict_do_update(
+                index_elements=[backlog.agent_id],
+                set_={
+                    "since": since,
+                    "more_until": func.least(insert.excluded.more_until, since + most),
+                    "late_until": insert.excluded.late_until,
+                },
+            )
+        )
+
+    @staticmethod
+    async def all_sent(
+        db: AsyncSession, agent_id: UUID, now: datetime, wait: timedelta, *, late: bool
+    ) -> None:
+        """The agent says that nothing more is to follow: its results in time are
+        decided now, and its newest late one of a check waits for `wait` for a newer
+        one, from the report that ended the backlog or brought it (`late`)."""
+        backlog = AgentBacklog
+        if late:
+            insert = pg_insert(backlog).values(
+                agent_id=agent_id, since=now, more_until=None, late_until=now + wait
+            )
+            await db.execute(
+                insert.on_conflict_do_update(
+                    index_elements=[backlog.agent_id],
+                    set_={"more_until": None, "late_until": insert.excluded.late_until},
                 )
             )
+            return
+        await db.execute(
+            update(backlog)
+            .where(backlog.agent_id == agent_id, backlog.more_until.is_not(None))
+            .values(more_until=None, late_until=now + wait)
             .execution_options(synchronize_session=False)
         )
 
     @staticmethod
-    async def waiting_for_check(
-        db: AsyncSession, check_id: UUID
-    ) -> list[WaitingResult]:
-        """A check's queued results that wait or are late, oldest first."""
-        queue = AlertDecisionQueue
+    async def of_agents(
+        db: AsyncSession, check_id: UUID, now: datetime
+    ) -> list[AgentResult]:
+        """A check's queued results of agents that were cut off, oldest first, each
+        with what its agent last said, all as of one moment."""
+        queue, backlog = AlertDecisionQueue, AgentBacklog
         result = await db.execute(
             select(
-                queue.result_timestamp, queue.agent_id, queue.due_at, queue.late_from
+                queue.result_timestamp,
+                queue.agent_id,
+                queue.late_from,
+                func.coalesce(backlog.more_until > now, false()),
+                func.coalesce(backlog.late_until > now, false()),
             )
-            .where(queue.check_id == check_id, queue.due_at.is_not(None))
+            .outerjoin(backlog, backlog.agent_id == queue.agent_id)
+            .where(queue.check_id == check_id, queue.agent_id.is_not(None))
             .order_by(queue.result_timestamp)
         )
         return [
-            WaitingResult(timestamp, agent_id, due_at, late_from)
-            for timestamp, agent_id, due_at, late_from in result.all()
-            if agent_id is not None and due_at is not None
+            AgentResult(timestamp, agent_id, late_from, more, settling)
+            for timestamp, agent_id, late_from, more, settling in result.all()
+            if agent_id is not None
         ]
 
     @staticmethod
@@ -140,8 +205,8 @@ class AlertDecisionCRUD:
         db: AsyncSession, limit: int, now: datetime | None = None
     ) -> list[UUID]:
         """Up to `limit` checks with queued results to decide, the longest waiting
-        first; one whose every queued result still waits (`due_at` after `now`, the
-        database's time by default) is left out.
+        first; one whose every queued result waits for its agent's others at `now`
+        (the database's time by default) is left out.
 
         Read from the queue's primary key alone, one probe per check with
         queued results however many each has: the distinct checks are walked
@@ -149,6 +214,8 @@ class AlertDecisionCRUD:
         oldest entry to decide is the first index entry under it past those
         that wait.
         """
+        backlog = AgentBacklog
+        at = now or func.now()
         queue = AlertDecisionQueue
         anchor = (
             select(queue.check_id)
@@ -168,7 +235,16 @@ class AlertDecisionCRUD:
             select(queue.result_timestamp)
             .where(
                 queue.check_id == walk.c.check_id,
-                or_(queue.due_at.is_(None), queue.due_at <= (now or func.now())),
+                or_(
+                    queue.agent_id.is_(None),
+                    ~exists().where(
+                        backlog.agent_id == queue.agent_id,
+                        or_(
+                            backlog.more_until > at,
+                            queue.late_from.is_not(None) & (backlog.late_until > at),
+                        ),
+                    ),
+                ),
             )
             .order_by(queue.result_timestamp)
             .limit(1)
@@ -193,19 +269,15 @@ class AlertDecisionCRUD:
 
     @staticmethod
     async def queued_for_check(
-        db: AsyncSession,
-        check_id: UUID,
-        limit: int,
-        *,
-        waiting: Collection[datetime] = (),
+        db: AsyncSession, check_id: UUID, limit: int
     ) -> list[datetime]:
-        """The oldest `limit` queued result timestamps of a check, oldest first,
-        but those in `waiting`."""
+        """The oldest `limit` queued result timestamps of a check, oldest first, but
+        those of agents that were cut off (`of_agents`)."""
         result = await db.execute(
             select(AlertDecisionQueue.result_timestamp)
             .where(
                 AlertDecisionQueue.check_id == check_id,
-                AlertDecisionQueue.result_timestamp.not_in(list(waiting)),
+                AlertDecisionQueue.agent_id.is_(None),
             )
             .order_by(AlertDecisionQueue.result_timestamp)
             .limit(limit)

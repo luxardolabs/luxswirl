@@ -20,7 +20,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.core.datetime_utils import utc_now
 from app.models.agent_model import Agent
-from app.models.alert_decision_model import AlertDecisionQueue
+from app.models.alert_decision_model import AgentBacklog, AlertDecisionQueue
 from app.models.alert_hold_model import AlertHold
 from app.models.check_result_model import CheckResult
 from app.models.notification_log_model import NotificationLog
@@ -107,21 +107,25 @@ async def _reconnect(
 
 
 async def _wait_out(scene: Scene) -> None:
-    """The waiting late results come due."""
+    """The waiting results come due: the agent says no more."""
+    past = utc_now() - timedelta(seconds=1)
+    await scene.db.execute(update(AgentBacklog).values(late_until=past))
     await scene.db.execute(
-        update(AlertDecisionQueue)
-        .where(AlertDecisionQueue.due_at.is_not(None))
-        .values(due_at=utc_now() - timedelta(seconds=1))
+        update(AgentBacklog)
+        .where(AgentBacklog.more_until.is_not(None))
+        .values(more_until=past)
     )
     await deliver_in(scene.db)
 
 
 async def _nearly_due(scene: Scene) -> None:
-    """A second before the waiting results come due."""
+    """Seconds before the waiting results come due."""
+    soon = utc_now() + timedelta(seconds=5)
+    await scene.db.execute(update(AgentBacklog).values(late_until=soon))
     await scene.db.execute(
-        update(AlertDecisionQueue)
-        .where(AlertDecisionQueue.due_at.is_not(None))
-        .values(due_at=utc_now() + timedelta(seconds=1))
+        update(AgentBacklog)
+        .where(AgentBacklog.more_until.is_not(None))
+        .values(more_until=soon)
     )
 
 
@@ -547,7 +551,7 @@ async def test_the_migration_goes_down_and_up(db: AsyncSession) -> None:
             await db.scalar(
                 text(
                     "SELECT count(*) FROM information_schema.columns WHERE table_name"
-                    " = 'alert_decision_queue' AND column_name IN ('late_from', 'due_at', 'agent_id')"
+                    " = 'alert_decision_queue' AND column_name IN ('late_from', 'agent_id')"
                 )
             )
             or 0
@@ -557,6 +561,6 @@ async def test_the_migration_goes_down_and_up(db: AsyncSession) -> None:
     await db.run_sync(lambda _: step("downgrade"))
     assert await columns() == 0
     await db.run_sync(lambda _: step("upgrade"))
-    assert await columns() == 3
+    assert await columns() == 2
     row = (await db.execute(select(AlertDecisionQueue))).scalar_one()
-    assert (row.result_timestamp, row.due_at, row.late_from) == (at, None, None)
+    assert (row.result_timestamp, row.agent_id, row.late_from) == (at, None, None)

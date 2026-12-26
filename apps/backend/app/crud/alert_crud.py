@@ -251,14 +251,11 @@ class AlertCRUD:
         *,
         at_or_before: datetime,
         decided: Mapping[UUID, datetime] | None = None,
-        unspoken: Mapping[UUID, tuple[datetime, datetime]] | None = None,
         with_latency: bool = False,
     ) -> list[CheckResult]:
         """Each of `agent_ids`' newest result for the check up to
         `at_or_before`, or up to its instant in `decided` when that is later
-        (with `with_latency`, its newest that has a latency), passing over an
-        agent's results in its span in `unspoken` (from the first instant, before
-        the second); an agent with none is left out. One statement, a backward
+        (with `with_latency`, its newest that has a latency); an agent with none is left out. One statement, a backward
         index probe per agent, however many agents and however long one has
         been silent; the results' relations are not loaded."""
         if not agent_ids:
@@ -274,14 +271,6 @@ class AlertCRUD:
             CheckResult.check_id == check_id,
             CheckResult.timestamp
             <= (case(later, value=Agent.id, else_=up_to) if later else up_to),
-        ]
-        conditions += [
-            or_(
-                Agent.id != agent_id,
-                CheckResult.timestamp < begin,
-                CheckResult.timestamp >= end,
-            )
-            for agent_id, (begin, end) in (unspoken or {}).items()
         ]
         if with_latency:
             conditions.append(CheckResult.latency_ms.is_not(None))

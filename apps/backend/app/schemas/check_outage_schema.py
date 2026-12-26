@@ -29,6 +29,9 @@ class CheckView:
 
     results: Sequence[CheckResult]
     latencies: Sequence[CheckResult]
+    # An agent that runs it has results that wait to be decided: nothing says yet that
+    # the check is up, or its latency clear, there.
+    waiting: bool = False
 
     @staticmethod
     def of(result: CheckResult) -> CheckView:
@@ -46,7 +49,7 @@ class CheckView:
     @property
     def up(self) -> bool:
         """Whether every running agent's latest result succeeds."""
-        return bool(self.results) and not self.down
+        return bool(self.results) and not self.down and not self.waiting
 
     def breached(self, config: dict[str, Any] | None) -> bool:
         """Whether any running agent's latest latency meets the threshold."""
@@ -84,5 +87,6 @@ class CheckView:
         return (
             threshold_value(config) is not None
             and bool(self.latencies)
+            and not self.waiting
             and not self.breached(config)
         )
