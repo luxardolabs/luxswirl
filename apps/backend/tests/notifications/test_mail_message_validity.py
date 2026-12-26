@@ -115,15 +115,15 @@ async def test_a_named_address_is_still_an_address(
         ('Lux "prod" [x] <a@example.test>', 'Lux "prod" [x]', "a@example.test"),
         ("Ünï [é] <a@example.test>", "Ünï [é]", "a@example.test"),
         ("ops@home <a@example.test>", "ops@home", "a@example.test"),
-        ("a@[192.0.2.1]", "", "a@[192.0.2.1]"),
+        ("a@[192.0.2.1]", "LuxSwirl", "a@[192.0.2.1]"),
         ("Ops <a@[IPv6:2001:db8::1]>", "Ops", "a@[IPv6:2001:db8::1]"),
-        ("a@example.test,", "", "a@example.test"),
+        ("a@example.test,", "LuxSwirl", "a@example.test"),
         # Refused by a save, sent with by every release that stored it.
-        ("a@example.test; b@example.test", "", "a@example.test"),
-        ("a@example.test b@example.test", "", "a@example.test"),
+        ("a@example.test; b@example.test", "LuxSwirl", "a@example.test"),
+        ("a@example.test b@example.test", "LuxSwirl", "a@example.test"),
         ("Ops <a@example.test>; Night <b@example.test>", "Night", "b@example.test"),
-        ("[a@example.test]", "", "a@example.test"),
-        ("a@b@example.test", "", '"a@b"@example.test'),
+        ("[a@example.test]", "LuxSwirl", "a@example.test"),
+        ("a@b@example.test", "LuxSwirl", '"a@b"@example.test'),
     ],
 )
 async def test_a_stored_from_address_is_sent_with_however_it_was_written(

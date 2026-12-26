@@ -6,11 +6,13 @@ import asyncio
 import logging
 import re
 import ssl
+from email.header import Header
 from email.headerregistry import Address
 from email.message import EmailMessage
+from email.policy import EmailPolicy
 from email.utils import localtime
 from types import TracebackType
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 from uuid import uuid4
 
 import aiosmtplib
@@ -18,8 +20,10 @@ from aiosmtplib.protocol import normalize_message_line_endings
 from aiosmtplib.typing import Default, SMTPStatus
 
 from app.core.mail_address import read_addresses
+from app.models.enum_model import AlertNews
 from app.notifications.config_fields import require_fields
 from app.notifications.email_templates import render_email
+from app.notifications.news import LOOKS
 from app.notifications.providers.base import (
     TEST_NOTE,
     BaseNotificationProvider,
@@ -31,11 +35,38 @@ from app.notifications.providers.base import (
 # unencrypted unless `none` is said.
 DEFAULT_SECURITY = "starttls"
 
+# Who a message is from when its From address has no name.
+DEFAULT_SENDER_NAME = "LuxSwirl"
+
 _RECIPIENT_FIELDS = ("to_email", "cc", "bcc")
 
 # How a body's lines are written: none longer than a mail server takes (RFC 5321,
 # 4.5.3.1.6), whatever the text put in it.
 _BODY_ENCODING = "quoted-printable"
+
+
+class _Subject(str):
+    """A subject written out as the text it is.
+
+    The library reads a text it is given as a header already encoded, so a check
+    named `=?utf-8?q?...?=` would come out as whatever that decodes to, a line
+    break and another header included. This one is encoded whole unless it is a
+    short line of plain ASCII with nothing in it that a reader would decode.
+    """
+
+    __slots__ = ()
+    # What the library's policy knows a header it can write by.
+    name: ClassVar[str] = "Subject"
+
+    def fold(self, *, policy: EmailPolicy) -> str:
+        """The header's lines, each word of it encoded on its own line."""
+        text = str(self)
+        plain = text.isascii() and text.isprintable() and "=?" not in text
+        if not plain or len(f"{self.name}: {text}") > 78:
+            text = Header(text, "utf-8", header_name=self.name).encode(
+                linesep=policy.linesep
+            )
+        return f"{self.name}: {text}{policy.linesep}"
 
 
 class RecipientsRefusedError(Exception):
@@ -200,7 +231,11 @@ class EmailNotificationProvider(BaseNotificationProvider):
         """
         msg = EmailMessage()
         sender = read_addresses(self.config["from_email"])[0][0]
-        msg["From"] = sender
+        msg["From"] = (
+            sender
+            if sender.display_name
+            else Address(DEFAULT_SENDER_NAME, sender.username, sender.domain)
+        )
         msg["To"] = self._addresses("to_email")
         if cc := self._addresses("cc"):
             msg["Cc"] = cc
@@ -214,22 +249,14 @@ class EmailNotificationProvider(BaseNotificationProvider):
         msg["Message-ID"] = f"<{context.notification_id or uuid4()}@{domain}>"
 
         # Subject
-        subject_template = (
-            context.custom_subject
-            or self.config.get("custom_subject")
-            or self.get_default_subject_template()
-        )
+        subject_template = context.custom_subject or self.config.get("custom_subject")
         # A header is one line: a break in the text put in it (an error's, a
         # target's) becomes a space.
         subject = " ".join(self.format_subject(context, subject_template).split())
-        msg["Subject"] = f"[TEST] {subject}" if context.is_test else subject
+        msg["Subject"] = _Subject(f"[TEST] {subject}" if context.is_test else subject)
 
         # Body - plain text
-        text_template = (
-            context.custom_message
-            or self.config.get("custom_message")
-            or self.get_default_message_template()
-        )
+        text_template = context.custom_message or self.config.get("custom_message")
         text_body = self.format_message(context, text_template)
         if context.is_test:
             text_body = f"{TEST_NOTE}\n\n{text_body}"
@@ -257,17 +284,15 @@ class EmailNotificationProvider(BaseNotificationProvider):
         Returns:
             HTML email body
         """
-        if context.success:
-            status_color, status_text = "#10b981", "✓ UP"  # green
-        else:
-            status_color, status_text = "#ef4444", f"✗ {context.status_label}"  # red
+        look = context.look
+        shown = LOOKS[AlertNews(context.shown_status)]
         latency = (
             f"{context.latency_ms:.2f}ms" if context.latency_ms is not None else "N/A"
         )
         return render_email(
             "check_status.html",
-            status_color=status_color,
-            status_text=status_text,
+            status_color=look.colour,
+            status_text=f"{look.mark} {context.told}",
             check_name=context.check_name,
             note=TEST_NOTE if context.is_test else None,
             # (label, value, colour or None)
@@ -275,7 +300,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 ("Check Name", context.check_name, None),
                 ("Type", context.check_type, None),
                 ("Target", context.target, None),
-                ("Status", status_text, status_color),
+                ("Status", f"{shown.mark} {context.shown_status}", shown.colour),
                 ("Response Time", latency, None),
                 ("Agent", context.agent_name or "Unknown Agent", None),
                 ("Timestamp", context.timestamp, None),
@@ -444,8 +469,8 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 "label": "Custom Subject",
                 "single_line": True,
                 "required": False,
-                "placeholder": "[{{STATUS}}] {{NAME}} - {{HOSTNAME_OR_URL}}",
-                "help_text": "Leave blank for default. Variables: {{NAME}}, {{HOSTNAME_OR_URL}}, {{STATUS}}, {{LATENCY}}, {{AGENT}}, {{TIMESTAMP}}",
+                "placeholder": "{{EMOJI}} {{STATUS}}: {{NAME}}",
+                "help_text": "Leave blank for default. Variables: {{NAME}}, {{HOSTNAME_OR_URL}}, {{STATUS}}, {{EMOJI}}, {{LATENCY}}, {{AGENT}}, {{TIMESTAMP}}",
             },
             "timeout_seconds": {
                 "type": "integer",

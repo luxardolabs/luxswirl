@@ -23,31 +23,45 @@ ______________________________________________________________________
 
 Sends notifications via an SMTP server.
 
-| Field                 | Required | Default  | Notes                                                                                                       |
-| --------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| **Hostname**          | Yes      | —        | SMTP server, e.g. `smtp.gmail.com`, `smtp.office365.com`, or `localhost`                                    |
-| **Port**              | Yes      | 587      | 25 (none), 587 (STARTTLS), 465 (SSL/TLS)                                                                    |
-| **Security**          | Yes      | STARTTLS | `None` (no encryption — not for external SMTP), `STARTTLS` (upgrade to TLS), `SSL/TLS` (TLS from the start) |
-| **From Email**        | Yes      | —        | Sender address, one: `alerts@example.com` or `Alerts <alerts@example.com>`                                  |
-| **To Email**          | Yes      | —        | Recipient addresses, separated by commas; a name with a comma in it is quoted: `"Smith, John" <j@x.com>`    |
-| **Username**          | No       | —        | SMTP auth user (usually the email). Leave blank if the server needs no auth                                 |
-| **Password**          | No       | —        | SMTP auth password. For Gmail use an **app password**, not your account password                            |
-| **CC** / **BCC**      | No       | —        | Additional / hidden recipients, written as **To Email** is                                                  |
-| **Ignore TLS Error**  | No       | false    | Skips TLS cert validation — testing with self-signed certs only                                             |
-| **Custom Subject**    | No       | —        | Overrides the default subject template                                                                      |
-| **Timeout (seconds)** | No       | 30       | Range 1–300                                                                                                 |
+| Field                 | Required | Default  | Notes                                                                                                                               |
+| --------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Hostname**          | Yes      | —        | SMTP server, e.g. `smtp.gmail.com`, `smtp.office365.com`, or `localhost`                                                            |
+| **Port**              | Yes      | 587      | 25 (none), 587 (STARTTLS), 465 (SSL/TLS)                                                                                            |
+| **Security**          | Yes      | STARTTLS | `None` (no encryption — not for external SMTP), `STARTTLS` (upgrade to TLS), `SSL/TLS` (TLS from the start)                         |
+| **From Email**        | Yes      | —        | Sender address, one: `Alerts <alerts@example.com>`, or `alerts@example.com` alone, which is sent as `LuxSwirl <alerts@example.com>` |
+| **To Email**          | Yes      | —        | Recipient addresses, separated by commas; a name with a comma in it is quoted: `"Smith, John" <j@x.com>`                            |
+| **Username**          | No       | —        | SMTP auth user (usually the email). Leave blank if the server needs no auth                                                         |
+| **Password**          | No       | —        | SMTP auth password. For Gmail use an **app password**, not your account password                                                    |
+| **CC** / **BCC**      | No       | —        | Additional / hidden recipients, written as **To Email** is                                                                          |
+| **Ignore TLS Error**  | No       | false    | Skips TLS cert validation — testing with self-signed certs only                                                                     |
+| **Custom Subject**    | No       | —        | Overrides the default subject; sent as written, its variables filled in                                                             |
+| **Timeout (seconds)** | No       | 30       | Range 1–300                                                                                                                         |
 
 A mail server that refuses some of the recipients and takes the message for the others makes the notification **Failed**, with how many were refused and the server's code (`1 of 2 recipients refused (SMTP 550)`). It is not sent again: the others have it, so its alert counts as told, and it counts towards the rate limit. A line break in the text put into a subject, an error's say, becomes a space.
 
 Whether an email counts as received is what the server said of the message: one it refused (a 4xx or 5xx answer) reached nobody, whatever the server does afterwards, and one it was sent whole and never answered, or answered with something that is no SMTP reply, may have been. Every attempt at one notification carries the same `Message-ID`, so a mail server or reader that drops duplicates shows a repeated one once.
 
-Emails are sent as **HTML with a plain-text fallback**. The HTML version has a status-colored header (green for UP, red for DOWN), an organized field layout, monospace technical details, and a mobile-responsive design.
+Emails are sent as **HTML with a plain-text fallback**. The HTML version has a header that says the subject's word, in its color (green, red, amber or gray), an organized field layout, monospace technical details, and a mobile-responsive design.
 
-**Default subject template:**
+**Default subject:** an emoji, a word, the check's name and, where there is one, the reason. The word says what the alert found, so a slow answer or a certificate about to expire is never called UP, though the check itself succeeded.
 
-```
-[{{STATUS}}] {{NAME}} - {{HOSTNAME_OR_URL}}
-```
+| The alert found                                                                 | Subject                                                     |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| The check failed (also when a Latency Threshold is met by a result that failed) | `🔴 DOWN: Production API - Connection timeout`              |
+| The check succeeds again                                                        | `✅ UP: Production API`                                     |
+| Latency over its limit (`>`, `>=`)                                              | `⚠️ SLOW: Production API - 2,300 ms`                        |
+| Latency that meets a `<`, `<=` or `==` threshold                                | `⚠️ LATENCY: Production API - 3 ms`                         |
+| Latency back on the acceptable side                                             | `✅ LATENCY OK: Production API - 120 ms`                    |
+| A certificate near its expiry                                                   | `⚠️ CERTIFICATE: Production API - expires in 5 days`        |
+| A certificate already expired                                                   | `⚠️ CERTIFICATE: Production API - expired 3 days ago`       |
+| A certificate whose expiry cannot be read                                       | `⚠️ CERTIFICATE: Production API - expiry could not be read` |
+| A renewed certificate                                                           | `✅ CERTIFICATE OK: Production API - expires in 90 days`    |
+| A check that stopped reporting                                                  | `⚪ NO DATA: Production API`                                |
+| A silent check that reports again, whatever its result                          | `✅ REPORTING: Production API`                              |
+| An agent offline                                                                | `🔌 OFFLINE: prod-agent-01`                                 |
+| An agent back online                                                            | `✅ ONLINE: prod-agent-01`                                  |
+
+A repeat of an alert that goes on has the same form, with the figures of the newest result. A test send has `[TEST]` in front. The reason is one line of at most 80 characters: each web address in it is cut to its host, credentials are masked, and a synthetic check's failure is named by its type alone. The check's address and the whole error are in the message.
 
 **Default message template:**
 
@@ -62,6 +76,8 @@ Timestamp: {{TIMESTAMP}}
 Error: {{ERROR_MESSAGE}}
 Detail: {{DETAIL}}
 ```
+
+In this default message, the status of a silent check that reports again is `REPORTING`, and of an agent that is back `ONLINE`.
 
 **Gmail example** (create an [app password](https://myaccount.google.com/apppasswords) first):
 
@@ -240,21 +256,23 @@ ______________________________________________________________________
 
 Subjects and messages support `{{VARIABLE}}` substitution:
 
-| Variable              | Value                                 |     | Variable          | Value            |
-| --------------------- | ------------------------------------- | --- | ----------------- | ---------------- |
-| `{{NAME}}`            | Check display name                    |     | `{{AGENT}}`       | The agent's name |
-| `{{HOSTNAME_OR_URL}}` | Check target                          |     | `{{TIMESTAMP}}`   | Execution time   |
-| `{{STATUS}}`          | "UP" / "DOWN" / "NO DATA" / "OFFLINE" |     | `{{TYPE}}`        | Check type       |
-| `{{LATENCY}}`         | Response time                         |     | `{{ALERT}}`       | Alert name       |
-| `{{ERROR_MESSAGE}}`   | Error details                         |     | `{{HTTP_STATUS}}` | HTTP status code |
-| `{{DETAIL}}`          | What the alert found (SSL expiry)     |     |                   |                  |
+| Variable              | Value                                 |     | Variable          | Value                                                     |
+| --------------------- | ------------------------------------- | --- | ----------------- | --------------------------------------------------------- |
+| `{{NAME}}`            | Check display name                    |     | `{{AGENT}}`       | The agent's name                                          |
+| `{{HOSTNAME_OR_URL}}` | Check target                          |     | `{{TIMESTAMP}}`   | Execution time                                            |
+| `{{STATUS}}`          | "UP" / "DOWN" / "NO DATA" / "OFFLINE" |     | `{{TYPE}}`        | Check type                                                |
+| `{{LATENCY}}`         | Response time                         |     | `{{ALERT}}`       | Alert name                                                |
+| `{{ERROR_MESSAGE}}`   | Error details                         |     | `{{HTTP_STATUS}}` | HTTP status code                                          |
+| `{{DETAIL}}`          | What the alert found (SSL expiry)     |     | `{{EMOJI}}`       | The emoji of the default subject for what the alert found |
 
-**Substitution rules:** variables are **case-sensitive** (`{{NAME}}`, not `{{name}}`); a null/missing value renders as `N/A` / `No error` / `Unknown` as appropriate; everything is coerced to string; values are **not** HTML-escaped.
+**Substitution rules:** variables are **case-sensitive** (`{{NAME}}`, not `{{name}}`); a null/missing value renders as `N/A` / `No error` / `Unknown` as appropriate; everything is coerced to string; a value that itself looks like a variable is left as text; values are **not** HTML-escaped.
+
+`{{STATUS}}` is the check's own status, so it is "UP" in a warning about a slow answer or a certificate of a check that succeeds, and in the end of a silence; `{{EMOJI}}` goes by what the alert found.
 
 **Precedence (most specific wins):** alert custom template → provider custom template → built-in default.
 
 ```
-Default:  [{{STATUS}}] {{NAME}} - {{HOSTNAME_OR_URL}}
+Default:  🔴 DOWN: Production API - Connection timeout
 Provider: Alert: {{ALERT}} - {{NAME}} is {{STATUS}}
 Alert:    [CRITICAL] {{NAME}} DOWN
 Result for that alert → [CRITICAL] Production API DOWN
@@ -265,6 +283,7 @@ Result for that alert → [CRITICAL] Production API DOWN
 ```
 {{ALERT}}: {{NAME}} is {{STATUS}}        → Critical Services Down: Production API is DOWN
 {{NAME}} {{STATUS}} ({{LATENCY}})         → Production API DOWN (2345.67ms)
+{{EMOJI}} {{NAME}}: {{ALERT}}             → 🔴 Production API: Critical Services Down
 [{{TIMESTAMP}}] {{NAME}} {{STATUS}}       → [2024-01-15T14:32:01Z] Production API DOWN
 ```
 

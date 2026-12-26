@@ -62,7 +62,7 @@ from app.db import worker_session
 from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.check_model import Check
-from app.models.enum_model import AlertTriggerType, NotificationStatus
+from app.models.enum_model import AlertNews, AlertTriggerType, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision, SilencePassCounts
@@ -480,6 +480,7 @@ class SilenceAlertCoreService:
             agent_id=agent.id if agent else None,
             agent_name=(agent.agent_name or agent.hostname) if agent else None,
             status="success" if recovered else "no_data",
+            news=AlertNews.REPORTING if recovered else AlertNews.NO_DATA,
             success=recovered,
             timestamp=utc_now().isoformat(),
             error_message=message,
@@ -613,6 +614,7 @@ class SilenceAlertCoreService:
             agent_id=agent.id,
             agent_name=agent.agent_name or agent.hostname,
             status="success" if recovered else "offline",
+            news=AlertNews.ONLINE if recovered else AlertNews.OFFLINE,
             success=recovered,
             timestamp=utc_now().isoformat(),
             error_message=message,

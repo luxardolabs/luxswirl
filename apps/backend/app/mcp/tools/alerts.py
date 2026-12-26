@@ -46,8 +46,8 @@ _ALERT_AND_CHECK = {
 
 # What an alert's texts may name, as the providers substitute them.
 _TEMPLATE_HELP = (
-    "May hold {{NAME}} (the check), {{HOSTNAME_OR_URL}}, {{STATUS}}, {{TYPE}}, "
-    "{{LATENCY}}, {{HTTP_STATUS}}, {{AGENT}}, {{TIMESTAMP}}, {{ERROR_MESSAGE}}, "
+    "May hold {{NAME}} (the check), {{HOSTNAME_OR_URL}}, {{STATUS}}, {{EMOJI}}, "
+    "{{TYPE}}, {{LATENCY}}, {{HTTP_STATUS}}, {{AGENT}}, {{TIMESTAMP}}, {{ERROR_MESSAGE}}, "
     "{{DETAIL}} and {{ALERT}}. The provider's own text if left out."
 )
 

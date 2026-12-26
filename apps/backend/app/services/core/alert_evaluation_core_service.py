@@ -43,8 +43,14 @@ from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import AlertTriggerType, CheckType, NotificationStatus
+from app.models.enum_model import (
+    AlertNews,
+    AlertTriggerType,
+    CheckType,
+    NotificationStatus,
+)
 from app.models.notification_log_model import NotificationLog
+from app.notifications.news import CERTIFICATE_DETAIL
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.check_outage_schema import CheckView, CutOff
@@ -769,14 +775,29 @@ class AlertEvaluationCoreService:
         days = AlertEvaluationCoreService._days_left(cert)
         if days is None:
             return (
-                "SSL certificate expiry could not be read "
+                f"{CERTIFICATE_DETAIL}expiry could not be read "
                 f"(reported as {cert.get('expiration_date')!r})"
             )
         if days < 0:
-            return f"SSL certificate expired {-days} day{'s' if days != -1 else ''} ago"
+            return f"{CERTIFICATE_DETAIL}expired {-days} day{'s' if days != -1 else ''} ago"
         if days == 0:
-            return "SSL certificate expires today"
-        return f"SSL certificate expires in {days} day{'s' if days != 1 else ''}"
+            return f"{CERTIFICATE_DETAIL}expires today"
+        return f"{CERTIFICATE_DETAIL}expires in {days} day{'s' if days != 1 else ''}"
+
+    @staticmethod
+    def _news(
+        alert: Alert, check_result: CheckResult, *, is_recovery: bool
+    ) -> AlertNews | None:
+        """What the alert found, when that is not the check's status. A check that
+        failed is down whatever its latency; its certificate is what it is."""
+        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+            return AlertNews.CERTIFICATE_OK if is_recovery else AlertNews.CERTIFICATE
+        if alert.trigger_type != AlertTriggerType.THRESHOLD or not check_result.success:
+            return None
+        if is_recovery:
+            return AlertNews.LATENCY_OK
+        over = (alert.trigger_config or {}).get("operator", ">") in (">", ">=")
+        return AlertNews.SLOW if over else AlertNews.LATENCY
 
     @staticmethod
     def _build_notification_context(
@@ -798,6 +819,9 @@ class AlertEvaluationCoreService:
                 mask_credentials(AlertEvaluationCoreService._ssl_detail(check_result))
                 if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY
                 else None
+            ),
+            news=AlertEvaluationCoreService._news(
+                alert, check_result, is_recovery=is_recovery
             ),
         )
 

@@ -8,7 +8,7 @@ status_change and repeated_failure are one trigger by two names: each records a
 check's state under its own name, and reads the other's as its own.
 """
 
-from app.models.enum_model import AlertTriggerType, ShownStatus
+from app.models.enum_model import AlertNews, AlertTriggerType, ShownStatus
 
 # A threshold alert's two states. They name no value, so an edit of the
 # threshold during a breach leaves the breach the alert announced.
@@ -106,6 +106,27 @@ def shown_as(state: str | None, success: bool | None) -> ShownStatus | None:
     if success is None:
         return None
     return ShownStatus.UP if success else ShownStatus.DOWN
+
+
+def news_in(state: str | None, *, success: bool) -> AlertNews | None:
+    """The news of a notification decided in `state` by a release that did not say
+    it, when it is not its check's status. Which side of a limit the latency was
+    on is not in the state."""
+    if state is None:
+        return None
+    if state.startswith("ssl:"):
+        safe = state == CERTIFICATE_SAFE
+        return AlertNews.CERTIFICATE_OK if safe else AlertNews.CERTIFICATE
+    if state == CHECK_REPORTING:
+        return AlertNews.REPORTING
+    if state == AGENT_ONLINE:
+        return AlertNews.ONLINE
+    if not success:
+        return None
+    return {
+        THRESHOLD_BREACHED: AlertNews.LATENCY,
+        THRESHOLD_CLEAR: AlertNews.LATENCY_OK,
+    }.get(state)
 
 
 def same_trigger(one: AlertTriggerType | None, other: AlertTriggerType | None) -> bool:

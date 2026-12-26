@@ -2,6 +2,7 @@
 Base Notification Provider - Abstract class for all notification providers.
 """
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, ClassVar
@@ -10,8 +11,18 @@ from uuid import UUID
 
 import httpx
 
-from app.models.enum_model import ShownStatus
+from app.models.enum_model import AlertNews, ShownStatus
 from app.notifications.config_fields import ConfigFieldError, read_config
+from app.notifications.news import (
+    CERTIFICATE_DETAIL,
+    LOOKS,
+    SILENCE_NEWS,
+    NewsLook,
+    error_reason,
+    latency_text,
+    one_line,
+    shortened,
+)
 from app.schemas.setting_schema import NetworkProtection
 
 # A provider built without the stored settings: the cloud-metadata range blocked,
@@ -19,6 +30,8 @@ from app.schemas.setting_schema import NetworkProtection
 DEFAULT_NETWORK = NetworkProtection(
     block_cloud_metadata=True, block_private_networks=False
 )
+
+_VARIABLE = re.compile(r"\{\{[A-Z_]+\}\}")
 
 # The longest URL a provider takes: what browsers and most servers accept. Every
 # reader of the provider (the list, the masking, each delivery) pays for it.
@@ -92,6 +105,50 @@ class NotificationContext:
     # `error_message` as a viewer reads it, decided where the result is known: the
     # message is read later, when nothing says any more what its error may quote.
     viewer_error: str | None = None
+    # The alert's finding (an `AlertNews`), when it is not the check's status; read
+    # through `told`. Any value is taken: another release may have queued it.
+    news: Any = None
+
+    @property
+    def told(self) -> AlertNews:
+        """The news: what the alert found, else the check's own status."""
+        return AlertNews.known(self.news) or AlertNews(self.status_label.value)
+
+    @property
+    def look(self) -> NewsLook:
+        """How the news looks."""
+        return LOOKS[self.told]
+
+    @property
+    def shown_status(self) -> str:
+        """The status a message's own text gives. The end of a silence says that
+        data came, not that the check is up."""
+        return self.told if self.told in SILENCE_NEWS else self.status_label
+
+    @property
+    def reason(self) -> str:
+        """Why, in a few words, for the news that has a why."""
+        why = ""
+        match self.told:
+            case AlertNews.DOWN:
+                why = error_reason(self.error_message, self.viewer_error, self.target)
+            case AlertNews.SLOW | AlertNews.LATENCY | AlertNews.LATENCY_OK:
+                if self.latency_ms is not None:
+                    why = latency_text(self.latency_ms)
+            case AlertNews.CERTIFICATE | AlertNews.CERTIFICATE_OK:
+                # Without the date it could not read, which is anything at all.
+                why = (self.detail or "").removeprefix(CERTIFICATE_DETAIL)
+                why = why.partition(" (")[0]
+        return shortened(one_line(why))
+
+    @property
+    def subject(self) -> str:
+        """The news as an email's subject: `🔴 DOWN: Production API - why`."""
+        name = self.check_name
+        if self.told in (AlertNews.OFFLINE, AlertNews.ONLINE):
+            name = name.removeprefix("Agent ")
+        line = f"{self.look.emoji} {self.told}: {one_line(name)}"
+        return f"{line} - {self.reason}" if self.reason else line
 
     @property
     def headline(self) -> str:
@@ -292,13 +349,13 @@ class BaseNotificationProvider(ABC):
 
         Args:
             context: Notification context
-            template: Custom subject template (uses default if None)
+            template: Custom subject template (`context.subject` if None)
 
         Returns:
             Formatted subject line
         """
         if not template:
-            template = self.get_default_subject_template()
+            return context.subject
 
         return self._substitute_variables(template, context)
 
@@ -318,7 +375,9 @@ class BaseNotificationProvider(ABC):
             Formatted message body
         """
         if not template:
-            template = self.get_default_message_template()
+            template = self.get_default_message_template().replace(
+                "{{STATUS}}", context.shown_status
+            )
 
         return self._substitute_variables(template, context)
 
@@ -330,6 +389,7 @@ class BaseNotificationProvider(ABC):
         - {{NAME}} - Check name
         - {{HOSTNAME_OR_URL}} - Target
         - {{STATUS}} - Status (UP, DOWN, NO DATA, OFFLINE)
+        - {{EMOJI}} - The emoji of what the alert found
         - {{LATENCY}} - Response time
         - {{AGENT}} - Agent name/ID
         - {{TIMESTAMP}} - When check ran
@@ -337,6 +397,8 @@ class BaseNotificationProvider(ABC):
         - {{DETAIL}} - What the alert found (an SSL certificate's expiry)
         - {{TYPE}} - Check type
         - {{ALERT}} - Alert name
+
+        A value is text: one that looks like a variable is not read as one.
 
         Args:
             template: Template string with {{VARIABLES}}
@@ -349,6 +411,7 @@ class BaseNotificationProvider(ABC):
             "{{NAME}}": context.check_name,
             "{{HOSTNAME_OR_URL}}": context.target,
             "{{STATUS}}": context.status_label,
+            "{{EMOJI}}": context.look.emoji,
             "{{LATENCY}}": (
                 f"{context.latency_ms:.2f}ms" if context.latency_ms else "N/A"
             ),
@@ -363,21 +426,9 @@ class BaseNotificationProvider(ABC):
             ),
         }
 
-        result = template
-        for variable, value in replacements.items():
-            result = result.replace(variable, str(value))
-
-        return result
-
-    @classmethod
-    def get_default_subject_template(cls) -> str:
-        """
-        Get default subject line template.
-
-        Returns:
-            Default subject template
-        """
-        return "[{{STATUS}}] {{NAME}} - {{HOSTNAME_OR_URL}}"
+        return _VARIABLE.sub(
+            lambda found: str(replacements.get(found[0], found[0])), template
+        )
 
     @classmethod
     def get_default_message_template(cls) -> str:

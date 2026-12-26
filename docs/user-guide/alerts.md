@@ -180,7 +180,7 @@ Resend Interval: 30m   Max Resends: 4   Notify on Recovery: true
 13:00 recover → recovery notification
 ```
 
-**Custom templates (optional):** a **Custom Subject** and **Custom Message** with variables — `{{NAME}}` (check name), `{{STATUS}}` (`success`/`error`), `{{HOSTNAME_OR_URL}}` (target), `{{LATENCY}}` (ms). Blank uses the defaults — subject `[Alert] {check_name} is {status}`, and a message including name, status, target, latency, error, and timestamp. (Providers support additional variables — see [Notifications → Templates](notifications.md#templates-and-variables).) Example subject: `[{{STATUS}}] {{NAME}} - {{HOSTNAME_OR_URL}}`.
+**Custom templates (optional):** a **Custom Subject** and **Custom Message** with variables: `{{NAME}}` (check name), `{{STATUS}}` (`UP`, `DOWN`, `NO DATA` or `OFFLINE`), `{{EMOJI}}` (what the alert found, as an emoji), `{{HOSTNAME_OR_URL}}` (target), `{{LATENCY}}` (ms). Blank uses the defaults: a subject such as `🔴 DOWN: Production API - Connection timeout`, and a message with the check's name, status, target, latency, error and timestamp. [Notifications → Email](notifications.md#email-smtp) lists every default subject, and [Notifications → Templates](notifications.md#templates-and-variables) every variable. Example subject: `{{EMOJI}} {{NAME}} - {{HOSTNAME_OR_URL}}`.
 
 **Enable this alert:** checked by default; a disabled alert exists but doesn't evaluate or send.
 
@@ -261,16 +261,17 @@ When an alert fires it sends:
 Formatting is per provider (email HTML with a plain-text fallback, webhook and Home Assistant JSON). Example email:
 
 ```
-Subject: [Alert] Production API is error
+Subject: 🔴 DOWN: Production API - Connection timeout after 30 seconds
 
-Alert: Critical Services Down
-Check: Production API (http)
+Check: Production API
+Type: http
 Target: https://api.example.com/health
+Status: DOWN
+Latency: N/A
 Agent: prod-agent-01
-Status: error
-Latency: 2,345 ms
+Timestamp: 2024-01-15T14:32:01+00:00
 Error: Connection timeout after 30 seconds
-Timestamp: 2024-01-15 14:32:01 UTC
+Detail: N/A
 ```
 
 It **never** includes credentials, API keys, or passwords. Because targets and error text are included, avoid exposing internal hostnames in checks whose alerts go to external channels (use generic names for public-facing notifications, and sanitize error messages that could carry sensitive data).

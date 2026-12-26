@@ -20,12 +20,12 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.alert_state import RECOVERY_NOT_ANNOUNCED
+from app.core.alert_state import RECOVERY_NOT_ANNOUNCED, news_in
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_model import Alert
-from app.models.enum_model import NotificationStatus
+from app.models.enum_model import AlertNews, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.notification_delivery_schema import (
@@ -203,8 +203,19 @@ class NotificationDeliveryCoreService:
             provider_id=provider.id,
             provider_type=provider.provider_type,
             provider_config=provider_config,
-            context=context,
+            context=NotificationDeliveryCoreService._with_news(row, context),
         )
+
+    @staticmethod
+    def _with_news(
+        row: NotificationLog, context: NotificationContext
+    ) -> NotificationContext:
+        """The notification with its news as this release words it: another
+        release's row says it by its state alone, or in a word of its own."""
+        news = AlertNews.known(context.news) or news_in(
+            row.notification_hash, success=context.success
+        )
+        return replace(context, news=news)
 
     @staticmethod
     async def _refusal(

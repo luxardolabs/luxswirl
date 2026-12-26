@@ -88,6 +88,32 @@ class ShownStatus(StrEnum):
     OFFLINE = "OFFLINE"
 
 
+class AlertNews(StrEnum):
+    """What an alert's notification tells of, in the word a person reads. Kept in
+    the notification's payload (`NotificationContext.news`), where a value this
+    release does not know reads as none.
+
+    ``latency`` is a latency that meets a limit it is not over (`<`, `<=`, `==`).
+    """
+
+    DOWN = "DOWN"
+    UP = "UP"
+    SLOW = "SLOW"
+    LATENCY = "LATENCY"
+    LATENCY_OK = "LATENCY OK"
+    CERTIFICATE = "CERTIFICATE"
+    CERTIFICATE_OK = "CERTIFICATE OK"
+    NO_DATA = "NO DATA"
+    REPORTING = "REPORTING"
+    OFFLINE = "OFFLINE"
+    ONLINE = "ONLINE"
+
+    @classmethod
+    def known(cls, value: object) -> AlertNews | None:
+        """The news `value` names, or None when it names none this release has."""
+        return next((news for news in cls if news == value), None)
+
+
 class OutageState(StrEnum):
     """How a past outage stands now. Not stored: read from a check's results.
 
