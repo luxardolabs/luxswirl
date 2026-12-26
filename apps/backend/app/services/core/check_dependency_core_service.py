@@ -187,11 +187,10 @@ class CheckDependencyCoreService:
     @staticmethod
     async def where_dependents_go(
         db: AsyncSession, deleted: Collection[UUID]
-    ) -> set[UUID]:
-        """The checks that a delete of `deleted` moves its dependents to, read
-        unheld."""
-        links = await CheckDependencyCRUD.links(db)
-        return {parent for parent in links.moved_up(deleted).values() if parent}
+    ) -> dict[UUID, UUID | None]:
+        """Each check that depends on one of `deleted`, and where their delete moves
+        it, read unheld."""
+        return (await CheckDependencyCRUD.links(db)).moved_up(deleted)
 
     @staticmethod
     async def hold_where_dependents_go(
@@ -202,10 +201,20 @@ class CheckDependencyCoreService:
         delete holds any row: a delete holds what is above a check before the check,
         so two that meet in one chain wait for each other in one direction.
 
+        One that removes checks both above and below another's cannot keep that
+        direction, as it holds its rows in id order. So the dependency lock is taken
+        first on each of `deleted` that is in a chain, and by a single delete on its
+        check's dependents too: the two run one after the other.
+
         Raises:
             CheckBusyException: Another write holds one past a request's wait.
         """
-        kept = await CheckDependencyCoreService.where_dependents_go(db, deleted)
+        links = await CheckDependencyCRUD.links(db)
+        if not await CheckCRUD.hold_dependency(db, links.linked(deleted)):
+            raise CheckBusyException()
+        # Read again: a delete that was waited for moved the dependents of its own.
+        up = await CheckDependencyCoreService.where_dependents_go(db, deleted)
+        kept = {parent for parent in up.values() if parent is not None}
         if kept and await CheckCRUD.hold_rows(db, (), key_share_ids=kept) is None:
             raise CheckBusyException()
         return kept
@@ -264,6 +273,16 @@ class CheckDependencyCoreService:
         await CheckDependencyCoreService.move_dependents_up(
             db, await CheckCRUD.ids_of_agents(db, [agent_id]), moves_to
         )
+
+    @staticmethod
+    async def spared_by_delete(
+        db: AsyncSession, check_ids: Collection[UUID], *, actor_is_admin: bool
+    ) -> int:
+        """How many of `check_ids` a bulk delete leaves alone: the synthetic ones,
+        for anyone but an admin."""
+        if actor_is_admin:
+            return 0
+        return len(await CheckDependencyCRUD.synthetic_among(db, check_ids))
 
     @staticmethod
     async def told_delete(

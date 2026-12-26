@@ -47,6 +47,14 @@ class DependencyLinks:
             seen |= level
         return height
 
+    def linked(self, check_ids: Iterable[UUID]) -> set[UUID]:
+        """Those of `check_ids` that depend on a check, or that one depends on."""
+        return {
+            each
+            for each in check_ids
+            if self._children.get(each) or each in self._parents
+        }
+
     def descendants(self, check_ids: Iterable[UUID]) -> set[UUID]:
         """Every check that depends on one of `check_ids`, at any distance."""
         found: set[UUID] = set()

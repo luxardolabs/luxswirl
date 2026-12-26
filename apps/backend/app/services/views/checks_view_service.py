@@ -969,14 +969,17 @@ class ChecksViewService:
             ValidationException: See `_selected_ids`.
         """
         ids = await ChecksViewService._selected_ids(db, form, current_user)
+        is_admin = current_user.role == UserRole.ADMIN
+        spared = await CheckDependencyCoreService.spared_by_delete(
+            db, ids, actor_is_admin=is_admin
+        )
         return {
             "request": request,
             "current_user": current_user,
-            "check_count": len(ids),
+            "check_count": len(ids) - spared,
+            "spared_count": spared,
             "on_delete": await CheckDependencyCoreService.told_delete(
-                db,
-                check_ids=ids,
-                actor_is_admin=current_user.role == UserRole.ADMIN,
+                db, check_ids=ids, actor_is_admin=is_admin
             ),
         }
 

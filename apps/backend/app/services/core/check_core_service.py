@@ -887,14 +887,17 @@ class CheckCoreService:
         agent's synthetic guard. The checks that depend on it move up to its parent."""
         # The dependency lock on the check before its row, as a bulk delete
         # and every write pointing a check at a parent take it: its delete
-        # writes its dependents' parent, so it must not cross one of them.
-        moves_to = await CheckDependencyCoreService.where_dependents_go(db, [check_id])
+        # writes its dependents' parent, so it must not cross one of them. And on
+        # its dependents, for a delete that removes them and what is above it
+        # (`hold_where_dependents_go`).
+        up = await CheckDependencyCoreService.where_dependents_go(db, [check_id])
+        moves_to = {parent for parent in up.values() if parent is not None}
         check = await CheckCoreService._get_check_to_change(
             db,
             check_id,
             for_delete=True,
             key_share_ids=moves_to,
-            dependency_ids=[check_id],
+            dependency_ids=[check_id, *up],
             placed=lambda held: (
                 actor_is_admin and CheckCoreService._placed_by_selector(held, {})
             ),
