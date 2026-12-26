@@ -86,7 +86,11 @@ def _settle_update(check: Check, update_data: MutableMapping[str, Any]) -> None:
         return
     sent = update_data.get("target")
     target = check.target if sent is None else sent
-    if port is None and target == check.target and check_type == check.check_type:
+    if (
+        port is None
+        and not _changes(target, check.target)
+        and check_type == check.check_type
+    ):
         return
     # Only a tcp check's own target is one the agent has been reading as a tcp one.
     stored = sent is None and check.check_type == CheckType.TCP

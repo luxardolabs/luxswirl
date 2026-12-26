@@ -18,7 +18,7 @@ TLS_OFF = frozenset({"false", "0", "no"})
 # (`/db&ssl=true`, `/db;ssl-mode=REQUIRED`, `/db%3Fssl=true`): the login would go out in
 # plain text before the server refused the name.
 _TLS_IN_NAME = re.compile(
-    r"(ssl|tls)[\w-]*\s*=|[?&;,]\s*[\w-]*(ssl|tls)", re.IGNORECASE
+    r"(ssl|tls)[\w-]*\s*=|[?&;,]\s*(ssl|tls)\s*([?&;,]|$)", re.IGNORECASE
 )
 
 # None quotes the URL, nor names the option: in a password holding a `?` or a `#`, what
