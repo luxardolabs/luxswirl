@@ -29,6 +29,7 @@ rest still run. The SQL lives in `DatabaseMaintenanceCRUD`.
 from __future__ import annotations
 
 import asyncio
+import random
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -75,9 +76,9 @@ VACUUM_DEAD_TUPLES = 1_000
 
 # The scheduler job that is VACUUM FULL's switch, and the hours it may run in.
 FULL_VACUUM_JOB = "full_vacuum"
-# How long one run may go on: less than the job's own limit, so it ends by itself,
-# with a report of what it did.
-FULL_VACUUM_SECONDS = 7000
+# How long a table may stay locked by its rewrite. A run rewrites one table, so the
+# job's own limit, an hour more, is left for counting rows before it.
+FULL_VACUUM_SECONDS = 7200
 FULL_VACUUM_START_HOUR = "database.full_vacuum_start_hour"
 FULL_VACUUM_HOURS = "database.full_vacuum_hours"
 
@@ -234,13 +235,15 @@ class DatabaseMaintenanceCoreService:
 
     @staticmethod
     async def run_full_vacuum() -> MaintenanceReport:
-        """VACUUM FULL each table that needs it, asking whether it may before it
-        measures a table and again before it locks one: counting a table's rows, or
-        rewriting one, can outlast the hours or the job's switch."""
+        """VACUUM FULL one table that needs it; the next run, half an hour on, takes
+        another. Each run looks in an order of its own, so a table it can never free
+        (in use, or its dead rows held by an open transaction) keeps no other
+        waiting. It asks whether it may before it measures a table and
+        again before it locks one: counting a table's rows can outlast the hours, or
+        the job's switch."""
         service = DatabaseMaintenanceCoreService
         report = MaintenanceReport(started_at=datetime.now(UTC))
-        deadline = asyncio.get_running_loop().time() + FULL_VACUUM_SECONDS
-        for table in CYCLE_TABLES:
+        for table in random.sample(CYCLE_TABLES, len(CYCLE_TABLES)):
             report.skipped = await service._full_vacuum_held(datetime.now(UTC))
             if report.skipped is not None:
                 break
@@ -251,12 +254,12 @@ class DatabaseMaintenanceCoreService:
             if report.skipped is not None:
                 break
             try:
-                async with asyncio.timeout_at(deadline):
+                async with asyncio.timeout(FULL_VACUUM_SECONDS):
                     await service._vacuum_into(report, bloat, full=True)
             except TimeoutError:
                 report.failures.append(f"vacuum:{table}:TimeoutError")
                 report.skipped = await service._turn_full_vacuum_off(table)
-                break
+            break
         return report
 
     @staticmethod

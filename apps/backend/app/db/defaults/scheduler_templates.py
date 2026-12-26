@@ -143,8 +143,8 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
         "trigger_type": TRIGGER_INTERVAL,
         "interval_seconds": 1800,
         "next_run_at": None,  # Disabled, no next run
-        # Past `FULL_VACUUM_SECONDS`, at which a run ends itself.
-        "max_runtime_seconds": 7200,
+        # `FULL_VACUUM_SECONDS` for the rewrite, and an hour for the counts before it.
+        "max_runtime_seconds": 10800,
         "notify_on_failure": True,
     },
     # ==========================================================================

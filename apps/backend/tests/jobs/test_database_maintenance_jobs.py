@@ -70,6 +70,8 @@ def vacuums(monkeypatch: pytest.MonkeyPatch) -> Vacuums:
         DatabaseMaintenanceCoreService, "measure_bloat", staticmethod(measure)
     )
     monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(vacuum))
+    # Full Vacuum's own order is another each run; here it is the tables' own.
+    monkeypatch.setattr(maintenance_service.random, "sample", lambda all_, _: all_)
     return asked
 
 
@@ -136,34 +138,61 @@ async def test_full_vacuum_waits_for_its_hours_by_hand_included(
     assert output["skipped"].startswith("outside its hours (")
 
 
-async def test_full_vacuum_within_its_hours_rewrites_what_is_mostly_dead(
-    worker_db: Maker, vacuums: Vacuums
+async def test_full_vacuum_within_its_hours_rewrites_one_mostly_dead_table_a_run(
+    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """So how long one may take is its own, and never what another left of a run."""
     await _seed(worker_db, on=True, start_hour=_hour(0), hours=2)
 
     output = await _by_hand(FULL_VACUUM_JOB)
 
-    assert vacuums == [("agents", True), ("jobs", True)]
-    assert output["vacuumed"] == "agents, jobs"
+    assert vacuums == [("agents", True)]
+    assert output["vacuumed"] == "agents"
     assert "skipped" not in output
 
+    measure = DatabaseMaintenanceCoreService.measure_bloat
 
-async def test_full_vacuum_turned_off_during_a_run_starts_on_no_other_table(
-    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
+    async def agents_clean(table: str) -> TableBloat:
+        bloat = await measure(table)
+        return (
+            bloat.model_copy(update={"dead_tuples": 0}) if table == "agents" else bloat
+        )
+
+    monkeypatch.setattr(
+        DatabaseMaintenanceCoreService, "measure_bloat", staticmethod(agents_clean)
+    )
+    await _by_hand(FULL_VACUUM_JOB)
+
+    assert vacuums == [("agents", True), ("jobs", True)]
+
+
+async def test_a_table_full_vacuum_can_never_free_keeps_no_other_waiting(
+    worker_db: Maker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """In use whenever it comes, say: every run ends on the one table it tried."""
+    tried: list[str] = []
+
+    async def measure(table: str) -> TableBloat:
+        dead = 50_000 if table in ("agents", "jobs") else 0
+        return TableBloat(
+            table=table, size_bytes=1, row_count=1, live_tuples=1, dead_tuples=dead
+        )
+
+    async def in_use(table: str, *, full: bool) -> tuple[int, int]:
+        tried.append(table)
+        raise RuntimeError("canceling statement due to lock timeout")
+
+    monkeypatch.setattr(
+        DatabaseMaintenanceCoreService, "measure_bloat", staticmethod(measure)
+    )
+    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(in_use))
     await _seed(worker_db, on=True)
 
-    async def then_off(table: str, *, full: bool) -> tuple[int, int]:
-        vacuums.append((table, full))
-        await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, False)
-        return 1, 1
+    for _ in range(40):
+        await DatabaseMaintenanceCoreService.run_full_vacuum()
 
-    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(then_off))
-
-    output = await _by_hand(FULL_VACUUM_JOB)
-
-    assert vacuums == [("agents", True)]
-    assert output["skipped"] == "the job is off"
+    assert len(tried) == 40
+    assert set(tried) == {"agents", "jobs"}
 
 
 async def test_full_vacuum_turned_off_while_a_table_is_counted_leaves_it_alone(
@@ -207,8 +236,7 @@ async def test_full_vacuum_gives_up_a_table_it_cannot_finish_and_turns_off(
 
     async def slow(table: str, *, full: bool) -> tuple[int, int]:
         vacuums.append((table, full))
-        if table == "jobs":
-            await asyncio.sleep(30)
+        await asyncio.sleep(30)
         return 1, 1
 
     monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(slow))
@@ -233,28 +261,11 @@ async def test_full_vacuum_gives_up_a_table_it_cannot_finish_and_turns_off(
 
     _, (run, *_) = await service.get_job_history(FULL_VACUUM_JOB)
     assert run.output is not None
-    assert run.output["vacuumed"] == "agents"
-    assert run.output["errors"] == ["vacuum:jobs:TimeoutError"]
-    assert run.output["skipped"].startswith("turned itself off: jobs")
+    assert vacuums == [("agents", True)]
+    assert run.output["vacuumed"] == "none"
+    assert run.output["errors"] == ["vacuum:agents:TimeoutError"]
+    assert run.output["skipped"].startswith("turned itself off: agents")
     assert (await _job(worker_db, FULL_VACUUM_JOB)).enabled is False
-
-
-async def test_a_run_by_hand_that_did_some_of_its_work_is_not_called_held_back(
-    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def then_off(table: str, *, full: bool) -> tuple[int, int]:
-        await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, False)
-        return 1, 1
-
-    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(then_off))
-    await _seed(worker_db, on=True)
-
-    ran = await SchedulerCoreService().execute_job_synchronously(FULL_VACUUM_JOB)
-
-    message, kind = ran.toast
-    assert message.startswith("Job stopped early (")
-    assert message.endswith("- the job is off")
-    assert kind == "warning"
 
 
 @pytest.mark.parametrize("cancels", [1, 2])

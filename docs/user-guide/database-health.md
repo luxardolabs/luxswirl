@@ -197,16 +197,16 @@ ______________________________________________________________________
 
 Two jobs on the **Scheduler** page (admin) keep the tables in shape. Each has its history, an on/off switch and **Run**.
 
-| Job                            | Default | When                                                                                        | What it does                                                                                                                                |
-| ------------------------------ | ------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Database Maintenance**       | on      | Every `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` (24), first an hour after it is created | Plain `VACUUM ANALYZE` of each table past 10% or 1,000 dead rows, then the aggregates' refresh. Reads and writes go on meanwhile            |
-| **Full Vacuum (locks tables)** | off     | Every half hour, but only within its hours (default 02:00 to 04:00)                         | `VACUUM FULL` of each table with over 10,000 dead rows that are more than half of it. The table is locked, reads included, until it is done |
+| Job                            | Default | When                                                                                        | What it does                                                                                                                                                                 |
+| ------------------------------ | ------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Database Maintenance**       | on      | Every `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` (24), first an hour after it is created | Plain `VACUUM ANALYZE` of each table past 10% or 1,000 dead rows, then the aggregates' refresh. Reads and writes go on meanwhile                                             |
+| **Full Vacuum (locks tables)** | off     | Every half hour, but only within its hours (default 02:00 to 04:00)                         | `VACUUM FULL` of a table with over 10,000 dead rows that are more than half of it, one table a run, in no fixed order. The table is locked, reads included, until it is done |
 
 A run's history lists what it vacuumed, the space given back, and each step that failed.
 
 **Plain VACUUM is enough for nearly every install.** It lets a table use its dead rows' space again. `VACUUM FULL` also gives that space back to the disk, so it pays after a very large delete, when the disk needs the room. Turn the job on for that, and off again after.
 
-Its hours are **Full Vacuum Start Hour** and **Full Vacuum Window (hours)** (Settings → Defaults → Database Settings), in the Default Timezone. A run by hand keeps to them too, and to the switch: it is held back, and says why. It starts on no table once the hours are over, but goes on with the one it is on, so leave room for the largest. It gives up on a table that is in use for more than 5 seconds, and tries again half an hour later. A rewrite not done when its run is nearly two hours old is given up, which leaves the table as it was, and the job turns itself off: another try would lock the table as long for nothing.
+Its hours are **Full Vacuum Start Hour** and **Full Vacuum Window (hours)** (Settings → Defaults → Database Settings), in the Default Timezone. A run by hand keeps to them too, and to the switch: it is held back, and says why. It starts on no table once the hours are over, but goes on with the one it is on, so leave room for the largest. It gives up on a table that is in use for more than 5 seconds, and tries again half an hour later. A rewrite not done in two hours is given up, and the job turns itself off: another try would lock the table as long for nothing.
 
 A run by hand that takes longer than your proxy waits (60 seconds in the nginx files here) ends in a timeout on the page. The run itself goes on, and its history says how it ended.
 
