@@ -543,6 +543,9 @@ hostagent)
   if ./setup.sh > "$work/byhand.log" 2>&1; then fail "setup replaced the agent started by hand"; fi
   grep -q 'started by hand' "$work/byhand.log" || { cat "$work/byhand.log"; fail "setup did not say how to keep the agent started by hand"; }
   [ "$(docker inspect -f '{{.State.Running}} {{.HostConfig.NetworkMode}}' "luxswirl_agent$STACK_SUFFIX")" = "true host" ] || fail "the agent started by hand is not running"
+  # Nor does it stop a second install, from a clone of its own.
+  git clone -q "$work/origin.git" "$work/beside"
+  ( cd "$work/beside" && unset HTTP_PORT && ./setup.sh a.example.com --name beside --port 127.0.0.1:9443 --no-start ) > "$work/beside.log" 2>&1 || { cat "$work/beside.log"; fail "another install's agent stopped a second install"; }
   docker rm -f "luxswirl_agent$STACK_SUFFIX" >/dev/null
   docker compose up -d --no-deps luxswirl_agent 2>/dev/null
 
@@ -599,7 +602,11 @@ settings)
   ENV=/etc/shinit settle a.example.com
   is HTTP_PORT 9000 "an install with a domain"
   secret=$(grep ^POSTGRES_PASSWORD= .env)
+  printf '%s\n' BUNDLED_AGENT=0 LUXSWIRL_SERVER_URL=https://a.example.com:9000 >> .env
+  sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=nginx,standalone-agent/' .env
   settle b.example.com --port 9443
+  is LUXSWIRL_SERVER_URL https://b.example.com:9443 "the agent on this machine's network, after a changed domain and port"
+  sed -i -e '/^BUNDLED_AGENT=/d' -e '/^LUXSWIRL_SERVER_URL=/d' .env
   is ALLOWED_HOSTS b.example.com,luxswirl_server "a changed domain"
   is SERVER__CORS_ORIGINS '["https://b.example.com:9443"]' "a changed domain and port"
   [ "$secret" = "$(grep ^POSTGRES_PASSWORD= .env)" ] || fail "a changed domain made a new password"
