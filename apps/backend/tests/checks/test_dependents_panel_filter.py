@@ -79,7 +79,7 @@ async def test_the_count_is_of_the_checks_listed(db: AsyncSession) -> None:
         page = await web.get(f"/checks/{parent.id}/dependents?search=web-2")
     counted = page.text.split('id="dependents-selected-count">')[1].split("<")[0]
     assert " ".join(counted.split()) == "0 of 1 selected"
-    assert "Hidden by the filters, and kept: 2" in page.text
+    assert "Not listed here, and kept: 2" in page.text
 
 
 async def test_one_attached_since_the_panel_opened_stays(db: AsyncSession) -> None:

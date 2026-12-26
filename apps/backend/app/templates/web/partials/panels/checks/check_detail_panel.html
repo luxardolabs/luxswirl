@@ -26,7 +26,9 @@
                 </div>
                 {# Every action here is an EditorUserWeb endpoint; this panel opens
                    from the CurrentUserWeb dashboard, so a viewer is offered none. A synthetic
-                   check runs a script, so only an admin may change one (CheckCoreService). #}
+                   check runs a script, so only an admin may change one (CheckCoreService); what
+                   depends on it is any editor's, as core judges the dependents alone. #}
+                {% set can_link = current_user.role in ('admin', 'editor') %}
                 {% set can_edit = current_user.role == 'admin' or (current_user.role == 'editor' and check.check_type != 'synthetic') %}
                 {% if can_edit %}
                 <div class="flex items-center gap-2 flex-shrink-0">
@@ -91,7 +93,7 @@
                     {% endif %}
                     {% if dependent_count and dependent_count > 0 %}
                     <span class="text-dark-text-muted">•</span>
-                    {% if can_edit %}
+                    {% if can_link %}
                     <a hx-get="{{ check_urls.dependents }}"
                        hx-target="#panel-container"
                        hx-swap="innerHTML"
@@ -107,7 +109,7 @@
                     </span>
                     {% endif %}
                     {% endif %}
-                    {% if can_edit and not heartbeat and not parent_check and (not dependent_count or dependent_count == 0) %}
+                    {% if can_link and not heartbeat and not parent_check and (not dependent_count or dependent_count == 0) %}
                     <span class="text-dark-text-muted">•</span>
                     <a hx-get="{{ check_urls.dependents }}"
                        hx-target="#panel-container"

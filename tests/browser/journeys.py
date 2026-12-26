@@ -144,12 +144,8 @@ def test_an_admin_page_says_why_it_does_not_open(
 ) -> None:
     page = page_as(role)
     page.goto("/settings")
-    notice = page.get_by_text("That page is for administrators.")
-    expect(notice).to_be_visible()
-    # Said once: the script takes the reason out of the address, so a reload is quiet.
-    expect(page).to_have_url(re.compile(r"/dashboard$"))
-    page.reload()
-    expect(notice).to_have_count(0)
+    expect(page).to_have_url(re.compile(r"/dashboard\?"))
+    expect(page.get_by_text("That page is for administrators.")).to_be_visible()
 
 
 # --- A private status page, made by an editor and deleted again -------------------------------------

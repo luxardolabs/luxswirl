@@ -118,6 +118,20 @@ _AGENT_TYPE_OPTIONS = [
 ]
 
 
+def _type_options(
+    current_user: AuthedUser, check_type: str | None = None
+) -> list[dict[str, str]]:
+    """The types the reader may make: a synthetic check, which runs a script, is an
+    admin's. `check_type` is the check's own, always listed."""
+    return [
+        option
+        for option in _AGENT_TYPE_OPTIONS
+        if option["value"] != CheckType.SYNTHETIC
+        or current_user.role == UserRole.ADMIN
+        or check_type == CheckType.SYNTHETIC
+    ]
+
+
 class ChecksViewService:
     """Service for checks page data aggregation."""
 
@@ -308,7 +322,7 @@ class ChecksViewService:
             "eligible_parent_checks": await CheckDependencyCoreService.list_eligible_parent_rows(
                 db
             ),
-            "check_type_options": _AGENT_TYPE_OPTIONS,
+            "check_type_options": _type_options(current_user),
             **(await ChecksViewService.get_form_defaults(db)),
         }
 
@@ -343,7 +357,7 @@ class ChecksViewService:
             "is_new_selector": False,
             "stored_selector": check.agent_selector,
             "selector_names_by": names_agents_by(check.agent_selector),
-            "check_type_options": _AGENT_TYPE_OPTIONS,
+            "check_type_options": _type_options(current_user, check.check_type),
             **(await ChecksViewService.get_form_defaults(db, check)),
         }
 
@@ -381,7 +395,7 @@ class ChecksViewService:
                 check.agent_id,
                 f"{check.display_name[: _MAX_NAME - len(_CLONE)]}{_CLONE}",
             ),
-            "check_type_options": _AGENT_TYPE_OPTIONS,
+            "check_type_options": _type_options(current_user, check.check_type),
             **(await ChecksViewService.get_form_defaults(db, check)),
         }
 

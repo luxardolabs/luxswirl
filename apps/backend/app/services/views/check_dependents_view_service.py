@@ -34,11 +34,19 @@ class CheckDependentsViewService:
         search: str | None = None,
     ) -> dict[str, Any]:
         """The panel of `parent_check_id`: the checks that may depend on it, filtered,
-        those that do ticked, and how many of these the filters hide."""
+        those that do ticked, and how many of these it does not list: the filters hide
+        them, or they are synthetic and the user no admin."""
         parent = await CheckApiCoreService.get_check_view(db, parent_check_id)
-        candidates = await CheckApiCoreService.list_potential_dependent_views(
+        everything = await CheckApiCoreService.list_potential_dependent_views(
             db, parent_check_id
         )
+        # A synthetic check's dependency is an admin's to change.
+        candidates = [
+            c
+            for c in everything
+            if current_user.role == UserRole.ADMIN
+            or c.check_type != CheckType.SYNTHETIC
+        ]
 
         needle = (search or "").strip().casefold()
         type_lc = check_type.lower().strip() if check_type else ""
@@ -70,7 +78,7 @@ class CheckDependentsViewService:
 
         # post-db-filter: dependency eligibility needs the full candidate set; the tag list is aggregated across rows
         current_ids = {
-            c.id for c in candidates if c.depends_on_check_id == parent_check_id
+            c.id for c in everything if c.depends_on_check_id == parent_check_id
         }
         shown_ids = [c.id for c in filtered if c.id in current_ids]
         all_types = sorted({c.check_type for c in candidates})

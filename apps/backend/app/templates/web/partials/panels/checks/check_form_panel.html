@@ -284,7 +284,8 @@
         <div class="space-y-4">
             <div class="flex items-center justify-between border-b border-dark-border pb-2">
                 <h3 class="text-lg font-semibold text-dark-text-primary">Alerts</h3>
-                {% if not alerts or alerts|length == 0 %}
+                {# Alerts are made on an admin's page. #}
+                {% if (not alerts or alerts|length == 0) and current_user.role == 'admin' %}
                 <a href="{{ alerts_page_url }}" class="text-xs text-brand-500 hover:text-brand-400">
                     Create an alert first
                 </a>
@@ -346,9 +347,11 @@
             {% call card(extra_classes='text-center') %}
                 <span class="w-12 h-12 mx-auto mb-3 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
                 <p class="text-sm text-dark-text-muted mb-2">No alerts configured yet</p>
+                {% if current_user.role == 'admin' %}
                 <a href="{{ alerts_page_url }}" class="text-brand-500 hover:text-brand-400 text-sm">
                     Create your first alert
                 </a>
+                {% endif %}
             {% endcall %}
             {% endif %}
         </div>

@@ -61,8 +61,10 @@ DISCOVER_RESULT = {
             "cidr": "192.168.1.0/24",
             "prefix_length": 24,
             "is_up": True,
+            "suggested_scan": "192.168.1.0/24",
         }
     ],
+    "suggested_scan": "192.168.1.0/24",
     "total_interfaces": 1,
     "is_containerized": False,
     "arp_neighbors": [],
@@ -202,16 +204,21 @@ def _named(path: str) -> str:
         ("admin", "synthetic", True),
     ],
 )
+@pytest.mark.parametrize("has_dependent", [False, True])
 async def test_a_checks_panel_offers_its_actions_to_who_may_take_them(
-    db: AsyncSession, role: str, check_type: str, offered: bool
+    db: AsyncSession, role: str, check_type: str, offered: bool, has_dependent: bool
 ) -> None:
-    """The routes take an editor, and core refuses one a synthetic check."""
+    """The routes take an editor, and core refuses one a synthetic check. What depends
+    on a check is any editor's, whatever its type: core judges the dependents."""
     agent = make_agent()
     db.add(agent)
     await db.flush()
     check = make_check(agent_id=agent.id, check_type=check_type)
     db.add(check)
     await db.flush()
+    if has_dependent:
+        db.add(make_check(agent_id=agent.id, depends_on_check_id=check.id))
+        await db.flush()
     async with web_client_as(db, role) as client:
         panel = await client.get(f"/check/{check.id}")
         assert panel.status_code == 200
@@ -220,9 +227,13 @@ async def test_a_checks_panel_offers_its_actions_to_who_may_take_them(
             for _, url in _offers(panel.text)
             if url.startswith(f"/checks/{check.id}")
         ]
+        dependents = f"/checks/{check.id}/dependents"
+        links = dependents in acts
+        acts = [url for url in acts if url != dependents]
         toggled = await client.post(f"/checks/{check.id}/toggle")
 
     assert bool(acts) is offered, acts
+    assert links is (role != "viewer")
     assert (toggled.status_code == 200) is offered
 
 
@@ -241,3 +252,52 @@ async def test_an_admin_keeps_their_links_on_an_error_page(db: AsyncSession) -> 
         gone = await client.get("/no-such-page", headers={"Accept": "text/html"})
     assert gone.status_code == 404
     assert {("GET", "/settings"), ("GET", "/scheduler")} <= _offers(gone.text)
+
+
+@pytest.mark.parametrize("role", ["editor", "admin"])
+async def test_the_check_form_offers_what_its_reader_may_make(
+    db: AsyncSession, role: str
+) -> None:
+    """With no alert yet, as on a new install, it says where to make one: an admin's page."""
+    async with web_client_as(db, role) as client:
+        form = await client.get("/checks/create-form")
+    assert "No alerts configured yet" in form.text
+    admins = role == "admin"
+    assert (("GET", "/settings/alerts") in _offers(form.text)) is admins
+    assert ('<option value="synthetic"' in form.text) is admins
+
+
+@pytest.mark.parametrize("role", ["editor", "admin"])
+async def test_the_dependents_panel_lists_what_its_reader_may_link(
+    db: AsyncSession, role: str
+) -> None:
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    parent = make_check(agent_id=agent.id)
+    db.add(parent)
+    await db.flush()
+    plain = make_check(agent_id=agent.id)
+    script = make_check(
+        agent_id=agent.id, check_type="synthetic", depends_on_check_id=parent.id
+    )
+    db.add_all([plain, script])
+    await db.flush()
+    async with web_client_as(db, role) as client:
+        panel = await client.get(f"/checks/{parent.id}/dependents")
+        saved = await client.post(
+            f"/checks/{parent.id}/dependents",
+            data={
+                "dependent_ids": [str(plain.id)],
+                "shown_dependent_ids": re.findall(
+                    r'name="shown_dependent_ids" value="([^"]+)"', panel.text
+                ),
+            },
+        )
+    assert str(plain.id) in panel.text
+    assert (str(script.id) in panel.text) is (role == "admin")
+    # What an editor is not shown is said, and a save leaves it as it is.
+    assert ("Not listed here, and kept: 1" in panel.text) is (role == "editor")
+    assert saved.status_code == 200
+    await db.refresh(script)
+    assert (script.depends_on_check_id == parent.id) is (role == "editor")
