@@ -187,3 +187,27 @@ async def test_a_stop_out_of_time_only_stores(tmp_path: Path) -> None:
     assert time.monotonic() - began < 1
     with closing(sqlite3.connect(tmp_path / "pending_reports.db")) as db:
         assert db.execute("SELECT COUNT(*) FROM pending_batches").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("retrying", [False, True], ids=["idle", "between-tries"])
+async def test_a_stop_ends_the_replays_wait(tmp_path: Path, retrying: bool) -> None:
+    """The stop has seconds in all: none of them go on a wait of the replay's."""
+    server = _Server()
+    if retrying:
+        server.status = 503
+        earlier = _reporter(tmp_path, server, report_interval=60)
+        await earlier.start()
+        await earlier.add_result({"success": True, "display_name": "stored"})
+        await earlier.stop()
+    reporter = _reporter(
+        tmp_path,
+        server,
+        report_interval=60,
+        report_process_interval=30,
+        report_retry_delay=30,
+    )
+    await reporter.start()
+    await asyncio.sleep(0.3)
+    began = time.monotonic()
+    await reporter.stop()
+    assert time.monotonic() - began < 0.6

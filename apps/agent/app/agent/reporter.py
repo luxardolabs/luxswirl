@@ -120,6 +120,8 @@ class Reporter:
 
         # Flag to control background tasks
         self.running = False
+        # Wakes the replay from its waits, or a stop spends its time on them.
+        self._stop = asyncio.Event()
 
         # Background tasks
         self.stored_reports_task: asyncio.Task[None] | None = None
@@ -308,6 +310,7 @@ class Reporter:
             return
 
         self.running = True
+        self._stop.clear()
         self.last_sent_time = time.time()
 
         await self.connect()
@@ -334,6 +337,7 @@ class Reporter:
         self.logger.info("Stopping reporter")
         await self._send_the_last()
         self.running = False
+        self._stop.set()
 
         # Signal any waiting tasks
         self.flush_event.set()
@@ -404,6 +408,11 @@ class Reporter:
         narrowing across the await and call the exit branch unreachable.
         """
         return not self.running
+
+    async def _pause(self, seconds: float) -> None:
+        """Wait `seconds`, or until the stop."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._stop.wait(), seconds)
 
     async def batch_processor(self) -> None:
         """Process batches asynchronously to avoid blocking result handling."""
@@ -803,7 +812,7 @@ class Reporter:
                     self._note_unreached()
                 if self._stopped():
                     break
-                await asyncio.sleep(self.retry_delay)
+                await self._pause(self.retry_delay)
                 continue
 
             self.metrics["send_failures"] += 1
@@ -811,7 +820,7 @@ class Reporter:
                 self._note_unreached()
             if self._stopped():
                 break
-            await asyncio.sleep(self.retry_delay)
+            await self._pause(self.retry_delay)
 
         if stored is None:
             self._note_unreached(given_up=True)
@@ -1182,23 +1191,19 @@ class Reporter:
                     # The rest follows at once: the server holds back what it
                     # tells of this agent's checks until it has it all.
                     if not self._replay_stuck and await self._stored_left(frozenset()):
-                        await asyncio.sleep(_BETWEEN_REPLAYS_SECONDS)
+                        await self._pause(_BETWEEN_REPLAYS_SECONDS)
                         continue
 
                 # Check if we should continue running
                 if self._stopped():
                     break
 
-                # Wait before checking again, with periodic checks of running status
-                for _ in range(self.process_interval):
-                    if self._stopped():
-                        break
-                    await asyncio.sleep(1)
+                await self._pause(self.process_interval)
 
             # swallowed-exceptions: logged where it is raised; the next pass tries again
             except StorageUnavailableError:
                 self._replay_stuck = True
-                await asyncio.sleep(5)
+                await self._pause(5)
             # swallowed-exceptions: the replay loop must outlive one bad pass, or stored batches never drain
             except Exception:
                 self.logger.exception("Error in stored reports processor")
@@ -1209,7 +1214,7 @@ class Reporter:
                     break
 
                 # Shorter sleep on error
-                await asyncio.sleep(5)
+                await self._pause(5)
 
         self.logger.info("Stored reports processor stopped")
 
