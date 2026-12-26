@@ -402,7 +402,7 @@ Checks (`/api/v1/admin/checks`, by id): `GET` list (the `PaginatedResponse` page
 
 A DNS check's `nameserver` is an IP address, the only form an agent can ask (`apps/shared/dns_nameserver.py`): every write refuses any other (DNS over HTTPS by name) in `_check_endpoints.py`, one stored before is left alone when an edit sends it back unchanged, and a run with a stored DNS-over-HTTPS one fails at once saying so.
 
-A MySQL check's URL takes one option, `ssl`, once and in lower case (`apps/shared/mysql_url.py`): every write refuses any other, a blank `ssl` and anything after a `#` in `_check_endpoints.py`, one stored before is left alone when an edit sends it back unchanged, and the agent fails a run with one before it connects, since `?SSL=true` or `?sslmode=require` was ignored and the login went in plain text.
+A MySQL check's URL takes one option, `ssl`, once and in lower case (`apps/shared/mysql_url.py`): every write refuses any other, a blank `ssl` and anything after a `#` in `_check_endpoints.py`, one stored before is left alone when an edit sends it back unchanged, and the agent fails a run with one before it connects, since TLS asked for any other way (`?SSL=true`, `?sslmode=require`) would send the login in plain text.
 
 An http or json check is judged by one `expected_status` or by `accepted_statuses`, a list of codes and classes (`app.shared.accepted_status`), never both. An agent names what it can do with each heartbeat (`agents.features`) and each fetch of its checks (`AGENT_FEATURES`, `app.shared.agent_protocol`); the list is refused while an agent that would run the check has not named the feature, and a check with one is never served to such an agent (`services/core/_agent_features.py`).
 

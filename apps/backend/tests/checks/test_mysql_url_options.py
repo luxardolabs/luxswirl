@@ -1,9 +1,9 @@
 """A MySQL check reads one option of its URL, `ssl`, and no save takes another.
 
 `?SSL=true`, `?ssl-mode=REQUIRED` or `?sslmode=require` is how another client asks for
-TLS. The check does not read them, and connected in plain text without a word. Every
-write refuses what it does not read, naming `ssl=true` and quoting nothing of the URL,
-which holds the password. A check stored with one is still edited.
+TLS. The check does not read them, and would connect in plain text without a word.
+Every write refuses what it does not read, naming `ssl=true` and quoting nothing of the
+URL, which holds the password. A check stored with one is still edited.
 """
 
 from __future__ import annotations
