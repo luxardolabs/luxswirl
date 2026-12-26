@@ -519,6 +519,8 @@ hostagent)
   cp "$work/host" .env
   drive target "$server:9000"
   docker compose up -d --wait > "$work/deploy.log" 2>&1 || { tail -20 "$work/deploy.log"; fail "compose did not move the agent"; }
+  # The server's address in this .env is another one, and the published nginx looks it up at its start.
+  docker compose restart nginx 2>/dev/null
   drive survives
   runs luxswirl_agent_standalone "deployed"
   cd /
