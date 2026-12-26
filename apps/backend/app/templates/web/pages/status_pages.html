@@ -1,13 +1,18 @@
 {% extends "layouts/base.html" %}
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/page.html' import page_header %}
-{% from 'macros/buttons.html' import icon_edit, delete_icon_button, btn_create %}
+{% from 'macros/buttons.html' import icon_btn, icon_edit, delete_icon_button, btn_create %}
 {% from 'macros/tables.html' import pagination_controls, data_table %}
 {% from 'macros/filters.html' import filter_card, filter_select, filter_per_page %}
 
 {% block content %}
+{# Creating, editing and deleting a status page are EditorUserWeb endpoints on a
+   CurrentUserWeb page: their buttons are hidden from a viewer. #}
+{% set can_edit = current_user.role in ('admin', 'editor') %}
 {% set actions_html %}
+{% if can_edit %}
 {{ btn_create(label='New Status Page', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+{% endif %}
 {% endset %}
 
 {{ page_header(
@@ -41,10 +46,10 @@
                 {% for page in status_pages %}
                 <tr id="status-page-{{ page.id }}">
                     <td class="whitespace-nowrap font-medium">
-                        {{ page.name }}
+                        <a href="{{ page.urls.public }}" target="_blank" class="text-dark-text-primary hover:text-brand-300 hover:underline">{{ page.name }}</a>
                     </td>
                     <td class="whitespace-nowrap">
-                        <code class="text-xs bg-dark-bg-tertiary text-brand-400 px-2 py-1 rounded">/status/{{ page.slug }}</code>
+                        <a href="{{ page.urls.public }}" target="_blank" class="text-brand-400 hover:text-brand-300 hover:underline"><code class="text-xs bg-dark-bg-tertiary px-2 py-1 rounded">/status/{{ page.slug }}</code></a>
                     </td>
                     <td class="whitespace-nowrap text-dark-text-secondary">
                         <div class="flex items-center gap-3">
@@ -67,17 +72,9 @@
                     </td>
                     <td class="whitespace-nowrap text-right">
                         <div class="flex items-center justify-end gap-3">
-                            <!-- View Public Page -->
-                            {% if page.is_public %}
-                            <a
-                                href="{{ page.urls.public }}"
-                                target="_blank"
-                                class="inline-flex p-1.5 bg-green-600/20 hover:bg-green-600/30 text-green-300 rounded border border-green-600/30 transition-colors"
-                                title="View Public Page"
-                            >
-                                <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-top-right-on-square.svg" %}</span>
-                            </a>
-                            {% endif %}
+                            <!-- View: a signed-in user may open a private page too -->
+                            {% set view_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-top-right-on-square.svg" %}</span>{% endset %}
+                            {{ icon_btn(view_svg, color='green', title='View public page' if page.is_public else 'View private page (signed-in users only)', href=page.urls.public, extra_attrs='target="_blank"') }}
 
                             <!-- Manage -->
                             <a
@@ -88,11 +85,9 @@
                                 <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/adjustments-vertical.svg" %}</span>
                             </a>
 
+                            {% if can_edit %}
                             <!-- Edit -->
                             {{ icon_edit(hx_get=page.urls.edit_form, hx_target='#panel-container') }}
-                            {# Deleting a status page is an EditorUserWeb endpoint on a
-                               CurrentUserWeb page — hide it from a viewer. #}
-                            {% if current_user.role in ('admin', 'editor') %}
                             {{ delete_icon_button(delete_url=page.urls.delete, target_id='status-page-' ~ page.id) }}
                             {% endif %}
                         </div>
@@ -108,7 +103,9 @@
     <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/rectangle-stack.svg" %}</span>
     <p class="text-lg font-medium text-dark-text-primary mb-2">No status pages yet</p>
     <p class="text-sm text-dark-text-muted mb-4">Create custom public status dashboards for your services</p>
+    {% if can_edit %}
     {{ btn_create(label='Create Your First Status Page', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {% endif %}
 </div>
 {% endif %}
 

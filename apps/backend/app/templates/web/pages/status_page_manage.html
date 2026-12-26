@@ -28,10 +28,10 @@
 
     {% set actions_html %}
     {{ btn_back(href=nav.status_pages) }}
-    {% if status_page.is_public %}
     {{ btn_view_text(label='View', href=sp_urls.public, extra_attrs='target="_blank"') }}
-    {% endif %}
+    {% if current_user.role in ('admin', 'editor') %}
     {{ btn_edit_text(label='Settings', size='', hx_get=sp_urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {% endif %}
     {% endset %}
 
     {{ page_header(

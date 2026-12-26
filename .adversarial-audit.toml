@@ -528,14 +528,14 @@ findings = ["a82a26ef", "23b6eab6", "d340e1a3", "5f750798", "c93b38b8", "b185d9f
 
 [slices."apps/backend/app:mcp/tools/insights"]
 fingerprint = "96acc82b50b7fac953c0f8b99ad504f69dd706123c7b21411c6509a890fbdd5d"
-commit = "1fe10dd1"
+commit = "e08c85fe"
 date = "2026-12-25"
 epic = "LUXSWIRL-674"
-findings = ["a891cef3", "a57acb84", "7602ce45", "1fe10dd1"]
+findings = ["b24829d0", "672e07df", "935f064b", "e08c85fe"]
 
 [slices."apps/backend/app:api/v1/routers/admin_insight_router"]
 fingerprint = "4fea9da533e59afb074be9e6f2915c4508fca5f815722973d0882a4ca05a63c1"
-commit = "1fe10dd1"
+commit = "e08c85fe"
 date = "2026-12-25"
 epic = "LUXSWIRL-674"
-findings = ["a891cef3", "a57acb84", "7602ce45", "1fe10dd1"]
+findings = ["b24829d0", "672e07df", "935f064b", "e08c85fe"]
