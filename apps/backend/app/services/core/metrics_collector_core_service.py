@@ -171,6 +171,21 @@ agent_queue_max_size = Gauge(
     registry=registry,
 )
 
+# What each agent holds on its disk, as its latest heartbeat said.
+agent_stored_reports = Gauge(
+    "luxswirl_agent_stored_reports",
+    "Report batches stored on the agent, waiting to be sent",
+    ["agent"],
+    registry=registry,
+)
+
+agent_dead_letters = Gauge(
+    "luxswirl_agent_dead_letters",
+    "Report batches the server refused for good, kept on the agent",
+    ["agent"],
+    registry=registry,
+)
+
 
 class _AgentTotals(Collector):
     """A counter per agent whose value the agent keeps: its heartbeat carries the
@@ -241,6 +256,8 @@ _AGENT_METRICS: tuple[Gauge | Counter | _AgentTotals, ...] = (
     agent_memory_mb,
     agent_queue_depth,
     agent_queue_max_size,
+    agent_stored_reports,
+    agent_dead_letters,
     agent_checks_executed_total,
     agent_checks_succeeded_total,
     agent_checks_failed_total,
@@ -569,6 +586,16 @@ class MetricsCollectorCoreService:
 
         if agent.last_seen:
             agent_last_seen.labels(**labels).set(agent.last_seen.timestamp())
+
+        for gauge, held in (
+            (agent_stored_reports, agent.stored_reports_count),
+            (agent_dead_letters, agent.dead_letter_count),
+        ):
+            # None: an agent from before it was reported. No series, never a 0.
+            if held is None:
+                gauge.remove(label)
+            else:
+                gauge.labels(**labels).set(held)
 
     @staticmethod
     def update_agent_metrics(metric: AgentMetric, agent: Agent) -> None:

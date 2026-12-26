@@ -5300,6 +5300,19 @@
             ],
             "title": "Status Reason"
           },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the agent said it was stopping cleanly, until it starts again; null while it runs and for one that went silent without a word",
+            "title": "Stopped At"
+          },
           "stored_reports_count": {
             "anyOf": [
               {

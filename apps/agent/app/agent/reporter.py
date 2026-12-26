@@ -1141,6 +1141,22 @@ class Reporter:
         finally:
             conn.close()
 
+    def stored_figures(self) -> dict[str, Any]:
+        """What this agent holds on disk: the reports still to send, when the oldest
+        was made, and the batches the server refused for good. It blocks.
+
+        Raises:
+            StorageUnavailableError: The store cannot be read, so nobody knows.
+        """
+        count, oldest, dead = 0, None, 0
+        if self.enable_local_storage and self._db_initialized:
+            count, oldest, dead = self._storage.run(self._get_metrics_sync)
+        return {
+            "stored_reports_count": count,
+            "stored_reports_oldest_timestamp": oldest or 0.0,
+            "dead_letter_count": dead,
+        }
+
     def get_metrics(self) -> dict[str, Any]:
         """Get current metrics for the reporter.
 
@@ -1153,31 +1169,17 @@ class Reporter:
         metrics["report_interval"] = self.report_interval
         metrics["batch_size"] = self.batch_size
 
-        # Add stored reports metrics if local storage is enabled
-        if self.enable_local_storage and self._db_initialized:
-            try:
-                # Synchronous call — fast single-row query, safe from main thread
-                count, oldest, dead = self._storage.run(self._get_metrics_sync)
-                metrics["stored_reports_count"] = count
-                metrics["stored_reports_oldest_timestamp"] = oldest or 0.0
-                metrics["dead_letter_count"] = dead
-            # swallowed-exceptions: logged where it is raised; there are none to count
-            except StorageUnavailableError:
-                metrics["stored_reports_count"] = 0
-                metrics["stored_reports_oldest_timestamp"] = 0.0
-                metrics["dead_letter_count"] = 0
-            # swallowed-exceptions: metrics are best-effort; a locked database must not break the heartbeat
-            except Exception:
-                self.logger.warning(
-                    "Failed to get stored reports metrics", exc_info=True
-                )
-                metrics["stored_reports_count"] = 0
-                metrics["stored_reports_oldest_timestamp"] = 0.0
-                metrics["dead_letter_count"] = 0
-        else:
-            metrics["stored_reports_count"] = 0
-            metrics["stored_reports_oldest_timestamp"] = 0.0
-            metrics["dead_letter_count"] = 0
+        metrics["stored_reports_count"] = 0
+        metrics["stored_reports_oldest_timestamp"] = 0.0
+        metrics["dead_letter_count"] = 0
+        try:
+            metrics.update(self.stored_figures())
+        # swallowed-exceptions: logged where it is raised; there are none to count
+        except StorageUnavailableError:
+            pass
+        # swallowed-exceptions: metrics are best-effort; a locked database must not break the heartbeat
+        except Exception:
+            self.logger.warning("Failed to get stored reports metrics", exc_info=True)
 
         return metrics
 

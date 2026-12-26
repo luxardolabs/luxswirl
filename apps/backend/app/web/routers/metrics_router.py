@@ -86,6 +86,7 @@ async def get_metrics(
     - luxswirl_agent_up - Agent online status (1/0)
     - luxswirl_agent_last_seen - Last seen timestamp
     - luxswirl_agent_cpu_percent / memory_mb / queue_depth - Resource usage
+    - luxswirl_agent_stored_reports / dead_letters - Report batches still on the agent's disk: waiting, refused for good
     - luxswirl_agent_checks_executed_total / succeeded_total / failed_total - Counters
     - luxswirl_agent_errors_total / warnings_total - Error counters
 

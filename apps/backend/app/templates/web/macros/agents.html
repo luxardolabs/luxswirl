@@ -2,13 +2,16 @@
 {% from 'macros/buttons.html' import btn_refresh, btn_edit_text, text_btn, link_btn, confirm_action_btn %}
 {% macro agent_row(item, now_timestamp) %}
 {# Stale: offline by the one liveness rule (`is_online`, app.core.liveness),
-   so a card is never online and stale at once. #}
-{% set is_stale = not item.agent.is_online %}
+   so a card is never online and stale at once. One that said it was stopping is
+   neither: it is not running, and nothing went wrong. #}
+{% set stopped_at = item.agent.stopped_at %}
+{% set is_online = item.agent.is_online and not stopped_at %}
+{% set is_stale = not item.agent.is_online and not stopped_at %}
 <div class="card p-6 {% if is_stale %}border-yellow-500/30 bg-yellow-500/5{% endif %}">
     <!-- Header -->
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-6">
         <div class="flex items-center gap-3">
-            <span class="w-3 h-3 rounded-full {% if item.agent.is_online %}bg-status-success animate-pulse{% else %}bg-status-error{% endif %} shadow-lg {% if item.agent.is_online %}shadow-green-500/50{% else %}shadow-red-500/50{% endif %}"></span>
+            <span class="w-3 h-3 rounded-full {% if is_online %}bg-status-success animate-pulse shadow-lg shadow-green-500/50{% elif stopped_at %}bg-slate-500{% else %}bg-status-error shadow-lg shadow-red-500/50{% endif %}"></span>
             <div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <h2 class="text-xl font-bold text-dark-text-primary">
@@ -17,6 +20,11 @@
                     {% set approval_variant_map = {'pending': 'warning', 'active': 'success', 'paused': 'info', 'disabled': 'neutral', 'archived': 'neutral', 'rejected': 'danger'} %}
                     {% if item.agent.approval_status %}
                     {{ badge(item.agent.approval_status|title, approval_variant_map.get(item.agent.approval_status, 'neutral')) }}
+                    {% endif %}
+                    {% if stopped_at %}
+                    <span title="The agent said it was stopping {{ stopped_at|timeago }}, and has not been heard from since: it was stopped, not cut off">{{ badge('stopped cleanly ' ~ (stopped_at|format_datetime(include_date=True)), 'neutral') }}</span>
+                    {% elif is_stale and item.agent.approval_status == 'active' %}
+                    <span title="No heartbeat since then, and no word that the agent was stopping: it was killed, or its host or its network went down">{{ badge('went silent ' ~ (item.agent.last_seen|format_datetime(include_date=True)), 'danger') }}</span>
                     {% endif %}
                     {% if item.agent.dead_letter_count and item.agent.dead_letter_count > 0 %}
                     <span title="Report batches the server refused for good (400/413/422), kept in the agent's dead-letter table">{{ badge(item.agent.dead_letter_count ~ ' dead-lettered', 'warning') }}</span>

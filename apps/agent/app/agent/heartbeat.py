@@ -60,6 +60,8 @@ STAMP_EVERY_SECONDS = 60.0
 # How long the last heartbeat may take: a stop has Docker's 10 s in all, and the
 # results still held are sent or stored after it.
 SHUTDOWN_HEARTBEAT_SECONDS = 3.0
+# How long a stop waits to read what is still on disk before it says it is stopping.
+STORED_FIGURES_SECONDS = 1.0
 
 
 def _stamp_liveness() -> None:
@@ -164,6 +166,7 @@ class HeartbeatSender:
         self.admission = Admission()
 
         # Agent state (updated by parent)
+        self.run_id: str | None = None
         self.hostname: str | None = None
         self.ip_address: str | None = None
         self.checks: list[BaseCheck] = []
@@ -245,6 +248,11 @@ class HeartbeatSender:
                                 "Could not get resource metrics", exc_info=True
                             )
 
+                    # Stopped while it measured: the shutdown heartbeat is
+                    # this agent's last word.
+                    if self._stop.is_set():
+                        break
+
                     # Build heartbeat payload
                     heartbeat = {
                         # Read per beat: a re-registration (orphaned agent, or
@@ -252,12 +260,15 @@ class HeartbeatSender:
                         # agent a new id while this loop runs.
                         "agent_id": str(self.config.get("agent_id") or agent_id),
                         "features": list(AGENT_FEATURES),
+                        # Told apart from the run after it: one the server
+                        # reads only after this run's stop changes nothing.
+                        "agent_run_id": self.run_id,
                         "timestamp": datetime.now(UTC).isoformat(),
                         "hostname": self.hostname,
                         "ip_address": self.ip_address,
                         "version": os.getenv("APP_VERSION", "dev"),
                         "uptime_seconds": uptime_seconds,
-                        "status": "online" if self.running else "offline",
+                        "status": "online",
                         # The server stores these only while the agent is
                         # pending (a suggestion for the admin approving it);
                         # after approval tags are admin-managed.
@@ -761,6 +772,20 @@ class HeartbeatSender:
         self.running = False
         self._stop.set()
 
+    async def _stored_figures(self) -> dict[str, Any]:
+        """What this agent leaves on disk as it stops. A store that cannot be read in
+        time is unknown (no dead-letter count), and the server keeps what it knew."""
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self.reporter.stored_figures), STORED_FIGURES_SECONDS
+            )
+        # swallowed-exceptions: the stop is said whether or not the store answers
+        except Exception:
+            self.logger.warning(
+                "Could not read the stored reports while stopping", exc_info=True
+            )
+            return {"stored_reports_count": 0, "dead_letter_count": None}
+
     async def send_shutdown_heartbeat(self, run_id: str) -> None:
         """
         Send a final shutdown heartbeat to the server.
@@ -817,9 +842,8 @@ class HeartbeatSender:
                 "warnings_since_last_heartbeat": 0,
                 "last_error_message": None,
                 "server_unreachable_count": 0,
-                # Reporter backlog metrics
-                "stored_reports_count": 0,
-                "stored_reports_oldest_timestamp": None,
+                # What stays on disk while it is stopped
+                **await self._stored_figures(),
                 # Resource monitoring
                 "open_file_descriptors": None,
                 "fd_limit_soft": None,

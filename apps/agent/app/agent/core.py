@@ -228,6 +228,7 @@ class LuxSwirlAgent:
         self.heartbeat_sender.admission = self.admission
         self.admission.on_hold(self._drop_checks)
         self.admission.on_hold(self.job_processor.halt)
+        self.heartbeat_sender.run_id = self.run_id
         self.heartbeat_sender.hostname = self.hostname
         self.heartbeat_sender.ip_address = self.ip_address
         self.heartbeat_sender.checks = self.checks

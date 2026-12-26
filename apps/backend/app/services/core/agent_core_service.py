@@ -24,7 +24,7 @@ from app.core.exceptions import (
     RecoverySecretRefusedException,
     ValidationException,
 )
-from app.core.liveness import agent_live
+from app.core.liveness import agent_live, stopped_at
 from app.core.rate_limit import CredentialAttempt
 from app.core.recovery_secret import recovery_secret_digest, recovery_secret_matches
 from app.core.synthetic_guard import require_admin_actor
@@ -42,7 +42,11 @@ from app.schemas.agent_schema import (
     AgentUpdate,
     PendingAgent,
 )
-from app.services.core._agent_heartbeat import apply_heartbeat, heartbeat_metric
+from app.services.core._agent_heartbeat import (
+    apply_heartbeat,
+    heartbeat_metric,
+    is_from_a_stopped_run,
+)
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
@@ -145,6 +149,7 @@ class AgentCoreService:
             created_at=agent.created_at,
             updated_at=agent.updated_at,
             is_online=agent_live(agent, utc_now()),
+            stopped_at=stopped_at(agent),
             uptime_seconds=agent.uptime_seconds,
             check_count=check_count,
         )
@@ -661,6 +666,13 @@ class AgentCoreService:
         if not agent:
             raise AgentNotFoundException(str(agent_id))
 
+        if is_from_a_stopped_run(agent, heartbeat):
+            logger.info(
+                "Heartbeat read after its run said it was stopping: not applied",
+                extra={"agent_id": str(agent.id)},
+            )
+            return agent
+
         received_at = utc_now()
         apply_heartbeat(agent, heartbeat, received_at)
         await AgentCRUD.save_agent(db, agent)
@@ -728,7 +740,8 @@ class AgentCoreService:
         pending-credential heartbeat writes nothing: it only reads the status
         back, which is how an approved agent that has not stored its key yet
         learns to recover it, and an agent that holds a key is never rewritten
-        without it. Jobs go only to the agent's own key.
+        without it. Jobs go only to the agent's own key, and to no agent that is
+        stopping.
         """
         # Locked, so the pending check below and an approval of the same agent
         # never interleave: the tags a pending agent suggests land either before
@@ -789,7 +802,10 @@ class AgentCoreService:
             cancelled_job_ids = await JobCoreService.no_longer_wanted(
                 db, agent.id, heartbeat.running_job_ids
             )
-            jobs_list = await JobCoreService.get_jobs_for_dispatch(db, agent.id)
+            # A job handed to an agent that is stopping would never run: it waits
+            # for the agent's next start.
+            if stopped_at(agent) is None:
+                jobs_list = await JobCoreService.get_jobs_for_dispatch(db, agent.id)
         elif agent.approval_status == "active" and agent.api_key_hash:
             message = (
                 "Agent approved - retrieve your agent-specific key via "

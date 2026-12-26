@@ -25,7 +25,7 @@ from app.core.alert_state import (
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
-from app.core.liveness import agent_live, silent_after
+from app.core.liveness import agent_live, silent_after, stopped_at
 from app.core.outage_span import OutageSpan, going_on_before, outage_spans
 from app.core.target_origin import masked_error
 from app.crud.agent_crud import AgentCRUD
@@ -659,7 +659,11 @@ class InsightCoreService:
             return []
         problems = []
         if not agent_live(agent, now):
-            problems.append("Offline: no heartbeat within its silence threshold")
+            problems.append(
+                "Offline: no heartbeat within its silence threshold"
+                if stopped_at(agent) is None
+                else "Offline: it was stopped, and has not started again"
+            )
         if agent.clock_ahead_seconds is not None:
             fast = f"Clock {shown_minutes(agent.clock_ahead_seconds)} min fast"
             lost = clock_refusing(agent.clock_ahead_seconds)

@@ -230,6 +230,8 @@ scrape_configs:
 - `luxswirl_check_success` - Check success/failure (1/0)
 - `luxswirl_check_latency_seconds` - Check response time
 - `luxswirl_agent_up` - Agent online status (1/0)
+- `luxswirl_agent_stored_reports` - Report batches stored on the agent, waiting to be sent, as its latest heartbeat said (kept while the agent is stopped)
+- `luxswirl_agent_dead_letters` - Report batches the server refused for good, kept on the agent; no series for an agent too old to report it
 
 ______________________________________________________________________
 

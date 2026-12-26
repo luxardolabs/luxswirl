@@ -4,12 +4,24 @@ from datetime import datetime
 
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
-from app.models.enum_model import AgentApprovalStatus
+from app.models.enum_model import AgentApprovalStatus, AgentStatus
 from app.schemas.agent_schema import AgentHeartbeat
 from app.schemas.base_schema import storable_tags
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent")
+
+
+def is_from_a_stopped_run(agent: Agent, heartbeat: AgentHeartbeat) -> bool:
+    """Whether `heartbeat` was on its way when its run said it was stopping, and is
+    read only now: that run is over, so it is no word that the agent runs. An agent
+    from before a heartbeat named its run is never judged so."""
+    return (
+        agent.status == AgentStatus.OFFLINE
+        and not heartbeat.is_shutdown
+        and heartbeat.agent_run_id is not None
+        and str(heartbeat.agent_run_id) == agent.agent_run_id
+    )
 
 
 def apply_heartbeat(
@@ -64,9 +76,14 @@ def apply_heartbeat(
     agent.queue_depth = heartbeat.queue_depth
     agent.last_error = heartbeat.last_error_message
     agent.server_unreachable_count = heartbeat.server_unreachable_count
-    agent.stored_reports_count = heartbeat.stored_reports_count
-    agent.stored_reports_oldest_timestamp = heartbeat.stored_reports_oldest_timestamp
-    agent.dead_letter_count = heartbeat.dead_letter_count
+    # A stop that names no dead-letter count (an older agent's, or one that could not
+    # read its store) says 0 stored whatever is on disk: what was known stays.
+    if not (heartbeat.is_shutdown and heartbeat.dead_letter_count is None):
+        agent.stored_reports_count = heartbeat.stored_reports_count
+        agent.stored_reports_oldest_timestamp = (
+            heartbeat.stored_reports_oldest_timestamp
+        )
+        agent.dead_letter_count = heartbeat.dead_letter_count
 
     # Update resource monitoring fields
     agent.open_file_descriptors = heartbeat.open_file_descriptors

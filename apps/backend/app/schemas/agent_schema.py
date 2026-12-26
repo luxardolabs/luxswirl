@@ -258,6 +258,11 @@ class AgentResponse(AgentInDB):
     """Schema for agent API responses."""
 
     is_online: bool = Field(..., description="Whether agent is currently online")
+    stopped_at: datetime | None = Field(
+        None,
+        description="When the agent said it was stopping cleanly, until it starts "
+        "again; null while it runs and for one that went silent without a word",
+    )
     uptime_seconds: float | None = Field(None, description="Agent uptime in seconds")
     check_count: int | None = Field(None, description="Number of checks configured")
 

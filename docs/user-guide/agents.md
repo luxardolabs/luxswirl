@@ -38,7 +38,11 @@ Two distinct keys are involved:
 
 ### Online / offline status
 
-An agent is considered **online** while its last heartbeat is within three of its heartbeat intervals plus a minute, the same rule the silence alerts use. An agent with no interval of its own heartbeats at the server's default (`SERVER__DEFAULT_HEARTBEAT_INTERVAL`, 5 seconds), so it reads offline 75 seconds after its last heartbeat. A pulsing green dot means online; a red dot means offline. The heartbeat mechanism:
+An agent is considered **online** while its last heartbeat is within three of its heartbeat intervals plus a minute, the same rule the silence alerts use. An agent with no interval of its own heartbeats at the server's default (`SERVER__DEFAULT_HEARTBEAT_INTERVAL`, 5 seconds), so it reads offline 75 seconds after its last heartbeat. A pulsing green dot means online; a red dot means offline.
+
+An agent that is stopped (`docker compose stop`, a restart, an upgrade) says so as it goes: its card shows a gray dot and **stopped cleanly** with the time at once, until it starts again. One that is offline without having said so (killed, or its host or its network down) shows **went silent** with the time of its last heartbeat. Either way its checks are not running, an **Agent Offline** alert still fires once the threshold has passed, and the admin API's `is_online` and `luxswirl_agent_up` follow the threshold alone; the admin API gives the time of a clean stop as `stopped_at`.
+
+The heartbeat mechanism:
 
 - Agents send periodic heartbeat messages to the server.
 - Each heartbeat includes agent metadata (CPU, memory, queue depth, etc.).
@@ -81,7 +85,7 @@ Shows all approved agents, paginated, with rich performance metrics. Four contro
 
 ### Card header
 
-- **Status indicator** — pulsing green dot (online) or red dot (offline); a yellow border warns if the agent has been offline longer than the threshold.
+- **Status indicator** — pulsing green dot (online), gray dot (stopped cleanly) or red dot (went silent); a yellow border warns about one that went silent.
 - **Agent name** — links to the agent detail page.
 - **Status badge** — Active, Paused, Disabled, Archived or Rejected.
 - **Tags** — agent-level tags (e.g. `production`, `us-east-1`), inherited by all checks on the agent. Tags are admin-managed: the tags an agent declares are kept only while it is pending, as a suggestion for approval; after approval only an admin changes them (**Edit**), and a tag change takes effect on the agent's next check sync. An agent has at most 100 tags, each at most 100 characters and holding no comma (the form sends tags comma-separated, so a tag with a comma is refused wherever an agent's tags are set).
@@ -98,7 +102,7 @@ Shows all approved agents, paginated, with rich performance metrics. Four contro
 
 In the **Edit** panel, an empty setting runs at the default shown beside it. Emptying one clears the agent's own value: at the next heartbeat the heartbeat and check-sync intervals return to the server's default, and the reporter, performance and log settings to the value the agent started with. Removing the last tag leaves the agent with none, and it stops running the checks that tag selected. A name, once given, can be changed but not emptied.
 
-A yellow **N dead-lettered** badge next to the approval status means the server refused N report batches as invalid (its own 400 or 422 error, for example a report envelope an older server does not accept). A single result the server cannot store does not do this: it is skipped and the rest of the batch is kept. A 400 from a proxy, or the server's `Invalid host header` answer to a misaddressed agent, is not a refusal either: those batches stay pending and are sent once the address is fixed. A batch larger than a proxy's body limit (413) is sent in smaller parts instead. The agent keeps them in its local `dead_letters` table instead of retrying them, so they never hold up the rest of its backlog. The badge is absent when the count is zero or the agent does not report it.
+A yellow **N dead-lettered** badge next to the approval status means the server refused N report batches as invalid (its own 400 or 422 error, for example a report envelope an older server does not accept). A single result the server cannot store does not do this: it is skipped and the rest of the batch is kept. A 400 from a proxy, or the server's `Invalid host header` answer to a misaddressed agent, is not a refusal either: those batches stay pending and are sent once the address is fixed. A batch larger than a proxy's body limit (413) is sent in smaller parts instead. The agent keeps them in its local `dead_letters` table instead of retrying them, so they never hold up the rest of its backlog. The badge is absent when the count is zero or the agent does not report it. It stays, as the **Backlog** figure does, while the agent is stopped: the batches are still on its disk. `/metrics` carries both, as `luxswirl_agent_dead_letters` and `luxswirl_agent_stored_reports`.
 
 Two badges speak of time, and say different things: one about the agent's clock now, one about results already lost.
 
