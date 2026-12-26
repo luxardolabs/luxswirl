@@ -1169,12 +1169,10 @@ class Reporter:
         metrics["report_interval"] = self.report_interval
         metrics["batch_size"] = self.batch_size
 
-        metrics["stored_reports_count"] = 0
-        metrics["stored_reports_oldest_timestamp"] = 0.0
-        metrics["dead_letter_count"] = 0
+        # Left out when the store cannot be read: 0 would say that nothing is held.
         try:
             metrics.update(self.stored_figures())
-        # swallowed-exceptions: logged where it is raised; there are none to count
+        # swallowed-exceptions: logged where it is raised
         except StorageUnavailableError:
             pass
         # swallowed-exceptions: metrics are best-effort; a locked database must not break the heartbeat

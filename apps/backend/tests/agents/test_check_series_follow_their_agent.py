@@ -101,7 +101,11 @@ async def test_a_renamed_agents_series_are_not_its_successors(
     await collector.refresh_agent_status(db)
 
     assert _samples(check=check.display_name) == {}
-    assert set(_samples(agent=name)) == ({"luxswirl_agent_up"} if taken else set())
+    # What the scrape reads of the new one's own row, none of the old one's figures.
+    own = {"up", "last_seen", "stored_reports"}
+    assert set(_samples(agent=name)) == (
+        {f"luxswirl_agent_{each}" for each in own} if taken else set()
+    )
 
 
 @pytest.mark.parametrize("read", ["get_liveness_rows", "list_series_names"])

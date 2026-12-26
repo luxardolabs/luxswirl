@@ -225,8 +225,8 @@ class TestGetLivenessRows:
         await db.flush()
 
         rows = {
-            agent_id: (name, ts, interval)
-            for agent_id, name, ts, interval in await AgentCRUD.get_liveness_rows(db)
+            row.agent_id: (row.agent_name, row.last_seen, row.heartbeat_interval)
+            for row in await AgentCRUD.get_liveness_rows(db)
         }
 
         assert rows[one.id] == ("a-one", now, 30)
@@ -241,8 +241,8 @@ class TestGetLivenessRows:
         await db.flush()
 
         rows = {
-            agent_id: name
-            for agent_id, name, _, _ in await AgentCRUD.get_liveness_rows(db)
+            row.agent_id: row.agent_name
+            for row in await AgentCRUD.get_liveness_rows(db)
         }
 
         assert rows[unnamed.id] is None

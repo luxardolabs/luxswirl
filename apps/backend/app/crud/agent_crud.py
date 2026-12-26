@@ -4,6 +4,7 @@ Agent CRUD - database queries for agent operations.
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from sqlalchemy import case, delete, func, or_, select, update
@@ -55,6 +56,17 @@ async def _flush_name(db: AsyncSession, agent_name: str | None) -> None:
                 f"Agent with name '{agent_name}' already exists"
             ) from e
         raise
+
+
+class LivenessRow(NamedTuple):
+    """What each scrape shows of an agent; all but its id and `last_seen` may be unset."""
+
+    agent_id: UUID
+    agent_name: str | None
+    last_seen: datetime
+    heartbeat_interval: int | None
+    stored_reports_count: int | None
+    dead_letter_count: int | None
 
 
 class AgentCRUD:
@@ -483,22 +495,23 @@ class AgentCRUD:
     @staticmethod
     async def get_liveness_rows(
         db: AsyncSession,
-    ) -> list[tuple[UUID, str | None, datetime, int | None]]:
-        """(id, agent_name, last_seen, heartbeat_interval) for every agent not
-        archived; the name and the interval may be unset."""
-        # unbounded-reads: one agent_up gauge per agent: the whole fleet, four narrow columns
+    ) -> list[LivenessRow]:
+        """What each scrape shows of every agent not archived, heard from or not."""
+        # unbounded-reads: the agent gauges of each scrape: the whole fleet, six narrow columns
         result = await db.execute(
             select(
-                Agent.id, Agent.agent_name, Agent.last_seen, Agent.heartbeat_interval
+                Agent.id,
+                Agent.agent_name,
+                Agent.last_seen,
+                Agent.heartbeat_interval,
+                Agent.stored_reports_count,
+                Agent.dead_letter_count,
             ).where(
                 Agent.approval_status != AgentApprovalStatus.ARCHIVED,
                 Agent.is_server.is_(False),
             )
         )
-        return [
-            (agent_id, name, last_seen, interval)
-            for agent_id, name, last_seen, interval in result
-        ]
+        return [LivenessRow(*row) for row in result]
 
     @staticmethod
     async def count_seen_since(db: AsyncSession, cutoff: datetime) -> int:

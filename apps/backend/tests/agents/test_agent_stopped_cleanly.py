@@ -17,13 +17,19 @@ import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import AuthorizationException
 from app.core.liveness import stopped_at
 from app.core.rate_limit import limiter
 from app.main import app
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentStatus, JobStatus, JobType
 from app.models.job_model import Job
-from app.schemas.agent_schema import AgentHeartbeat, AgentHeartbeatResponse
+from app.schemas.agent_schema import (
+    AgentHeartbeat,
+    AgentHeartbeatResponse,
+    AgentUpdate,
+)
+from app.services.core import metrics_collector_core_service as mc
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.insight_core_service import InsightCoreService
@@ -222,9 +228,23 @@ async def test_an_agent_that_reports_no_dead_letters_has_no_series(
     await _beat(db, agent, dead_letter_count=4)
     assert await _series(web, "luxswirl_agent_dead_letters", "no-figure") == "4.0"
 
-    await _beat(db, agent)  # an older version put back
+    # An older version put back.
+    await _beat(db, agent, stored_reports_count=0)
     assert await _series(web, "luxswirl_agent_dead_letters", "no-figure") is None
     assert await _series(web, "luxswirl_agent_stored_reports", "no-figure") == "0.0"
+
+
+async def test_figures_an_agent_leaves_out_stay_as_they_were(
+    db: AsyncSession,
+) -> None:
+    """It cannot read its store: that says nothing of what is in it."""
+    agent = await _agent(db, "unread-store")
+    await _beat(db, agent, stored_reports_count=7, dead_letter_count=2)
+
+    await _beat(db, agent)
+    assert (agent.stored_reports_count, agent.dead_letter_count) == (7, 2)
+    await _stop(db, agent)
+    assert (agent.stored_reports_count, agent.dead_letter_count) == (7, 2)
 
 
 async def test_a_stopping_agent_is_handed_no_job(db: AsyncSession) -> None:
@@ -245,3 +265,138 @@ async def test_a_stopping_agent_is_handed_no_job(db: AsyncSession) -> None:
 
     answer = await _beat(db, agent, agent_run_id=uuid4())
     assert [each["job_id"] for each in answer.jobs] == [job.id]
+
+
+# ── what it last said, through a restart of the server, a rename, a hold ──────
+
+DEAD = "luxswirl_agent_dead_letters"
+STORED = "luxswirl_agent_stored_reports"
+
+
+def _restart_process() -> None:
+    """What a new server process holds: no series."""
+    for label in list(mc._label_agents):
+        mc._drop_agent_series(label)
+
+
+async def _stopped_with_backlog(db: AsyncSession, name: str) -> Agent:
+    agent = await _agent(db, name)
+    await _beat(db, agent, agent_run_id=RUN)
+    await _stop(db, agent, stored_reports_count=5, dead_letter_count=3)
+    return agent
+
+
+async def test_control_series_of_a_stopped_agent(
+    web: AsyncClient, db: AsyncSession
+) -> None:
+    await _stopped_with_backlog(db, "kept-ctl")
+    assert await _series(web, STORED, "kept-ctl") == "5.0"
+    assert await _series(web, DEAD, "kept-ctl") == "3.0"
+
+
+async def test_control_series_after_restart_within_ten_minutes(
+    web: AsyncClient, db: AsyncSession
+) -> None:
+    await _stopped_with_backlog(db, "kept-ctl2")
+    _restart_process()
+    await mc.MetricsCollectorCoreService.rebuild_from_database(db)
+    assert await _series(web, DEAD, "kept-ctl2") == "3.0"
+
+
+async def test_series_survive_a_server_restart_an_hour_after_the_stop(
+    web: AsyncClient, db: AsyncSession
+) -> None:
+    agent = await _stopped_with_backlog(db, "kept-restart")
+    agent.last_seen = utc_now() - timedelta(hours=1)
+    await db.flush()
+    _restart_process()
+    await mc.MetricsCollectorCoreService.rebuild_from_database(db)
+    assert await _series(web, "luxswirl_agent_up", "kept-restart") == "0.0"
+    assert await _series(web, DEAD, "kept-restart") == "3.0"
+
+
+async def test_series_follow_a_rename_of_a_stopped_agent(
+    web: AsyncClient, db: AsyncSession
+) -> None:
+    agent = await _stopped_with_backlog(db, "kept-old")
+    await AgentCoreService.update_agent(
+        db, agent.id, AgentUpdate(agent_name="kept-new"), actor_is_admin=True
+    )
+    assert await _series(web, "luxswirl_agent_up", "kept-new") == "1.0"
+    assert await _series(web, DEAD, "kept-old") is None
+    assert await _series(web, DEAD, "kept-new") == "3.0"
+
+
+async def test_control_a_new_run_after_the_stop_is_running(
+    db: AsyncSession,
+) -> None:
+    agent = await _agent(db, "kept-order")
+    await _beat(db, agent, agent_run_id=RUN)
+    await _stop(db, agent)
+    await _beat(db, agent, agent_run_id=uuid4())
+    assert stopped_at(agent) is None
+
+
+@pytest.mark.parametrize("hold", ["pause_agent", "disable_agent"])
+async def test_a_held_agent_started_again_is_not_stopped(
+    web: AsyncClient, db: AsyncSession, hold: str
+) -> None:
+    agent = await _agent(db, f"kept-{hold}", api_key_hash="h")
+    await _beat(db, agent, agent_run_id=RUN)
+    await _stop(db, agent)
+    await getattr(AgentCoreService, hold)(db, agent.id)
+    with pytest.raises(AuthorizationException):
+        await _beat(db, agent, agent_run_id=uuid4())
+    page = (await web.get("/agents")).text
+    assert f"kept-{hold}" in page
+    assert "stopped cleanly" not in await _card(web, f"kept-{hold}")
+
+
+async def test_an_agent_approved_after_its_stop_is_running_once_it_beats(
+    db: AsyncSession,
+) -> None:
+    """It beats with its recovery secret first: the server answers, applies nothing."""
+    agent = await _agent(
+        db, "kept-approved", api_key_hash="h", recovery_secret_hash="s"
+    )
+    await _stop(db, agent)
+    await AgentCoreService.process_heartbeat(
+        db,
+        agent.id,
+        AgentHeartbeat(agent_id=agent.id, timestamp=utc_now(), agent_run_id=uuid4()),
+        using_agent_key=False,
+        verified_key_hash=None,
+        verified_secret_hash="s",
+    )
+    first = stopped_at(agent)
+    answer = await _beat(db, agent, agent_run_id=uuid4())
+    assert first is not None and stopped_at(agent) is None  # clears at the next one
+    assert answer.agent_key_accepted
+
+
+async def test_missing_run_ids_never_hold_a_running_agent_stopped(
+    db: AsyncSession,
+) -> None:
+    agent = await _agent(db, "kept-noid", agent_run_id=None)
+    await _stop(db, agent, agent_run_id=None)
+    assert stopped_at(agent) is not None
+    job = Job(
+        agent_id=agent.id,
+        job_type=JobType.NETWORK_SCAN,
+        params={"target": "192.0.2.0/30"},
+        status=JobStatus.PENDING,
+    )
+    db.add(job)
+    await db.flush()
+    answer = await _beat(db, agent, agent_run_id=uuid4())
+    assert stopped_at(agent) is None and len(answer.jobs) == 1
+
+
+async def test_archive_drops_and_restore_does_not_raise(
+    web: AsyncClient, db: AsyncSession
+) -> None:
+    agent = await _stopped_with_backlog(db, "kept-arch")
+    await AgentCoreService.archive_agent(db, agent.id)
+    assert await _series(web, DEAD, "kept-arch") is None
+    await AgentCoreService.restore_agent(db, agent.id)
+    assert (await web.get("/metrics")).status_code == 200

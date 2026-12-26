@@ -175,6 +175,12 @@ class LifecycleManager:
             # Stop the reporter (after processing final results)
             await self.reporter.stop()
 
+            # What the stop said is on disk may have changed since; what is there is
+            # safe, so this has the time that sending had.
+            await self.heartbeat_sender.correct_shutdown_heartbeat(
+                self.run_id, self.reporter.stop_by - time.monotonic()
+            )
+
             # Stop the job processor
             await self.job_processor.stop()
 

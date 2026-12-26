@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from app.core.config import settings
 from app.models.agent_model import Agent
-from app.models.enum_model import AgentStatus
+from app.models.enum_model import AgentApprovalStatus, AgentStatus
 
 # The agent runs a check with no interval of its own every 60 s.
 DEFAULT_CHECK_INTERVAL_SECONDS = 60
@@ -102,7 +102,12 @@ def handed_off_at(agent: Agent) -> datetime:
 def stopped_at(agent: Agent) -> datetime | None:
     """When `agent` said it was stopping, by the server's clock; None while it runs,
     and for one that went silent without a word (it was killed, or its host or its
-    network went down). The heartbeat that says so is its last until it starts again."""
-    if agent.status != AgentStatus.OFFLINE:
+    network went down). The heartbeat that says so is its last until it starts again.
+    None too for one held out (paused, disabled, archived, rejected): its heartbeats are
+    refused, so nobody knows whether it started again."""
+    if agent.status != AgentStatus.OFFLINE or agent.approval_status not in (
+        AgentApprovalStatus.ACTIVE,
+        AgentApprovalStatus.PENDING,
+    ):
         return None
     return agent.last_seen or agent.created_at

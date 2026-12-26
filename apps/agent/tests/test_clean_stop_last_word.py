@@ -164,7 +164,27 @@ async def test_a_store_that_cannot_be_read_is_unknown_and_the_stop_is_still_said
     await _sender(_Unreadable()).send_shutdown_heartbeat(RUN)
 
     assert posted[0]["is_shutdown"] is True
-    assert posted[0]["dead_letter_count"] is None
+    # Left out: the server keeps what it knew.
+    assert not {"stored_reports_count", "dead_letter_count"} & set(posted[0])
+
+
+async def test_a_running_agent_that_cannot_read_its_store_says_nothing_of_it(
+    posted: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reporter = await _reporter(tmp_path, pending=2)
+
+    def broken() -> None:
+        raise StorageUnavailableError
+
+    monkeypatch.setattr(reporter, "_get_metrics_sync", broken)
+    sender = _sender(reporter)
+    sender.start()
+    loop = asyncio.create_task(sender.send_heartbeat())
+    while not posted:
+        await asyncio.sleep(0.01)
+    sender.stop()
+    await asyncio.wait_for(loop, 5)
+    assert not {"stored_reports_count", "dead_letter_count"} & set(posted[0])
 
 
 async def test_nothing_is_sent_after_the_stop_and_each_heartbeat_names_its_run(

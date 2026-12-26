@@ -275,6 +275,19 @@ def _drop_agent_series(label: str) -> None:
         metric.remove(label)
 
 
+def _show_stored(label: str, reports: int | None, dead_letters: int | None) -> None:
+    """Show what an agent holds on its disk. None is an agent from before it was
+    reported: no series, never a 0."""
+    for gauge, held in (
+        (agent_stored_reports, reports),
+        (agent_dead_letters, dead_letters),
+    ):
+        if held is None:
+            gauge.remove(label)
+        else:
+            gauge.labels(agent=label).set(held)
+
+
 def _label_of(agent: Agent) -> str:
     """The label `agent`'s figures are written under now. Those another agent of the
     name wrote there are dropped: it was renamed, or deleted, since."""
@@ -587,15 +600,7 @@ class MetricsCollectorCoreService:
         if agent.last_seen:
             agent_last_seen.labels(**labels).set(agent.last_seen.timestamp())
 
-        for gauge, held in (
-            (agent_stored_reports, agent.stored_reports_count),
-            (agent_dead_letters, agent.dead_letter_count),
-        ):
-            # None: an agent from before it was reported. No series, never a 0.
-            if held is None:
-                gauge.remove(label)
-            else:
-                gauge.labels(**labels).set(held)
+        _show_stored(label, agent.stored_reports_count, agent.dead_letter_count)
 
     @staticmethod
     def update_agent_metrics(metric: AgentMetric, agent: Agent) -> None:
@@ -678,19 +683,25 @@ class MetricsCollectorCoreService:
         # Up by the one liveness rule every page reads: last seen within its
         # silence threshold for its own heartbeat interval.
         now = utc_now()
-        labels = {row[0]: agent_label(row[1], row[0]) for row in agents}
+        labels = {
+            row.agent_id: agent_label(row.agent_name, row.agent_id) for row in agents
+        }
         # An agent archived, deleted or renamed since the last scrape is no
         # longer exported, so nothing reads it as down, nor its last figures as
         # today's, or as those of the agent that has its name now.
         for label, agent_id in labelled.items():
             if labels.get(agent_id) != label and _label_agents.get(label) == agent_id:
                 _drop_agent_series(label)
-        for agent_id, _name, last_seen, interval in agents:
-            label = labels[agent_id]
-            _label_agents[label] = agent_id
+        for row in agents:
+            label = labels[row.agent_id]
+            _label_agents[label] = row.agent_id
             agent_up.labels(agent=label).set(
-                1 if seen_live(last_seen, interval, now) else 0
+                1 if seen_live(row.last_seen, row.heartbeat_interval, now) else 0
             )
+            # What one that is stopped, or was renamed since, last said: no
+            # heartbeat of its own writes them again.
+            agent_last_seen.labels(agent=label).set(row.last_seen.timestamp())
+            _show_stored(label, row.stored_reports_count, row.dead_letter_count)
 
         await MetricsCollectorCoreService._follow_checks(db, labels, written)
 

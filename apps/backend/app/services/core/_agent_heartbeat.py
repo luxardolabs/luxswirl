@@ -11,6 +11,15 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent")
 
+# What a heartbeat says of the agent's own store.
+_STORED_FIGURES = frozenset(
+    {
+        "stored_reports_count",
+        "stored_reports_oldest_timestamp",
+        "dead_letter_count",
+    }
+)
+
 
 def is_from_a_stopped_run(agent: Agent, heartbeat: AgentHeartbeat) -> bool:
     """Whether `heartbeat` was on its way when its run said it was stopping, and is
@@ -76,9 +85,11 @@ def apply_heartbeat(
     agent.queue_depth = heartbeat.queue_depth
     agent.last_error = heartbeat.last_error_message
     agent.server_unreachable_count = heartbeat.server_unreachable_count
-    # A stop that names no dead-letter count (an older agent's, or one that could not
-    # read its store) says 0 stored whatever is on disk: what was known stays.
-    if not (heartbeat.is_shutdown and heartbeat.dead_letter_count is None):
+    # An agent that cannot read its store leaves these out, and an older one's stop
+    # says 0 stored, and no dead-letter count, whatever it holds: what was known stays.
+    if _STORED_FIGURES & heartbeat.model_fields_set and not (
+        heartbeat.is_shutdown and heartbeat.dead_letter_count is None
+    ):
         agent.stored_reports_count = heartbeat.stored_reports_count
         agent.stored_reports_oldest_timestamp = (
             heartbeat.stored_reports_oldest_timestamp

@@ -40,7 +40,7 @@ Two distinct keys are involved:
 
 An agent is considered **online** while its last heartbeat is within three of its heartbeat intervals plus a minute, the same rule the silence alerts use. An agent with no interval of its own heartbeats at the server's default (`SERVER__DEFAULT_HEARTBEAT_INTERVAL`, 5 seconds), so it reads offline 75 seconds after its last heartbeat. A pulsing green dot means online; a red dot means offline.
 
-An agent that is stopped (`docker compose stop`, a restart, an upgrade) says so as it goes: its card shows a gray dot and **stopped cleanly** with the time at once, until it starts again. One that is offline without having said so (killed, or its host or its network down) shows **went silent** with the time of its last heartbeat. Either way its checks are not running, an **Agent Offline** alert still fires once the threshold has passed, and the admin API's `is_online` and `luxswirl_agent_up` follow the threshold alone; the admin API gives the time of a clean stop as `stopped_at`.
+An agent that is stopped (`docker compose stop`, a restart, an upgrade) says so as it goes: its card shows a gray dot and **stopped cleanly** with the time at once, until it starts again. One that is offline without having said so (killed, or its host or its network down) shows **went silent** with the time of its last heartbeat. Either way its checks are not running, an **Agent Offline** alert still fires once the threshold has passed, and the admin API's `is_online` and `luxswirl_agent_up` follow the threshold alone; the admin API gives the time of a clean stop as `stopped_at`. An agent that is paused, disabled, archived or rejected shows neither: the server refuses its heartbeats, so it cannot tell whether it runs.
 
 The heartbeat mechanism:
 

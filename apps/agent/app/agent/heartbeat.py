@@ -61,7 +61,13 @@ STAMP_EVERY_SECONDS = 60.0
 # results still held are sent or stored after it.
 SHUTDOWN_HEARTBEAT_SECONDS = 3.0
 # How long a stop waits to read what is still on disk before it says it is stopping.
-STORED_FIGURES_SECONDS = 1.0
+STORED_FIGURES_SECONDS = 0.5
+# What the server keeps of an agent's store, by its heartbeat's fields.
+STORED_FIGURES = (
+    "stored_reports_count",
+    "stored_reports_oldest_timestamp",
+    "dead_letter_count",
+)
 
 
 def _stamp_liveness() -> None:
@@ -164,6 +170,9 @@ class HeartbeatSender:
         # heartbeat's answer moves it (set by the agent, shared with the
         # checks fetch and the job processor).
         self.admission = Admission()
+
+        # What the stop said is on disk, once the server took it.
+        self._said_stored: dict[str, Any] | None = None
 
         # Agent state (updated by parent)
         self.run_id: str | None = None
@@ -309,17 +318,14 @@ class HeartbeatSender:
                         "server_unreachable_count": reporter_metrics.get(
                             "failed_batches", 0
                         ),
-                        # Reporter backlog metrics
-                        "stored_reports_count": reporter_metrics.get(
-                            "stored_reports_count", 0
-                        ),
-                        "stored_reports_oldest_timestamp": reporter_metrics.get(
-                            "stored_reports_oldest_timestamp"
-                        ),
-                        # Batches the server refused as invalid (dead-lettered)
-                        "dead_letter_count": reporter_metrics.get(
-                            "dead_letter_count", 0
-                        ),
+                        # The batches on its disk, unsent or refused as invalid
+                        # (dead-lettered); left out when that is not known, and
+                        # the server keeps what it knew
+                        **{
+                            figure: reporter_metrics[figure]
+                            for figure in STORED_FIGURES
+                            if figure in reporter_metrics
+                        },
                         # Resource monitoring
                         "open_file_descriptors": resource_metrics.get(
                             "open_file_descriptors"
@@ -773,8 +779,8 @@ class HeartbeatSender:
         self._stop.set()
 
     async def _stored_figures(self) -> dict[str, Any]:
-        """What this agent leaves on disk as it stops. A store that cannot be read in
-        time is unknown (no dead-letter count), and the server keeps what it knew."""
+        """What this agent holds on disk as it stops. Nothing when the store cannot be
+        read in time: it is not known, and the server keeps what it knew."""
         try:
             return await asyncio.wait_for(
                 asyncio.to_thread(self.reporter.stored_figures), STORED_FIGURES_SECONDS
@@ -784,14 +790,32 @@ class HeartbeatSender:
             self.logger.warning(
                 "Could not read the stored reports while stopping", exc_info=True
             )
-            return {"stored_reports_count": 0, "dead_letter_count": None}
+            return {}
 
-    async def send_shutdown_heartbeat(self, run_id: str) -> None:
+    async def correct_shutdown_heartbeat(self, run_id: str, seconds: float) -> None:
+        """Say the stop again, within `seconds`, when what is left on disk is no
+        longer what it said: the stop stored the results the server did not take,
+        or the replay it cut off had sent some."""
+        if self._said_stored is None or seconds <= 0:
+            return
+        figures = await self._stored_figures()
+        if figures and figures != self._said_stored:
+            await self.send_shutdown_heartbeat(run_id, seconds=seconds, stored=figures)
+
+    async def send_shutdown_heartbeat(
+        self,
+        run_id: str,
+        *,
+        seconds: float = SHUTDOWN_HEARTBEAT_SECONDS,
+        stored: dict[str, Any] | None = None,
+    ) -> None:
         """
         Send a final shutdown heartbeat to the server.
 
         Args:
             run_id: Unique run ID for this agent instance
+            seconds: How long to wait for the server
+            stored: What is on disk (`_stored_figures`), read now by default
         """
         agent_id = self.config.get("agent_id")
         if not agent_id:
@@ -805,6 +829,9 @@ class HeartbeatSender:
         try:
             # Calculate final uptime
             uptime_seconds = int(time.time() - self.metrics["start_time"])
+
+            if stored is None:
+                stored = await self._stored_figures()
 
             # Build shutdown heartbeat payload
             heartbeat = {
@@ -843,7 +870,7 @@ class HeartbeatSender:
                 "last_error_message": None,
                 "server_unreachable_count": 0,
                 # What stays on disk while it is stopped
-                **await self._stored_figures(),
+                **stored,
                 # Resource monitoring
                 "open_file_descriptors": None,
                 "fd_limit_soft": None,
@@ -867,10 +894,11 @@ class HeartbeatSender:
                 heartbeat_url,
                 json=heartbeat,
                 headers=self._auth_headers(),
-                timeout=SHUTDOWN_HEARTBEAT_SECONDS,
+                timeout=min(seconds, SHUTDOWN_HEARTBEAT_SECONDS),
             )
 
             if response.status_code == 200:
+                self._said_stored = stored
                 self.logger.info("Shutdown heartbeat sent successfully")
             else:
                 self.logger.warning(
