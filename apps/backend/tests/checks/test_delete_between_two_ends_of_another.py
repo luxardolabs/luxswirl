@@ -31,9 +31,10 @@ async def _attempt(worker_db: Any, write: Any, *, job: bool) -> str:
         try:
             result = await write(s)
             await s.commit()
-            if isinstance(result, dict) and result["failure_count"]:
-                return f"failed: {str(result['errors'][0])[:200]}"
-            return "committed"
+            errors = result["errors"] if isinstance(result, dict) else []
+            # A check another delete removed first is that bulk delete's to report.
+            unexpected = [error for error in errors if "not found" not in error]
+            return f"failed: {unexpected[0]}" if unexpected else "committed"
         except CheckBusyException:
             await s.rollback()
             return "busy"
