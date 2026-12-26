@@ -16,7 +16,7 @@
 #   docker compose --profile proxy up -d                  # a front behind your own proxy (no host port)
 #   docker compose --profile dev-edge up -d               # the dev host's front (no host port)
 #   docker compose --profile test up -d timescaledb-test  # make test
-#   docker compose --profile standalone-agent up -d       # an agent-only node
+#   docker compose --profile standalone-agent up -d luxswirl_agent_standalone  # an agent-only node
 #
 # setup.sh writes COMPOSE_PROFILES to .env, so a plain `docker compose up -d` there
 # starts the right front. Every value is documented in .env.example.
@@ -151,7 +151,11 @@ services:
   luxswirl_agent:
     logging: *logging
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?run ./setup.sh or set TAG in the env file}
-    container_name: luxswirl_agent${STACK_SUFFIX:-}
+    # One agent a machine: BUNDLED_AGENT=0 turns this one off where the one on the host's
+    # network (luxswirl_agent_standalone) runs in its place. Compose refuses two services of
+    # one container name even when it starts one of them, so this one gives the name up then.
+    container_name: luxswirl_agent${STACK_SUFFIX:-}${BUNDLED_AGENT:+_${BUNDLED_AGENT}}
+    scale: ${BUNDLED_AGENT:-1}
     # Keep it stable: an agent upgraded from a release that derived its
     # encryption key from the hostname opens its old files with it once, on its
     # first start, before writing them again under the install's own key
@@ -295,25 +299,28 @@ services:
     oom_score_adj: -500
 
   # ── profile: standalone-agent ────────────────────────────────────────────
-  # An agent-only node: no server, no database, reporting to a remote LuxSwirl.
-  # `docker compose --profile standalone-agent up -d`
+  # The agent on the host's own network, so it reaches services on its LAN from the
+  # machine's address. With BUNDLED_AGENT=0, in place of the bundled one, whose name, data
+  # and reports it takes over; or alone, on a node with no server and no database, reporting
+  # to a remote LuxSwirl:
+  # `docker compose --profile standalone-agent up -d luxswirl_agent_standalone`
   #
-  # Host networking so the agent can ping and reach services on its own LAN.
-  # It reuses the luxswirl_agent container/host name deliberately — this runs on
-  # a node where the full stack does not, and an agent upgraded from a release
-  # that derived its encryption key from the hostname needs the same name once,
-  # to read its old files.
+  # An agent upgraded from a release that derived its encryption key from the hostname
+  # needs the same hostname once, to read its old files.
   luxswirl_agent_standalone:
     logging: *logging
     profiles: ["standalone-agent"]
     image: ${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:?run ./setup.sh or set TAG in the env file}
-    container_name: luxswirl_agent
-    hostname: luxswirl_agent
+    container_name: luxswirl_agent${STACK_SUFFIX:-}
+    hostname: luxswirl_agent${STACK_SUFFIX:-}
+    # 1 with BUNDLED_AGENT=0 or unset. Any other value would run both agents on one data
+    # directory: with it this is more than 1, which compose refuses for a named container.
+    scale: ${BUNDLED_AGENT:-}1
     # On the host network the node's own net.ipv4.ping_group_range decides
     # whether ping works without capabilities (SECURITY.md).
     <<: *agent-hardening
     volumes:
-      - ./data/agent:/app/data:rw
+      - ./data/${DATA_DIR:-.}/agent:/app/data
       - luxswirl_agent_reports:/app/reports
     # No env_file: see x-agent-environment above.
     environment:

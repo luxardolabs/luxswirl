@@ -15,6 +15,7 @@
 #   install_test.sh operate      a port in use, a damaged backup, an upgrade
 #   install_test.sh change       another domain, options that cannot work, an interrupted restore
 #   install_test.sh neighbours   a second LuxSwirl beside the first, and a move behind a proxy
+#   install_test.sh hostagent    the agent moved to the machine's own network, and back
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
@@ -458,6 +459,60 @@ neighbours)
     drive survives
   done
   echo "PASS  two installs share a machine, and one moves behind a proxy"
+  ;;
+
+hostagent)
+  install
+  cd "$work/luxswirl"
+  agent=$(drive agent)
+  # The one agent container of this stack: its service, network and state.
+  runs() {
+    local got; got=$(docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --filter "ancestor=${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:-$(cat VERSION)}" --format '{{.Names}} {{.Label "com.docker.compose.service"}} {{.State}}')
+    [ "$got" = "luxswirl_agent$STACK_SUFFIX $1 running" ] || fail "$2: the agents are '$got'"
+    [ "$(drive agent)" = "$agent" ] || fail "$2: the agent registered again: $(drive agent), and was $agent"
+  }
+  runs luxswirl_agent "as installed"
+
+  echo "== both agents named, and compose, setup and so a deploy refuse"
+  cp .env "$work/bundled"
+  server=$(sed -n 's/^FRONT_NGINX_ADDRESS=//p' .env); server="${server%.*}.20"
+  sed -i "s/^ALLOWED_HOSTS=.*/&,$server/" .env
+  printf '%s\n' "FRONT_SERVER_ADDRESS=$server" "LUXSWIRL_SERVER_URL=http://$server:9000" >> .env
+  sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=nginx,standalone-agent/' .env
+  for switch in none 1; do
+    [ "$switch" = none ] || echo "BUNDLED_AGENT=$switch" >> .env
+    if docker compose up -d > "$work/both.log" 2>&1; then fail "compose took both agents (BUNDLED_AGENT: $switch)"; fi
+    if ./setup.sh > "$work/both.log" 2>&1; then fail "setup took both agents (BUNDLED_AGENT: $switch)"; fi
+    grep -q BUNDLED_AGENT "$work/both.log" || { cat "$work/both.log"; fail "setup did not say how to run one agent"; }
+    runs luxswirl_agent "after a refusal"
+  done
+
+  echo "== the agent moves to this machine's network"
+  sed -i 's/^BUNDLED_AGENT=.*/BUNDLED_AGENT=0/' .env
+  ./setup.sh > "$work/host.log" 2>&1 || { tail -20 "$work/host.log"; fail "setup did not move the agent"; }
+  [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "luxswirl_agent$STACK_SUFFIX")" = host ] || fail "the agent is not on this machine's network"
+  drive target "$server:9000"
+  drive survives
+  runs luxswirl_agent_standalone "moved"
+  docker compose up -d 2>/dev/null
+  runs luxswirl_agent_standalone "after a plain compose up"
+
+  echo "== a backup and a restore stop and start that agent"
+  ./backup.sh "$work/backups"
+  started=$(docker inspect -f '{{.State.StartedAt}}' "luxswirl_agent$STACK_SUFFIX")
+  ./backup.sh restore "$work"/backups/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the restore failed"; }
+  [ "$started" != "$(docker inspect -f '{{.State.StartedAt}}' "luxswirl_agent$STACK_SUFFIX")" ] || fail "the restore left the agent running on the data it replaced"
+  drive survives
+  runs luxswirl_agent_standalone "restored"
+
+  echo "== and back"
+  cp "$work/bundled" .env
+  ./setup.sh > "$work/back.log" 2>&1 || { tail -20 "$work/back.log"; fail "setup did not move the agent back"; }
+  drive target timescaledb:5432
+  drive survives
+  runs luxswirl_agent "moved back"
+  cd /
+  echo "PASS  the agent moves to the machine's own network and back, one at a time and the same agent"
   ;;
 
 settings)

@@ -3,7 +3,8 @@
 Run by install_test.sh inside the server image (standard library only), against the published
 address: `admin <setup token>` prints a registration key; `check` approves the agent, creates a
 check and waits for a successful result; `survives` waits for a result newer than the call, on
-the check already there. `asks <path>` sends one request claiming to come from another address.
+the check already there; `target <host:port>` points that check elsewhere; `agent` prints the one
+agent's id and status. `asks <path>` sends one request claiming to come from another address.
 """
 
 import datetime
@@ -168,6 +169,18 @@ def survives() -> None:
     newer_result(token, found["id"], now())
 
 
+def target(where: str) -> None:
+    token = sign_in()
+    items = api(token, "GET", "/checks")["items"]
+    found = next(c for c in items if c["display_name"] == CHECK)
+    api(token, "PATCH", f"/checks/{found['id']}", {"target": where})
+
+
+def agent() -> None:
+    items = api(sign_in(), "GET", "/agents")["items"]
+    say(" ".join(f"{a['id']} {a['approval_status']}" for a in items))
+
+
 def asks(path: str) -> None:
     """One request. In front of nginx, its X-Forwarded-For is a client's own claim; behind a
     proxy, it is that proxy's word for the client."""
@@ -192,4 +205,6 @@ if __name__ == "__main__":
         "survives": survives,
         "refused": refused,
         "asks": asks,
+        "target": target,
+        "agent": agent,
     }[sys.argv[1]](*sys.argv[2:])

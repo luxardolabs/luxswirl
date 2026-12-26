@@ -63,10 +63,12 @@ if [ "${1:-}" = restore ]; then
     sleep 1
   done
   case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac
-  docker compose stop luxswirl_server luxswirl_agent
+  # The agent this install runs: the bundled one, or the one on this machine's network.
+  case ",$(value COMPOSE_PROFILES)," in *,standalone-agent,*) agent=luxswirl_agent_standalone;; *) agent=luxswirl_agent;; esac
+  docker compose stop luxswirl_server "$agent"
   # Beside the live database, which is dropped only once the backup is in whole. Until then a
   # failure starts the server and its agent again on the data they had.
-  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; sql postgres "DROP DATABASE IF EXISTS luxswirl_restoring WITH (FORCE)" >/dev/null 2>&1 || :; for s in luxswirl_server luxswirl_agent; do docker compose start "$s" >/dev/null 2>&1 || :; done; docker compose restart "$front" >/dev/null 2>&1 || :' EXIT
+  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; sql postgres "DROP DATABASE IF EXISTS luxswirl_restoring WITH (FORCE)" >/dev/null 2>&1 || :; for s in luxswirl_server "$agent"; do docker compose start "$s" >/dev/null 2>&1 || :; done; docker compose restart "$front" >/dev/null 2>&1 || :' EXIT
   new=luxswirl_restoring
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"
@@ -103,7 +105,7 @@ if [ "${1:-}" = restore ]; then
   trap 'echo "backup: the database is restored, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right" >&2' EXIT
   message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || { printf '%s\n' "$message" | tail -n 20 >&2; exit 1; }
   docker compose up -d --wait luxswirl_server
-  [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
+  [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps "$agent"
   # nginx looks the server's address up once, when it starts.
   # Tried beside the front that runs, so at the next address (setup.sh, spare).
   spare=$((${front_at##*.} + 1)); [ "${front_at%.*}.$spare" != "$(value FRONT_SERVER_ADDRESS)" ] || spare=$((spare + 1))

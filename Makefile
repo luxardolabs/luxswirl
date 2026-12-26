@@ -45,7 +45,10 @@ PROD_MIGRATE_SERVICE  := luxswirl_server
 PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template backup.sh
 # Prod runs behind its host's edge, as any install behind a proxy does: the node is installed
 # with ./setup.sh, which also makes what stays there (the certificate, data/agent).
-PROD_PROFILES         := proxy
+# Its agent runs on the host's network, in place of the bundled one, since what it checks lets
+# in the LAN alone (docs/user-guide/agents.md). .env.prod turns the bundled one off
+# (BUNDLED_AGENT=0): without that line compose refuses the two, and so does the deploy.
+PROD_PROFILES         := proxy standalone-agent
 # The dev stack runs on the fleet's dev host (an ssh alias every coding machine resolves),
 # where its front `nginx_dev` (profile dev-edge) is reached through the dev edge and no
 # service publishes a host port (FLEET-BUILD-DEPLOY-STANDARD, "The dev host").
@@ -187,7 +190,7 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # install each other's build.
 # A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := readme proxy operate change neighbours settings
+INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \

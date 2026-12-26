@@ -66,6 +66,19 @@ image() {
 random_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 # Whether .env's COMPOSE_PROFILES, a list, names a profile.
 has_profile() { case ",$(value COMPOSE_PROFILES)," in *",$1,"*) return 0;; esac; return 1; }
+# The agent service .env names: the one on this machine's network (profile standalone-agent), or
+# the bundled one.
+agent_service() { if has_profile standalone-agent; then printf luxswirl_agent_standalone; else printf luxswirl_agent; fi; }
+# Starts it, in place of the other: the two share a container name and the agent's data.
+start_agent() {
+  local other=luxswirl_agent_standalone project old
+  [ "$(agent_service)" = luxswirl_agent ] || other=luxswirl_agent
+  project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}
+  old=$(docker ps -aq --filter "label=com.docker.compose.project=${project:-luxswirl}" --filter "label=com.docker.compose.service=$other" --filter label=com.docker.compose.oneoff=False)
+  # Stopped first, so it stores the results it holds.
+  [ -z "$old" ] || { docker stop "$old" >/dev/null; docker rm "$old" >/dev/null; }
+  docker compose up -d --no-deps "$(agent_service)"
+}
 # An IPv4 address, without the mask `docker network inspect` prints after it.
 address() {
   local ip=${2%%/*}
@@ -100,6 +113,12 @@ fi
 docker info >/dev/null 2>&1 || die "Docker is not running, or this user may not use it (try sudo)"
 [ -z "$(value ENV)" ] || die ".env sets ENV=$(value ENV), which makes the server read .env.$(value ENV) instead. Remove that line"
 
+case "$(value BUNDLED_AGENT)" in ''|0) ;; *) die "BUNDLED_AGENT in .env is 0, or is left out";; esac
+if has_profile standalone-agent; then
+  [ "$(value BUNDLED_AGENT)" = 0 ] || die "COMPOSE_PROFILES in .env names standalone-agent, the agent on this machine's network. One machine runs one agent, so set BUNDLED_AGENT=0 beside it"
+  [ -n "$(value LUXSWIRL_SERVER_URL)" ] || die "the agent on this machine's network needs the address people open, in .env: LUXSWIRL_SERVER_URL=https://luxswirl.example.com:9000"
+fi
+
 # ── ./setup.sh agent <key> ───────────────────────────────────────────────────
 if [ "${1:-}" = agent ]; then
   [ -n "$(value TAG)" ] || die "install the server first: ./setup.sh <domain>"
@@ -107,7 +126,7 @@ if [ "${1:-}" = agent ]; then
   [ -n "$key" ] || die "give the registration key: Settings > Registration Keys > Create Key, then ./setup.sh agent <key>"
   case "$key" in *[!A-Za-z0-9_-]*) die "that is not a registration key: it holds letters, digits, - and _ alone";; esac
   put LUXSWIRL_AUTH_KEY "$key"
-  docker compose up -d --no-deps luxswirl_agent
+  start_agent
   say "" "The agent is starting. Approve it on the Agents page, then create your first check."
   exit 0
 fi
@@ -539,7 +558,7 @@ if has_profile proxy && [ -z "$(value PROXY_ADDRESS)" ]; then
   # Some Docker versions pin no address on a network made without a range of its own.
   start_front >/dev/null || { put PROXY_ADDRESS ""; message=$(start_front) || die "nginx could not start: $message"; }
 fi
-[ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps luxswirl_agent
+[ -z "$(value LUXSWIRL_AUTH_KEY)" ] || start_agent
 # A site that takes the client's address from a proxy on this host names the gateway that proxy
 # arrives from (docs/guides/nginx-ssl.md): the front network's, which is another after its range is.
 # On a loopback port every client arrives from there, so a site that names only others is out of date.
