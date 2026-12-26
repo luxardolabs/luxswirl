@@ -171,6 +171,9 @@ class HeartbeatSender:
         # checks fetch and the job processor).
         self.admission = Admission()
 
+        # Told what the server answers a heartbeat (set by the agent).
+        self.on_answer: Callable[[dict[str, Any]], None] | None = None
+
         # What the stop said is on disk, once the server took it.
         self._said_stored: dict[str, Any] | None = None
 
@@ -400,6 +403,9 @@ class HeartbeatSender:
                             # (left out by an older server).
                             if cancelled := response_data.get("cancelled_job_ids"):
                                 self.job_processor.cancel_jobs(cancelled)
+
+                            if self.on_answer is not None:
+                                self.on_answer(response_data)
 
                             # Process incoming jobs: none runs while the
                             # server holds the agent out (a refusal while

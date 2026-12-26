@@ -110,6 +110,23 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
         "max_runtime_seconds": 120,
         "notify_on_failure": True,
     },
+    # Cleanup of check runs asked for - every 5 minutes. A body no agent took can
+    # hold a password, so it does not wait for a nightly pass.
+    {
+        "job_key": "cleanup_check_runs",
+        "function_name": "cleanup_check_runs",
+        "display_name": "Cleanup Check Runs",
+        "description": "Clear what a check run no agent took still holds, and delete runs an hour after they ended",
+        "category": CATEGORY_CLEANUP,
+        "enabled": True,
+        "parameters": {},
+        "trigger_type": TRIGGER_INTERVAL,
+        "interval_seconds": 300,
+        "next_run_at": datetime.now(UTC) + timedelta(seconds=300),
+        "max_runtime_seconds": 60,
+        "retry_limit": 0,  # Never auto-disable: what it clears can be a password
+        "notify_on_failure": True,
+    },
     # ==========================================================================
     # DATABASE MAINTENANCE
     # ==========================================================================

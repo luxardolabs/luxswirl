@@ -1,0 +1,502 @@
+"""
+Check runs - a check run once, now, because someone asked.
+
+A body can be tried before it is saved, and a saved check run without waiting for its
+interval. The run waits in `check_runs` for its agent, which hears of it in the answer
+to its next report or heartbeat, takes it, and answers its result there.
+
+What a try finds is stored nowhere else and told to nobody. An enabled check's run is
+that check's own, run early: the agent also retries and reports it as it does every
+run, so its history and its alerts agree with what the person was shown. A disabled
+check's is not, since nobody watches it.
+
+A synthetic check is code, so to run one is an admin's, as to make one is
+(`actor_is_admin`), judged as the run is asked for and again as the agent takes it.
+What the agent runs is the check as it was then judged, copied into the run: one made
+synthetic a moment later is not what runs. The copy names its one agent, so no
+placement is to judge.
+"""
+
+import asyncio
+import time
+from collections.abc import Collection
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.agent_features import can_judge, can_run_when_asked
+from app.core.check_config import TYPE_FIELDS
+from app.core.datetime_utils import utc_now
+from app.core.exceptions import (
+    CheckNotFoundException,
+    CheckRunLimitException,
+    NotFoundException,
+    ValidationException,
+)
+from app.core.liveness import handed_off, heartbeat_interval
+from app.core.rate_limit import count_check_run
+from app.core.synthetic_guard import SYNTHETIC, require_admin_actor, validate_script
+from app.crud.check_crud import CheckCRUD
+from app.crud.check_run_crud import CheckRunCRUD
+from app.db import worker_session
+from app.models.agent_model import Agent
+from app.models.check_model import Check
+from app.models.check_run_model import CheckRun
+from app.models.enum_model import (
+    AgentApprovalStatus,
+    CheckRunStatus,
+    CheckType,
+)
+from app.schemas.check_result_schema import CheckResultCreate
+from app.schemas.check_run_schema import (
+    CheckRunAnswer,
+    CheckRunClaim,
+    CheckRunOrder,
+    CheckRunResponse,
+    CheckRunResult,
+)
+from app.schemas.check_schema import CheckCreate
+from app.services.core._check_endpoints import vetted_create
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.settings_core_service import SettingsCoreService
+from app.services.core.user_core_service import UserCoreService
+from app.shared.logger import get_logger
+
+logger = get_logger("luxswirl.services.check_run")
+
+# The most runs one agent may have yet to answer.
+MAX_OPEN_RUNS = 20
+# Past the agent's heartbeat interval, and past the check's own timeout: how much
+# longer a run is waited for before it is given up.
+MARGIN = timedelta(seconds=60)
+# How long a run is kept once it ended.
+KEPT_FOR = timedelta(hours=1)
+# How often a waiting request looks again.
+LOOK_AGAIN_SECONDS = 1.0
+# The agent's timeout for a check stored with none.
+DEFAULT_TIMEOUT_SECONDS = 5
+
+NOT_TAKEN = "The agent did not ask for the run in time: it may have lost the server"
+NOT_ANSWERED = "The agent took the run and sent no result in time: it may have stopped"
+NOT_ALLOWED = "Not run: who asked for it may no longer run this check"
+UNREADABLE = "The agent's answer could not be read"
+
+
+def _agents_form(run_id: UUID, source: CheckCreate | Check) -> dict[str, Any]:
+    """`source` as the agent's check list holds a check, under `run_id` when it is
+    not saved. It is always enabled: it runs because someone asked."""
+    form: dict[str, Any] = {
+        "id": str(source.id if isinstance(source, Check) else run_id),
+        "display_name": source.display_name,
+        "check_type": source.check_type,
+        "target": source.target,
+        "enabled": True,
+        "interval_seconds": source.interval_seconds,
+        "timeout_seconds": source.timeout_seconds,
+        "retry_attempts": source.retry_attempts,
+        "retry_interval_seconds": source.retry_interval_seconds,
+    }
+    for field in TYPE_FIELDS.get(source.check_type, ()):
+        form[field] = getattr(source, field)
+    if source.check_type == SYNTHETIC:
+        form["script_code"] = source.script_code
+    return form
+
+
+def _name(agent: Agent) -> str:
+    return agent.agent_name or agent.hostname or str(agent.id)
+
+
+class CheckRunCoreService:
+    """Asks an agent to run a check once, hands the run over, and keeps its answer."""
+
+    # ── Asking ────────────────────────────────────────────────────────────────
+
+    @staticmethod
+    async def ask_to_test(
+        db: AsyncSession,
+        agent_id: UUID,
+        data: CheckCreate,
+        *,
+        asker_id: UUID,
+        actor_is_admin: bool,
+    ) -> CheckRunResponse:
+        """Ask the agent to run a check that is not saved. It is judged as a create
+        judges it, but for what only a saved check has: a name of its own, a parent,
+        a selector (it runs on the agent named, alone).
+
+        Raises:
+            AuthorizationException: It is synthetic, and the caller no admin.
+            CheckTargetBlockedError: An address is refused, as at a save.
+            SyntheticSecurityError: Its script is refused, as at a save.
+            ValidationException: Its settings are refused, or the agent cannot
+                run it now (the message says why).
+            CheckRunLimitException: Too many runs asked for.
+        """
+        CheckRunCoreService._require_may_run(
+            data.check_type, asker_id, actor_is_admin=actor_is_admin
+        )
+        CheckRunCoreService._count(asker_id)
+        data = await vetted_create(db, data)
+        agent = await AgentCoreService.get_agent_by_id(db, agent_id)
+        await CheckRunCoreService._require_ready(db, agent, data.accepted_statuses)
+        if data.check_type == SYNTHETIC and data.script_code:
+            validate_script(
+                data.script_code,
+                action="TEST",
+                check_name=data.display_name,
+                agent_id=agent_id,
+            )
+        return await CheckRunCoreService._ask(
+            db, agent, data, asker_id=asker_id, stored=False
+        )
+
+    @staticmethod
+    async def ask_to_run(
+        db: AsyncSession,
+        check_id: UUID,
+        *,
+        agent_id: UUID | None,
+        asker_id: UUID,
+        actor_is_admin: bool,
+    ) -> CheckRunResponse:
+        """Ask an agent of a saved check, enabled or not, to run it now. An enabled
+        one's result is stored too, as its scheduled runs' are.
+
+        Raises:
+            CheckNotFoundException: No such check, or a heartbeat, which no agent
+                runs.
+            AuthorizationException: It is synthetic, and the caller no admin.
+            ValidationException: Several agents run it and none is named, or the
+                agent does not run it, or cannot now.
+            CheckRunLimitException: Too many runs asked for.
+        """
+        # Held before the agent the insert references, the order a delete of its
+        # agent takes them in.
+        await CheckCRUD.key_share_existing(db, [check_id])
+        check = await CheckCoreService.get_check_by_id(
+            db, check_id, include_script_code=True
+        )
+        if check.check_type == CheckType.HEARTBEAT:
+            raise CheckNotFoundException("checks", str(check_id))
+        CheckRunCoreService._require_may_run(
+            check.check_type, asker_id, actor_is_admin=actor_is_admin
+        )
+        CheckRunCoreService._count(asker_id)
+        agent = await CheckRunCoreService._runner(db, check, agent_id)
+        await CheckRunCoreService._require_ready(db, agent, check.accepted_statuses)
+        return await CheckRunCoreService._ask(
+            db, agent, check, asker_id=asker_id, stored=check.enabled
+        )
+
+    @staticmethod
+    def _require_may_run(
+        check_type: str, asker_id: UUID, *, actor_is_admin: bool
+    ) -> None:
+        if check_type != SYNTHETIC:
+            return
+        require_admin_actor(actor_is_admin=actor_is_admin)
+        logger.warning(
+            "SECURITY AUDIT: Synthetic check run asked for",
+            extra={"event": "synthetic_check_run", "user_id": str(asker_id)},
+        )
+
+    @staticmethod
+    def _count(asker_id: UUID) -> None:
+        wait = count_check_run(asker_id)
+        if wait is not None:
+            raise CheckRunLimitException(
+                f"Too many runs asked for: try again in {wait} s", retry_after=wait
+            )
+
+    @staticmethod
+    async def _runner(db: AsyncSession, check: Check, agent_id: UUID | None) -> Agent:
+        """The agent to run a saved check on: the one named, which must be one that
+        runs it, or the only one that does."""
+        runners = await AgentAssignmentCoreService.agents_running(db, check)
+        if agent_id is None:
+            if len(runners) > 1:
+                raise ValidationException(
+                    f"{len(runners)} agents run this check: name one as agent_id"
+                )
+            if not runners:
+                raise ValidationException("No active agent runs this check")
+            agent_id = runners[0]
+        elif agent_id not in runners:
+            raise ValidationException("That agent does not run this check")
+        return await AgentCoreService.get_agent_by_id(db, agent_id)
+
+    @staticmethod
+    async def _require_ready(
+        db: AsyncSession, agent: Agent, accepted_statuses: Collection[str] | None
+    ) -> None:
+        """Refuse at once a run the agent would not take, or could not judge."""
+        name, now = _name(agent), utc_now()
+        if agent.approval_status != AgentApprovalStatus.ACTIVE:
+            raise ValidationException(
+                f"Agent {name} is {agent.approval_status}: it runs nothing"
+            )
+        if handed_off(agent, now):
+            raise ValidationException(f"Agent {name} is offline: it can run nothing")
+        if not can_run_when_asked(agent.features):
+            raise ValidationException(
+                f"Agent {name} is of a release that cannot run a check when asked: "
+                "update it"
+            )
+        if not can_judge(agent.features, accepted_statuses):
+            raise ValidationException(
+                f"Agent {name} cannot judge several accepted statuses: update it, or "
+                "use one expected status"
+            )
+        if await CheckRunCRUD.count_open(db, agent.id, now) >= MAX_OPEN_RUNS:
+            raise CheckRunLimitException(
+                f"Agent {name} has {MAX_OPEN_RUNS} runs to answer: wait for one",
+                retry_after=10,
+            )
+
+    @staticmethod
+    async def _ask(
+        db: AsyncSession,
+        agent: Agent,
+        source: CheckCreate | Check,
+        *,
+        asker_id: UUID,
+        stored: bool,
+    ) -> CheckRunResponse:
+        now, run_id = utc_now(), uuid4()
+        run = await CheckRunCRUD.add(
+            db,
+            CheckRun(
+                id=run_id,
+                agent_id=agent.id,
+                check_id=source.id if isinstance(source, Check) else None,
+                requested_by=asker_id,
+                is_synthetic=source.check_type == SYNTHETIC,
+                stored=stored,
+                status=CheckRunStatus.WAITING,
+                timeout_seconds=source.timeout_seconds or DEFAULT_TIMEOUT_SECONDS,
+                body=_agents_form(run_id, source),
+                will_retry=False,
+                requested_at=now,
+                expires_at=now + timedelta(seconds=heartbeat_interval(agent)) + MARGIN,
+            ),
+        )
+        logger.info(
+            "Asked an agent to run a check",
+            extra={
+                "run_id": str(run_id),
+                "agent_id": str(agent.id),
+                "check_id": str(run.check_id) if run.check_id else None,
+                "check_type": source.check_type,
+                "user_id": str(asker_id),
+            },
+        )
+        return CheckRunCoreService._response(run, now)
+
+    # ── Reading ───────────────────────────────────────────────────────────────
+
+    @staticmethod
+    async def read(
+        db: AsyncSession, run_id: UUID, *, reader_id: UUID, reads_any: bool
+    ) -> CheckRunResponse:
+        """A run, for who asked for it or (`reads_any`) an admin. A viewer reads none: the routes
+        are an editor's, who reads results whole.
+
+        Raises:
+            NotFoundException: No such run, or another user's.
+        """
+        run = await CheckRunCRUD.get(db, run_id)
+        if run is None or not (reads_any or run.requested_by == reader_id):
+            raise NotFoundException(f"No check run {run_id}")
+        return CheckRunCoreService._response(run, utc_now())
+
+    @staticmethod
+    async def wait_for(
+        run_id: UUID, seconds: float, *, reader_id: UUID, reads_any: bool
+    ) -> CheckRunResponse:
+        """The run once it has ended, or as it is after `seconds`. Each look is a
+        session of its own, so a caller that waits holds no database connection.
+
+        Raises:
+            NotFoundException: As `read`.
+        """
+        until = time.monotonic() + seconds
+        while True:
+            async with worker_session() as db:
+                run = await CheckRunCoreService.read(
+                    db, run_id, reader_id=reader_id, reads_any=reads_any
+                )
+            left = until - time.monotonic()
+            if run.finished_at is not None or left <= 0:
+                return run
+            await asyncio.sleep(min(LOOK_AGAIN_SECONDS, left))
+
+    @staticmethod
+    def _response(run: CheckRun, now: datetime) -> CheckRunResponse:
+        """The run as it is by `now`: one past its time is a failed one, whether or
+        not the cleanup has been by."""
+        status, error, finished_at = run.status, run.error, run.finished_at
+        message: str | None = None
+        if finished_at is None and run.expires_at <= now:
+            error = NOT_TAKEN if status == CheckRunStatus.WAITING else NOT_ANSWERED
+            status, finished_at = CheckRunStatus.FAILED, run.expires_at
+        elif status == CheckRunStatus.WAITING:
+            left = int((run.expires_at - now).total_seconds())
+            message = (
+                "The agent takes it as it next reports or sends its heartbeat; it is "
+                f"given up in {left} s"
+            )
+        elif status == CheckRunStatus.RUNNING:
+            message = "The agent is running it"
+        return CheckRunResponse(
+            id=run.id,
+            agent_id=run.agent_id,
+            check_id=run.check_id,
+            status=status,
+            requested_at=run.requested_at,
+            started_at=run.started_at,
+            finished_at=finished_at,
+            result=None if run.result is None else CheckRunResult(**run.result),
+            error=error,
+            stored=run.stored,
+            will_retry=run.will_retry,
+            message=message,
+        )
+
+    # ── The agent's side ──────────────────────────────────────────────────────
+
+    @staticmethod
+    async def any_waiting(db: AsyncSession, agent_id: UUID) -> bool:
+        """Whether a run waits for the agent: what its report and its heartbeat are
+        answered with."""
+        return await CheckRunCRUD.any_waiting(db, agent_id, utc_now())
+
+    @staticmethod
+    async def claim(
+        agent_id: UUID, verified_key_hash: str | None, *, limit: int, wait: float
+    ) -> CheckRunClaim:
+        """The runs that wait for the agent, at most `limit`, handed over; when none
+        does, the first that comes within `wait` seconds. No database connection is
+        held while it waits.
+
+        Raises:
+            AuthenticationException: The agent's key changed meanwhile.
+            AuthorizationException: The agent left active meanwhile.
+        """
+        until = time.monotonic() + wait
+        while True:
+            async with worker_session() as db:
+                if await CheckRunCRUD.any_waiting(db, agent_id, utc_now()):
+                    taken = await CheckRunCoreService.take(
+                        db, agent_id, verified_key_hash, limit
+                    )
+                    if taken.runs:
+                        return taken
+            left = until - time.monotonic()
+            if left <= 0:
+                return CheckRunClaim()
+            await asyncio.sleep(min(LOOK_AGAIN_SECONDS, left))
+
+    @staticmethod
+    async def take(
+        db: AsyncSession, agent_id: UUID, verified_key_hash: str | None, limit: int
+    ) -> CheckRunClaim:
+        """Hand the agent its oldest waiting runs. Each is judged again: who asked
+        must still hold the role it needed, and a saved check's result is stored only
+        while the check is enabled. A body handed over is kept no longer."""
+        # The agent's row first, as every write that holds it out takes it.
+        await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
+        now = utc_now()
+        orders: list[CheckRunOrder] = []
+        for run in await CheckRunCRUD.lock_waiting(db, agent_id, now, limit):
+            body, run.body = run.body, None
+            if body is None or not await CheckRunCoreService._still_allowed(db, run):
+                run.status, run.finished_at = CheckRunStatus.FAILED, now
+                run.error = NOT_ALLOWED
+                continue
+            if run.stored and run.check_id is not None:
+                check = await CheckCRUD.get_by_id(db, run.check_id)
+                run.stored = check is not None and check.enabled
+            run.status, run.started_at = CheckRunStatus.RUNNING, now
+            run.expires_at = now + timedelta(seconds=run.timeout_seconds) + MARGIN
+            orders.append(CheckRunOrder(run_id=run.id, check=body, report=run.stored))
+        await CheckRunCRUD.save(db)
+        protection = await SettingsCoreService.get_network_protection(db)
+        return CheckRunClaim(
+            runs=orders, block_private_networks=protection.block_private_networks
+        )
+
+    @staticmethod
+    async def _still_allowed(db: AsyncSession, run: CheckRun) -> bool:
+        if run.is_synthetic:
+            return await UserCoreService.is_active_admin(db, run.requested_by)
+        return await UserCoreService.is_active_editor(db, run.requested_by)
+
+    @staticmethod
+    async def agent_of(db: AsyncSession, run_id: UUID) -> UUID | None:
+        """The agent a run was handed to; None when there is no such run."""
+        run = await CheckRunCRUD.get(db, run_id)
+        return run.agent_id if run else None
+
+    @staticmethod
+    async def answer(
+        db: AsyncSession,
+        run_id: UUID,
+        agent_id: UUID,
+        data: CheckRunAnswer,
+        *,
+        verified_key_hash: str | None,
+    ) -> bool:
+        """Keep what the agent answers for a run; whether the run still waited for
+        it. Read as a report's result is, one that cannot be is the run's failure.
+
+        Raises:
+            AuthenticationException: The agent's key changed meanwhile.
+            AuthorizationException: The agent left active meanwhile.
+        """
+        await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
+        result: dict[str, Any] | None = None
+        try:
+            read = CheckResultCreate.model_validate(data.result)
+        except ValidationError as exc:
+            logger.warning(
+                "Invalid answer for a check run",
+                extra={"run_id": str(run_id), "error_count": exc.error_count()},
+            )
+        else:
+            response = (read.metrics or {}).get("response")
+            certificate = (
+                response.get("ssl_certificate") if isinstance(response, dict) else None
+            )
+            if isinstance(response, dict) and isinstance(certificate, dict):
+                response[
+                    "ssl_certificate"
+                ] = await CheckResultCoreService.compute_ssl_cert_info(db, certificate)
+            result = read.model_dump(
+                mode="json", include=set(CheckRunResult.model_fields)
+            )
+        return await CheckRunCRUD.finish(
+            db,
+            run_id,
+            utc_now(),
+            result=result,
+            error=UNREADABLE if result is None else None,
+            will_retry=data.will_retry and result is not None,
+        )
+
+
+async def cleanup_check_runs() -> dict[str, int]:
+    """Scheduler job: clear what a run no agent took still holds, and delete the runs
+    that ended over `KEPT_FOR` ago."""
+    now = utc_now()
+    async with worker_session() as db:
+        deleted = await CheckRunCRUD.forget(
+            db, expired_before=now, ended_before=now - KEPT_FOR
+        )
+    return {"deleted": deleted}

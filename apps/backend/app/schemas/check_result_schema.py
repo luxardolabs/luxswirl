@@ -310,6 +310,11 @@ class AgentReportResponse(BaseSchema):
     results_failed: int = Field(
         0, description="Number of check results that failed to process"
     )
+    check_runs_waiting: bool = Field(
+        False,
+        description="Whether someone asked the agent to run a check: it takes the run "
+        "from `/check-runs/claim`",
+    )
     result_ids: dict[str, int] = Field(
         default_factory=dict,
         description="Map of check_id (UUID str) -> result_id (int) for artifact uploads",

@@ -4900,6 +4900,12 @@
             "title": "Cancelled Job Ids",
             "type": "array"
           },
+          "check_runs_waiting": {
+            "default": false,
+            "description": "Whether someone asked the agent to run a check: it takes the run from `/check-runs/claim`",
+            "title": "Check Runs Waiting",
+            "type": "boolean"
+          },
           "check_sync_interval": {
             "default": 60,
             "description": "Check sync interval in seconds",
@@ -5343,6 +5349,12 @@
             "format": "uuid",
             "title": "Agent Id",
             "type": "string"
+          },
+          "check_runs_waiting": {
+            "default": false,
+            "description": "Whether someone asked the agent to run a check: it takes the run from `/check-runs/claim`",
+            "title": "Check Runs Waiting",
+            "type": "boolean"
           },
           "received_at": {
             "description": "When report was received",
@@ -8368,6 +8380,347 @@
         "title": "CheckResultPage",
         "type": "object"
       },
+      "CheckRunAnswer": {
+        "description": "What an agent answers for a run.",
+        "example": {},
+        "properties": {
+          "result": {
+            "additionalProperties": true,
+            "description": "The result, in the form of a report's (validated as one)",
+            "title": "Result",
+            "type": "object"
+          },
+          "will_retry": {
+            "default": false,
+            "description": "Whether the agent tries the check again, as it retries",
+            "title": "Will Retry",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "CheckRunAnswer",
+        "type": "object"
+      },
+      "CheckRunClaim": {
+        "description": "The runs an agent takes.",
+        "example": {},
+        "properties": {
+          "block_private_networks": {
+            "default": false,
+            "description": "Whether the agent refuses private-network addresses as it connects",
+            "title": "Block Private Networks",
+            "type": "boolean"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/CheckRunOrder"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "title": "CheckRunClaim",
+        "type": "object"
+      },
+      "CheckRunOrder": {
+        "description": "One run handed to its agent.",
+        "example": {},
+        "properties": {
+          "check": {
+            "additionalProperties": true,
+            "description": "The check, in the form of the agent's check list",
+            "title": "Check",
+            "type": "object"
+          },
+          "report": {
+            "description": "Whether to run it as a scheduled run: retried, and reported",
+            "title": "Report",
+            "type": "boolean"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "check",
+          "report"
+        ],
+        "title": "CheckRunOrder",
+        "type": "object"
+      },
+      "CheckRunResponse": {
+        "description": "A run someone asked for, and what came of it.",
+        "properties": {
+          "agent_id": {
+            "description": "The agent it runs on",
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved check it is a run of; null for one not saved",
+            "title": "Check Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the run has no result",
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a run still open waits for",
+            "title": "Message"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckRunResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckRunStatus",
+            "description": "waiting for its agent to take it, running, finished (it has a `result`, whether the check passed or failed), or failed (it has none, and `error` says why)"
+          },
+          "stored": {
+            "description": "Whether the result is also stored as the check's own, as its scheduled runs are. Never for a check not saved, nor a disabled one",
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "will_retry": {
+            "default": false,
+            "description": "Whether `result` is a failed first attempt the agent tries again, as the check's retries say, before it stores the last one",
+            "title": "Will Retry",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "status",
+          "requested_at",
+          "stored"
+        ],
+        "title": "CheckRunResponse",
+        "type": "object"
+      },
+      "CheckRunResult": {
+        "description": "What the run found.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-extensible-enum": [
+                  "timeout_error",
+                  "connection_error",
+                  "connection_refused",
+                  "name_unresolved",
+                  "tls_error",
+                  "blocked",
+                  "invalid_config",
+                  "http_status",
+                  "slow_response",
+                  "content_mismatch",
+                  "invalid_response",
+                  "host_unreachable",
+                  "dns_nxdomain",
+                  "dns_no_answer",
+                  "dns_no_nameservers",
+                  "dns_error",
+                  "database_error",
+                  "query_error",
+                  "authentication_error",
+                  "unknown_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckErrorType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "http_response_time_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Response Time Ms"
+          },
+          "http_status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status Code"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The check type's own measurements (DNS records, row counts, ...)",
+            "title": "Metrics"
+          },
+          "response_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Data"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "CheckRunResult",
+        "type": "object"
+      },
+      "CheckRunStatus": {
+        "description": "Where a run someone asked for stands.",
+        "enum": [
+          "waiting",
+          "running",
+          "finished",
+          "failed"
+        ],
+        "title": "CheckRunStatus",
+        "type": "string"
+      },
+      "CheckRunTaken": {
+        "description": "Whether the server took a run's answer.",
+        "example": {},
+        "properties": {
+          "taken": {
+            "description": "False when the run was given up meanwhile",
+            "title": "Taken",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "taken"
+        ],
+        "title": "CheckRunTaken",
+        "type": "object"
+      },
       "CheckSummary": {
         "description": "A check's results since a moment, counted, and its latest result.",
         "properties": {
@@ -8775,6 +9128,42 @@
           "data"
         ],
         "title": "DataResponse[CheckResultPage]",
+        "type": "object"
+      },
+      "DataResponse_CheckRunClaim_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CheckRunClaim"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[CheckRunClaim]",
+        "type": "object"
+      },
+      "DataResponse_CheckRunResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CheckRunResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[CheckRunResponse]",
+        "type": "object"
+      },
+      "DataResponse_CheckRunTaken_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CheckRunTaken"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[CheckRunTaken]",
         "type": "object"
       },
       "DataResponse_CheckSummary_": {
@@ -11389,6 +11778,27 @@
         ],
         "title": "RegistrationKeyStatus",
         "type": "string"
+      },
+      "RunCheckNow": {
+        "additionalProperties": false,
+        "description": "Which of a check's agents is to run it.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent to run it on; needed only when several run the check",
+            "title": "Agent Id"
+          }
+        },
+        "title": "RunCheckNow",
+        "type": "object"
       },
       "ScanCheckKind": {
         "description": "The checks a network scan's hosts can become, one kind per request.",
@@ -15418,6 +15828,160 @@
         ]
       }
     },
+    "/api/v1/admin/checks/runs/{run_id}": {
+      "get": {
+        "description": "A run you asked for (any, for an admin), kept for an hour after it ended.",
+        "operationId": "admin_get_check_run_api_v1_admin_checks_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Seconds to wait for the run to end before it is answered as it is",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Seconds to wait for the run to end before it is answered as it is",
+              "maximum": 50,
+              "minimum": 0,
+              "title": "Wait",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CheckRunResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Check Run",
+        "tags": [
+          "Admin API: Check runs"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/test": {
+      "post": {
+        "description": "Run a check once on its `agent_id` without saving it: the body a create takes.\nNothing is stored as a result and nobody is notified. Its name, tags, parent,\nalerts and assignment are not read, and it is not retried.",
+        "operationId": "admin_test_check_api_v1_admin_checks_test_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCheckCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CheckRunResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Test Check",
+        "tags": [
+          "Admin API: Check runs"
+        ]
+      }
+    },
     "/api/v1/admin/checks/{check_id}": {
       "delete": {
         "operationId": "admin_delete_check_api_v1_admin_checks__check_id__delete",
@@ -16414,6 +16978,93 @@
         "summary": "Admin Get Check Result",
         "tags": [
           "Admin API: Check results"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/{check_id}/run": {
+      "post": {
+        "description": "Run a saved check now. An enabled check's result is stored, and judged by its\nalerts, as a scheduled run's is; a disabled check's is neither.",
+        "operationId": "admin_run_check_now_api_v1_admin_checks__check_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunCheckNow"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CheckRunResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Run Check Now",
+        "tags": [
+          "Admin API: Check runs"
         ]
       }
     },
@@ -20897,6 +21548,204 @@
         "summary": "Create artifact",
         "tags": [
           "Artifacts"
+        ]
+      }
+    },
+    "/api/v1/agent/check-runs/claim": {
+      "post": {
+        "description": "The runs handed over, each once: one whose answer is lost is not sent again.",
+        "operationId": "claim_check_runs_api_v1_agent_check_runs_claim_post",
+        "parameters": [
+          {
+            "description": "The most runs the agent has room for",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "The most runs the agent has room for",
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Seconds to wait for one when none waits",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Seconds to wait for one when none waits",
+              "maximum": 25,
+              "minimum": 0,
+              "title": "Wait",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CheckRunClaim_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentErrorResponse"
+                }
+              }
+            },
+            "description": "Agent not found"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Take the check runs that wait for an agent",
+        "tags": [
+          "Check Runs"
+        ]
+      }
+    },
+    "/api/v1/agent/check-runs/{run_id}/result": {
+      "post": {
+        "description": "Keep the result of a run, from the agent it was handed to.",
+        "operationId": "answer_check_run_api_v1_agent_check_runs__run_id__result_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRunAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CheckRunTaken_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentErrorResponse"
+                }
+              }
+            },
+            "description": "Check run not found"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Answer a check run",
+        "tags": [
+          "Check Runs"
         ]
       }
     },

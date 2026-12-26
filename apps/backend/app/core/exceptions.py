@@ -253,6 +253,17 @@ class CheckBusyException(LuxSwirlException):
         )
 
 
+class CheckRunLimitException(LuxSwirlException):
+    """Raised when a user, or an agent, has as many runs asked for as it may."""
+
+    status_code = 429
+    error_code = "TOO_MANY_CHECK_RUNS"
+
+    def __init__(self, message: str, *, retry_after: int) -> None:
+        super().__init__(message=message)
+        self.headers = {"Retry-After": str(retry_after)}
+
+
 class LoginBusyException(LuxSwirlException):
     """Raised when a sign-in waited too long behind other sign-ins for the same
     username (they are judged one at a time, so the lockout sees every guess), or

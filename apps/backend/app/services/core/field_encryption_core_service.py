@@ -170,9 +170,12 @@ async def _stored_rows(
         "checks": EncryptedValueCRUD.check_page,
         "maintenance_jobs": EncryptedValueCRUD.job_page,
     }
-    # A database older than heartbeats has no such table.
-    if ("heartbeats", "token") in await EncryptedValueCRUD.text_columns(db):
+    # A database older than one of these has no such table.
+    present = {table for table, _ in await EncryptedValueCRUD.text_columns(db)}
+    if "heartbeats" in present:
         pages["heartbeats"] = EncryptedValueCRUD.heartbeat_page
+    if "check_runs" in present:
+        pages["check_runs"] = EncryptedValueCRUD.check_run_page
     for table, read_page in pages.items():
         columns = ENCRYPTED_TABLES[table]
         after: UUID | None = None

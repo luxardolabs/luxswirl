@@ -1,0 +1,38 @@
+{#
+    A run someone asked for (the form's Test, the panel's Run now), or why there is none.
+    While it is open it asks for itself every second; one that ended does not. What the
+    agent and its target said is text, escaped as any is.
+#}
+{%- set passed = run and run.result and run.result.success -%}
+{%- set open = run and not run.finished_at -%}
+<div role="status"
+     class="rounded-lg border p-3 text-sm
+            {% if passed %}border-green-600/30 bg-green-500/10 text-green-300
+            {% elif open %}border-dark-border bg-dark-bg-tertiary text-dark-text-muted
+            {% else %}border-red-700 bg-red-900/20 text-red-300{% endif %}"
+     {% if run_url %}hx-get="{{ run_url }}" hx-trigger="every 1s" hx-target="this" hx-swap="outerHTML"{% endif %}>
+    {% if refusal %}
+    <p class="whitespace-pre-line break-words">{{ refusal }}</p>
+    {% elif open %}
+    <div class="flex items-center gap-3">
+        <span class="w-4 h-4 shrink-0 animate-spin inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
+        <span>{{ run.message }}</span>
+    </div>
+    {% elif run.result %}
+    <p class="font-medium">
+        {{ 'Passed' if passed else 'Failed' }}{% if run.result.latency_ms is not none %} in {{ run.result.latency_ms | round | int }} ms{% endif %}{% if run.result.http_status_code %}, status {{ run.result.http_status_code }}{% endif %}
+
+    </p>
+    {% if run.result.error %}
+    <p class="mt-1 max-h-60 overflow-y-auto scrollbar-thin text-xs font-mono whitespace-pre-wrap break-words">{{ run.result.error }}</p>
+    {% endif %}
+    <p class="mt-1 text-xs text-dark-text-muted">
+        {% if run.will_retry %}The first attempt. The agent tries again, then stores the last one.
+        {% elif run.stored %}Stored as this check's result.
+        {% else %}Not stored, and nobody was notified.{% endif %}
+
+    </p>
+    {% else %}
+    <p class="break-words">{{ run.error }}</p>
+    {% endif %}
+</div>

@@ -32,6 +32,7 @@ from app.crud.check_result_crud import (
     ResultCounts,
     UptimeCounts,
 )
+from app.crud.check_run_crud import CheckRunCRUD
 from app.crud.refused_future_result_crud import RefusedFutureResultCRUD
 from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
@@ -212,6 +213,10 @@ class CheckResultCoreService:
             db, report, verified_key_hash=verified_key_hash
         )
         result["results_failed"] += refused
+        # The report is what an agent sends most often, so what tells it of a run.
+        result["check_runs_waiting"] = await CheckRunCRUD.any_waiting(
+            db, submission.agent_id, utc_now()
+        )
         return result
 
     @staticmethod

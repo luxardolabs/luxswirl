@@ -35,6 +35,7 @@ def build_check_create_urls(request: Request) -> CheckCreateUrls:
         create=u("checks.create"),
         assignment_mode_selector=u("checks.assignment_mode_selector"),
         bulk_preview=u("checks.bulk_preview"),
+        test=u("checks.test"),
     )
 
 
@@ -47,6 +48,7 @@ def build_check_form_urls(request: Request, check_id: UUID) -> CheckFormUrls:
     return CheckFormUrls(
         clone=u("checks.clone"),
         update=u("checks.update"),
+        test=u("checks.test_edit"),
         dependents=u("check_dependents.index"),
         update_dependents=u("check_dependents.update"),
     )

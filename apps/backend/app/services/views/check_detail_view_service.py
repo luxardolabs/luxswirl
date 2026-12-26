@@ -235,6 +235,7 @@ def build_check_urls(request: Request, check_id: UUID, hours: int) -> dict[str, 
         # The range selector posts its own ?hours=, so it needs the bare path.
         "detail_base": u("checks.show", check_id=check_id),
         "clone_form": u("checks.clone_form", check_id=check_id),
+        "run": u("checks.run", check_id=check_id),
         "dependents": u("check_dependents.index", check_id=check_id),
         "edit_form": u("checks.edit", check_id=check_id),
         "delete": u("checks.delete", check_id=check_id),

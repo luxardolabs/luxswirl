@@ -252,6 +252,16 @@ A graceful stop sends the results the agent still holds (at most 2 s, and only i
 
 Each heartbeat carries `dead_letter_count`. The server stores it on `Agent.dead_letter_count`, and the agents page shows a yellow "N dead-lettered" badge on the agent's card when it is above zero.
 
+## Runs someone asks for
+
+A person can try a check before it is saved, or run a saved one now ([Try a check before you save it](../user-guide/checks.md#try-a-check-before-you-save-it)). The run is no job: it waits in `check_runs`, so a network scan never holds it up, and its body is in no list a viewer reads.
+
+1. The answer to each report and each heartbeat says whether a run waits (`check_runs_waiting`). The report is what an agent with checks sends most often, so that is how it usually hears.
+1. The agent (`apps/agent/app/agent/check_runs.py`) takes its runs with `POST /api/v1/agent/check-runs/claim`, at most as many as it has places for (two, beside the checks' own slots). The server holds that request open for up to 20 seconds, so for the five minutes after a run in which the agent goes on asking, the next starts within about a second. While nobody asks, the agent sends nothing.
+1. It answers with `POST /api/v1/agent/check-runs/{id}/result`. A run with `report` set is also the check's own: its first attempt is answered, and the agent then retries and reports it as it does a scheduled run.
+
+A run is handed over once. One the agent has not taken within its heartbeat interval plus a minute, or not answered within the check's timeout plus a minute, ends as failed, and says which. An agent held out fails its runs in the same transaction, as it does its jobs. Only an agent that names the `check-runs` feature is asked.
+
 ## Data Model
 
 ### Agent Model (shipped)

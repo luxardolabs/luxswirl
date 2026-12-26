@@ -90,11 +90,15 @@ REGISTRY: dict[str, ToolGate] = {
     "get_check_history": ToolGate(("checks:read",)),
     "get_check_result": ToolGate(("checks:read",)),
     "get_check_results": ToolGate(("checks:read",)),
+    # A run is read by who asked for it, whole, as an editor reads results.
+    "get_check_run": ToolGate(("checks:read",), _EDITOR),
     "get_check_summary": ToolGate(("checks:read",)),
     "import_checks": ToolGate(("checks:admin",), _ADMIN),
     "list_check_dependents": ToolGate(("checks:read",)),
     "list_checks": ToolGate(("checks:read",)),
+    "run_check_now": ToolGate(("checks:write",), _EDITOR),
     "set_check_dependents": ToolGate(("checks:write",), _EDITOR),
+    "test_check": ToolGate(("checks:write",), _EDITOR),
     "update_check": ToolGate(("checks:write",), _EDITOR),
     # --- Heartbeats (checks a job calls) -------------------------------------
     "create_heartbeat": ToolGate(("checks:write",), _EDITOR),

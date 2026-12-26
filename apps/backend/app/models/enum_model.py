@@ -322,6 +322,15 @@ class JobType(StrEnum):
     NETWORK_DISCOVER = "network_discover"
 
 
+class CheckRunStatus(StrEnum):
+    """Where a run someone asked for stands."""
+
+    WAITING = "waiting"  # for its agent to ask for it
+    RUNNING = "running"
+    FINISHED = "finished"  # it has a result, passed or failed
+    FAILED = "failed"  # it has none, and `error` says why
+
+
 class ScanCheckKind(StrEnum):
     """The checks a network scan's hosts can become, one kind per request."""
 

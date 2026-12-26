@@ -59,5 +59,6 @@ async def submit_report(
             received_at=result["received_at"],
             results_processed=result["results_processed"],
             results_failed=result.get("results_failed", 0),
+            check_runs_waiting=result["check_runs_waiting"],
         )
     )

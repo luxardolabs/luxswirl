@@ -20,6 +20,7 @@ from app.models.base_model import Base, BaseModel, TimestampMixin
 from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
+from app.models.check_run_model import CheckRun
 from app.models.enum_model import (
     AgentApprovalStatus,
     AgentStatus,
@@ -63,6 +64,7 @@ __all__ = [
     "Check",
     "CheckArtifact",
     "CheckResult",
+    "CheckRun",
     "Heartbeat",
     "AgentMetric",
     "StatusPage",

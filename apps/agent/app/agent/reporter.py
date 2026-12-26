@@ -35,6 +35,7 @@ from app.agent.dead_letter import (
 )
 from app.agent.report_storage import ReportStorage, StorageUnavailableError
 from app.agent.result_limits import fit_result, json_body
+from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
 # SQL constants
@@ -117,6 +118,9 @@ class Reporter:
 
         # Client session
         self.client: httpx.AsyncClient | None = None
+
+        # Told what the server answers a report it took (set by the agent).
+        self.on_answer: Callable[[dict[str, Any]], None] | None = None
 
         # Flag to control background tasks
         self.running = False
@@ -796,6 +800,7 @@ class Reporter:
                     self.metrics["batches_sent"] += 1
                     self.metrics["results_sent"] += len(batch)
                     self.metrics["last_batch_size"] = len(batch)
+                    self._tell_answer(resp)
                     return Delivery.SENT, status_code, ""
 
                 detail = error_detail(resp.text)
@@ -825,6 +830,18 @@ class Reporter:
         if stored is None:
             self._note_unreached(given_up=True)
         return Delivery.TRANSIENT, status_code, detail
+
+    def _tell_answer(self, response: httpx.Response) -> None:
+        """Pass on the answer to a report the server took; one that is not the
+        server's own changes nothing of the report."""
+        if self.on_answer is None:
+            return
+        try:
+            answer = response_data(response.json())
+        except ValueError:
+            self.logger.debug("A report's answer could not be read")
+            return
+        self.on_answer(answer)
 
     def _dead_letter_batch_sync(
         self,

@@ -42,6 +42,10 @@
                                      attrs={'data-detail-url': check_urls.detail}) }}
 
                     {% if not heartbeat %}
+                    <!-- Run now -->
+                    {%- set run_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/play.svg" %}</span>{%- endset -%}
+                    {{ icon_btn(run_svg, color='green', title='Run now', hx_post=check_urls.run, hx_target='#check-run-result', hx_swap='innerHTML') }}
+
                     <!-- Clone -->
                     {%- set clone_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-duplicate.svg" %}</span>{%- endset -%}
                     {{ icon_btn(clone_svg, color='purple', title='Clone Check', hx_get=check_urls.clone_form, hx_target='#panel-container', hx_swap='innerHTML') }}
@@ -136,6 +140,8 @@
                 </div>
             </div>
         </div>
+
+        <div id="check-run-result" class="empty:hidden"></div>
 
         {% if heartbeat %}
         <div class="card p-5 space-y-4">

@@ -147,6 +147,18 @@ An http check's `assertions` say what its page must hold, at most 20 of `{"on": 
 
 A viewer's token reads `target`, `connection_string` and a DNS check's `nameserver` as where they point and nothing more: the scheme, host and port (`https://user:pw@api.example.com:8443/v1?token=x` reads `https://api.example.com:8443`, `host=db port=5432 password=x` reads `host=db port=5432`), and `***` for a host that cannot be read with certainty. A database check's `query`, the `description` and the text of `assertions` are free text, so they are read with their credentials masked: a credential LuxSwirl issued (an API token, a registration, agent or metrics key, a recovery secret) and the user and password of any URL read `***`, as does the value of any key that names a secret (`password`, `client_secret`, `x-api-key`, `AccountKey`, `sig`, and others) and a webhook's path; that mask works from a list of the forms a credential takes, so a form not on it stays visible. A synthetic check's `script_code` is left out. Every other field (`display_name`, `tags`, `expected_value`, `expect_value`, `json_path`) reads as written, so keep credentials out of them. An editor's or an admin's token reads them as stored.
 
+### Try a check, or run one now
+
+| Method | Path                                 | Role   | Does                                                                                              |
+| ------ | ------------------------------------ | ------ | ------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/v1/admin/checks/test`          | editor | Run a check once on its `agent_id` without saving it: the body a create takes; `202` with the run |
+| `POST` | `/api/v1/admin/checks/{id}/run`      | editor | Run a saved check now, enabled or not; `{"agent_id": …}` only when several agents run it; `202`   |
+| `GET`  | `/api/v1/admin/checks/runs/{run_id}` | editor | A run you asked for (any, for an admin); `?wait=` up to 50 seconds for its end                    |
+
+A run is `waiting` for its agent, `running`, `finished` with a `result` (whether the check passed or failed), or `failed` with an `error` that says why there is none. What each stores, how long the agent takes and which agents can: [Try a check before you save it](checks.md#try-a-check-before-you-save-it).
+
+A synthetic check is an admin's to run either way, with a token that grants `checks:admin`. Addresses and scripts are judged as at a save. One user asks for at most 30 runs a minute, over the web, this API and MCP together, and an agent has at most 20 to answer; past either, `429`. A run and its result are deleted an hour after it ends.
+
 ### Bulk actions
 
 Each takes `{"check_ids": [...]}`, 1 to 10,000 ids; a modify adds the fields to change. In place of ids, `filters` names every check the list would show for them (`agent_id`, `check_type`, `enabled_only`, `tag`, `search`, `status`), and `expected_count`, which it needs, how many that is:

@@ -57,6 +57,7 @@ from app.schemas.check_artifact_schema import CheckArtifactCreate
 from app.schemas.check_result_schema import AgentReportSubmission
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
+from app.services.core.check_run_core_service import CheckRunCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.services.core.job_core_service import JobCoreService
 
@@ -219,6 +220,60 @@ async def require_agent(
 
 # The agent that authenticated this request (query parameter agent_id).
 AuthenticatedAgentId = Annotated[VerifiedAgent, Depends(require_agent)]
+
+
+@limiter.limit(settings.security.agent_api_rate_limit)
+async def require_agent_in_own_session(
+    request: Request,
+    agent_id: UUID,
+    authorization: Annotated[str | None, Header()] = None,
+) -> VerifiedAgent:
+    """`agent_id`, as `require_agent`, judged in a session closed before the route
+    runs: for a route the server holds open, which would hold a connection too."""
+    async with worker_session() as db:
+        agent = await AgentCoreService.get_agent_by_id(db, agent_id)
+        key_hash = agent.api_key_hash
+        await verify_agent_token(agent, authorization)
+        return VerifiedAgent(agent_id=agent.id, key_hash=key_hash)
+
+
+AuthenticatedAgentIdNoSession = Annotated[
+    VerifiedAgent, Depends(require_agent_in_own_session)
+]
+
+
+@dataclass(frozen=True)
+class OwnedCheckRun:
+    """A check run, and the agent it was handed to, which authenticated the request
+    (`VerifiedAgent`)."""
+
+    run_id: UUID
+    agent_id: UUID
+    key_hash: str | None
+
+
+@limiter.limit(settings.security.agent_api_rate_limit)
+async def require_check_run_owner(
+    request: Request,
+    run_id: UUID,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    authorization: Annotated[str | None, Header()] = None,
+) -> OwnedCheckRun:
+    """`run_id`, once the agent it was handed to has proved its own key."""
+    agent_id = await CheckRunCoreService.agent_of(db, run_id)
+    if agent_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Check run not found: {run_id}",
+        )
+    agent = await AgentCoreService.get_agent_by_id(db, agent_id)
+    key_hash = agent.api_key_hash
+    await verify_agent_token(agent, authorization)
+    return OwnedCheckRun(run_id=run_id, agent_id=agent_id, key_hash=key_hash)
+
+
+# A check run whose agent authenticated this request.
+AgentOwnedCheckRun = Annotated[OwnedCheckRun, Depends(require_check_run_owner)]
 
 
 @dataclass(frozen=True)

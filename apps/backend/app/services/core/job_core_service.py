@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.credential_mask import mask_credentials, mask_mapping
+from app.core.datetime_utils import utc_now
 from app.core.error_summary import validation_summary
 from app.core.exceptions import (
     AgentNotFoundException,
@@ -26,7 +27,8 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.job_result import read_result
-from app.crud.job_crud import JobCRUD
+from app.crud.check_run_crud import CheckRunCRUD
+from app.crud.job_crud import HELD_OUT_JOB_ERROR, JobCRUD
 from app.models.enum_model import (
     SERVER_RUNNER,
     UNADMITTED_AGENT_STATUSES,
@@ -71,13 +73,16 @@ class JobCoreService:
         db: AsyncSession, agent_id: UUID, *, pending_too: bool = False
     ) -> None:
         """Fail the jobs `agent_id` was handed or runs (and with `pending_too`
-        those waiting for it), in the transaction that holds it out: an agent
+        those waiting for it), and every check run asked of it, in the transaction that holds it out: an agent
         held out runs none of them (`app/agent/admission.py`), and only the
         server can close them, since it hears nothing more from the agent. The
         caller holds the agent's row first, as a result, a start or a dispatch
         does."""
         failed = await JobCRUD.fail_open_for_agents(
             db, [agent_id], pending_too=pending_too
+        )
+        await CheckRunCRUD.fail_open_for_agent(
+            db, agent_id, utc_now(), HELD_OUT_JOB_ERROR
         )
         if failed:
             logger.info(

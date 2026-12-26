@@ -397,6 +397,23 @@ Script Code:
 
 ______________________________________________________________________
 
+## Try a check before you save it
+
+**Test** in the check form runs what the form holds, once, on its agent, and shows the result in the form. Nothing is saved, no result is stored and nobody is notified, so you can put a wrong assertion right before the check exists. The check panel's **Run now** (▶) does the same for a saved check, without waiting for its interval.
+
+|                      | Test     | Run now, check enabled                             | Run now, check disabled |
+| -------------------- | -------- | -------------------------------------------------- | ----------------------- |
+| Result stored        | no       | yes, as any of its runs                            | no                      |
+| Alerts               | none     | as for any of its runs                             | none                    |
+| Retries              | none     | the check's own; you see the first attempt at once | none                    |
+| Screenshot and trace | not kept | kept with the result                               | not kept                |
+
+**How long it takes.** The agent hears of the first run when it next reports or sends its heartbeat: within about 10 seconds for one whose checks report all the time, at most its heartbeat interval (60 seconds unless you changed it) for an idle one. It then asks for more for five minutes, so the next try starts within about a second.
+
+**Which agents can.** An agent that is active, online and of this release or later; any other is refused at once, with the reason. A run does not wait behind the agent's other checks or its network scans: two at a time have places of their own. A check that several agents run (replicate) is run now through the API or MCP, which take the agent to use.
+
+An editor can test and run any check but a synthetic one, which is an admin's: its script is code.
+
 ## Bulk operations
 
 Select checks with the row checkboxes; when every check on the page is selected and there are more pages, a **Select all N checks** link appears to select every check the page's filters match (search, status, agent, type and tag), across every page. Ticking or unticking a box after that goes back to the boxes ticked on this page. Then act via the bulk bar:

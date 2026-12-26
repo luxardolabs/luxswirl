@@ -27,6 +27,7 @@ from app.schemas.check_bulk_form_schema import BulkActionForm, BulkModifyForm
 from app.services.views.check_dependents_view_service import (
     CheckDependentsViewService,
 )
+from app.services.views.check_run_view_service import CheckRunViewService
 from app.services.views.checks_view_service import ChecksViewService
 from app.services.views.status_view_service import StatusViewService
 from app.shared.logger import get_logger
@@ -190,6 +191,79 @@ async def create_check_assignment(
     return await ChecksViewService.handle_create_check_form(
         db, request, current_user, fields.as_dict()
     )
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.post(
+    "/checks/test",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="checks.test",
+)
+async def test_check(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: EditorUserWeb,
+    fields: Annotated[CheckCreateFields, Depends()],
+) -> Response:
+    """Try the form's check on its agent, saving nothing."""
+    return await ChecksViewService.handle_test_check_form(
+        db, request, current_user, fields.as_dict()
+    )
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.post(
+    "/checks/{check_id}/test",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="checks.test_edit",
+)
+async def test_check_edit(
+    request: Request,
+    check_id: Annotated[UUID, Path(description="Check UUID")],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: EditorUserWeb,
+    fields: Annotated[CheckUpdateFields, Depends()],
+) -> Response:
+    """Try an edit on the check's agent, saving nothing."""
+    return await ChecksViewService.handle_test_check_form(
+        db, request, current_user, fields.as_dict(), check_id=check_id
+    )
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.post(
+    "/checks/{check_id}/run",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="checks.run",
+)
+async def run_check_now(
+    request: Request,
+    check_id: Annotated[UUID, Path(description="Check UUID")],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: EditorUserWeb,
+) -> Response:
+    """Run a saved check now."""
+    return await CheckRunViewService.run_now(db, request, current_user, check_id)
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.get(
+    "/checks/runs/{run_id}",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="checks.run_status",
+)
+async def check_run_status(
+    request: Request,
+    run_id: Annotated[UUID, Path(description="Check run UUID")],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: EditorUserWeb,
+) -> Response:
+    """A run asked for, as it stands: polled while it is open."""
+    return await CheckRunViewService.status(db, request, current_user, run_id)
 
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)

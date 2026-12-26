@@ -3,7 +3,11 @@
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from app.shared.agent_protocol import FEATURE_ACCEPTED_STATUSES, FEATURE_ASSERTIONS
+from app.shared.agent_protocol import (
+    FEATURE_ACCEPTED_STATUSES,
+    FEATURE_ASSERTIONS,
+    FEATURE_CHECK_RUNS,
+)
 
 # The settings of `check_config` an agent judges an answer by only when it names a
 # feature: any other ignores them, and judges by the status alone.
@@ -35,3 +39,8 @@ def needed_features(config: Mapping[str, Any] | None) -> frozenset[str]:
 def can_judge(features: Collection[str] | None, needed: Collection[str]) -> bool:
     """Whether an agent naming `features` can judge a check that needs `needed`."""
     return set(needed) <= set(features or ())
+
+
+def can_run_when_asked(features: Collection[str] | None) -> bool:
+    """Whether an agent naming `features` runs a check when someone asks."""
+    return FEATURE_CHECK_RUNS in (features or ())

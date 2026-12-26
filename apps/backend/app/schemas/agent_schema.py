@@ -494,6 +494,11 @@ class AgentHeartbeatResponse(BaseSchema):
             "deleted: the agent stops each and sends no result for it"
         ),
     )
+    check_runs_waiting: bool = Field(
+        False,
+        description="Whether someone asked the agent to run a check: it takes the run "
+        "from `/check-runs/claim`",
+    )
     approval_status: AgentApprovalStatus | None = Field(
         None,
         description="Agent approval status (pending/active/paused/disabled/rejected)",

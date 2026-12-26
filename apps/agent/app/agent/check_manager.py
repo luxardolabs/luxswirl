@@ -448,6 +448,11 @@ class CheckManager:
 
         return checks
 
+    def build(self, check_cfg: dict[str, Any]) -> BaseCheck | None:
+        """The check `check_cfg` describes, for a run someone asked for: it joins
+        neither the checks that run on their interval nor the cache."""
+        return self._load_check(check_cfg)
+
     def _load_check(self, check_cfg: dict[str, Any]) -> BaseCheck | None:
         """The check `check_cfg` describes, or None when it is not to run: a
         disabled check, or an older server's self-monitoring one.

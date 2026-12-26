@@ -164,6 +164,22 @@ async def test_each_agent_route_marks_only_its_agent_unknown_404(
         headers=own_key,
     )
 
+    await probe(
+        "POST",
+        f"{AGENT_PREFIX}/check-runs/claim",
+        f"{AGENT_PREFIX}/check-runs/claim",
+        params={"agent_id": str(unknown)},
+        headers=own_key,
+    )
+    # A check run the server does not know: a 404 about the run.
+    await probe(
+        "POST",
+        f"{AGENT_PREFIX}/check-runs/{{run_id}}/result",
+        f"{AGENT_PREFIX}/check-runs/{uuid4()}/result",
+        json={"result": {}},
+        headers=own_key,
+    )
+
     # A new agent route needs a probe here too.
     assert set(probes) == _agent_routes()
     agent_unknown = {
@@ -171,6 +187,7 @@ async def test_each_agent_route_marks_only_its_agent_unknown_404(
         ("GET", f"{AGENT_PREFIX}/checks"),
         ("POST", f"{AGENT_PREFIX}/reports"),
         ("POST", f"{AGENT_PREFIX}/artifacts"),
+        ("POST", f"{AGENT_PREFIX}/check-runs/claim"),
     }
     for route, resp in probes.items():
         if route in agent_unknown:

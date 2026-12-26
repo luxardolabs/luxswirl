@@ -75,5 +75,14 @@ def job_url(config: dict[str, Any], job_id: str, action: str) -> str:
     return _url(config, f"/jobs/{job_id}/{action}")
 
 
+def check_runs_url(config: dict[str, Any]) -> str:
+    """Where the agent takes the check runs someone asked for."""
+    return _url(config, "/check-runs/claim")
+
+
+def check_run_result_url(config: dict[str, Any], run_id: str) -> str:
+    return _url(config, f"/check-runs/{run_id}/result")
+
+
 def artifacts_url(config: dict[str, Any]) -> str:
     return _url(config, "/artifacts")

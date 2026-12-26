@@ -27,6 +27,7 @@ from app.agent.address import configured_address
 from app.agent.admission import Admission
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_manager import CheckManager
+from app.agent.check_runs import CheckRuns
 from app.agent.check_slots import CheckSlots
 from app.agent.credentials import AgentCredentials
 from app.agent.health import HealthMonitor
@@ -202,6 +203,15 @@ class LuxSwirlAgent:
             run_id=self.run_id,
         )
 
+        # The checks someone asks this agent to run now
+        self.check_runs = CheckRuns(
+            config=self.config,
+            build=self.check_manager.build,
+            executor=self.check_executor,
+            admission=self.admission,
+        )
+        self.reporter.on_answer = self.check_runs.told
+
         # Result processor
         self.result_processor = ResultProcessor(
             config=self.config,
@@ -229,6 +239,8 @@ class LuxSwirlAgent:
         self.heartbeat_sender.admission = self.admission
         self.admission.on_hold(self._drop_checks)
         self.admission.on_hold(self.job_processor.halt)
+        self.admission.on_hold(self.check_runs.halt)
+        self.heartbeat_sender.on_answer = self.check_runs.told
         self.heartbeat_sender.run_id = self.run_id
         self.heartbeat_sender.hostname = self.hostname
         self.heartbeat_sender.ip_address = self.ip_address
@@ -476,6 +488,8 @@ class LuxSwirlAgent:
         self.lifecycle_manager.heartbeat_task = self.heartbeat_task
         self.lifecycle_manager.running = self.running
 
+        # First: what a run someone asked for reports is sent with the rest.
+        await self.check_runs.stop()
         await self.lifecycle_manager.shutdown(signal)
 
         # Sync running state back
@@ -568,6 +582,7 @@ class LuxSwirlAgent:
         # Start job processor
         await self.job_processor.start()
         self.logger.info("Job processor started")
+        self.check_runs.start()
 
         try:
             # Log initial heartbeat

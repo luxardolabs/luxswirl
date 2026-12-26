@@ -47,6 +47,7 @@ from app.schemas.check_bulk_form_schema import (
     BulkModifyForm,
     CheckSelectionForm,
 )
+from app.schemas.check_run_schema import CheckRunResponse
 from app.schemas.check_schema import (
     DEFAULT_RETRY_INTERVAL_SECONDS,
     BulkCheckCreateRequest,
@@ -64,6 +65,7 @@ from app.services.core.check_dependency_core_service import (
 )
 from app.services.core.check_preview_core_service import CheckPreviewCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.check_run_core_service import CheckRunCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.settings_core_service import SettingsCoreService
@@ -72,6 +74,7 @@ from app.services.views._check_form_urls import (
     build_check_create_urls,
     build_check_form_urls,
 )
+from app.services.views._check_run import asked_response
 from app.services.views._job_status import build_job_status_context
 from app.shared.logger import get_logger
 from app.web.hx_responses import hx_close_panel_and_refresh, hx_empty_with_toast
@@ -113,6 +116,10 @@ _READ_APART = (
     "offered_global_ids",
     "port",
 )
+
+
+# What the create form posts beside the check itself.
+_NOT_THE_CHECKS = ("agent_id", "alert_ids", "interval", "offered_global_ids")
 
 
 # The types the form makes: a heartbeat has a form of its own.
@@ -562,39 +569,7 @@ class ChecksViewService:
                 db, form_kwargs["agent_id"], form_kwargs["assignment_mode"]
             )
             resolved_id = resolved.id
-            check_data = ChecksViewService.transform_form_data(
-                display_name=form_kwargs["display_name"],
-                check_type=check_type,
-                target=form_kwargs.get("target", ""),
-                enabled=form_kwargs["enabled"],
-                interval=form_kwargs["interval"],
-                tags=form_kwargs.get("tags"),
-                http_method=form_kwargs.get("http_method"),
-                expected_status=form_kwargs.get("expected_status"),
-                accepted_statuses=form_kwargs.get("accepted_statuses"),
-                assertions=form_kwargs.get("assertions"),
-                keep_failed_answer=form_kwargs.get("keep_failed_answer"),
-                json_path=form_kwargs.get("json_path"),
-                expected_value=form_kwargs.get("expected_value"),
-                script_code=form_kwargs.get("script_code"),
-                record_type=form_kwargs.get("record_type"),
-                nameserver=form_kwargs.get("nameserver"),
-                port=form_kwargs.get("port"),
-                expect_value=form_kwargs.get("expect_value"),
-                connection_string=form_kwargs.get("connection_string"),
-                query=form_kwargs.get("query"),
-                assignment_mode=form_kwargs["assignment_mode"],
-                agent_selector=form_kwargs.get("agent_selector"),
-                description=form_kwargs.get("description", ""),
-                timeout_seconds=form_kwargs.get("timeout_seconds", ""),
-                verify_ssl=form_kwargs.get("verify_ssl", True),
-                retry_attempts=form_kwargs.get("retry_attempts", ""),
-                retry_interval_seconds=form_kwargs.get("retry_interval_seconds", ""),
-                resend_notification_after=form_kwargs.get(
-                    "resend_notification_after", ""
-                ),
-                depends_on_check_id=form_kwargs.get("depends_on_check_id"),
-            )
+            check_data = ChecksViewService._create_data(form_kwargs)
             await CheckCoreService.create_check_with_alerts(
                 db,
                 resolved_id,
@@ -625,6 +600,44 @@ class ChecksViewService:
             )
         except AgentNotFoundException as e:
             return ChecksViewService.error_response(request, current_user, str(e), 404)
+
+    @staticmethod
+    def _create_data(form_kwargs: dict[str, Any]) -> CheckCreate:
+        """The check the create form asks for."""
+        return ChecksViewService.transform_form_data(
+            interval=form_kwargs["interval"],
+            **{n: v for n, v in form_kwargs.items() if n not in _NOT_THE_CHECKS},
+        )
+
+    @staticmethod
+    async def handle_test_check_form(
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        form_kwargs: dict[str, Any],
+        *,
+        check_id: UUID | None = None,
+    ) -> Response:
+        """Try the check the form holds, saving nothing: on the agent it names, or
+        for an edit on that of `check_id`, which it does not. A form with no name yet
+        can be tried: nothing reads it."""
+        name = (form_kwargs["display_name"] or "").strip() or "test"
+
+        async def ask() -> CheckRunResponse:
+            agent_id = (
+                form_kwargs["agent_id"]
+                if check_id is None
+                else (await CheckApiCoreService.get_check_view(db, check_id)).agent_id
+            )
+            return await CheckRunCoreService.ask_to_test(
+                db,
+                agent_id,
+                ChecksViewService._create_data({**form_kwargs, "display_name": name}),
+                asker_id=current_user.id,
+                actor_is_admin=current_user.role == UserRole.ADMIN,
+            )
+
+        return await asked_response(request, current_user, ask)
 
     @staticmethod
     async def _enqueue_bulk_create(

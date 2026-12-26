@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.models.check_model import Check
+from app.models.check_run_model import CheckRun
 from app.models.heartbeat_model import Heartbeat
 from app.models.maintenance_job_model import MaintenanceJob
 
@@ -34,6 +35,7 @@ from app.models.maintenance_job_model import MaintenanceJob
 CHECK_COLUMNS = ("target", "check_config", "connection_string_encrypted")
 MAINTENANCE_JOB_COLUMNS = ("params",)
 HEARTBEAT_COLUMNS = ("token",)
+CHECK_RUN_COLUMNS = ("body", "result")
 
 # Every table with encrypted columns, those columns, and the column a row is named by
 # (a heartbeat has its check's id).
@@ -41,8 +43,14 @@ ENCRYPTED_TABLES: dict[str, tuple[str, ...]] = {
     "checks": CHECK_COLUMNS,
     "maintenance_jobs": MAINTENANCE_JOB_COLUMNS,
     "heartbeats": HEARTBEAT_COLUMNS,
+    "check_runs": CHECK_RUN_COLUMNS,
 }
-_ROW_KEY = {"checks": "id", "maintenance_jobs": "id", "heartbeats": "check_id"}
+_ROW_KEY = {
+    "checks": "id",
+    "maintenance_jobs": "id",
+    "heartbeats": "check_id",
+    "check_runs": "id",
+}
 
 
 def _limit(model_column: ColumnElement[Any]) -> int | None:
@@ -60,6 +68,9 @@ COLUMN_LIMITS: dict[str, dict[str, int | None]] = {
     },
     "heartbeats": {
         name: _limit(Heartbeat.__table__.c[name]) for name in HEARTBEAT_COLUMNS
+    },
+    "check_runs": {
+        name: _limit(CheckRun.__table__.c[name]) for name in CHECK_RUN_COLUMNS
     },
 }
 
@@ -163,6 +174,20 @@ class EncryptedValueCRUD:
             stmt = stmt.where(Heartbeat.check_id > skip)
         result = await db.execute(stmt.limit(limit))
         return [StoredRow(row[0], (row[1],)) for row in result.all()]
+
+    @staticmethod
+    async def check_run_page(
+        db: AsyncSession, *, skip: UUID | None, limit: int
+    ) -> Sequence[StoredRow]:
+        """Up to ``limit`` check runs after the id ``skip``, by id, each with
+        ``CHECK_RUN_COLUMNS`` as stored."""
+        stmt = select(
+            CheckRun.id, cast(CheckRun.body, Text), cast(CheckRun.result, Text)
+        ).order_by(CheckRun.id)
+        if skip is not None:
+            stmt = stmt.where(CheckRun.id > skip)
+        result = await db.execute(stmt.limit(limit))
+        return [StoredRow(row[0], tuple(row[1:])) for row in result.all()]
 
     @staticmethod
     async def write_stored(

@@ -35,6 +35,7 @@ from app.schemas.scheduler_schema import (
     SchedulerJobResponse,
     SchedulerRunResult,
 )
+from app.services.core.check_run_core_service import cleanup_check_runs
 from app.services.core.cleanup_core_service import (
     cleanup_check_artifacts,
     cleanup_notification_logs,
@@ -166,6 +167,7 @@ class SchedulerCoreService:
             "cleanup_stale_agents": cleanup_stale_agents,
             "cleanup_check_artifacts": cleanup_check_artifacts,
             "cleanup_old_sessions": cleanup_old_sessions,
+            "cleanup_check_runs": cleanup_check_runs,
             # Database maintenance
             "run_database_maintenance": run_database_maintenance,
             "run_full_vacuum": run_full_vacuum,

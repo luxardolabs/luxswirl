@@ -90,6 +90,7 @@ function updateFormFields() {
     showSection(document.getElementById('description-field'), oneCheck);
     showSection(document.getElementById('depends-on-field'), oneCheck);
     showSection(document.getElementById('assignment-field'), oneCheck);
+    document.getElementById('test-check-button')?.classList.toggle('hidden', !oneCheck);
 
     // Hide all type-specific fields
     [httpFields, pageAssertions, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]

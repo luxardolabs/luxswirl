@@ -14,7 +14,7 @@ required = true
 declared = [
   "AgentApprovalStatus", "AgentStatus", "AlertTriggerType", "ApiTokenAccess",
   "ArtifactContentType", "AuditOutcome", "AuditSurface", "AssignmentMode", "BulkCheckOutcome",
-  "AlertNews", "CheckArtifactType", "CheckErrorType", "CheckFailureKind", "CheckHealthStatus", "CheckType", "ClockState",
+  "AlertNews", "CheckArtifactType", "CheckErrorType", "CheckFailureKind", "CheckHealthStatus", "CheckRunStatus", "CheckType", "ClockState",
   "DnsRecordType", "HttpMethod", "ImportMode", "JobStatus", "MCPDenialCode", "JobType", "MaintenanceJobKind",
   "MaintenanceJobStatus", "NotificationProviderType", "NotificationStatus",
   "OutageState", "ShownStatus",
@@ -80,6 +80,9 @@ deps = [
   "require_api_admin",
   # A heartbeat's job: the token in the address it calls (app/api/deps.py).
   "require_heartbeat_token",
+  # An agent's own key, checked in a session closed before the route waits
+  # (app/api/deps.py).
+  "require_agent_in_own_session",
 ]
 
 [target.rbac]
@@ -246,6 +249,8 @@ require_dep = [
   "ReportingAgentId",
   "UploadingAgentId",
   "AgentOwnedJobId",
+  "AuthenticatedAgentIdNoSession",
+  "AgentOwnedCheckRun",
 ]
 
 # The admin API: every route takes a user's API token, through the dependency
@@ -330,6 +335,10 @@ collector = [
   "ReportingAgentId",
   "require_uploading_agent",
   "UploadingAgentId",
+  "require_agent_in_own_session",
+  "AuthenticatedAgentIdNoSession",
+  "require_check_run_owner",
+  "AgentOwnedCheckRun",
 ]
 public_paths = ["login", "setup", "logout"]
 

@@ -18,6 +18,7 @@ from app.api.v1.routers import (
     admin_alert_router,
     admin_check_result_router,
     admin_check_router,
+    admin_check_run_router,
     admin_check_transfer_router,
     admin_heartbeat_router,
     admin_identity_router,
@@ -34,6 +35,7 @@ from app.api.v1.routers import (
     agent_router,
     artifact_router,
     check_router,
+    check_run_router,
     job_router,
     ping_router,
     result_router,
@@ -49,6 +51,7 @@ agent_api_router.include_router(check_router.router)  # The agent's own check li
 agent_api_router.include_router(result_router.router)  # Result reports
 agent_api_router.include_router(job_router.router)  # Job start and results
 agent_api_router.include_router(artifact_router.router)  # Artifact uploads
+agent_api_router.include_router(check_run_router.router)  # Runs someone asked for
 
 # The admin API: everything an operator's token calls.
 admin_api_router = APIRouter(prefix="/admin")
@@ -64,6 +67,7 @@ admin_api_router.include_router(
 )  # Every notification attempt
 # Before the checks, whose `/checks/{check_id}` its fixed paths would fall into.
 admin_api_router.include_router(admin_insight_router.router)
+admin_api_router.include_router(admin_check_run_router.router)  # Try one, run one now
 admin_api_router.include_router(admin_check_router.router)  # Checks
 admin_api_router.include_router(admin_heartbeat_router.router)  # Heartbeats
 admin_api_router.include_router(

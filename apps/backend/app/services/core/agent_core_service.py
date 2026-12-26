@@ -30,6 +30,7 @@ from app.core.recovery_secret import recovery_secret_digest, recovery_secret_mat
 from app.core.synthetic_guard import require_admin_actor
 from app.crud.agent_crud import APPROVABLE_STATUSES, AgentCRUD
 from app.crud.check_crud import CheckCRUD
+from app.crud.check_run_crud import CheckRunCRUD
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus
 from app.schemas.agent_schema import (
@@ -798,6 +799,7 @@ class AgentCoreService:
 
         jobs_list: list[dict[str, Any]] = []
         cancelled_job_ids: list[UUID] = []
+        check_runs_waiting = False
         message: str | None = None
         if using_agent_key:
             cancelled_job_ids = await JobCoreService.no_longer_wanted(
@@ -807,6 +809,9 @@ class AgentCoreService:
             # for the agent's next start.
             if stopped_at(agent) is None:
                 jobs_list = await JobCoreService.get_jobs_for_dispatch(db, agent.id)
+                check_runs_waiting = await CheckRunCRUD.any_waiting(
+                    db, agent.id, utc_now()
+                )
         elif agent.approval_status == "active" and agent.api_key_hash:
             message = (
                 "Agent approved - retrieve your agent-specific key via "
@@ -822,6 +827,7 @@ class AgentCoreService:
             agent_key_accepted=using_agent_key,
             jobs=jobs_list,
             cancelled_job_ids=cancelled_job_ids,
+            check_runs_waiting=check_runs_waiting,
             approval_status=agent.approval_status,
             report_interval=agent.report_interval,
             report_batch_size=agent.report_batch_size,

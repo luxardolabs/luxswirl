@@ -349,6 +349,17 @@ mcp_token_calls = KeyedLimiter(settings.security.admin_api_rate_limit)
 mcp_password_resets = KeyedLimiter(settings.security.password_reset_rate_limit)
 
 
+# How many checks one user may ask an agent to run at once, a minute, over the web, the
+# admin API and MCP together: each makes an agent connect somewhere.
+CHECK_RUNS_A_MINUTE = 30
+_check_runs = KeyedLimiter(f"{CHECK_RUNS_A_MINUTE}/minute")
+
+
+def count_check_run(user_id: UUID) -> int | None:
+    """Count one run asked for by a user; seconds to wait past the limit."""
+    return _check_runs.retry_after("check-run", str(user_id))
+
+
 # A heartbeat's address, a minute: how many calls one takes, each a stored result
 # (a job calls once a run, and may try again), and how many wrong ones a client may
 # try. Only wrong ones count against a client, so a guesser behind one address never

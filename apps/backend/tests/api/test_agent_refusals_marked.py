@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,6 +23,7 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import limiter
 from app.main import app
+from app.models.check_run_model import CheckRun
 from app.schemas.job_schema import JobCreate
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
@@ -36,6 +38,7 @@ from app.shared.agent_protocol import (
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fixtures.envelope import api_body
+from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -191,6 +194,33 @@ async def test_each_agent_route_marks_a_refusal(
         f"{AGENT_PREFIX}/artifacts",
         f"{AGENT_PREFIX}/artifacts",
         json=artifact,
+        headers=WRONG_KEY,
+    )
+    await probe(
+        "POST",
+        f"{AGENT_PREFIX}/check-runs/claim",
+        f"{AGENT_PREFIX}/check-runs/claim",
+        params={"agent_id": str(agent_id)},
+        headers=WRONG_KEY,
+    )
+    asker = make_user()
+    db.add(asker)
+    await db.flush()
+    run = CheckRun(
+        agent_id=agent_id,
+        requested_by=asker.id,
+        is_synthetic=False,
+        timeout_seconds=5,
+        requested_at=utc_now(),
+        expires_at=utc_now() + timedelta(minutes=1),
+    )
+    db.add(run)
+    await db.flush()
+    await probe(
+        "POST",
+        f"{AGENT_PREFIX}/check-runs/{{run_id}}/result",
+        f"{AGENT_PREFIX}/check-runs/{run.id}/result",
+        json={"result": {}},
         headers=WRONG_KEY,
     )
 

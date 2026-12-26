@@ -632,6 +632,7 @@ class CheckCreateUrls:
     create: str
     assignment_mode_selector: str
     bulk_preview: str
+    test: str
 
 
 @dataclass(frozen=True)
@@ -645,6 +646,7 @@ class CheckFormUrls:
 
     clone: str
     update: str
+    test: str
     dependents: str
     update_dependents: str
 

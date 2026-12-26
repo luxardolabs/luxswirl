@@ -1,0 +1,1 @@
+Trying a check before it is saved, and running a saved one now, need an agent of this release: an older one goes on running its checks, and is refused by name when asked. Update the agents after the server.

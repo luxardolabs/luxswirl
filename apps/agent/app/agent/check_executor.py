@@ -11,6 +11,7 @@ Handles the execution of individual checks including:
 
 import asyncio
 import time
+from collections.abc import Callable
 from typing import Any
 
 from uuid_extensions import uuid7
@@ -92,7 +93,25 @@ class CheckExecutor:
         would only wait behind it."""
         return str(check.check_id) in self._unstarted
 
-    async def run_check(self, check: BaseCheck) -> None:
+    async def try_once(self, check: BaseCheck, slots: CheckSlots) -> dict[str, Any]:
+        """The result of one attempt in one of `slots`, counted and reported nowhere:
+        a check someone tries before it is saved, or a disabled one."""
+        try:
+            async with slots:
+                timeout = _number(check, "timeout", 10)
+                result, _ = await self._run(check, timeout, 0.0)
+        finally:
+            # Nobody runs it again: its configuration error is remembered for none.
+            self._config_errors.pop(str(check.check_id), None)
+        return result
+
+    async def run_check(
+        self,
+        check: BaseCheck,
+        *,
+        slots: CheckSlots | None = None,
+        on_first: Callable[[dict[str, Any], bool], None] | None = None,
+    ) -> None:
         """
         Run a check, retrying a failure, and report the run once.
 
@@ -108,6 +127,9 @@ class CheckExecutor:
 
         Args:
             check: The check to run
+            slots: Where the first attempt takes its slot, for a run someone asked
+                for; the checks' own by default, as every retry's is
+            on_first: Told the first attempt's result, and whether it is tried again
         """
         timeout = _number(check, "timeout", 10)
         retries = int(_number(check, "retry_attempts", 0))
@@ -125,19 +147,28 @@ class CheckExecutor:
         attempts = 1
         longest = 0.0
         key = str(check.check_id)
+        first_in = slots or self.semaphore
         self._unstarted.add(key)
         try:
-            await self.semaphore.acquire()
+            await first_in.acquire()
         finally:
             self._unstarted.discard(key)
         try:
             started_at = time.time()
             result, longest = await self._run(check, timeout, longest)
         finally:
-            self.semaphore.release()
-        while not result["success"] and attempts <= retries:
-            if time.monotonic() + retry_interval + longest > next_run:
-                break
+            first_in.release()
+
+        def tries_again() -> bool:
+            return (
+                not result["success"]
+                and attempts <= retries
+                and time.monotonic() + retry_interval + longest <= next_run
+            )
+
+        if on_first is not None:
+            on_first(dict(result), tries_again())
+        while tries_again():
             await asyncio.sleep(retry_interval)
             retried, longest = await self._attempt(check, timeout, longest, next_run)
             if retried is None:  # its slot came too late to finish before next_run
@@ -293,17 +324,22 @@ class CheckExecutor:
         started_at: float,
     ) -> None:
         """Count the run, stamp the agent's metadata, and queue it for reporting."""
+        # A check run because someone asked can be one this agent has not loaded yet.
+        stats = self.check_stats.setdefault(
+            check.name,
+            {"total_runs": 0, "successes": 0, "failures": 0, "total_latency": 0},
+        )
         self.metrics["checks_executed"] += 1
         if result["success"]:
             self.metrics["checks_succeeded"] += 1
-            self.check_stats[check.name]["successes"] += 1
+            stats["successes"] += 1
         else:
             self.metrics["checks_failed"] += 1
-            self.check_stats[check.name]["failures"] += 1
+            stats["failures"] += 1
 
-        self.check_stats[check.name]["total_runs"] += 1
+        stats["total_runs"] += 1
         if result.get("latency_ms"):
-            self.check_stats[check.name]["total_latency"] += result["latency_ms"]
+            stats["total_latency"] += result["latency_ms"]
 
         agent_id = self.config.get("agent_id", "unknown")
         result["result_id"] = result_id  # UUID for artifact linking
