@@ -235,7 +235,8 @@
                 {% set quick_create_url = scan_action_urls.quick_create %}
                 {% set quick_include = "[name='interval'],[name='timeout'],[name='retry_attempts'],[name='agent_id'],[name='tags'],[name='expected_status'],[name='verify_ssl']" %}
 
-                {% for quick in host.quick_checks if can_edit %}
+                {% if can_edit %}
+                {% for quick in host.quick_checks %}
                     {% if quick.kind == 'web' %}
                         {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span><span class="sr-only">HTTP:{{ quick.port }}</span>{% endset %}
                         {% set quick_color = 'brand' %}
@@ -255,6 +256,7 @@
                     {{ quick_check_btn(quick_svg, quick_color, quick.exists, quick.title,
                                         quick_create_url, quick_include, quick.vals) }}
                 {% endfor %}
+                {% endif %}
             </div>
         </div>
         {% endfor %}
