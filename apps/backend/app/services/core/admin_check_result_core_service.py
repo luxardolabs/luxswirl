@@ -3,8 +3,8 @@ Admin check result core service - a check's results as the admin API serves them
 
 Each method takes the caller's role and first proves the check exists (404).
 A viewer reads every `error` with its credentials masked, as a check's target
-is, and never a result's `response_data`: the web UI never shows it to one, and a
-response body can hold anything the monitored service sent. Of `metrics`, a
+is, and never a result's `response_data`: what a monitored service answered, or a
+heartbeat's job said as it failed, can hold anything. Of `metrics`, a
 viewer reads only the sections the web UI's detail panel shows, every string
 in them masked: an HTTP check's metrics also carry every response header the
 monitored service sent (a session cookie among them). A DNS check's

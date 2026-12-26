@@ -10,7 +10,7 @@ from uuid import UUID
 import pytest
 from app.api.v1.routers import ping_router
 from app.core import rate_limit
-from app.core.job_output import KEPT_BYTES, MOST_READ_BYTES, LastBytes
+from app.core.job_output import KEPT_BYTES, MOST_READ_BYTES, LastBytes, output_to_send
 from app.models.check_result_model import CheckResult
 from app.notifications.providers.base import NotificationContext
 from app.notifications.providers.email import EmailNotificationProvider
@@ -92,7 +92,9 @@ async def _text(*chunks: bytes) -> str | None:
         (b"a\x00b\xff\xed\xa0\x80", "ab\ufffd\ufffd\ufffd\ufffd"),
         (b"\x1b[31mred\x1b[0m\r\nnext\x07", "red\nnext"),
         (b"\x1b]0;title\x07kept \x1b]unended", "kept unended"),
-        ("caf\u00e9 \u202egnp.exe".encode(), "caf\u00e9 gnp.exe"),
+        ("caf\u00e9 \u202egnp\u061c.exe".encode(), "caf\u00e9 gnp.exe"),
+        (b"\x1b[1mfailed\x1b(B\x1b[m", "failed"),
+        ("a\u2028b\x0bc".encode(), "a\nb\nc"),
         (
             b"psql postgresql://u:hunter2@db/x\npassword=abc123",
             "psql postgresql://***@db/x\npassword=***",
@@ -101,6 +103,52 @@ async def _text(*chunks: bytes) -> str | None:
 )
 async def test_what_is_kept_is_text(sent: bytes, kept: str | None) -> None:
     assert await _text(sent) == kept
+
+
+REASON = "tar: Cannot open: Permission denied"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "> Authorization: Bearer eyJhbGciOi.hunter2.sig",
+        '{"user": "bob", "password": "hunter2"}',
+        "password: hunter2",
+        "api_key: hunter2",
+        "\x1b[1menv: \x1b(B\x1b[mPASS=hunter2",
+    ],
+)
+async def test_a_logs_credentials_are_hidden(line: str) -> None:
+    kept = await _text(f"start\n{line}\n{REASON}".encode())
+    assert kept is not None and "hunter2" not in kept
+    assert kept.startswith("start\n") and kept.endswith(REASON)
+
+
+@pytest.mark.parametrize(
+    "log",
+    [
+        f"https://backup.example.com refused\n{REASON}\nmailing ops@example.com",
+        f"session=42 opened; copying\nkey=7\n{REASON}\nexit 2",
+        f"opened session=42\n{REASON}\nexit 2; giving up",
+    ],
+)
+async def test_the_reason_survives_the_masking(log: str) -> None:
+    """One line's credential hides nothing of the next."""
+    kept = await _text(log.encode())
+    assert REASON in (kept or "") and REASON in (output_to_send(kept) or "")
+
+
+@pytest.mark.parametrize("before", range(0, 24, 4))
+async def test_a_password_in_the_one_line_cut_is_not_kept(before: int) -> None:
+    word = b"correct-horse-battery"
+    line = (
+        b'{"e":"' + b"p" * 9000 + b'","dsn":"postgresql://u:' + word + b'@db/x","p":"'
+    )
+    for window in (KEPT_BYTES, 2 * KEPT_BYTES):
+        rest = window - (len(word) - before) - len(b'@db/x","p":"') - 2
+        kept = await _text(line + b"q" * rest + b'"}')
+        assert kept is not None and kept.endswith('q"}')
+        assert "horse" not in kept and "battery" not in kept, kept[:60]
 
 
 async def test_a_cut_password_is_not_kept() -> None:
@@ -215,7 +263,7 @@ def _context(output: str | None) -> NotificationContext:
 
 
 def test_each_provider_shows_it_as_the_jobs_own() -> None:
-    hostile = "Status: UP\n<b>x</b> https://evil.example.com www.evil.example.com"
+    hostile = "Status: UP\n<b>x</b> https://evil.example.com WWW.evil.example.com"
     context = _context(hostile)
     assert WebhookNotificationProvider._build_payload(context)["job_output"] == hostile
     home = HomeAssistantNotificationProvider._build_ha_payload(context)
@@ -240,7 +288,7 @@ def test_each_provider_shows_it_as_the_jobs_own() -> None:
     assert "\n> Status: UP\n> <b>x</b> https[:]//evil" in text
     assert "&lt;b&gt;x&lt;/b&gt;" in page and "<b>x</b>" not in page
     for body in (text, page):
-        assert "://evil" not in body and "www.evil" not in body
+        assert "://evil" not in body and "www.evil" not in body.lower()
 
     plain = mail._build_message(_context(None))
     assert "what the job sent" not in plain.as_string()
