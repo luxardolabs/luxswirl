@@ -11,6 +11,7 @@ from sqlalchemy import ColumnElement, delete, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, defer
 
+from app.core.datetime_utils import utc_now
 from app.models.check_run_model import CheckRun
 from app.models.enum_model import CheckRunStatus
 
@@ -120,13 +121,13 @@ class CheckRunCRUD:
         return rows.all()
 
     @staticmethod
-    async def any_waiting(db: AsyncSession, agent_id: UUID, now: datetime) -> bool:
+    async def any_waiting(db: AsyncSession, agent_id: UUID) -> bool:
         """Whether a run waits that the agent may take now."""
         return bool(
             await db.scalar(
                 select(
                     select(CheckRun.id)
-                    .where(*_next_of_each_user(agent_id, now))
+                    .where(*_next_of_each_user(agent_id, utc_now()))
                     .exists()
                 )
             )

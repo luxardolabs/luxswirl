@@ -489,12 +489,6 @@ class CheckRunCoreService:
     # ── The agent's side ──────────────────────────────────────────────────────
 
     @staticmethod
-    async def any_waiting(db: AsyncSession, agent_id: UUID) -> bool:
-        """Whether a run waits for the agent: what its report and its heartbeat are
-        answered with."""
-        return await CheckRunCRUD.any_waiting(db, agent_id, utc_now())
-
-    @staticmethod
     async def claim(
         agent_id: UUID,
         verified_key_hash: str | None,
@@ -516,7 +510,7 @@ class CheckRunCoreService:
             until = time.monotonic() + allowed
             while not gone.is_set():
                 async with worker_session() as db:
-                    if await CheckRunCRUD.any_waiting(db, agent_id, utc_now()):
+                    if await CheckRunCRUD.any_waiting(db, agent_id):
                         taken = await CheckRunCoreService.take(
                             db, agent_id, verified_key_hash, limit
                         )

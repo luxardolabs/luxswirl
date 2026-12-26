@@ -248,13 +248,23 @@ async def test_a_body_that_does_not_decrypt_is_its_own_runs_failure(
 async def test_a_saved_check_that_does_not_decrypt_fails_alone(
     db: AsyncSession,
 ) -> None:
-    agent = await add_agent(db)
-    check = make_check(agent_id=agent.id, target=TARGET)
+    """Another agent's, that this one runs too: with one of its own, an agent's every
+    request fails."""
+    owner = await add_agent(db, tags=["x"])
+    agent = await add_agent(db, tags=["x"])
+    check = make_check(
+        agent_id=owner.id,
+        target=TARGET,
+        assignment_mode="replicate",
+        agent_selector={"tags": ["x"]},
+    )
     db.add(check)
     await db.flush()
     one, two = await token_of(db, "editor"), await token_of(db, "editor")
     async with api() as client:
-        asked = await client.post(f"{CHECKS}/{check.id}/run", headers=one)
+        asked = await client.post(
+            f"{CHECKS}/{check.id}/run", json={"agent_id": str(agent.id)}, headers=one
+        )
         assert asked.status_code == 202, asked.text
         good = await _ask(client, agent.id, two)
         foreign = Fernet(Fernet.generate_key()).encrypt(b"x").decode()
@@ -263,6 +273,8 @@ async def test_a_saved_check_that_does_not_decrypt_fails_alone(
             {"target": foreign, "id": check.id},
         )
         assert [r["run_id"] for r in await orders(client, agent.id)] == [good["id"]]
+        url = f"{CHECKS}/runs/{api_body(asked)['id']}"
+        assert api_body(await client.get(url, headers=one))["status"] == "failed"
 
 
 async def test_the_cleanup_holds_no_run_while_it_deletes_others(

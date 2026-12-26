@@ -215,7 +215,7 @@ class CheckResultCoreService:
         result["results_failed"] += refused
         # The report is what an agent sends most often, so what tells it of a run.
         result["check_runs_waiting"] = await CheckRunCRUD.any_waiting(
-            db, submission.agent_id, utc_now()
+            db, submission.agent_id
         )
         return result
 

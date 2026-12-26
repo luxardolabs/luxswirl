@@ -2,6 +2,9 @@
 
 from datetime import datetime, timedelta
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.crud.check_run_crud import CheckRunCRUD
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus, AgentStatus
@@ -39,21 +42,29 @@ _UPTIME_LAG = timedelta(seconds=10)
 _LONGEST_UPTIME = 10**9
 
 
-def restarted_at(
-    agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime
-) -> datetime | None:
-    """When the agent's process began, by the server's clock, in the first heartbeat of
-    a new one; None in any other. Never late: a check run handed to this process
-    before its first heartbeat was read is not taken for its predecessor's."""
+async def end_lost_runs(
+    db: AsyncSession, agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime
+) -> None:
+    """In the first heartbeat of a new process, fail the check runs its predecessor
+    had in hand: nobody will answer them. Called before the heartbeat is applied, with
+    the agent's row held. When this process began is never judged late, so a run
+    handed to it before its first heartbeat was read is not taken for a lost one."""
     if (
         heartbeat.agent_run_id is None
         or agent.agent_run_id is None
         or str(heartbeat.agent_run_id) == agent.agent_run_id
         or heartbeat.uptime_seconds is None
     ):
-        return None
+        return
     up = min(heartbeat.uptime_seconds, _LONGEST_UPTIME)
-    return received_at - timedelta(seconds=up) - _UPTIME_LAG
+    began = received_at - timedelta(seconds=up) - _UPTIME_LAG
+    await CheckRunCRUD.fail_begun_before(
+        db,
+        agent.id,
+        began,
+        received_at,
+        "The agent restarted before it answered the run",
+    )
 
 
 def apply_heartbeat(
