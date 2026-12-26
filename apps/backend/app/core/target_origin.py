@@ -348,6 +348,12 @@ _HAS_PATH = re.compile(r"://[^/?#]*+[/?#]")
 _HOLDERS = frozenset({UserRole.ADMIN, UserRole.EDITOR})
 
 
+def reads_full_target(role: UserRole | None) -> bool:
+    """Whether `role` is shown a target past its scheme, host and port, and so may
+    find a check by the rest of it. No one signed in (None) is not."""
+    return role in _HOLDERS
+
+
 @overload
 def shown_target(value: str, role: UserRole | None) -> str: ...
 @overload
@@ -357,7 +363,7 @@ def shown_target(value: str | None, role: UserRole | None) -> str | None:
     admin, who can open the check's form and read it whole, through
     `mask_credentials`; anyone else (a viewer, no one signed in) its scheme, host and
     port alone."""
-    if role in _HOLDERS:
+    if reads_full_target(role):
         return mask_credentials(value)
     return target_origin(value)
 

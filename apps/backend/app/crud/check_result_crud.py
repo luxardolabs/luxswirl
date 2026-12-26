@@ -457,6 +457,7 @@ class CheckResultCRUD:
         tags: list[str] | None = None,
         search: str | None = None,
         *,
+        search_full_target: bool = False,
         searched: SearchText | None = None,
         placement: Placement | None = None,
     ) -> list[UUID]:
@@ -470,6 +471,7 @@ class CheckResultCRUD:
             status,
             tags,
             search,
+            search_full_target=search_full_target,
             searched=searched,
             placement=placement,
         )

@@ -17,6 +17,7 @@ from app.core.datetime_utils import utc_now
 from app.core.percent import shown_percent
 from app.core.query_params import split_csv
 from app.core.shown_digest import shown_digest
+from app.core.target_origin import reads_full_target
 from app.models.enum_model import CheckHealthStatus, CheckType
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.auth_schema import AuthedUser
@@ -191,6 +192,8 @@ class StatusViewService:
         offset: int = 0,
         include_minute_bars: bool = False,
         searched: SearchText | None = None,
+        *,
+        search_full_target: bool = False,
     ) -> tuple[list[StatusRow], int]:
         """
         Get status of all checks with filtering.
@@ -208,6 +211,8 @@ class StatusViewService:
             include_minute_bars: Generate 15-minute status bars for each check
             searched: What a search matches, when the caller has read it for
                 several searches; the search reads it otherwise
+            search_full_target: Match the search on the whole target, for a reader
+                who is shown it, else on its scheme, host and port
 
         Returns:
             Tuple of (status rows, total count)
@@ -223,6 +228,7 @@ class StatusViewService:
             status=status,
             tags=tags,
             search=search,
+            search_full_target=search_full_target,
             searched=searched,
             check_ids=check_ids,
             skip=offset,
@@ -467,6 +473,7 @@ class StatusViewService:
             status=shown.filter_status,
             tags=split_csv(shown.filter_tags),
             search=shown.filter_search,
+            search_full_target=reads_full_target(current_user.role),
             limit=per_page,
             offset=(shown.page - 1) * per_page,
             include_minute_bars=True,
@@ -515,6 +522,7 @@ class StatusViewService:
             status=status,
             tags=split_csv(tags),
             search=search,
+            search_full_target=reads_full_target(current_user.role),
         )
         total = len(matching)
         listed = matching[offset : offset + per_page]

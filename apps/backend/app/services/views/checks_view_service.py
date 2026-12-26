@@ -26,6 +26,7 @@ from app.core.query_params import split_csv
 from app.core.shown_digest import shown_digest
 from app.core.synthetic_guard import require_admin_actor
 from app.core.synthetic_security import SyntheticSecurityError
+from app.core.target_origin import reads_full_target
 from app.models.enum_model import (
     UNADMITTED_AGENT_STATUSES,
     CheckType,
@@ -861,11 +862,11 @@ class ChecksViewService:
 
     @staticmethod
     async def _selected_ids(
-        db: AsyncSession, selection: CheckSelectionForm
+        db: AsyncSession, selection: CheckSelectionForm, current_user: AuthedUser
     ) -> list[UUID]:
         """The checks a bulk action acts on: the ones ticked, or, for "Select
-        all", every check the page lists under its filters, read by the page's
-        own query.
+        all", every check the page lists for this user under its filters, read by
+        the page's own query.
 
         Raises:
             ValidationException: Nothing is selected, more checks than one
@@ -880,6 +881,7 @@ class ChecksViewService:
                 status=selection.filter_status,
                 tags=split_csv(selection.filter_tags),
                 search=selection.filter_search,
+                search_full_target=reads_full_target(current_user.role),
             )
             if len(ids) != selection.expected_count:
                 shown = (
@@ -922,7 +924,7 @@ class ChecksViewService:
         Raises:
             ValidationException: See `_selected_ids`; nothing is queued.
         """
-        ids = await ChecksViewService._selected_ids(db, form)
+        ids = await ChecksViewService._selected_ids(db, form, current_user)
         params: dict[str, Any] = {"check_ids": [str(c) for c in ids]}
         if form.action == "delete":
             kind, verb = MaintenanceJobKind.BULK_CHECK_DELETE, "Deleting"
@@ -957,7 +959,7 @@ class ChecksViewService:
             await CheckCoreService.get_admitted_agent(db, form.agent_id)
         if form.alert_id is not None:
             await AlertCoreService.get_alert_by_id(db, form.alert_id)
-        ids = await ChecksViewService._selected_ids(db, form)
+        ids = await ChecksViewService._selected_ids(db, form, current_user)
         job = await MaintenanceJobCoreService.enqueue(
             db,
             kind=MaintenanceJobKind.BULK_CHECK_MODIFY,
@@ -988,7 +990,7 @@ class ChecksViewService:
         Raises:
             ValidationException: See `_selected_ids`; nothing is changed.
         """
-        ids = await ChecksViewService._selected_ids(db, form)
+        ids = await ChecksViewService._selected_ids(db, form, current_user)
         logger.info(
             "Bulk action requested",
             extra={"action": form.action, "check_count": len(ids)},

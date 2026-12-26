@@ -27,7 +27,10 @@ ______________________________________________________________________
 | **Agent**    | All approved agents (name or ID)                                       | View all checks on a specific server/datacenter                        |
 | **Type**     | `ping`, `http`, `tcp`, `json`, `dns`, `mysql`, `postgres`, `synthetic` | Audit all database checks, or review all HTTP monitoring               |
 | **Tag**      | All unique check-level and agent-level tags                            | View all `production` or all `critical` checks                         |
+| **Search**   | Part of a check's name or target                                       | Find checks by host; an editor or admin also by path (`/health`)       |
 | **Per Page** | 10, 25, 50 (default), 100, 200                                         | Set to 200 for a comprehensive view with less scrolling                |
+
+Search matches a target as you are shown it: with its credentials masked for an editor or admin, and by its scheme, host and port alone for a viewer. **Select all** acts on the checks your search lists.
 
 Filters persist when you navigate pages, refresh, or open the detail panel.
 

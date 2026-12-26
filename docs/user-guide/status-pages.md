@@ -25,7 +25,7 @@ ______________________________________________________________________
 
 ## Managing layout
 
-The **Manage** screen is a two-panel drag-and-drop editor: the left panel is your live layout (drag to reorder); the right panel lists all checks with **agent / type / status / tag** filters. Click a check to append it, or drag it into place. **Add Container Group** and **Add Dynamic Group** create groupings. Click **Save Changes** to persist order, group membership, and group settings (the public page updates immediately). Removing a check or deleting a group never deletes the underlying checks.
+The **Manage** screen is a two-panel drag-and-drop editor: the left panel is your live layout (drag to reorder); the right panel lists all checks with **agent / type / status / tag** filters and a search over names and targets (an editor's also matches a target's path; a viewer's matches its scheme, host and port). Click a check to append it, or drag it into place. **Add Container Group** and **Add Dynamic Group** create groupings. Click **Save Changes** to persist order, group membership, and group settings (the public page updates immediately). Removing a check or deleting a group never deletes the underlying checks.
 
 ### Container groups (manual)
 

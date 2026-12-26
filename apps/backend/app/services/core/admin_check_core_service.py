@@ -26,7 +26,7 @@ from app.core.check_placement import Placement
 from app.core.credential_mask import mask_credentials
 from app.core.exceptions import CheckNotFoundException, ValidationException
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
-from app.core.target_origin import target_origin
+from app.core.target_origin import reads_full_target, target_origin
 from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import (
@@ -205,7 +205,7 @@ class AdminCheckCoreService:
             enabled_only=enabled_only,
             tag=tag,
             search=search,
-            search_full_target=role != UserRole.VIEWER,
+            search_full_target=reads_full_target(role),
             status=status,
             limit=per_page,
             offset=(page - 1) * per_page,
@@ -242,7 +242,7 @@ class AdminCheckCoreService:
             enabled_only=enabled_only,
             tag=tag,
             search=search,
-            search_full_target=role != UserRole.VIEWER,
+            search_full_target=reads_full_target(role),
             status=status,
         )
         return CheckCounts(

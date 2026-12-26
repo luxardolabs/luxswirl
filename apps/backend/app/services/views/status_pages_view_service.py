@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.query_params import split_csv
 from app.core.render_cache import RenderCache
+from app.core.target_origin import reads_full_target
 from app.models.enum_model import CheckHealthStatus, CheckType, MaintenanceJobKind
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
@@ -351,6 +352,7 @@ class StatusPagesViewService:
             status=status or None,
             tags=split_csv(tags),
             search=search or None,
+            search_full_target=reads_full_target(current_user.role),
             limit=1000,
         )
         status_page = await StatusPageCoreService.get_status_page(db, status_page_id)

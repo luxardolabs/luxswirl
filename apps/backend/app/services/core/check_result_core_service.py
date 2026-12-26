@@ -618,12 +618,15 @@ class CheckResultCoreService:
         search: str | None = None,
         check_ids: list[UUID] | None = None,
         *,
+        search_full_target: bool = False,
         searched: SearchText | None = None,
         skip: int = 0,
         limit: int = 1000,
     ) -> tuple[list[tuple[CheckStatusInfo, AgentOption]], int]:
-        """Filtered checks, each with its agent, and the total that match; `searched`
-        is what `get_search_text` answered, when the caller has read it."""
+        """Filtered checks, each with its agent, and the total that match. A search
+        matches the whole target when `search_full_target`, for a reader who is shown
+        it (`reads_full_target`), else its scheme, host and port; `searched` is what
+        `get_search_text` answered, when the caller has read it."""
         rows, total = await CheckResultCRUD.get_checks_with_agents_filtered(
             db,
             agent_id=agent_id,
@@ -631,6 +634,7 @@ class CheckResultCoreService:
             status=status,
             tags=tags,
             search=search,
+            search_full_target=search_full_target,
             searched=searched,
             check_ids=check_ids,
             placement=(
@@ -655,6 +659,7 @@ class CheckResultCoreService:
         tags: list[str] | None = None,
         search: str | None = None,
         *,
+        search_full_target: bool = False,
         searched: SearchText | None = None,
     ) -> list[UUID]:
         """The id of every check `get_checks_with_agents_filtered` counts."""
@@ -665,6 +670,7 @@ class CheckResultCoreService:
             status=status,
             tags=tags,
             search=search,
+            search_full_target=search_full_target,
             searched=searched,
             placement=(
                 await AgentAssignmentCoreService.placement(db)

@@ -261,6 +261,8 @@ class DashboardRender:
         tags: list[str] | None = None,
         search: str | None = None,
         limit: int = 1000,
+        *,
+        search_full_target: bool = False,
     ) -> list[DashboardCheck]:
         """
         Get filtered checks with status information.
@@ -273,6 +275,8 @@ class DashboardRender:
             tags: Filter by tags (overlap with check or agent tags)
             search: Search in check_name or target
             limit: Max results
+            search_full_target: Match the search on the whole target, for a reader
+                who is shown it, else on its scheme, host and port
 
         Returns:
             Dashboard rows, status included
@@ -285,6 +289,7 @@ class DashboardRender:
             status=status,
             tags=tags,
             search=search,
+            search_full_target=search_full_target,
             limit=limit,
         )
 
@@ -352,6 +357,8 @@ class DashboardRender:
         The checks a filter group shows: at most MAX_GROUP_CHECKS, cut by the
         query's LIMIT, and how many more match. A group cut there shows the checks
         that are down first, so none is left out while one that is not is shown.
+        Its search matches a target's scheme, host and port alone, whoever asks: the
+        page shows everyone the same checks, and anyone may read a public one.
 
         Args:
             db: Database session
