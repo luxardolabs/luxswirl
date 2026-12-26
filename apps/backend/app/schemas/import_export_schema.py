@@ -24,6 +24,7 @@ from app.schemas.check_schema import (
     StoredDescription,
     StoredSelector,
     StoredTags,
+    TcpTls,
 )
 from app.schemas.check_type_schema import AgentCheckType
 
@@ -36,6 +37,7 @@ OPTIONAL_SETTINGS = (
     "accepted_statuses",
     "assertions",
     "keep_failed_answer",
+    "tls",
     "json_path",
     "expected_value",
     "retry_interval_seconds",
@@ -91,6 +93,7 @@ class CheckExport(BaseModel):
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
     keep_failed_answer: KeepFailedAnswer = None
+    tls: TcpTls = None
     json_path: StorableText | None = None
     expected_value: StorableText | None = None
     tags: CheckTagList | None = None
@@ -245,6 +248,7 @@ class CheckExportEntry(BaseModel):
     accepted_statuses: list[str] | None
     assertions: StoredAssertions
     keep_failed_answer: KeepFailedAnswer
+    tls: TcpTls
     json_path: str | None
     expected_value: str | None
     tags: StoredTags | None

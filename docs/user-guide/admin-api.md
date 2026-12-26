@@ -145,6 +145,8 @@ An http check's `assertions` say what its page must hold, at most 20 of `{"on": 
 
 `keep_failed_answer` keeps the first 4 KB of the answer each time an http or json check fails, off unless set ([what that stores, and who reads it](checks.md#2-http--https)).
 
+`tls` has a tcp check finish a TLS handshake once connected and report the certificate, unverified, so an expiry alert covers it; off unless set ([watching a certificate that is not on a website](checks.md#3-tcp)). It is a `422` while an agent that would run the check is too old for it.
+
 A viewer's token reads `target`, `connection_string` and a DNS check's `nameserver` as where they point and nothing more: the scheme, host and port (`https://user:pw@api.example.com:8443/v1?token=x` reads `https://api.example.com:8443`, `host=db port=5432 password=x` reads `host=db port=5432`), and `***` for a host that cannot be read with certainty. A database check's `query`, the `description` and the text of `assertions` are free text, so they are read with their credentials masked: a credential LuxSwirl issued (an API token, a registration, agent or metrics key, a recovery secret) and the user and password of any URL read `***`, as does the value of any key that names a secret (`password`, `client_secret`, `x-api-key`, `AccountKey`, `sig`, and others) and a webhook's path; that mask works from a list of the forms a credential takes, so a form not on it stays visible. A synthetic check's `script_code` is left out. Every other field (`display_name`, `tags`, `expected_value`, `expect_value`, `json_path`) reads as written, so keep credentials out of them. An editor's or an admin's token reads them as stored.
 
 ### Try a check, or run one now

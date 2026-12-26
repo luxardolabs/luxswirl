@@ -151,9 +151,20 @@ Test TCP port connectivity: the check opens a connection and closes it, sending 
 
 - **Target** (required): `host:port`, no protocol: `redis.example.com:6379`, `192.168.1.100:5432`. An IPv6 address goes in brackets: `[2001:db8::1]:443`. A target with no port (1–65535) is refused.
 - **Port** (admin API, MCP and import files only): `port` sent beside a target without one is stored in the target. A `port` that differs from the one the target names is refused.
+- **TLS** (`tls` in the API and import files, off unless set): finish a TLS handshake once connected, and report the certificate.
 - **Timeout** (required, default 2s), **Retries** (required, default 2).
 
-**Succeeds** when the TCP connection establishes. **Reports** the time the connection took to open (the handshake alone, as the agent's kernel measured it). Looking up a host name is not in the latency: the result's metrics hold it as `tcp.lookup_ms`. **Common issues:** connection refused (port not listening or firewall), timeout. An open port does not prove the service behind it answers: use a MySQL, PostgreSQL or HTTP check where one fits.
+**Watching a certificate that is not on a website.** With **TLS** on, a tcp check reports the certificate the port presents as an https check does, so its panel shows the expiry and an [SSL Certificate Expiry](alerts.md#ssl-certificate-expiry) alert warns of it. Use it for MQTT over TLS (8883), LDAPS (636), IMAPS (993), a backup server's port, and any other that speaks TLS from the first byte.
+
+- The certificate is read, not verified. A self-signed one passes, and an expired one does too: the check says the port answers TLS, and the alert says the certificate needs renewing.
+- The host name in the target is the one asked for. A target that is an IP address asks for none, and gets the port's default certificate.
+- A port that does not complete the handshake fails the check, saying why. So does one that insists on a client certificate, on TLS 1.2 and earlier.
+- A port that starts in plain text and upgrades (STARTTLS: SMTP on 587, IMAP on 143) is not covered.
+- It needs an agent of this release or later. An older one is refused by name.
+
+**A port that speaks HTTPS**, whatever its number, can be watched with an HTTP check on its address: `https://proxmox.example.com:8006`, with SSL verification off for a self-signed certificate. It reports the certificate too, and sees the page behind it.
+
+**Succeeds** when the TCP connection establishes and, with TLS on, its handshake completes. **Reports** the time the connection took to open (the handshake alone, as the agent's kernel measured it). Looking up a host name is not in the latency: the result's metrics hold it as `tcp.lookup_ms`. **Common issues:** connection refused (port not listening or firewall), timeout. An open port does not prove the service behind it answers: use a MySQL, PostgreSQL or HTTP check where one fits.
 
 ```
 Display Name: Redis Availability

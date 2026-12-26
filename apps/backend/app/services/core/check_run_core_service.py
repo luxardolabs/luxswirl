@@ -74,7 +74,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.user_core_service import UserCoreService
-from app.shared.agent_protocol import FEATURE_ASSERTIONS
+from app.shared.agent_protocol import FEATURE_ASSERTIONS, FEATURE_TCP_TLS
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.check_run")
@@ -206,9 +206,8 @@ class CheckRunCoreService:
         CheckRunCoreService._count(asker_id)
         data = await vetted_create(db, data)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
-        await CheckRunCoreService._require_ready(
-            db, agent, needed_features(pack_config(data, data.check_type)), asker_id
-        )
+        needed = needed_features(data.check_type, pack_config(data, data.check_type))
+        await CheckRunCoreService._require_ready(db, agent, needed, asker_id)
         if data.check_type == SYNTHETIC and data.script_code:
             validate_script(
                 data.script_code,
@@ -339,6 +338,10 @@ class CheckRunCoreService:
                 "update it"
             )
         if not can_judge(agent.features, needed):
+            if FEATURE_TCP_TLS in needed:
+                raise ValidationException(
+                    f"Agent {name} cannot do TLS on a TCP check: update it"
+                )
             # An agent that has the later feature has the earlier one.
             raise ValidationException(
                 f"Agent {name} cannot judge assertions: update it"

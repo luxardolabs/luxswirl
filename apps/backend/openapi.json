@@ -1868,6 +1868,18 @@
             ],
             "title": "Timeout Seconds"
           },
+          "tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A tcp check: finish a TLS handshake once connected, and report the certificate, as an https check does. The certificate is not verified: a self-signed one passes, and so does an expired one, which the SSL certificate alert tells of. Off unless set",
+            "title": "Tls"
+          },
           "verify_ssl": {
             "anyOf": [
               {
@@ -2342,6 +2354,18 @@
             "maximum": 300.0,
             "title": "Timeout Seconds",
             "type": "integer"
+          },
+          "tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A tcp check: finish a TLS handshake once connected, and report the certificate, as an https check does. The certificate is not verified: a self-signed one passes, and so does an expired one, which the SSL certificate alert tells of. Off unless set",
+            "title": "Tls"
           },
           "verify_ssl": {
             "anyOf": [
@@ -3287,6 +3311,18 @@
               }
             ],
             "title": "Timeout Seconds"
+          },
+          "tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A tcp check: finish a TLS handshake once connected, and report the certificate, as an https check does. The certificate is not verified: a self-signed one passes, and so does an expired one, which the SSL certificate alert tells of. Off unless set",
+            "title": "Tls"
           },
           "verify_ssl": {
             "anyOf": [
@@ -7048,6 +7084,18 @@
             "title": "Timeout",
             "type": "integer"
           },
+          "tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A tcp check: finish a TLS handshake once connected, and report the certificate, as an https check does. The certificate is not verified: a self-signed one passes, and so does an expired one, which the SSL certificate alert tells of. Off unless set",
+            "title": "Tls"
+          },
           "uses_agent_interval": {
             "default": false,
             "description": "The check runs at its agent's interval; `interval` is then not the check's own",
@@ -7538,6 +7586,18 @@
             "title": "Timeout",
             "type": "integer"
           },
+          "tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A tcp check: finish a TLS handshake once connected, and report the certificate, as an https check does. The certificate is not verified: a self-signed one passes, and so does an expired one, which the SSL certificate alert tells of. Off unless set",
+            "title": "Tls"
+          },
           "uses_agent_interval": {
             "description": "The check runs at its agent's interval; `interval` is then not the check's own",
             "title": "Uses Agent Interval",
@@ -7571,6 +7631,7 @@
           "accepted_statuses",
           "assertions",
           "keep_failed_answer",
+          "tls",
           "json_path",
           "expected_value",
           "tags",
@@ -8306,6 +8367,18 @@
               }
             ],
             "title": "Timeout Seconds"
+          },
+          "tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A tcp check: finish a TLS handshake once connected, and report the certificate, as an https check does. The certificate is not verified: a self-signed one passes, and so does an expired one, which the SSL certificate alert tells of. Off unless set",
+            "title": "Tls"
           },
           "updated_at": {
             "description": "When the record was last updated",

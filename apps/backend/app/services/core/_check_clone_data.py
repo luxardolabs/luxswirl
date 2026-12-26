@@ -74,6 +74,7 @@ def clone_data(
             keep_failed_answer=override_fields.get(
                 "keep_failed_answer", source.keep_failed_answer
             ),
+            tls=override_fields.get("tls", source.tls),
             enabled=override_fields.get("enabled", source.enabled),
             # HTTP/JSON check fields
             http_method=override_fields.get("http_method", source.http_method),

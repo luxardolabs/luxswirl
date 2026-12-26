@@ -16,7 +16,7 @@ A trigger type is **immutable** after creation — to use a different one, creat
 | -------------------------- | ------------------------------------------ | -------------------------------------------------------- |
 | **Status Change**          | A check fails N times in a row             | `consecutive_failures` (1–100, default 3)                |
 | **Latency Threshold**      | A result's latency meets the comparison    | `operator` (`>`, `>=`, `<`, `<=`, `==`) + threshold (ms) |
-| **SSL Certificate Expiry** | An HTTPS cert falls within a day-threshold | One or more of 7, 14, 21, 30, 60, 90 days                |
+| **SSL Certificate Expiry** | A certificate falls within a day-threshold | One or more of 7, 14, 21, 30, 60, 90 days                |
 | **No Data**                | A check stops reporting                    | `missed_intervals` (1–100, default 3)                    |
 | **Agent Offline**          | An agent stops sending heartbeats          | `missed_intervals` (1–100, default 3)                    |
 
@@ -50,7 +50,7 @@ Alert: "Query Suspiciously Fast"  Operator: <   Threshold: 10ms
 
 ### SSL Certificate Expiry
 
-Triggers when an SSL certificate expires within a selected number of days. Applies only to HTTPS checks that report certificate data.
+Triggers when an SSL certificate expires within a selected number of days. Applies to checks that report certificate data: HTTP and JSON checks of an https address, and TCP checks with [TLS](checks.md#3-tcp) on.
 
 - **Day thresholds** (checkboxes, multi-select): 7, 14, 21, 30, 60, 90. Fires when the cert is within ANY selected threshold.
 - **Escalation bands:** each selected threshold is a band; a new notification fires the moment the cert crosses into a *tighter* band, regardless of `resend_interval`. Within a band, `resend_interval` controls re-notification. One recovery notification fires when the cert is renewed past all thresholds (`notify_on_recovery`, default true); with it off, the renewal still ends the warning, so the next certificate to expire is announced.

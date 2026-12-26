@@ -593,6 +593,7 @@ class CheckManager:
             agent_check_cfg["target"], agent_check_cfg["port"] = _tcp_endpoint(
                 str(check_cfg.get("target") or "")
             )
+            agent_check_cfg["tls"] = check_cfg.get("tls") is True
 
         # Both make HTTPS requests; the certificate is verified when it is not given.
         if check_type in ("http", "json"):

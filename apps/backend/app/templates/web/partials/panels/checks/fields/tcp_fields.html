@@ -1,0 +1,15 @@
+{% from 'macros/form_fields.html' import checkbox %}
+<!-- TCP-specific fields -->
+<fieldset id="tcp-fields" class="card p-4 min-w-0 {% if not check or check.check_type != 'tcp' %}hidden{% endif %}" {% if not check or check.check_type != 'tcp' %}disabled{% endif %}>
+    <div class="flex items-center justify-between gap-4">
+        <div>
+            <label class="text-sm font-medium text-dark-text-primary" for="tcp-tls">TLS</label>
+            <p class="text-xs text-dark-text-muted mt-1">Finish a TLS handshake after connecting, and watch the certificate's expiry. Any certificate passes, a self-signed one too. Not for a port that starts plain and upgrades (STARTTLS)</p>
+        </div>
+        {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+        <input type="hidden" name="tls" value="false">
+        {{ checkbox(name='tls', id='tcp-tls', value='true',
+                    checked=(check.tls is sameas true if check else false),
+                    class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
+    </div>
+</fieldset>

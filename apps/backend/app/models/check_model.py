@@ -25,6 +25,7 @@ from app.core.kept_answer import kept_answer
 from app.models.base_model import UUIDBaseModel, str_enum
 from app.models.enum_model import (
     ANSWER_CHECK_TYPES,
+    FEATURED_CHECK_TYPES,
     AssignmentMode,
     CheckType,
     DnsRecordType,
@@ -325,6 +326,13 @@ class Check(UUIDBaseModel):
             return None
         return self._config_bool("keep_failed_answer") is True
 
+    @property
+    def tls(self) -> bool | None:
+        """Whether a tcp check finishes a TLS handshake; None for any other type."""
+        if self.check_type != CheckType.TCP:
+            return None
+        return self._config_bool("tls") is True
+
     def kept_answer(self, success: bool, answer: str | None) -> str | None:
         """What of an `answer` an agent sent with a result is stored: the start of a
         failed one, for a check set to keep it. An agent that has not yet heard that it
@@ -334,7 +342,7 @@ class Check(UUIDBaseModel):
     @property
     def needed_features(self) -> frozenset[str]:
         """What an agent needs to judge this check."""
-        if self.check_type not in ANSWER_CHECK_TYPES:
+        if self.check_type not in FEATURED_CHECK_TYPES:
             return frozenset()
         return needed_features(self.check_config)
 

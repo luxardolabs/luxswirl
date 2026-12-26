@@ -72,6 +72,7 @@ function updateFormFields() {
     const httpFields = document.getElementById('http-fields');
     const pageAssertions = document.getElementById('page-assertions');
     const jsonFields = document.getElementById('json-fields');
+    const tcpFields = document.getElementById('tcp-fields');
     const dnsFields = document.getElementById('dns-fields');
     const mysqlFields = document.getElementById('mysql-fields');
     const postgresFields = document.getElementById('postgres-fields');
@@ -93,7 +94,7 @@ function updateFormFields() {
     document.getElementById('test-check-button')?.classList.toggle('hidden', !oneCheck);
 
     // Hide all type-specific fields
-    [httpFields, pageAssertions, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
+    [httpFields, pageAssertions, jsonFields, tcpFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
         .forEach((section) => showSection(section, false));
     if (verifySslField) verifySslField.classList.add('hidden');
 
@@ -140,6 +141,7 @@ function updateFormFields() {
         case 'tcp':
             if (targetInput) targetInput.placeholder = 'hostname.example.com:3306';
             if (targetHint) targetHint.textContent = 'Hostname or IP with port (e.g., db.example.com:5432)';
+            showSection(tcpFields, true);
             break;
         case 'dns':
             if (targetInput) targetInput.placeholder = 'example.com';

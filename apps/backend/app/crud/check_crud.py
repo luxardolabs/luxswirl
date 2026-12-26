@@ -42,7 +42,7 @@ from app.crud._check_search import ids_matching_search
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import (
-    ANSWER_CHECK_TYPES,
+    FEATURED_CHECK_TYPES,
     AssignmentMode,
     CheckHealthStatus,
     CheckType,
@@ -796,7 +796,7 @@ class CheckCRUD:
         result = await db.execute(
             select(Check.id, Check.check_config).where(
                 Check.id.in_(list(check_ids)),
-                Check.check_type.in_(ANSWER_CHECK_TYPES),
+                Check.check_type.in_(FEATURED_CHECK_TYPES),
             )
         )
         found: dict[UUID, frozenset[str]] = {}

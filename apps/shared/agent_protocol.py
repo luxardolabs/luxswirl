@@ -55,8 +55,15 @@ FEATURE_ACCEPTED_STATUSES = "accepted-statuses"
 FEATURE_ASSERTIONS = "assertions"
 # Runs a check once when someone asks, and answers its result (check runs).
 FEATURE_CHECK_RUNS = "check-runs"
+# Finishes a TLS handshake on a tcp check, and reports the certificate (`tls`).
+FEATURE_TCP_TLS = "tcp-tls"
 # What an agent of this release can do.
-AGENT_FEATURES = (FEATURE_ACCEPTED_STATUSES, FEATURE_ASSERTIONS, FEATURE_CHECK_RUNS)
+AGENT_FEATURES = (
+    FEATURE_ACCEPTED_STATUSES,
+    FEATURE_ASSERTIONS,
+    FEATURE_CHECK_RUNS,
+    FEATURE_TCP_TLS,
+)
 
 
 def response_data(body: object) -> dict[str, Any]:

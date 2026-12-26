@@ -47,6 +47,7 @@ There are two surfaces with slightly different key names:
 | `accepted_statuses`  | list     | http, json      | Several statuses in place of `expected_status`: `["200", "401", "2xx"]`, at most 20              |
 | `assertions`         | list     | http, json      | What the answer must hold, at most 20: `{"on", "op", "value"}`; json: `{"query", "op", "value"}` |
 | `keep_failed_answer` | bool     | http, json      | Store the first 4 KB of the answer when the check fails; off unless set                          |
+| `tls`                | bool     | tcp             | Finish a TLS handshake and report the certificate, unverified; off unless set                    |
 | `json_path`          | string   | json            | JSONata expression                                                                               |
 | `expected_value`     | string   | json            | Compared against `json_path` result                                                              |
 | `record_type`        | string   | dns             | `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `PTR`, `SOA`, `SRV`, `CAA`                              |

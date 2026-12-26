@@ -5,9 +5,11 @@ TCP Check Module - Implements TCP connection health checks.
 import asyncio
 import contextlib
 import socket
+import ssl
 import time
 from typing import Any
 
+from app.checks._certificate import certificate_details
 from app.checks._connect_time import handshake_ms
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._ssrf_policy import assert_ip_allowed, ip_allowed, is_address
@@ -41,6 +43,23 @@ class EchoTestError(ValueError):
     def __init__(self, message: str, error_type: CheckFailureKind) -> None:
         super().__init__(message)
         self.error_type = error_type
+
+
+class HandshakeError(OSError):
+    """The connection opened, and TLS on it did not."""
+
+
+# What an SSL error calls a server that answered with something other than TLS.
+_NOT_TLS = frozenset({"WRONG_VERSION_NUMBER", "PACKET_LENGTH_TOO_LONG"})
+
+
+def _any_certificate() -> ssl.SSLContext:
+    """TLS that takes whatever certificate comes: it is read, not relied on, since
+    nothing is sent, and a self-signed one expires as any does."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
 
 
 class TCPCheck(BaseCheck):
@@ -92,6 +111,7 @@ class TCPCheck(BaseCheck):
         error_type: CheckFailureKind | None = None
         response = None
         additional_data: dict[str, Any] = {}
+        metrics: dict[str, Any] = {}
 
         # Try connecting with retries
         for _attempt in range(retries):
@@ -99,7 +119,7 @@ class TCPCheck(BaseCheck):
                 # Get address info to handle both IPv4 and IPv6
                 info, lookup_ms = await self._get_address_info(host, port)
                 if lookup_ms is not None:
-                    additional_data["metrics"] = {"tcp": {"lookup_ms": lookup_ms}}
+                    metrics.setdefault("tcp", {})["lookup_ms"] = lookup_ms
                 if not info:
                     error = f"Could not resolve host: {host}"
                     error_type = CheckFailureKind.NAME_UNRESOLVED
@@ -129,6 +149,8 @@ class TCPCheck(BaseCheck):
                 additional_data["connect_latency_ms"] = latency_ms
 
                 try:
+                    if self.config.get("tls") is True:
+                        await self._finish_tls(writer, host, timeout, metrics)
                     # If we need to send/receive data
                     if send_string or expect_string:
                         response, echo_latency = await self._test_echo(
@@ -166,6 +188,10 @@ class TCPCheck(BaseCheck):
                 error = f"Connection timed out after {timeout}s"
                 error_type = CheckFailureKind.TIMEOUT_ERROR
                 continue
+            except HandshakeError as e:
+                error = str(e)
+                error_type = CheckFailureKind.TLS_ERROR
+                continue
             except ConnectionRefusedError:
                 error = "Connection refused"
                 error_type = CheckFailureKind.CONNECTION_REFUSED
@@ -199,6 +225,9 @@ class TCPCheck(BaseCheck):
                 error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue
 
+        if metrics:
+            additional_data["metrics"] = metrics
+
         # Create the result
         return self.create_result(
             success=success,
@@ -209,6 +238,55 @@ class TCPCheck(BaseCheck):
             target_port=port,
             **additional_data,
         )
+
+    async def _finish_tls(
+        self,
+        writer: asyncio.StreamWriter,
+        host: str,
+        timeout: float,
+        metrics: dict[str, Any],
+    ) -> None:
+        """Finish a TLS handshake on the open connection, asking for `host` by name
+        unless it is an address, and note in `metrics` the certificate where an https
+        check has its own.
+
+        Raises:
+            HandshakeError: The handshake failed, or took over `timeout`.
+        """
+        begun = self.start_timer()
+        try:
+            async with asyncio.timeout(timeout):
+                await writer.start_tls(
+                    _any_certificate(),
+                    server_hostname=None if is_address(host) else host,
+                )
+        except TimeoutError:
+            raise HandshakeError(
+                f"The port opened, and its TLS handshake took over {timeout}s"
+            ) from None
+        except ssl.SSLError as e:
+            if e.reason in _NOT_TLS:
+                raise HandshakeError(
+                    "The port opened, and does not speak TLS"
+                ) from None
+            reason = (e.reason or "no reason given").replace("_", " ").lower()
+            raise HandshakeError(f"The TLS handshake failed: {reason}") from None
+        except OSError as e:
+            raise HandshakeError(
+                "The server closed the connection during the TLS handshake"
+            ) from e
+        tcp = metrics.setdefault("tcp", {})
+        tcp["tls_ms"] = self.stop_timer(begun)
+        session = writer.get_extra_info("ssl_object")
+        tcp["tls_version"] = session.version()
+        der_cert = session.getpeercert(binary_form=True)
+        if not der_cert:
+            return
+        try:
+            details = certificate_details(der_cert, host)
+        except ValueError as e:
+            raise HandshakeError("The server's certificate could not be read") from e
+        metrics["response"] = {"ssl_certificate": details}
 
     async def _get_address_info(
         self, host: str, port: int

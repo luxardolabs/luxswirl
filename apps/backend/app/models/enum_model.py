@@ -78,6 +78,8 @@ class CheckType(StrEnum):
 DATABASE_CHECK_TYPES = frozenset({CheckType.MYSQL, CheckType.POSTGRES})
 # The check types judged by the HTTP answer they get.
 ANSWER_CHECK_TYPES = frozenset({CheckType.HTTP, CheckType.JSON})
+# Those with a setting that not every agent can judge by (`core/agent_features.py`).
+FEATURED_CHECK_TYPES = ANSWER_CHECK_TYPES | {CheckType.TCP}
 
 
 class ShownStatus(StrEnum):

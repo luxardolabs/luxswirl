@@ -127,6 +127,17 @@ StoredTags = Annotated[
 ]
 
 
+TcpTls = Annotated[
+    bool | None,
+    Field(
+        description="A tcp check: finish a TLS handshake once connected, and report the "
+        "certificate, as an https check does. The certificate is not verified: a "
+        "self-signed one passes, and so does an expired one, which the SSL "
+        "certificate alert tells of. Off unless set"
+    ),
+]
+
+
 class CheckBase(BaseSchema):
     """What every check has. It reads stored rows too, so it holds no limit: one
     belongs to the input (`CheckCreate`), or a row stored before it could not be read."""
@@ -209,6 +220,7 @@ class CheckCreate(CheckBase, OneStatusRule):
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
     keep_failed_answer: KeepFailedAnswer = None
+    tls: TcpTls = None
     json_path: StorableText | None = Field(
         None, max_length=500, description="JSON path"
     )
@@ -287,6 +299,7 @@ class CheckUpdate(OneStatusRule):
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
     keep_failed_answer: KeepFailedAnswer = None
+    tls: TcpTls = None
     json_path: StorableText | None = Field(None, max_length=500)
     expected_value: StorableText | None = Field(None, max_length=500)
     record_type: DnsRecordTypeField = None
@@ -312,6 +325,7 @@ class CheckInDB(CheckBase, TimestampSchema):
     accepted_statuses: list[str] | None = None
     assertions: StoredAssertions = None
     keep_failed_answer: KeepFailedAnswer = None
+    tls: TcpTls = None
     enabled: bool = True
     # HTTP/JSON check fields
     http_method: HttpMethodField = None

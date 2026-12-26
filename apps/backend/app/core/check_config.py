@@ -52,6 +52,7 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
         "json_path",
         "expected_value",
     ),
+    "tcp": ("tls",),
     "dns": ("record_type", "nameserver", "port", "expect_value"),
     "mysql": ("connection_string", "query"),
     "postgres": ("connection_string", "query"),
@@ -105,13 +106,16 @@ def _is_set(value: object) -> bool:
     return value is not None and value != ""
 
 
+_OFF_UNLESS_ON = frozenset({"keep_failed_answer", "tls"})
+
+
 def _stored(config: Mapping[str, Any]) -> dict[str, Any]:
-    """The settings of `config` that are stored: those set to something. A check keeps
-    its failed answers when it says so, and one switched off says nothing."""
+    """The settings of `config` that are stored: those set to something. One
+    that is off unless it is on says nothing when it is off."""
     return {
         field: value
         for field, value in config.items()
-        if _is_set(value) and (field, value) != ("keep_failed_answer", False)
+        if _is_set(value) and not (field in _OFF_UNLESS_ON and value is False)
     }
 
 

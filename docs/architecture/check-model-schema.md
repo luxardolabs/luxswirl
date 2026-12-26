@@ -89,6 +89,7 @@ These are **not** database columns. They are read-only Python properties on the 
 | `accepted_statuses`  | list[str] \| None  | `accepted_statuses`  | http / json      |
 | `assertions`         | list[dict] \| None | `assertions`         | http / json      |
 | `keep_failed_answer` | bool \| None       | `keep_failed_answer` | http / json      |
+| `tls`                | bool \| None       | `tls`                | tcp              |
 | `json_path`          | str \| None        | `json_path`          | json             |
 | `expected_value`     | str \| None        | `expected_value`     | json             |
 | `record_type`        | str \| None        | `record_type`        | dns              |

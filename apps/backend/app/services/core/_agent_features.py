@@ -19,10 +19,10 @@ from app.core.exceptions import ValidationException
 from app.crud.agent_crud import AgentCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
-from app.models.enum_model import ANSWER_CHECK_TYPES, AssignmentMode
+from app.models.enum_model import FEATURED_CHECK_TYPES, AssignmentMode
 from app.schemas.check_judging_schema import Judging, judging_rules
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
-from app.shared.agent_protocol import FEATURE_ASSERTIONS
+from app.shared.agent_protocol import FEATURE_ASSERTIONS, FEATURE_TCP_TLS
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent_features")
@@ -34,7 +34,7 @@ _NAMED = 5
 def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
     """How a stored check is judged, once `changes` place it."""
     changes = changes or {}
-    judged = changes.get("check_type", check.check_type) in ANSWER_CHECK_TYPES
+    judged = changes.get("check_type", check.check_type) in FEATURED_CHECK_TYPES
     config = check.check_config if judged else None
     return Judging(
         rules=judging_rules(config),
@@ -87,6 +87,11 @@ async def require_judged(
         return
     names = ", ".join(a.agent_name or a.hostname or str(a.id) for a in old[:_NAMED])
     more = f" and {len(old) - _NAMED} more" if len(old) > _NAMED else ""
+    if FEATURE_TCP_TLS in after.needed:
+        raise ValidationException(
+            "TLS on a TCP check needs an agent that can do it. Update these agents: "
+            f"{names}{more}"
+        )
     # An agent that has the later feature has the earlier one.
     if FEATURE_ASSERTIONS in after.needed:
         raise ValidationException(
@@ -107,7 +112,7 @@ def judged_by(
     kept = [check for check in checks if can_judge(features, check.needed_features)]
     if len(kept) < len(checks):
         logger.warning(
-            "Checks not served: the agent cannot judge their statuses or assertions",
+            "Checks not served: the agent cannot judge by their settings",
             extra={"agent_id": str(agent_id), "check_count": len(checks) - len(kept)},
         )
     return kept

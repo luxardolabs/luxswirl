@@ -7,13 +7,15 @@ from app.shared.agent_protocol import (
     FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
     FEATURE_CHECK_RUNS,
+    FEATURE_TCP_TLS,
 )
 
-# The settings of `check_config` an agent judges an answer by only when it names a
-# feature: any other ignores them, and judges by the status alone.
+# The settings of `check_config` an agent judges by only when it names a feature: any
+# other ignores them, and judges by the status, or the open port, alone.
 FEATURE_OF = {
     "accepted_statuses": FEATURE_ACCEPTED_STATUSES,
     "assertions": FEATURE_ASSERTIONS,
+    "tls": FEATURE_TCP_TLS,
 }
 # Every feature a check can need.
 CHECK_FEATURES = frozenset(FEATURE_OF.values())
@@ -22,8 +24,10 @@ CHECK_FEATURES = frozenset(FEATURE_OF.values())
 def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
     """The entries of the list `field` of a stored config; none when it has none.
     Assertions stored as anything else are one entry no agent can judge: read as none,
-    the check would pass unjudged."""
+    the check would pass unjudged. `tls` is a switch: on, it is its only entry."""
     value = (config or {}).get(field)
+    if field == "tls":
+        return [True] if value is True else []
     if isinstance(value, list):
         return value
     return [{}] if field == "assertions" and value is not None else []

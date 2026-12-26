@@ -155,6 +155,7 @@ def transform_form_data(
     accepted_statuses: list[str] | None = None,
     assertions: list[dict[str, Any]] | None = None,
     keep_failed_answer: bool | None = None,
+    tls: bool | None = None,
     # JSON fields
     json_path: str | None = None,
     expected_value: str | None = None,
@@ -222,6 +223,7 @@ def transform_form_data(
         "accepted_statuses": accepted_statuses,
         "assertions": assertions,
         "keep_failed_answer": keep_failed_answer,
+        "tls": tls,
         "json_path": json_path,
         "expected_value": expected_value,
         "script_code": script_code if script_code else None,
@@ -282,6 +284,7 @@ def transform_form_data_for_update(
     accepted_statuses: list[str] | None = None,
     assertions: list[dict[str, Any]] | None = None,
     keep_failed_answer: bool | None = None,
+    tls: bool | None = None,
     # JSON fields
     json_path: str | None = None,
     expected_value: str | None = None,
@@ -348,6 +351,7 @@ def transform_form_data_for_update(
         "accepted_statuses": accepted_statuses,
         "assertions": assertions,
         "keep_failed_answer": keep_failed_answer,
+        "tls": tls,
         "json_path": json_path,
         "expected_value": expected_value,
         "tags": tags_list,
