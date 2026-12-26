@@ -1917,6 +1917,7 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
+            "nginx/proxy.conf.template:8",
             ".",
             "compose.yml",
             "compose.yml",
@@ -1924,7 +1925,9 @@
             "compose.yml",
             "compose.yml",
             "compose.yml",
-            "compose.yml"
+            "compose.yml",
+            "compose.yml:119",
+            "compose.yml:122"
           ],
           "fix": "",
           "example": ""
@@ -2061,15 +2064,15 @@
         },
         {
           "rule": "fw.admin_bootstrap_safe",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.280.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
           "unjudged": [],
-          "fix": "luxarch --doc FLEET-ADMIN-BOOTSTRAP-STANDARD is the standard; `luxarch --emit admin-bootstrap` (+ `-crud`, `-view`, `-router`, `-cli`, `-form`) is the implementation: no default password anywhere (the env-example key present but EMPTY), INITIAL_ADMIN_EMAIL (or _USERNAME) / INITIAL_ADMIN_PASSWORD(_FILE) applied only while the users table is empty and with must_change_password set, otherwise /setup gated by a one-time token from the log, recovery via `python -m app.cli reset-password <user>`, and login sends a must_change_password user to the change form. A red here is aligned, not waived.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2766,8 +2769,8 @@
         }
       ],
       "summary": {
-        "PASS": 184,
-        "FAIL": 1,
+        "PASS": 185,
+        "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 26
@@ -4167,12 +4170,12 @@
     }
   },
   "summary": {
-    "PASS": 280,
-    "FAIL": 1,
+    "PASS": 281,
+    "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "d4b53987565820e671d960c6f7004be12359477d",
-  "generated_at": "2026-12-26T14:18:15Z"
+  "commit": "f91220931af31f8ddb155ad5f3b0e16b9b71fc36",
+  "generated_at": "2026-12-26T15:38:45Z"
 }
