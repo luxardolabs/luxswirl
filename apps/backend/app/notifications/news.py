@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from app.core.credential_mask import mask_url_paths
 from app.core.synthetic_result import FAILED as SYNTHETIC_FAILED
 from app.core.target_origin import without_target
-from app.models.enum_model import AlertNews
+from app.models.enum_model import AlertNews, CheckType
 
 # The longest reason a subject gives: with a name of ordinary length, what a mail
 # reader shows of a line.
@@ -49,9 +49,12 @@ LOOKS: dict[AlertNews, NewsLook] = {
     AlertNews.ONLINE: _GOOD,
 }
 
-# The news of an absence and of its end: the check's own status is not known.
-SILENCE_NEWS = frozenset(
+# The news that is the status itself: an absence and its end, of which the check's
+# result says nothing, and a check that is down, which another agent's result, or a
+# newer one than the message tells of, can say.
+STATUS_NEWS = frozenset(
     {
+        AlertNews.DOWN,
         AlertNews.NO_DATA,
         AlertNews.REPORTING,
         AlertNews.OFFLINE,
@@ -66,6 +69,13 @@ CERTIFICATE_DETAIL = "SSL certificate "
 _DIRECTIONS = re.compile("[\u202a-\u202e\u2066-\u2069]")
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _JOINER = "\u200d"
+# What a letter before it is drawn with, by no category of its own: the vowels of
+# Thai and Lao, the later parts of a Korean syllable, a skin tone, a flag's tags.
+_JOINED = re.compile(
+    "[\u0e33\u0eb3\u1160-\u11ff\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]"
+)
+# Two of these are one flag.
+_HALF_FLAGS = re.compile("[\U0001f1e6-\U0001f1ff]+$")
 
 
 def one_line(text: str) -> str:
@@ -76,10 +86,20 @@ def one_line(text: str) -> str:
 
 def _continues(character: str) -> bool:
     """Whether `character` belongs to the one before it: an accent, a variation
-    or a skin tone."""
+    or a part of `_JOINED`."""
     return (
         unicodedata.category(character) in ("Mn", "Mc", "Me")
-        or "\U0001f3fb" <= character <= "\U0001f3ff"
+        or _JOINED.match(character) is not None
+    )
+
+
+def _halves_a_flag(text: str, end: int) -> bool:
+    """Whether a cut at `end` leaves half a flag."""
+    halves = _HALF_FLAGS.search(text[:end])
+    return (
+        halves is not None
+        and len(halves[0]) % 2 == 1
+        and _HALF_FLAGS.match(text[end]) is not None
     )
 
 
@@ -91,6 +111,8 @@ def shortened(text: str, limit: int = MAX_REASON) -> str:
     end = limit - 1
     while end and (_continues(text[end]) or _JOINER in (text[end], text[end - 1])):
         end -= 1
+    if _halves_a_flag(text, end):
+        end -= 1
     return text[: end or limit - 1].rstrip() + "…"
 
 
@@ -101,7 +123,9 @@ def latency_text(latency_ms: float) -> str:
     return f"{latency_ms:.2f}".rstrip("0").rstrip(".") + " ms"
 
 
-def error_reason(error: str | None, viewer_error: str | None, target: str) -> str:
+def error_reason(
+    error: str | None, viewer_error: str | None, check_type: str, target: str
+) -> str:
     """Why a check is down, from its error: every address in it cut to its host
     and every credential masked, since a subject is shown where its message is not
     (a locked screen, a mail server's log). A browser script's error is text of
@@ -110,4 +134,7 @@ def error_reason(error: str | None, viewer_error: str | None, target: str) -> st
         return viewer_error
     if not error:
         return ""
+    if check_type == CheckType.SYNTHETIC:
+        # A row of a release that did not say the type.
+        return SYNTHETIC_FAILED
     return mask_url_paths(without_target(error, target) if target else error)

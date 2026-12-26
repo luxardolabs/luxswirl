@@ -16,7 +16,7 @@ from app.notifications.config_fields import ConfigFieldError, read_config
 from app.notifications.news import (
     CERTIFICATE_DETAIL,
     LOOKS,
-    SILENCE_NEWS,
+    STATUS_NEWS,
     NewsLook,
     error_reason,
     latency_text,
@@ -121,9 +121,9 @@ class NotificationContext:
 
     @property
     def shown_status(self) -> str:
-        """The status a message's own text gives. The end of a silence says that
-        data came, not that the check is up."""
-        return self.told if self.told in SILENCE_NEWS else self.status_label
+        """The status a message's own text gives, which never denies the news: the
+        end of a silence says that data came, not that the check is up."""
+        return self.told if self.told in STATUS_NEWS else self.status_label
 
     @property
     def reason(self) -> str:
@@ -131,7 +131,12 @@ class NotificationContext:
         why = ""
         match self.told:
             case AlertNews.DOWN:
-                why = error_reason(self.error_message, self.viewer_error, self.target)
+                why = error_reason(
+                    self.error_message,
+                    self.viewer_error,
+                    self.check_type,
+                    self.target,
+                )
             case AlertNews.SLOW | AlertNews.LATENCY | AlertNews.LATENCY_OK:
                 if self.latency_ms is not None:
                     why = latency_text(self.latency_ms)

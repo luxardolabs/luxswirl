@@ -174,7 +174,7 @@ class AlertEvaluationCoreService:
                     ):
                         continue
                     should_fire = await AlertEvaluationCoreService._should_fire_alert(
-                        db, alert, check, check_result, view=view
+                        db, alert, check, check_result, view=view, decided=decided
                     )
                     if should_fire:
                         await AlertEvaluationCoreService._fire_alert(
@@ -401,6 +401,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         view: CheckView | None = None,
+        decided: Mapping[UUID, datetime] | None = None,
     ) -> bool:
         """
         Determine if an alert should fire based on trigger conditions.
@@ -431,7 +432,7 @@ class AlertEvaluationCoreService:
             )
         elif trigger_type == "ssl_cert_expiry":
             return await AlertEvaluationCoreService._evaluate_ssl_cert_expiry(
-                db, alert, check, check_result, trigger_config
+                db, alert, check, check_result, trigger_config, decided=decided
             )
         else:
             logger.warning(
@@ -599,12 +600,30 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    async def _renewed_everywhere(
+        db: AsyncSession,
+        alert: Alert,
+        check: Check,
+        check_result: CheckResult,
+        decided: Mapping[UUID, datetime] | None,
+    ) -> bool:
+        """Whether no agent that runs the check still sees a certificate in a band."""
+        seen = await CheckOutageCoreService.view(db, check, check_result, decided)
+        return all(
+            AlertEvaluationCoreService._certificate_safe(alert, result)
+            for result in seen.results
+            if AlertEvaluationCoreService._certificate(result)
+        )
+
+    @staticmethod
     async def _evaluate_ssl_cert_expiry(
         db: AsyncSession,
         alert: Alert,
         check: Check,
         check_result: CheckResult,
         config: dict[str, Any],
+        *,
+        decided: Mapping[UUID, datetime] | None = None,
     ) -> bool:
         """Evaluate ssl_cert_expiry trigger.
 
@@ -616,7 +635,8 @@ class AlertEvaluationCoreService:
         Also fires once on recovery (cert renewed past all thresholds) when the
         most recent notification for this alert+check was in-band, so operators
         see "cert was at 5 days, renewed to 90 days" instead of silence. Gated by
-        `alert.notify_on_recovery` (same flag status_change uses).
+        `alert.notify_on_recovery` (same flag status_change uses), and held while
+        another agent that runs the check still sees the old certificate.
         """
         # Support both single threshold (legacy) and array of thresholds
         days_thresholds = config.get("days_thresholds", [])
@@ -652,8 +672,12 @@ class AlertEvaluationCoreService:
         last_notification = await AlertCRUD.get_last_notification_for_dedup(
             db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
-        return last_notification is not None and (
-            AlertEvaluationCoreService._ssl_warned(last_notification)
+        return (
+            last_notification is not None
+            and AlertEvaluationCoreService._ssl_warned(last_notification)
+            and await AlertEvaluationCoreService._renewed_everywhere(
+                db, alert, check, check_result, decided
+            )
         )
 
     @staticmethod
@@ -729,7 +753,7 @@ class AlertEvaluationCoreService:
             if subject is not check_result:
                 await AlertCRUD.load_result_check_and_agent(db, subject)
         context = AlertEvaluationCoreService._build_notification_context(
-            alert, check, subject, is_recovery=is_recovery
+            alert, check, subject, is_recovery=is_recovery, view=view
         )
         # State key recorded on every NotificationLog row so dedup can detect
         # transitions. Computed once per fire.
@@ -786,14 +810,21 @@ class AlertEvaluationCoreService:
 
     @staticmethod
     def _news(
-        alert: Alert, check_result: CheckResult, *, is_recovery: bool
+        alert: Alert,
+        check_result: CheckResult,
+        *,
+        is_recovery: bool,
+        view: CheckView | None = None,
     ) -> AlertNews | None:
         """What the alert found, when that is not the check's status. A check that
-        failed is down whatever its latency; its certificate is what it is."""
+        an agent finds down (`view`) is down whatever its latency, or the latency
+        another result had; its certificate is what it is."""
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
             return AlertNews.CERTIFICATE_OK if is_recovery else AlertNews.CERTIFICATE
-        if alert.trigger_type != AlertTriggerType.THRESHOLD or not check_result.success:
+        if alert.trigger_type != AlertTriggerType.THRESHOLD:
             return None
+        if not check_result.success or (view is not None and view.down):
+            return AlertNews.DOWN
         if is_recovery:
             return AlertNews.LATENCY_OK
         over = (alert.trigger_config or {}).get("operator", ">") in (">", ">=")
@@ -806,6 +837,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         is_recovery: bool,
+        view: CheckView | None = None,
     ) -> NotificationContext:
         """The provider-neutral payload every notification for this fire carries."""
         return replace(
@@ -821,7 +853,7 @@ class AlertEvaluationCoreService:
                 else None
             ),
             news=AlertEvaluationCoreService._news(
-                alert, check_result, is_recovery=is_recovery
+                alert, check_result, is_recovery=is_recovery, view=view
             ),
         )
 

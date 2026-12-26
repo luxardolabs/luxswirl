@@ -47,7 +47,7 @@ Emails are sent as **HTML with a plain-text fallback**. The HTML version has a h
 
 | The alert found                                                                 | Subject                                                     |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| The check failed (also when a Latency Threshold is met by a result that failed) | `🔴 DOWN: Production API - Connection timeout`              |
+| The check failed, or a Latency Threshold alert has news while the check is down | `🔴 DOWN: Production API - Connection timeout`              |
 | The check succeeds again                                                        | `✅ UP: Production API`                                     |
 | Latency over its limit (`>`, `>=`)                                              | `⚠️ SLOW: Production API - 2,300 ms`                        |
 | Latency that meets a `<`, `<=` or `==` threshold                                | `⚠️ LATENCY: Production API - 3 ms`                         |
@@ -61,7 +61,7 @@ Emails are sent as **HTML with a plain-text fallback**. The HTML version has a h
 | An agent offline                                                                | `🔌 OFFLINE: prod-agent-01`                                 |
 | An agent back online                                                            | `✅ ONLINE: prod-agent-01`                                  |
 
-A repeat of an alert that goes on has the same form, with the figures of the newest result. A test send has `[TEST]` in front. The reason is one line of at most 80 characters: each web address in it is cut to its host, credentials are masked, and a synthetic check's failure is named by its type alone. The check's address and the whole error are in the message.
+A repeat of an alert that goes on has the same form, with the figures of the result it tells of. When another result shows the check down, the subject says DOWN with no reason. A test send has `[TEST]` in front. The reason is one line of at most 80 characters: each web address in it is cut to its host, credentials are masked, and a synthetic check's failure is named by its type alone. The check's address and the whole error are in the message.
 
 **Default message template:**
 

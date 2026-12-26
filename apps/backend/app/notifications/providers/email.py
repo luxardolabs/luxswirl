@@ -233,7 +233,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
         sender = read_addresses(self.config["from_email"])[0][0]
         msg["From"] = (
             sender
-            if sender.display_name
+            if sender.display_name.strip()
             else Address(DEFAULT_SENDER_NAME, sender.username, sender.domain)
         )
         msg["To"] = self._addresses("to_email")
