@@ -75,12 +75,12 @@ docker exec luxswirl_nginx nginx -t && docker exec luxswirl_nginx nginx -s reloa
 
 ## Troubleshooting
 
-| What you see                                        | Why                                                                                               |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `400 The plain HTTP request was sent to HTTPS port` | The address starts with `http://`. Use `https://`                                                 |
-| `400 Invalid host header`                           | The name is not in `ALLOWED_HOSTS`                                                                |
-| `502` from your proxy                               | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env` |
-| `502` from LuxSwirl's nginx                         | The server is down: `docker compose logs luxswirl_server`                                         |
-| `Pool overlaps with other one on this address space` | Another network took LuxSwirl's range while it was down: run `./setup.sh`, which takes a free one  |
-| Port already in use                                 | `./setup.sh --port <another>`                                                                     |
-| An agent logs `certificate verify failed`           | [Agents and a private certificate](#agents-and-a-private-certificate)                             |
+| What you see                                         | Why                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `400 The plain HTTP request was sent to HTTPS port`  | The address starts with `http://`. Use `https://`                                                 |
+| `400 Invalid host header`                            | The name is not in `ALLOWED_HOSTS`                                                                |
+| `502` from your proxy                                | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env` |
+| `502` from LuxSwirl's nginx                          | The server is down: `docker compose logs luxswirl_server`                                         |
+| `Pool overlaps with other one on this address space` | Another network took LuxSwirl's range while it was down: run `./setup.sh`, which takes a free one |
+| Port already in use                                  | `./setup.sh --port <another>`                                                                     |
+| An agent logs `certificate verify failed`            | [Agents and a private certificate](#agents-and-a-private-certificate)                             |
