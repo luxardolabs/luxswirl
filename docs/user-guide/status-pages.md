@@ -25,11 +25,11 @@ ______________________________________________________________________
 
 ## Managing layout
 
-The **Manage** screen is a two-panel drag-and-drop editor: the left panel is your live layout (drag to reorder); the right panel lists all checks with **agent / type / status / tag** filters and a search over names and targets (an editor's also matches a target's path; a viewer's matches its scheme, host and port). Click a check to append it, or drag it into place. **Add Container Group** and **Add Dynamic Group** create groupings. Click **Save Changes** to persist order, group membership, and group settings (the public page updates immediately). Removing a check or deleting a group never deletes the underlying checks.
+The **Manage** screen is a two-panel drag-and-drop editor: the left panel is your live layout (drag to reorder); the right panel lists all checks with **agent / type / status / tag** filters and a search over names and targets (an editor's also matches a target's path; a viewer's matches its scheme, host and port). Click **+** on a check to add it at the end of the layout, then drag it there into place or into a container group: a check cannot be dragged across from the right panel. **Container Group** and **Dynamic Group**, below the layout, create groupings. Each change is saved as it is made, and shows on the public page at once. Removing a check or deleting a group never deletes the underlying checks.
 
 ### Container groups (manual)
 
-A static, hand-picked list of checks. Create one with a **Group Name** and **Sort by** (Manual / Name / Status) + direction. Drag checks into it from the Available panel or other groups.
+A static, hand-picked list of checks. Add one, name it, and choose its **Sort** (manual order, name, status, latency or uptime). Add each check to the layout with **+**, then drag it into the group; a check can also be dragged from one container group to another.
 
 ### Dynamic groups (filter-based)
 
@@ -44,7 +44,7 @@ Auto-populate with checks matching filter criteria and update themselves as you 
 
 |                 | Container group           | Dynamic group                          |
 | --------------- | ------------------------- | -------------------------------------- |
-| Check selection | Manual (drag)             | Automatic (filter)                     |
+| Check selection | Manual (add, then drag)   | Automatic (filter)                     |
 | Updates         | Static list               | Auto-updates as checks change          |
 | Best for        | A curated set of services | Broad categorization by tag/type/agent |
 | Limit           | 1,000 listed checks       | 1,000 shown checks; 10 per page        |
@@ -110,9 +110,9 @@ ______________________________________________________________________
 Show customers the health of the services they depend on.
 
 1. **Create New** → Name "Customer Portal Status", Slug `customer-portal`, Description "Real-time status of customer-facing services", **Is Public = true**.
-1. On **Manage**, create a Container Group "API Services" and drag in the relevant HTTP checks ("Login API", "Dashboard API", "Reports API").
-1. Create a Container Group "Web Services" and drag in "Customer Portal", "Documentation Site".
-1. **Save Changes**, then **View**, and share `https://your-domain.com/status/customer-portal`.
+1. On **Manage**, create a Container Group "API Services", add the relevant HTTP checks with **+** ("Login API", "Dashboard API", "Reports API"), and drag them into it.
+1. Create a Container Group "Web Services", and add "Customer Portal" and "Documentation Site" to it the same way.
+1. **View** the page, and share `https://your-domain.com/status/customer-portal`.
 
 Use generic, customer-friendly names ("Customer Portal", not `web-prod-01`), group by visible services rather than infrastructure, and keep the description clear and reassuring.
 
@@ -122,8 +122,8 @@ Show the team the health of all internal systems.
 
 1. **Create New** → Name "Platform Team — Production Monitoring", Slug `platform-prod`, leave **Is Public = false**.
 1. On **Manage**, create a Dynamic Group "All Production Checks" — Tags = `production`, Sort by Status (descending, failing first).
-1. Create a Container Group "Critical Services" and drag in the most critical checks.
-1. **Save Changes** and share `…/status/platform-prod` (requires login).
+1. Create a Container Group "Critical Services", add the most critical checks with **+**, and drag them into it.
+1. Share `…/status/platform-prod` (requires login).
 
 Use detailed technical names internal teams understand, dynamic groups for auto-categorization, and keep it private.
 
@@ -134,7 +134,7 @@ One page per environment, each with a Dynamic Group filtered by the environment 
 1. Create "Production Status" (slug `production`) with a Dynamic Group, Tags = `production`, Sort = Status.
 1. Repeat for staging and development.
 
-Result: `/status/production`, `/status/staging`, `/status/development`, each self-maintaining. (The manual alternative is a Container Group you drag checks into — but you'd have to update it by hand.)
+Result: `/status/production`, `/status/staging`, `/status/development`, each self-maintaining. (The manual alternative is a Container Group you add checks to — but you'd have to update it by hand.)
 
 ### Per customer / tenant
 
@@ -150,7 +150,7 @@ One URL per customer (`/status/customer-a`), auto-updating as you add customer-s
 Show critical services first, less important ones below.
 
 1. Create "System Status" (slug `system`).
-1. Container Group "Critical Services" at the top — drag in critical checks.
+1. Container Group "Critical Services" at the top: add the critical checks with **+**, and drag them into it.
 1. Container Group "Standard Services" below; "Monitoring & Tools" at the bottom (optionally `collapsed`, set by the admin API).
 
 Or use Dynamic Groups filtered by `critical` / `standard` / `monitoring` tags, each sorted by Status so failures surface first.

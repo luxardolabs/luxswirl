@@ -386,7 +386,7 @@ chmod 600 .env.prod && mv .env.prod env.prod.old
 `setup.sh` applies a release's migrations before it starts the server. The server never migrates itself: it refuses to start on a database its migrations have not reached, and names the command:
 
 ```bash
-docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
 ```
 
 A database a newer release migrated is another matter: the older server starts on it, with the warning `Database is ahead of this build`, but its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. Go back with the newer release's `downgrade`, or a backup: [Upgrading](installation.md#upgrading).
