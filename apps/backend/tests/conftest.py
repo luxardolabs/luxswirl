@@ -192,12 +192,12 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/pages/settings/registration_keys.html": 2,
     "app/templates/web/pages/settings/users.html": 4,
     "app/templates/web/pages/status.html": 1,
-    "app/templates/web/pages/status_page_manage.html": 4,
-    "app/templates/web/pages/status_pages.html": 3,
+    "app/templates/web/pages/status_page_manage.html": 2,
+    "app/templates/web/pages/status_pages.html": 2,
     "app/templates/web/partials/available_checks.html": 5,
     "app/templates/web/partials/bulk_preview.html": 4,
     "app/templates/web/partials/checks/bulk_oob_response.html": 1,
-    "app/templates/web/partials/dashboard_items.html": 28,
+    "app/templates/web/partials/dashboard_items.html": 27,
     "app/templates/web/partials/forms/alerts/alert_form.html": 6,
     "app/templates/web/partials/import_result.html": 6,
     "app/templates/web/partials/job_create_form.html": 5,
@@ -228,7 +228,7 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/partials/settings/user_edit_panel.html": 1,
     "app/templates/web/partials/settings/users_table.html": 2,
     "app/templates/web/partials/sidebar.html": 1,
-    "app/templates/web/partials/status_page_form.html": 5,
+    "app/templates/web/partials/status_page_form.html": 4,
 }
 
 # ── recording (do not edit below) ──────────────────────────────────────────────────────────────
