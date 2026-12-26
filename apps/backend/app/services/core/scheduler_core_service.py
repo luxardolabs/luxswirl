@@ -7,7 +7,6 @@ database session patterns.
 
 import asyncio
 import json
-import logging
 import random
 import re
 from collections.abc import Callable, Coroutine
@@ -360,11 +359,14 @@ class SchedulerCoreService:
             if outcome.status == SchedulerExecutionStatus.FAILED:
                 raise
             # A success the database keeps refusing: say that, rather than nothing.
+            logger.exception(
+                "Job outcome refused; recorded as failed", extra={"job_key": lease[0]}
+            )
             outcome = replace(
                 outcome,
                 status=SchedulerExecutionStatus.FAILED,
                 output=None,
-                error=self._log_failure(lease[0], e, by_hand),
+                error=_readable(e),
             )
             return await self._record(lease, started, outcome, by_hand)
 
@@ -423,21 +425,21 @@ class SchedulerCoreService:
                     extra={"job_key": job_key, "error": error},
                 )
             else:
-                error = self._log_failure(job_key, e, by_hand)
+                error = _readable(e)
+                if by_hand:
+                    logger.warning(
+                        "Manual job run failed",
+                        exc_info=True,
+                        extra={"job_key": job_key, "error_type": type(e).__name__},
+                    )
+                else:
+                    logger.exception(
+                        "Job failed",
+                        extra={"job_key": job_key, "error_type": type(e).__name__},
+                    )
             return _Outcome(
                 SchedulerExecutionStatus.FAILED, datetime.now(UTC), error=error
             )
-
-    @staticmethod
-    def _log_failure(job_key: str, error: Exception, by_hand: bool) -> str:
-        """Log a run's failure whole; what its record and its answer say of it."""
-        logger.log(
-            logging.WARNING if by_hand else logging.ERROR,
-            "Manual job run failed" if by_hand else "Job failed",
-            exc_info=error,
-            extra={"job_key": job_key, "error_type": type(error).__name__},
-        )
-        return _readable(error)
 
     async def _record(
         self, lease: _Lease, started: _Started, outcome: _Outcome, by_hand: bool
