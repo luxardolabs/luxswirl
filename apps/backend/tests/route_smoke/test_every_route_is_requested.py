@@ -44,6 +44,7 @@ SESSION_ENDING = frozenset(
     {
         ("POST", "/change-password"),
         ("POST", "/profile/change-password"),
+        ("POST", "/login"),
     }
 )
 
@@ -192,6 +193,26 @@ async def _logs_in(client, password: str) -> bool:
 async def _signed_out(client, headers: dict[str, str]) -> bool:
     response = await client.get("/dashboard", headers=headers)
     return response.headers.get("location", "").startswith("/login")
+
+
+async def test_a_sign_in_ends_the_session_it_is_sent_with(smoke_world):
+    """POST /login on its own session: it ends the one the request holds."""
+    client = smoke_world["client"]
+    headers = smoke_world["web_headers"]
+    limiter.reset()
+
+    response = await client.post(
+        "/login",
+        headers=headers,
+        data={
+            "username": "route-smoke-admin",
+            "password": smoke_world["admin_password"],
+        },
+    )
+
+    assert response.status_code == 302, (response.status_code, response.text[:300])
+    assert "luxswirl_session=" in response.headers.get("set-cookie", "")
+    assert await _signed_out(client, headers)
 
 
 @pytest.mark.parametrize(
