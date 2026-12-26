@@ -13,9 +13,12 @@ the caller's session. That connection also lifts the engine's 5-second
 full-range refresh legitimately runs for minutes.
 """
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
+from functools import wraps
+from typing import Any
 
 from sqlalchemy import TextClause, func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
@@ -135,6 +138,35 @@ _RESET_LOCK_WAIT = text("RESET lock_timeout")
 _NO_TIMEOUT_HERE = text("SET LOCAL statement_timeout = 0")
 
 
+def _cancelled_once[**P, T](
+    step: Callable[P, Awaitable[T]],
+) -> Callable[P, Coroutine[Any, Any, T]]:
+    """Run a step in a task of its own that hears of the first cancel alone, and is
+    waited for to its end.
+
+    A statement cut off is given up by the server only once its connection has told
+    it so, on the way out; a second cancel (a stop, after the request's own) would
+    cut that off, and a VACUUM FULL nobody told holds its table locked until done.
+    """
+
+    @wraps(step)
+    async def run(*args: P.args, **kwargs: P.kwargs) -> T:
+        task = asyncio.ensure_future(step(*args, **kwargs))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            task.cancel()
+            while not task.done():
+                with suppress(asyncio.CancelledError):
+                    await asyncio.wait({task})
+            if not task.cancelled():
+                # Read, so an error met on the way out is not reported as unheard.
+                task.exception()
+            raise
+
+    return run
+
+
 @asynccontextmanager
 async def _maintenance_connection() -> AsyncIterator[AsyncConnection]:
     """An AUTOCOMMIT engine connection with no statement timeout, reset on a clean
@@ -195,6 +227,7 @@ class DatabaseMaintenanceCRUD:
         return int(dead or 0), int(live or 0)
 
     @staticmethod
+    @_cancelled_once
     async def vacuum(table: str, *, full: bool) -> tuple[int | None, int | None]:
         """VACUUM (FULL) ANALYZE `table`; returns its size before and after.
 
@@ -216,6 +249,7 @@ class DatabaseMaintenanceCRUD:
         return before, after
 
     @staticmethod
+    @_cancelled_once
     async def refresh_continuous_aggregate(
         name: str, since: datetime | None = None
     ) -> None:
@@ -231,6 +265,7 @@ class DatabaseMaintenanceCRUD:
             await conn.execute(_REFRESH_SQL[name], {"since": since})
 
     @staticmethod
+    @_cancelled_once
     async def rebuild_hourly_aggregate(since: datetime, until: datetime) -> None:
         """Compute `check_results_hourly` again from `since` to `until` (AUTOCOMMIT);
         the results of the whole span must be there."""

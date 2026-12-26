@@ -72,6 +72,7 @@ class SchedulerRunResult(BaseSchema):
     execution_id: UUID
     duration_seconds: float | None
     error: str | None = None
+    output: dict[str, Any] | None = None  # what the job answered, as its history has it
     job: SchedulerJobResponse  # the job, with this run counted
 
     @property
@@ -80,6 +81,8 @@ class SchedulerRunResult(BaseSchema):
         took = f"{self.duration_seconds or 0:.1f}s"
         if self.status == SchedulerExecutionStatus.FAILED:
             return f"Job failed ({took}) - {self.error}", "error"
+        if self.output and (skipped := self.output.get("skipped")):
+            return f"Job held back ({took}) - {skipped}", "warning"
         if self.status == SchedulerExecutionStatus.SUCCESS:
             return f"Job completed ({took})", "success"
         return f"Job completed with errors ({took})", "warning"

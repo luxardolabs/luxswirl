@@ -230,21 +230,22 @@ class DatabaseMaintenanceCoreService:
 
     @staticmethod
     async def run_full_vacuum() -> MaintenanceReport:
-        """VACUUM FULL each table that needs it, asking again before each whether it
-        may: a rewrite can outlast the hours, and the next one then waits."""
+        """VACUUM FULL each table that needs it, asking whether it may before it
+        measures a table and again before it locks one: counting a table's rows, or
+        rewriting one, can outlast the hours or the job's switch."""
+        service = DatabaseMaintenanceCoreService
         report = MaintenanceReport(started_at=datetime.now(UTC))
         for table in CYCLE_TABLES:
-            held = await DatabaseMaintenanceCoreService._full_vacuum_held(
-                datetime.now(UTC)
-            )
-            if held is not None:
-                report.skipped = held
+            report.skipped = await service._full_vacuum_held(datetime.now(UTC))
+            if report.skipped is not None:
                 break
-            bloat = await DatabaseMaintenanceCoreService._measure(report, table)
-            if bloat is not None and needs_full_vacuum(bloat):
-                await DatabaseMaintenanceCoreService._vacuum_into(
-                    report, bloat, full=True
-                )
+            bloat = await service._measure(report, table)
+            if bloat is None or not needs_full_vacuum(bloat):
+                continue
+            report.skipped = await service._full_vacuum_held(datetime.now(UTC))
+            if report.skipped is not None:
+                break
+            await service._vacuum_into(report, bloat, full=True)
         return report
 
     @staticmethod

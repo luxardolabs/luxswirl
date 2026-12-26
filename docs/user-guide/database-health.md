@@ -202,11 +202,11 @@ Two jobs on the **Scheduler** page (admin) keep the tables in shape. Each has it
 | **Database Maintenance**       | on      | Every `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` (24), first an hour after it is created | Plain `VACUUM ANALYZE` of each table past 10% or 1,000 dead rows, then the aggregates' refresh. Reads and writes go on meanwhile            |
 | **Full Vacuum (locks tables)** | off     | Every half hour, but only within its hours (default 02:00 to 04:00)                         | `VACUUM FULL` of each table with over 10,000 dead rows that are more than half of it. The table is locked, reads included, until it is done |
 
-A run's history lists what it vacuumed, the space given back, and each step that failed.
+A run's history lists what it vacuumed, the space given back, and each step that failed. A run is cut off after two hours, and its history then says only that.
 
 **Plain VACUUM is enough for nearly every install.** It lets a table use its dead rows' space again. `VACUUM FULL` also gives that space back to the disk, so it pays after a very large delete, when the disk needs the room. Turn the job on for that, and off again after.
 
-Its hours are **Full Vacuum Start Hour** and **Full Vacuum Window (hours)** (Settings → Defaults → Database Settings), in the Default Timezone. A run by hand keeps to them too, and to the switch: it answers `skipped` and why. It starts on no table once the hours are over, but a table it has started on is finished, so leave room for the largest. It gives up on a table that is in use for more than 5 seconds, and tries again half an hour later.
+Its hours are **Full Vacuum Start Hour** and **Full Vacuum Window (hours)** (Settings → Defaults → Database Settings), in the Default Timezone. A run by hand keeps to them too, and to the switch: it is held back, and says why. It starts on no table once the hours are over, but goes on with the one it is on, so leave room for the largest. It gives up on a table that is in use for more than 5 seconds, and tries again half an hour later. A run cut off after two hours leaves the table it was on as it was; it is tried once more half an hour later, and if that is cut off too the job turns itself off.
 
 A run by hand that takes longer than your proxy waits (60 seconds in the nginx files here) ends in a timeout on the page. The run itself goes on, and its history says how it ended.
 

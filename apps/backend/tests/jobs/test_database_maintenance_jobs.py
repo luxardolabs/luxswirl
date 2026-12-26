@@ -6,10 +6,13 @@ is on and within its hours, a run by hand included, and the cycle never does it.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+import pytest_asyncio
 from app.core.config import settings
 from app.crud.database_maintenance_crud import DatabaseMaintenanceCRUD
 from app.db import scheduler_init, worker_session
@@ -28,7 +31,7 @@ from app.services.core.database_maintenance_core_service import (
 )
 from app.services.core.scheduler_core_service import SchedulerCoreService
 from app.services.core.settings_core_service import SettingsCoreService
-from fixtures.factories import make_user
+from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -158,6 +161,128 @@ async def test_full_vacuum_turned_off_during_a_run_starts_on_no_other_table(
 
     assert vacuums == [("agents", True)]
     assert output["skipped"] == "the job is off"
+
+
+async def test_full_vacuum_turned_off_while_a_table_is_counted_leaves_it_alone(
+    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _seed(worker_db, on=True)
+    measure = DatabaseMaintenanceCoreService.measure_bloat
+
+    async def meanwhile_off(table: str) -> TableBloat:
+        if table == "agents":
+            await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, False)
+        return await measure(table)
+
+    monkeypatch.setattr(
+        DatabaseMaintenanceCoreService, "measure_bloat", staticmethod(meanwhile_off)
+    )
+
+    output = await _by_hand(FULL_VACUUM_JOB)
+
+    assert vacuums == []
+    assert output["skipped"] == "the job is off"
+
+
+async def test_a_run_by_hand_held_back_says_why_at_once(worker_db: Maker) -> None:
+    await _seed(worker_db, on=False)
+
+    ran = await SchedulerCoreService().execute_job_synchronously(FULL_VACUUM_JOB)
+
+    assert ran.output is not None
+    assert ran.output["skipped"] == "the job is off"
+    message, kind = ran.toast
+    assert message.endswith("- the job is off")
+    assert kind == "warning"
+
+
+async def test_a_full_vacuum_past_its_limit_is_tried_once_more_then_off(
+    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A table it cannot finish is locked for nothing."""
+
+    async def slow(table: str, *, full: bool) -> tuple[int, int]:
+        await asyncio.sleep(30)
+        return 1, 1
+
+    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(slow))
+    await _seed(worker_db, on=True)
+
+    async def due_run() -> JobConfiguration:
+        async with worker_db() as s:
+            await s.execute(
+                update(JobConfiguration)
+                .where(JobConfiguration.job_key == FULL_VACUUM_JOB)
+                .values(
+                    max_runtime_seconds=1,
+                    next_run_at=datetime.now(UTC) - timedelta(seconds=1),
+                )
+            )
+            await s.commit()
+        service = SchedulerCoreService()
+        await service._process_due_jobs()
+        await asyncio.gather(*service._dispatched)
+        return await _job(worker_db, FULL_VACUUM_JOB)
+
+    first = await due_run()
+    assert first.enabled is True
+    assert first.next_run_at is not None
+    assert first.next_run_at > datetime.now(UTC) + timedelta(minutes=29)
+    assert (await due_run()).enabled is False
+
+
+@pytest_asyncio.fixture
+async def slow_rewrite(worker_db: Maker) -> AsyncIterator[Maker]:
+    """`agents` takes 8 seconds to rewrite: one index of it is slow to build."""
+    body = (
+        "CREATE OR REPLACE FUNCTION slow_index(t text) RETURNS text LANGUAGE plpgsql "
+        "IMMUTABLE AS $$ BEGIN PERFORM pg_sleep({}); RETURN t; END $$"
+    )
+    async with worker_db() as s:
+        await s.execute(text(body.format(0)))
+        await s.execute(
+            text("CREATE INDEX slow_idx ON agents (slow_index(agent_name))")
+        )
+        s.add(make_agent(agent_name="a1"))
+        await s.commit()
+        await s.execute(text(body.format(8)))
+        await s.commit()
+    yield worker_db
+    async with worker_db() as s:
+        await s.execute(text("SET LOCAL statement_timeout = 0"))
+        await s.execute(text("DROP INDEX slow_idx"))
+        await s.execute(text("DROP FUNCTION slow_index(text)"))
+        await s.commit()
+
+
+async def _rewrites(maker: Maker) -> int:
+    async with maker() as s:
+        running = await s.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' "
+                "AND query LIKE 'VACUUM FULL%' AND datname = current_database()"
+            )
+        )
+        return running or 0
+
+
+async def test_a_rewrite_cancelled_twice_leaves_its_table_free(
+    slow_rewrite: Maker,
+) -> None:
+    """A stop cancels a run by hand with its request, then with the scheduler."""
+    run = asyncio.create_task(DatabaseMaintenanceCRUD.vacuum("agents", full=True))
+    async with asyncio.timeout(10):
+        while not await _rewrites(slow_rewrite):
+            await asyncio.sleep(0.05)
+
+    run.cancel()
+    await asyncio.sleep(0)
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+    await asyncio.sleep(0.5)
+    assert await _rewrites(slow_rewrite) == 0
 
 
 @pytest.mark.unit

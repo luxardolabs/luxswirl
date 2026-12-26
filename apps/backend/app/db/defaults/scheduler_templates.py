@@ -144,6 +144,10 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
         "interval_seconds": 1800,
         "next_run_at": None,  # Disabled, no next run
         "max_runtime_seconds": 7200,
+        # A table that takes longer than that is locked for nothing: tried once
+        # more, half an hour later, and then the job is off.
+        "retry_limit": 1,
+        "backoff_seconds": 1800,
         "notify_on_failure": True,
     },
     # ==========================================================================

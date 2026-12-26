@@ -484,6 +484,7 @@ class SchedulerCoreService:
                     execution_id=started.execution_id,
                     duration_seconds=duration,
                     error=outcome.error,
+                    output=outcome.output,
                     job=await self._described(db, job),
                 )
                 if by_hand

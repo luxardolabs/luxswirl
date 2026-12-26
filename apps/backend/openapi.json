@@ -10871,6 +10871,18 @@
           "job": {
             "$ref": "#/components/schemas/SchedulerJobResponse"
           },
+          "output": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
           "status": {
             "$ref": "#/components/schemas/SchedulerExecutionStatus"
           }
