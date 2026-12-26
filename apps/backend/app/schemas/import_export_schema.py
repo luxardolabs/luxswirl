@@ -20,6 +20,7 @@ from app.schemas.check_schema import (
     CheckCreate,
     DnsRecordTypeField,
     HttpMethodField,
+    KeepFailedAnswer,
     StoredDescription,
     StoredSelector,
     StoredTags,
@@ -34,6 +35,7 @@ OPTIONAL_SETTINGS = (
     "expected_status",
     "accepted_statuses",
     "assertions",
+    "keep_failed_answer",
     "json_path",
     "expected_value",
     "retry_interval_seconds",
@@ -88,6 +90,7 @@ class CheckExport(BaseModel):
     expected_status: int | None = None
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
+    keep_failed_answer: KeepFailedAnswer = None
     json_path: StorableText | None = None
     expected_value: StorableText | None = None
     tags: CheckTagList | None = None
@@ -241,6 +244,7 @@ class CheckExportEntry(BaseModel):
     expected_status: int | None
     accepted_statuses: list[str] | None
     assertions: StoredAssertions
+    keep_failed_answer: KeepFailedAnswer
     json_path: str | None
     expected_value: str | None
     tags: StoredTags | None

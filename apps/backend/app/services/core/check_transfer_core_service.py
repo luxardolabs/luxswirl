@@ -101,6 +101,7 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExportEntry:
         expected_status=check.expected_status,
         accepted_statuses=check.accepted_statuses,
         assertions=check.assertions,
+        keep_failed_answer=check.keep_failed_answer,
         json_path=check.json_path,
         expected_value=check.expected_value,
         tags=check.tags,

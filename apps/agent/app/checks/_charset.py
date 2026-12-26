@@ -2,6 +2,11 @@
 
 import codecs
 import re
+from typing import TYPE_CHECKING
+
+# Never when it runs: the process that reads long answers takes this module without it.
+if TYPE_CHECKING:
+    import httpx
 
 _HOST_NAME_CODECS = frozenset({"idna", "punycode"})
 # How far into a page a browser looks for the charset it declares.
@@ -33,6 +38,12 @@ def declared_charset(content: bytes) -> str:
     if name.lower().startswith(("utf-16", "utf-32")) or not reads_as_text(name):
         return "utf-8"
     return name
+
+
+def header_charset(response: httpx.Response) -> str | None:
+    """The charset the answer's headers name, or None: httpx says UTF-8 for one that
+    names none, whatever the page declares."""
+    return response.encoding if response.charset_encoding else None
 
 
 def answer_text(content: bytes, charset: str | None) -> str:

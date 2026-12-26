@@ -594,6 +594,8 @@ class CheckManager:
             verify_ssl = check_cfg.get("verify_ssl")
             if verify_ssl is not None:
                 agent_check_cfg["verify_ssl"] = verify_ssl
+            if check_cfg.get("keep_failed_answer") is not None:
+                agent_check_cfg["keep_failed_answer"] = check_cfg["keep_failed_answer"]
 
         # For DNS checks, ensure port is set (may come from check_config)
         if check_type == "dns":

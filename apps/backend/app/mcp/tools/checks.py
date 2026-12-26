@@ -177,9 +177,10 @@ TOOLS: list[Tool] = [
         name="get_check_result",
         description=(
             "One result of a check, whole: what get_check_results lists, with its "
-            "artifacts' names and sizes. LuxSwirl's checks keep no response body, so "
-            "response_data is null: error, error_kind, http_status_code and metrics "
-            "say what the service answered."
+            "artifacts' names and sizes. response_data is the first 4 KB of a failed "
+            "answer, for a check whose keep_failed_answer was on; it is null otherwise "
+            "and for a viewer, and error, error_kind, http_status_code and metrics say "
+            "what the service answered."
         ),
         inputSchema={
             "type": "object",

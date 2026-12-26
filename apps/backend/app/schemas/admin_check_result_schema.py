@@ -64,8 +64,8 @@ class AdminCheckResultDetail(AdminCheckResult):
 
     response_data: str | None = Field(
         None,
-        description="What the agent sent of the answer, never shown to a viewer. "
-        "LuxSwirl's own checks send none, so it is null for them",
+        description="The first 4 KB of the answer, for a failed result of a check whose "
+        "`keep_failed_answer` was on; null for any other, and always for a viewer",
     )
     artifacts: list[CheckArtifactResponse] = Field(default_factory=list)
 

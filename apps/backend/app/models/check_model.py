@@ -37,6 +37,10 @@ if TYPE_CHECKING:
     from app.models.check_result_model import CheckResult
 
 
+# The most of a failed answer a result keeps.
+KEPT_ANSWER_CHARS = 4096
+
+
 class Check(UUIDBaseModel):
     """
     Check model - stores health check definitions.
@@ -315,6 +319,22 @@ class Check(UUIDBaseModel):
             dict(entry) if isinstance(entry, dict) else {}
             for entry in listed(self.check_config, "assertions")
         ] or None
+
+    @property
+    def keep_failed_answer(self) -> bool | None:
+        """Whether a failed run keeps the start of its answer; None for a check of a
+        type that gets none."""
+        if self.check_type not in ANSWER_CHECK_TYPES:
+            return None
+        return self._config_bool("keep_failed_answer") is True
+
+    def kept_answer(self, success: bool, answer: str | None) -> str | None:
+        """What of an `answer` an agent sent with a result is stored: the start of a
+        failed one, for a check set to keep it. An agent that has not yet heard that it
+        was switched off still sends it."""
+        if success or not answer or not self.keep_failed_answer:
+            return None
+        return answer[:KEPT_ANSWER_CHARS]
 
     @property
     def needed_features(self) -> frozenset[str]:

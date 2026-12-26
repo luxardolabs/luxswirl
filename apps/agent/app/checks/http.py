@@ -19,7 +19,9 @@ from app.agent.http_client import check_client
 from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import PageQuestion, Verdict
+from app.checks._charset import header_charset
 from app.checks._configured_assertions import configured_assertions
+from app.checks._kept_answer import kept_answer
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
@@ -201,10 +203,7 @@ class HTTPCheck(BaseCheck):
                 http_response.content,
                 PageQuestion(
                     assertions=assertions,
-                    # Unset, httpx says UTF-8 whatever the page declares.
-                    charset=http_response.encoding
-                    if http_response.charset_encoding
-                    else None,
+                    charset=header_charset(http_response),
                     seconds=deadline - time.monotonic(),
                 ),
                 host=parsed.hostname or "",
@@ -232,6 +231,7 @@ class HTTPCheck(BaseCheck):
             http_status_code=http_response.status_code,
             http_response_time_ms=latency,
             metrics={"response": response_data},
+            **({} if validation_result["success"] else kept_answer(cfg, http_response)),
         )
 
     def _validate_response(

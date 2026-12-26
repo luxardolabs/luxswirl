@@ -58,6 +58,7 @@ from app.models.enum_model import (
     AssignmentMode,
     CheckHealthStatus,
 )
+from app.schemas.check_result_schema import KeptAnswer
 from app.schemas.check_schema import SearchText
 
 
@@ -1021,6 +1022,24 @@ class CheckResultCRUD:
         )
         result = await db.execute(query)
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def get_latest_kept_answer(
+        db: AsyncSession, check_id: UUID, since: datetime
+    ) -> KeptAnswer | None:
+        """The newest of the check's results since `since` that kept an answer."""
+        result = await db.execute(
+            select(CheckResult.timestamp, CheckResult.response_data)
+            .where(
+                CheckResult.check_id == check_id,
+                CheckResult.timestamp >= since,
+                CheckResult.response_data.is_not(None),
+            )
+            .order_by(desc(CheckResult.timestamp))
+            .limit(1)
+        )
+        row = result.one_or_none()
+        return None if row is None else KeptAnswer(row.timestamp, row.response_data)
 
     @staticmethod
     def attach_unstored(result: CheckResult, check: Check) -> None:

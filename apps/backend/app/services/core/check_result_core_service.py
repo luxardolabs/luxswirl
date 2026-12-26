@@ -42,6 +42,7 @@ from app.schemas.check_result_schema import (
     AgentReportRequest,
     AgentReportSubmission,
     CheckResultCreate,
+    KeptAnswer,
     RecentCheckResult,
     ReportDelivery,
     StatusBarResult,
@@ -433,10 +434,8 @@ class CheckResultCoreService:
                             else None
                         ),
                         "metrics": stored_metrics,
-                        "response_data": (
-                            check_data.response_data
-                            if hasattr(check_data, "response_data")
-                            else None
+                        "response_data": check.kept_answer(
+                            check_data.success, check_data.response_data
                         ),
                     }
                 )
@@ -879,6 +878,14 @@ class CheckResultCoreService:
     ) -> CheckResult | None:
         """One of the check's results by id, or None. Delegates to CRUD."""
         return await CheckResultCRUD.get_result_of_check(db, check_id, check_result_id)
+
+    @staticmethod
+    async def get_latest_kept_answer(
+        db: AsyncSession, check_id: UUID, since: datetime
+    ) -> KeptAnswer | None:
+        """The start of the newest failed answer the check kept since `since`.
+        Delegates to CRUD."""
+        return await CheckResultCRUD.get_latest_kept_answer(db, check_id, since)
 
     @staticmethod
     async def get_latest_result_row(

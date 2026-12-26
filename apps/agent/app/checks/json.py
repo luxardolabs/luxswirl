@@ -16,6 +16,7 @@ from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import JsonQuestion
 from app.checks._configured_assertions import configured_assertions
+from app.checks._kept_answer import kept_answer
 from app.checks._lookups import LookupTimeoutError
 from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
@@ -199,6 +200,7 @@ class JSONCheck(BaseCheck):
                 latency_ms=latency,
                 error=accepted.refusal(http_response.status_code),
                 error_type=CheckFailureKind.HTTP_STATUS,
+                **kept_answer(cfg, http_response),
             )
 
         verdict = await answer(
@@ -218,4 +220,5 @@ class JSONCheck(BaseCheck):
             latency_ms=latency,
             error=verdict.error,
             error_type=verdict.failure and CheckFailureKind(verdict.failure),
+            **({} if verdict.success else kept_answer(cfg, http_response)),
         )

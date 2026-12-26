@@ -555,6 +555,7 @@ class ChecksViewService:
                 expected_status=form_kwargs.get("expected_status"),
                 accepted_statuses=form_kwargs.get("accepted_statuses"),
                 assertions=form_kwargs.get("assertions"),
+                keep_failed_answer=form_kwargs.get("keep_failed_answer"),
                 json_path=form_kwargs.get("json_path"),
                 expected_value=form_kwargs.get("expected_value"),
                 script_code=form_kwargs.get("script_code"),
@@ -641,6 +642,7 @@ class ChecksViewService:
             form_kwargs.get("resend_notification_after", ""),
             accepted_statuses=form_kwargs.get("accepted_statuses"),
             assertions=form_kwargs.get("assertions"),
+            keep_failed_answer=form_kwargs.get("keep_failed_answer"),
         )
         try:
             job = await CheckTransferCoreService.enqueue_bulk_create(
@@ -1145,6 +1147,7 @@ class ChecksViewService:
         expected_status: int | None = None,
         accepted_statuses: list[str] | None = None,
         assertions: list[dict[str, Any]] | None = None,
+        keep_failed_answer: bool | None = None,
         # JSON fields
         json_path: str | None = None,
         expected_value: str | None = None,
@@ -1215,6 +1218,7 @@ class ChecksViewService:
             "expected_status": expected_status,
             "accepted_statuses": accepted_statuses,
             "assertions": assertions,
+            "keep_failed_answer": keep_failed_answer,
             "json_path": json_path,
             "expected_value": expected_value,
             "script_code": script_code if script_code else None,
@@ -1274,6 +1278,7 @@ class ChecksViewService:
         expected_status: int | None = None,
         accepted_statuses: list[str] | None = None,
         assertions: list[dict[str, Any]] | None = None,
+        keep_failed_answer: bool | None = None,
         # JSON fields
         json_path: str | None = None,
         expected_value: str | None = None,
@@ -1345,6 +1350,7 @@ class ChecksViewService:
             "expected_status": expected_status,
             "accepted_statuses": accepted_statuses,
             "assertions": assertions,
+            "keep_failed_answer": keep_failed_answer,
             "json_path": json_path,
             "expected_value": expected_value,
             "tags": tags_list,
@@ -1392,6 +1398,7 @@ class ChecksViewService:
         resend_notification_after: str | None = None,
         accepted_statuses: list[str] | None = None,
         assertions: list[dict[str, Any]] | None = None,
+        keep_failed_answer: bool | None = None,
     ) -> list[BulkCheckCreateRequest]:
         """
         Build bulk check create requests from form data.
@@ -1434,6 +1441,7 @@ class ChecksViewService:
                 expected_status=expected_status if expected_status else None,
                 accepted_statuses=accepted_statuses,
                 assertions=assertions,
+                keep_failed_answer=keep_failed_answer,
                 http_method=http_method_enum,
                 verify_ssl=verify_ssl,
                 resend_notification_after=resend_after,

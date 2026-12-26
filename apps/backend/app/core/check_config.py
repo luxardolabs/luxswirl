@@ -40,6 +40,7 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
         "expected_status",
         "accepted_statuses",
         "assertions",
+        "keep_failed_answer",
     ),
     "json": (
         "http_method",
@@ -47,6 +48,7 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
         "expected_status",
         "accepted_statuses",
         "assertions",
+        "keep_failed_answer",
         "json_path",
         "expected_value",
     ),
@@ -103,17 +105,24 @@ def _is_set(value: object) -> bool:
     return value is not None and value != ""
 
 
+def _stored(config: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of `config` that are stored: those set to something. A check keeps
+    its failed answers when it says so, and one switched off says nothing."""
+    return {
+        field: value
+        for field, value in config.items()
+        if _is_set(value) and (field, value) != ("keep_failed_answer", False)
+    }
+
+
 def pack_config(data: CheckCreate, check_type: str) -> dict[str, Any]:
     """The `check_config` for a NEW check, from a create schema.
 
     Reads only the fields that belong to `check_type`, so a value left over
     from another type's form cannot be persisted against this one.
     """
-    return {
-        field: getattr(data, field)
-        for field in TYPE_FIELDS.get(check_type, ())
-        if _is_set(getattr(data, field, None))
-    }
+    fields = TYPE_FIELDS.get(check_type, ())
+    return _stored({field: getattr(data, field, None) for field in fields})
 
 
 def keep_type_fields(config: dict[str, Any], check_type: str) -> dict[str, Any]:
@@ -175,7 +184,7 @@ def merged_config(
     merged = keep_type_fields(
         {**(current or {}), **updates, **_replaced_status(updates)}, check_type
     )
-    return {field: value for field, value in merged.items() if _is_set(value)}
+    return _stored(merged)
 
 
 def require_judgeable(config: Mapping[str, Any], check_type: str) -> None:

@@ -5,7 +5,7 @@ Check detail service - provides detailed check information for side panel.
 import copy
 import json
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -16,7 +16,12 @@ from app.core.datetime_utils import utc_now
 from app.core.percent import shown_percent
 from app.core.ssl_expiry import ssl_expiry_fields
 from app.core.synthetic_timings import build_synthetic_view
-from app.core.target_origin import bucket_error, masked_error, masked_metrics
+from app.core.target_origin import (
+    bucket_error,
+    masked_error,
+    masked_metrics,
+    reads_full_target,
+)
 from app.models.enum_model import CheckType, UserRole
 from app.schemas.check_result_schema import RecentCheckResult
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
@@ -678,6 +683,16 @@ class CheckDetailViewService:
             db, check_id
         )
 
+        # The answers a check was set to keep are an editor's: a masked one can still
+        # hold personal data.
+        kept_answer = (
+            await CheckResultCoreService.get_latest_kept_answer(
+                db, check_id, utc_now() - timedelta(hours=hours)
+            )
+            if reads_full_target(role)
+            else None
+        )
+
         # History runs oldest first: the cards show its newest bucket.
         latest = history[-1] if history else None
         latest_metrics = (latest or {}).get("additional_data") or {}
@@ -748,6 +763,7 @@ class CheckDetailViewService:
                 ),
             },
             "artifacts": artifacts,
+            "kept_answer": kept_answer,
         }
 
     @staticmethod

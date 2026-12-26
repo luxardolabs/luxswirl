@@ -62,6 +62,17 @@ AcceptedStatusesField = Annotated[
 ]
 
 
+KeepFailedAnswer = Annotated[
+    bool | None,
+    Field(
+        description="Keep the first 4 KB of the answer when an http or json check fails, "
+        "for editors and admins to read (`response_data` of a result). Off unless set: "
+        "an answer can hold personal data or a credential, and is stored unencrypted "
+        "for as long as raw results are"
+    ),
+]
+
+
 # The agents a replicate or distribute check runs on, as a write sets it. A stored one
 # is read as it is (`CheckInDB`): the matcher reads any shape.
 AgentSelector = Annotated[StorableJson, AfterValidator(writable_selector)]
@@ -197,6 +208,7 @@ class CheckCreate(CheckBase, OneStatusRule):
     )
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
+    keep_failed_answer: KeepFailedAnswer = None
     json_path: StorableText | None = Field(
         None, max_length=500, description="JSON path"
     )
@@ -274,6 +286,7 @@ class CheckUpdate(OneStatusRule):
     expected_status: int | None = Field(None, ge=100, le=599)
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
+    keep_failed_answer: KeepFailedAnswer = None
     json_path: StorableText | None = Field(None, max_length=500)
     expected_value: StorableText | None = Field(None, max_length=500)
     record_type: DnsRecordTypeField = None
@@ -298,6 +311,7 @@ class CheckInDB(CheckBase, TimestampSchema):
     expected_status: int | None = None
     accepted_statuses: list[str] | None = None
     assertions: StoredAssertions = None
+    keep_failed_answer: KeepFailedAnswer = None
     enabled: bool = True
     # HTTP/JSON check fields
     http_method: HttpMethodField = None
@@ -457,6 +471,7 @@ class BulkCheckCreateRequest(OneStatusRule):
     )
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
+    keep_failed_answer: KeepFailedAnswer = None
     http_method: HttpMethodField = Field(
         None, description="HTTP method (GET, POST, etc.)"
     )

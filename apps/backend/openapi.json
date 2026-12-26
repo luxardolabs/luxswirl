@@ -1119,6 +1119,18 @@
             "description": "Check interval in seconds",
             "title": "Interval Seconds"
           },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
+          },
           "resend_notification_after": {
             "anyOf": [
               {
@@ -1702,6 +1714,18 @@
             ],
             "title": "Json Path"
           },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
+          },
           "nameserver": {
             "anyOf": [
               {
@@ -2172,6 +2196,18 @@
             ],
             "description": "JSON path",
             "title": "Json Path"
+          },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
           },
           "nameserver": {
             "anyOf": [
@@ -2729,7 +2765,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the agent sent of the answer, never shown to a viewer. LuxSwirl's own checks send none, so it is null for them",
+            "description": "The first 4 KB of the answer, for a failed result of a check whose `keep_failed_answer` was on; null for any other, and always for a viewer",
             "title": "Response Data"
           },
           "success": {
@@ -3078,6 +3114,18 @@
               }
             ],
             "title": "Json Path"
+          },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
           },
           "nameserver": {
             "anyOf": [
@@ -6853,6 +6901,18 @@
             ],
             "title": "Json Path"
           },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -7332,6 +7392,18 @@
             ],
             "title": "Json Path"
           },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -7480,6 +7552,7 @@
           "expected_status",
           "accepted_statuses",
           "assertions",
+          "keep_failed_answer",
           "json_path",
           "expected_value",
           "tags",
@@ -8048,6 +8121,18 @@
               }
             ],
             "title": "Json Path"
+          },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
           },
           "latest_latency_ms": {
             "anyOf": [

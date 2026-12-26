@@ -91,6 +91,8 @@ class CheckFormFields:
     description: Annotated[str, Form()] = ""
     timeout_seconds: Annotated[str, Form()] = ""
     verify_ssl: Annotated[bool, Form()] = True
+    # None when the form shows no such box: its type has no answer to keep.
+    keep_failed_answer: Annotated[bool | None, Form()] = None
     retry_attempts: Annotated[str, Form()] = ""
     retry_interval_seconds: Annotated[str, Form()] = ""
     resend_notification_after: Annotated[str, Form()] = ""

@@ -4,6 +4,7 @@ Pydantic schemas for CheckResult domain.
 
 import json
 import math
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -68,6 +69,14 @@ def _known_kind(value: object) -> object:
     if isinstance(value, str) and value in CheckFailureKind:
         return value
     return None
+
+
+@dataclass(frozen=True)
+class KeptAnswer:
+    """The start of a failed answer a check kept, and when it came."""
+
+    timestamp: datetime
+    text: str
 
 
 class CheckResultBase(BaseSchema):

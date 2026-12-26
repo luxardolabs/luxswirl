@@ -215,6 +215,21 @@
                     </div>
                 </div>
 
+                {%- set keeps_answers = check and check.check_type in ['http', 'json'] %}
+                <fieldset id="keep-answer-field" class="card p-4 min-w-0 {% if not keeps_answers %}hidden{% endif %}" {% if not keeps_answers %}disabled{% endif %}>
+                    <div class="flex items-center justify-between gap-4">
+                        <div>
+                            <label class="text-sm font-medium text-dark-text-primary" for="keep_failed_answer">Keep Failed Answers</label>
+                            <p class="text-xs text-dark-text-muted mt-1">Store the first 4 KB of the answer when the check fails, for editors and admins to read. An answer can hold personal data or a credential: it is stored unencrypted, for as long as raw results are</p>
+                        </div>
+                        {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                        <input type="hidden" name="keep_failed_answer" value="false">
+                        {{ checkbox(name='keep_failed_answer', id='keep_failed_answer', value='true',
+                                    checked=(check.keep_failed_answer is sameas true if check else false),
+                                    class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
+                    </div>
+                </fieldset>
+
                 <!-- Retry Configuration -->
                 <div class="space-y-4">
                     <p class="text-sm font-medium text-dark-text-primary">Retry Configuration</p>

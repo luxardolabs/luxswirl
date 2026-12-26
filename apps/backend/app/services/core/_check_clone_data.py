@@ -71,6 +71,9 @@ def clone_data(
             timeout_seconds=timeout_seconds,
             **cloned_statuses(source, override_fields),
             assertions=cloned_assertions(source, override_fields),
+            keep_failed_answer=override_fields.get(
+                "keep_failed_answer", source.keep_failed_answer
+            ),
             enabled=override_fields.get("enabled", source.enabled),
             # HTTP/JSON check fields
             http_method=override_fields.get("http_method", source.http_method),

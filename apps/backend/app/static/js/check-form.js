@@ -77,6 +77,7 @@ function updateFormFields() {
     const postgresFields = document.getElementById('postgres-fields');
     const syntheticFields = document.getElementById('synthetic-fields');
     const bulkFields = document.getElementById('bulk-fields');
+    const keepAnswerField = document.getElementById('keep-answer-field');
     const targetField = document.getElementById('target-field');
     const displayNameField = document.getElementById('display-name-field');
     const verifySslField = document.getElementById('verify-ssl-field');
@@ -94,6 +95,8 @@ function updateFormFields() {
     [httpFields, pageAssertions, jsonFields, dnsFields, mysqlFields, postgresFields, syntheticFields, bulkFields]
         .forEach((section) => showSection(section, false));
     if (verifySslField) verifySslField.classList.add('hidden');
+
+    showSection(keepAnswerField, ['http', 'http-bulk', 'json'].includes(checkType));
 
     // Show target and display name fields by default, and make them required
     if (targetField && targetInput) {
