@@ -75,7 +75,7 @@ _BULK_CHECK_WRITES_LOCK_CLASS = 1_826_301_563
 _BULK_CHECK_WRITES_KEY = 0
 # The chain lock (`hold_dependency_chains`): one lock for the whole server, its
 # two keys this class and 0.
-_DEPENDENCY_CHAINS_LOCK_CLASS = 1_826_301_564
+_DEPENDENCY_CHAINS_LOCK_CLASS = 1_826_301_572
 _DEPENDENCY_CHAINS_KEY = 0
 # The share of a transaction's statement timeout it waits for the locks a
 # judged write takes (the web pool's 5 s gives 3 s), so a refusal comes before

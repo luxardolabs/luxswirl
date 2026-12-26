@@ -430,7 +430,7 @@
     class="{{ size_class }} flex items-center justify-center rounded border transition-all duration-150 {{ extra_classes }}">
     <span class="btn-idle-only inline-flex">{{ icon_svg | safe }}</span>{{ _busy_spinner() }}{% if label %}<span>{{ label }}</span>{% endif %}
 </button>
-{% if armed_note %}<span x-show="confirm" style="display: none" role="status" class="absolute right-0 top-full mt-1 z-10 w-64 p-2 text-xs rounded border border-dark-border bg-dark-bg-tertiary text-dark-text-primary">{{ armed_note }} Click again to delete.</span></span>{% endif %}
+{% if armed_note %}<span x-show="confirm" x-cloak role="status" class="absolute right-0 top-full mt-1 z-10 w-64 p-2 text-xs rounded border border-dark-border bg-dark-bg-tertiary text-dark-text-primary">{{ armed_note }} Click again to delete.</span></span>{% endif %}
 {% endmacro %}
 
 
