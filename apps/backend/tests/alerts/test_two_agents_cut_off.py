@@ -249,6 +249,19 @@ async def test_an_agents_own_report_interval_is_waited_out(
     assert wire.told() == []
 
 
+@pytest.mark.parametrize("said", [float("nan"), float("inf"), -5.0, 0.0])
+async def test_an_interval_that_is_no_time_to_wait_fails_no_report(
+    db: AsyncSession, wire: Wire, said: float
+) -> None:
+    """The report is stored and its outage told, whatever the agent says of itself."""
+    scene = await make_scene(db)
+    a = scene.agents[0]
+    await _send(scene, a, [(60, True)])
+    await _send(scene, a, [(5, False)], stored=True, report_interval=said)
+    await _pass_time(scene, 1000)
+    assert wire.told() == ["down"]
+
+
 def _expected(
     before: dict[str, bool], runs: list[tuple[float, str, bool]]
 ) -> list[str]:

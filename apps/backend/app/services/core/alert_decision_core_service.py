@@ -131,10 +131,12 @@ class AlertDecisionCoreService:
             else:
                 in_time.append((check_id, timestamp))
         now = utc_now()
+        said = delivery.report_interval or 0
         wait = timedelta(
             seconds=GRACE_SECONDS
             + min(
-                max(delivery.report_interval or 0, 0)
+                # Not one below 0, nor NaN, which JSON as Python reads it can carry.
+                (said if said > 0 else 0)
                 or agent.report_interval
                 or _REPORT_INTERVAL_SECONDS,
                 _LONGEST_WAIT.total_seconds() - GRACE_SECONDS,
