@@ -5,6 +5,7 @@ Database package - session management and initialization.
 from app.db.database import (
     check_db_health,
     close_db,
+    end_request_transaction,
     get_db,
     get_engine,
     get_session_maker,
@@ -14,6 +15,7 @@ from app.db.database import (
 
 __all__ = [
     "get_db",
+    "end_request_transaction",
     "get_engine",
     "get_session_maker",
     "init_db",

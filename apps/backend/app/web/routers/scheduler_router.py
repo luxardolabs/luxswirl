@@ -9,14 +9,14 @@ Provides:
 - View job execution history
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app.core.exceptions import SchedulerJobNotFoundException
 from app.core.query_params import RowKey
 from app.services.views.scheduler_view_service import SchedulerViewService
 from app.shared.logger import get_logger
-from app.web.deps import AdminUserWeb
+from app.web.deps import AdminUserWeb, admin_sign_in_ends
 from app.web.hx_responses import hx_empty_with_toast, hx_toast_trigger
 from app.web.render import settings_error_partial
 from app.web.templates import templates
@@ -89,6 +89,7 @@ async def toggle_job(
     "/scheduler/jobs/{job_key}/run",
     response_class=HTMLResponse,
     name="scheduler_jobs.run",
+    dependencies=[Depends(admin_sign_in_ends)],
 )
 async def run_job(
     job_key: RowKey,

@@ -106,6 +106,18 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
             await session.close()
 
 
+async def end_request_transaction(session: AsyncSession) -> None:
+    """Commit what the request has done so far (its sign-in, say), before it waits on
+    something that takes no part in it: a job an admin runs and waits for.
+
+    The connection goes back to the pool while it waits, and the database has no
+    idle transaction of its own to end after 30 seconds, which would answer the
+    request with an error. The session begins another transaction at its next use,
+    which `get_db()` commits as ever.
+    """
+    await session.commit()
+
+
 @asynccontextmanager
 async def worker_session() -> AsyncGenerator[AsyncSession]:
     """The background worker's equivalent of `get_db()`.

@@ -25,13 +25,24 @@ from app.core.security import (
     require_admin_web,
     require_editor_web,
 )
-from app.db import get_db, worker_session
+from app.db import end_request_transaction, get_db, worker_session
 from app.schemas.auth_schema import CurrentUserDTO
 from app.services.views.status_pages_view_service import StatusPagesViewService
 
 CurrentUserWeb = Annotated[CurrentUserDTO, Depends(get_current_user_web)]
 AdminUserWeb = Annotated[CurrentUserDTO, Depends(require_admin_web)]
 EditorUserWeb = Annotated[CurrentUserDTO, Depends(require_editor_web)]
+
+
+async def admin_sign_in_ends(
+    _admin: AdminUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> None:
+    """End the transaction an admin was signed in within, before the route runs: for a
+    route that waits on a job, which takes sessions of its own and may take hours. The
+    request holds no connection while it waits, and has no idle transaction for the
+    database to end. Whoever is no admin is refused first."""
+    await end_request_transaction(db)
 
 
 async def require_editor_in_own_session(
