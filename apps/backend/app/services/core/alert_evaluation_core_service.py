@@ -35,7 +35,6 @@ from app.core.alert_state import (
 )
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
-from app.core.liveness import silent_after
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
@@ -730,7 +729,7 @@ class AlertEvaluationCoreService:
             ) or check_result
             if subject is not check_result:
                 await AlertCRUD.load_result_check_and_agent(db, subject)
-        told_by = view
+        told_by = view or CheckView.of(check_result)
         if is_recovery and alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
             told_by = await CheckOutageCoreService.view(
                 db, check, check_result, decided
@@ -740,7 +739,9 @@ class AlertEvaluationCoreService:
             check,
             subject,
             is_recovery=is_recovery,
-            fresh=AlertEvaluationCoreService._fresh(check, check_result, told_by),
+            reporting=await CheckOutageCoreService.reporting(
+                db, check, check_result, told_by
+            ),
         )
         # State key recorded on every NotificationLog row so dedup can detect
         # transitions. Computed once per fire.
@@ -796,40 +797,27 @@ class AlertEvaluationCoreService:
         return f"{CERTIFICATE_DETAIL}expires in {days} day{'s' if days != 1 else ''}"
 
     @staticmethod
-    def _fresh(
-        check: Check, judged: CheckResult, view: CheckView | None
-    ) -> list[CheckResult]:
-        """Each running agent's latest result, but for an agent that had been silent
-        past the check's threshold when `judged` came: what the check's own pages
-        read its health from."""
-        since = judged.timestamp - silent_after(check.interval_seconds)
-        return [
-            result
-            for result in (view or CheckView.of(judged)).results
-            if result.timestamp >= since
-        ]
-
-    @staticmethod
     def _news(
         alert: Alert,
         check_result: CheckResult,
         *,
         is_recovery: bool,
-        fresh: Collection[CheckResult] = (),
+        reporting: Collection[CheckResult] = (),
     ) -> AlertNews | None:
         """What the alert found, when that is not the check's status. A check that
-        an agent finds down (`fresh`, the agents' latest results) is down whatever
-        its latency, or the latency another result had. A certificate is OK only
-        when every one of them saw a safe one."""
+        an agent finds down (`reporting`, the latest result of each that reports; the
+        result told of by default) is down whatever its latency. A certificate is
+        OK only when every one of them saw a safe one."""
+        latest = reporting or (check_result,)
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
             renewed = is_recovery and all(
                 AlertEvaluationCoreService._certificate_safe(alert, result)
-                for result in fresh
+                for result in latest
             )
             return AlertNews.CERTIFICATE_OK if renewed else AlertNews.CERTIFICATE
         if alert.trigger_type != AlertTriggerType.THRESHOLD:
             return None
-        if not all(result.success for result in (check_result, *fresh)):
+        if not all(result.success for result in latest):
             return AlertNews.DOWN
         if is_recovery:
             return AlertNews.LATENCY_OK
@@ -843,7 +831,7 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         is_recovery: bool,
-        fresh: Collection[CheckResult] = (),
+        reporting: Collection[CheckResult] = (),
     ) -> NotificationContext:
         """The provider-neutral payload every notification for this fire carries."""
         return replace(
@@ -859,7 +847,7 @@ class AlertEvaluationCoreService:
                 else None
             ),
             news=AlertEvaluationCoreService._news(
-                alert, check_result, is_recovery=is_recovery, fresh=fresh
+                alert, check_result, is_recovery=is_recovery, reporting=reporting
             ),
         )
 

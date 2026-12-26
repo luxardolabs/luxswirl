@@ -10,9 +10,12 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from app.core.datetime_utils import utc_now
+from app.crud.check_result_crud import CheckResultCRUD
 from app.models.notification_log_model import NotificationLog
 from app.notifications.news import shortened
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from fixtures.alert_inbox import (
     NAME,
@@ -62,7 +65,7 @@ async def by(box: Inbox, who: int, minute: int, ok: bool, **result: Any) -> None
 
 @asynccontextmanager
 async def two_agents(
-    db: AsyncSession, trigger: str, config: dict[str, Any]
+    db: AsyncSession, trigger: str, config: dict[str, Any], **alert: Any
 ) -> AsyncIterator[Inbox]:
     """`inbox`, for a check two agents run."""
     scene = await make_scene(
@@ -73,6 +76,7 @@ async def two_agents(
             "trigger_type": trigger,
             "trigger_config": config,
             "notify_on_recovery": True,
+            **alert,
         },
         display_name=NAME,
         check_type="http",
@@ -233,6 +237,154 @@ async def test_up_waits_for_every_agent(db: AsyncSession) -> None:
         assert not [s for s in box.subjects if "UP" in s]
         await by(box, 1, 3, True)
     assert box.subjects[-1] == f"✅ UP: {NAME}"
+
+
+async def measured(
+    box: Inbox, who: int, ago: float, ok: bool, *, clock: float = 0, **result: Any
+) -> None:
+    """A result agent `who` measured `ago` seconds ago, by a clock `clock` seconds
+    off (negative: slow), sent as the agent sends it: with its own clock's time."""
+    check = box.scene.check
+    off = timedelta(seconds=clock)
+    now = utc_now()
+    answer = await CheckResultCoreService.process_agent_report(
+        box.scene.db,
+        AgentReportRequest(
+            agent_id=box.scene.agents[who].id,
+            timestamp=now + off,
+            checks=[
+                CheckResultCreate(
+                    timestamp=now - timedelta(seconds=ago) + off,
+                    success=ok,
+                    check_id=str(check.id),
+                    display_name=check.display_name,
+                    check_type=check.check_type,
+                    target=check.target,
+                    **result,
+                )
+            ],
+        ),
+        verified_key_hash=None,
+    )
+    assert answer["results_processed"] == 1, answer
+    await deliver_in(box.scene.db)
+
+
+async def page_says_up(box: Inbox) -> bool:
+    """The check's health as its pages, the admin API and a parent's outage read it."""
+    db, check = box.scene.db, box.scene.check
+    await db.flush()
+    current = await CheckResultCRUD.get_current_results_batch(
+        db,
+        [check.id],
+        placement=await AgentAssignmentCoreService.placement(db, [check.id]),
+    )
+    return bool(current[check.id].success)
+
+
+# ── A stopped agent whose last failure had a latency ─────────────────────────
+
+
+@pytest.mark.parametrize("latency", [None, 4100])  # None: control
+async def test_a_stopped_agent_s_slow_failure_is_not_down_now(
+    db: AsyncSession, latency: int | None
+) -> None:
+    """Agent 1 answered HTTP 503 and was stopped 15 minutes ago; agent 0 is slow."""
+    async with two_agents(db, "threshold", OVER, resend_interval_minutes=5) as box:
+        await measured(box, 1, 900, False, latency_ms=latency, error="HTTP 503")
+        await box.scene.age_log(10)
+        await measured(box, 0, 5, True, latency_ms=2300)
+        assert await page_says_up(box)
+
+    assert " SLOW: " in box.subjects[-1], box.subjects
+
+
+# ── An agent whose clock is slow ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("clock", [0, -600])  # 0: control
+async def test_a_slow_clock_s_failure_is_down_on_a_breach(
+    db: AsyncSession, clock: int
+) -> None:
+    async with two_agents(db, "threshold", OVER) as box:
+        await measured(box, 1, 20, False, clock=clock, error="Connection refused")
+        await measured(box, 0, 5, True, latency_ms=2300)
+        assert not await page_says_up(box)
+
+    assert box.subjects == [f"🔴 DOWN: {NAME}"]
+
+
+@pytest.mark.parametrize("clock", [0, -600])  # 0: control
+async def test_latency_is_not_ok_while_a_slow_clock_s_agent_is_down(
+    db: AsyncSession, clock: int
+) -> None:
+    async with two_agents(db, "threshold", OVER) as box:
+        await measured(box, 1, 50, True, clock=clock, latency_ms=50)
+        await measured(box, 0, 40, True, latency_ms=2300)
+        await measured(box, 1, 20, False, clock=clock, error="Connection refused")
+        await measured(box, 0, 5, True, latency_ms=120)
+        assert not await page_says_up(box)
+
+    assert box.subjects[-1] == f"🔴 DOWN: {NAME}", box.subjects
+
+
+@pytest.mark.parametrize("clock", [0, -600])  # 0: control
+async def test_a_certificate_is_not_ok_while_a_slow_clock_s_agent_sees_the_old_one(
+    db: AsyncSession, clock: int
+) -> None:
+    async with two_agents(db, "ssl_cert_expiry", {"days_thresholds": [30]}) as box:
+        await measured(box, 1, 20, True, clock=clock, metrics=certificate(5))
+        await measured(box, 0, 5, True, metrics=certificate(90))
+
+    assert box.subjects[-1].startswith("⚠️ CERTIFICATE: "), box.subjects
+
+
+# ── An agent whose clock is fast, its results still stored ───────────────────
+
+
+@pytest.mark.parametrize("clock", [0, 270])  # 0: control
+async def test_a_fast_clock_makes_no_other_agent_silent(
+    db: AsyncSession, clock: int
+) -> None:
+    async with two_agents(db, "threshold", OVER) as box:
+        await measured(box, 1, 20, False, error="Connection refused")
+        await measured(box, 0, 5, True, clock=clock, latency_ms=2300)
+        assert not await page_says_up(box)
+
+    assert box.subjects == [f"🔴 DOWN: {NAME}"]
+
+
+@pytest.mark.parametrize("latency", [None, 4100])  # None: control
+async def test_an_alert_s_first_mail_is_not_down_for_a_stopped_agent(
+    db: AsyncSession, latency: int | None
+) -> None:
+    """The alert is switched on after agent 1 failed and was stopped: its first
+    mail is about a check whose only live agent is well, or a little slow."""
+    async with two_agents(db, "threshold", OVER) as box:
+        box.scene.alert.is_enabled = False
+        await db.flush()
+        await measured(box, 1, 3600, False, latency_ms=latency, error="HTTP 503")
+        assert not box.subjects
+        box.scene.alert.is_enabled = True
+        await db.flush()
+        await measured(box, 0, 5, True, latency_ms=2300 if latency is None else 50)
+        assert await page_says_up(box)
+
+    assert len(box.subjects) == 1
+    assert "DOWN" not in box.subjects[0], box.subjects
+
+
+@pytest.mark.parametrize("clock", [0, -600])  # 0: control
+async def test_a_slow_clock_does_not_bring_a_stopped_agent_s_failure_back(
+    db: AsyncSession, clock: int
+) -> None:
+    """Agent 1 failed 12 minutes ago and stopped; agent 0, slow, finds a latency."""
+    async with two_agents(db, "threshold", OVER) as box:
+        await measured(box, 1, 720, False, error="Connection refused")
+        await measured(box, 0, 5, True, clock=clock, latency_ms=2300)
+        assert await page_says_up(box)
+
+    assert box.subjects == [f"⚠️ SLOW: {NAME} - 2,300 ms"]
 
 
 # ── The cut ──────────────────────────────────────────────────────────────────

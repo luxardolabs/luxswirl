@@ -2,7 +2,7 @@
 Agent CRUD - database queries for agent operations.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID, uuid4
@@ -576,6 +576,19 @@ class AgentCRUD:
             .ext(distinct_on(AgentMetric.agent_id))
         )
         return {metric.agent_id: metric for metric in result.scalars()}
+
+    @staticmethod
+    async def get_clock_lags(
+        db: AsyncSession, agent_ids: Collection[UUID]
+    ) -> dict[UUID, timedelta]:
+        """How far behind the server's each of these agents' clocks runs, those
+        that run behind alone, in one read."""
+        result = await db.execute(
+            select(Agent.id, Agent.clock_behind_seconds).where(
+                Agent.id.in_(agent_ids), Agent.clock_behind_seconds > 0
+            )
+        )
+        return {agent_id: timedelta(seconds=behind or 0) for agent_id, behind in result}
 
     @staticmethod
     async def get_hostnames_by_ids(

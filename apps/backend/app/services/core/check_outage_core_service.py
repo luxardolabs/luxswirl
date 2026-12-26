@@ -20,6 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.latency_threshold import latency_breaches
+from app.core.liveness import silent_after
+from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_model import Check
@@ -143,6 +145,27 @@ class CheckOutageCoreService:
                 found = await CheckResultCRUD.list_for_check_at(db, check.id, [at])
                 return found[0] if found else None
         return None
+
+    @staticmethod
+    async def reporting(
+        db: AsyncSession, check: Check, judged: CheckResult, view: CheckView
+    ) -> list[CheckResult]:
+        """Of the view's latest results, those of the agents that were reporting as
+        `judged` was measured: none older than the check's silence threshold
+        before it, each read by the server's clock, as the check's shown health
+        is (`current_result()`). A result stamped ahead was measured now at the
+        latest."""
+        if len(view.results) == 1:
+            return list(view.results)
+        lags = await AgentCRUD.get_clock_lags(
+            db, {judged.agent_id, *(result.agent_id for result in view.results)}
+        )
+
+        def measured(result: CheckResult) -> datetime:
+            return result.timestamp + lags.get(result.agent_id, timedelta())
+
+        since = min(measured(judged), utc_now()) - silent_after(check.interval_seconds)
+        return [result for result in view.results if measured(result) >= since]
 
     @staticmethod
     async def parent_down(
