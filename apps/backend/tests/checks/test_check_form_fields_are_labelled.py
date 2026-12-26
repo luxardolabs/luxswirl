@@ -23,9 +23,7 @@ async def test_each_field_has_its_own_label(db: AsyncSession, path: str) -> None
     assert page.status_code == 200
     named = re.findall(r'<label\b[^>]*\sfor="([^"]+)"', page.text)
     ids = re.findall(r'\sid="([^"]+)"', page.text)
-    inside = set(
-        _FIELD.findall(" ".join(w[0] for w in _WRAPPED.finditer(page.text)))
-    )
+    inside = set(_FIELD.findall(" ".join(w[0] for w in _WRAPPED.finditer(page.text))))
 
     unnamed = []
     for field in _FIELD.findall(page.text):

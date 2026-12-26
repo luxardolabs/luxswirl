@@ -18,7 +18,11 @@ import pytest
 from _route_table import iter_routes
 from app.core.config import settings
 from app.core.rate_limit import limiter
-from app.core.security import get_current_user_web, require_admin_web, require_editor_web
+from app.core.security import (
+    get_current_user_web,
+    require_admin_web,
+    require_editor_web,
+)
 from app.db.database import AsyncSessionLocal
 from app.main import app
 from app.models.job_model import Job

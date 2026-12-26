@@ -115,6 +115,7 @@ compose.yml                          # the one compose file; stacks differ by en
 setup.sh, backup.sh                  # what a user runs: install/upgrade, backup/restore
 nginx/                               # the published front (site made from luxswirl.conf.example) + proxy front
 tests/install/                       # installs from the README on a clean clone (make install-test)
+tests/browser/                       # a real browser over the deployed dev stack (make smoke-browser)
 ```
 
 Each component is its own deployable: `apps/backend/app/` and `apps/agent/app/` are both the **`app` package**, so imports are **`app.`-prefixed** (`from app.models.foo import ...`). Shared code is imported as **`app.shared.*`**: each leg carries the 0-byte placeholder package `app/shared/` (its `__init__.py`), and the real `apps/shared` (the `[shared]` SSOT in `.luxarch.toml` and `.luxlint.toml`) is overlaid on it, baked by both images (each Dockerfile's `code` stage copies it to `app/shared` at 644/755, and production copies the code from there root-owned) and mounted by `make mypy` and `make test` (the Makefile's `shared_overlay`). Modules inside `apps/shared` import each other relatively. Because both components use the name `app`, they have separate pyprojects/pytest configs and **cannot** share one test run. One Dockerfile per component.
@@ -168,7 +169,9 @@ Routers stay tiny: parse query params, call `await SomeViewService.build_*_conte
 
 Panels are swapped into `#panel-container` (`base.html`); what a panel's form needs set up when it arrives (its stored tags drawn, its fields wired) goes through `onPanelForm` (`static/js/panel-form.js`), which runs at `htmx:afterSettle`: a class or style set at `htmx:afterSwap` on an element whose id the old panel had is put back by htmx. The check form posts an agent selector (`check-assignment-selector.js`) and its tags (`check-form.js`, one `tags` field a tag) only once they are changed; its edit names the agent and never moves the check (**Modify** does), and a setting the check has none of shows what the agent uses (`UNSET_RUNS_AS`, `app/core/check_config.py`) and is stored only once it differs (`left_unset`). The dependents panel posts the dependents it listed (`shown_dependent_ids`), the only ones a save detaches.
 
-**Refusals:** the web auth dependencies (`core/security.py`, `_web_redirect`) send a refused GET on with a 307 and a form with a 303, so its body is never sent again; an htmx request gets a 204 with `HX-Redirect`, which moves the whole page.
+**What a role is offered:** a page draws only the links and buttons its reader's role may use (`current_user.role`; Settings, Scheduler and Database Health are an admin's), and `tests/route_smoke/test_pages_offer_what_a_role_may_open.py` walks every page as a viewer and as an editor to hold it.
+
+**Refusals:** the web auth dependencies (`core/security.py`, `_web_redirect`) send a refused GET on with a 307 and a form with a 303, so its body is never sent again; an htmx request gets a 204 with `HX-Redirect`, which moves the whole page. One refused for its role lands on the dashboard, which says who the page is for (`ROLE_REFUSALS`).
 
 The Status page's bulk bar and Modify panel post `BulkActionForm` / `BulkModifyForm` (`schemas/check_bulk_form_schema.py`), which refuse an unknown field. "Select all N checks" is resolved on the server from the page's own filters (`filter_*`, `partials/checks/bulk_selection_fields.html`) by the page's own query (`CheckResultCRUD._filtered`), and is refused, with nothing done, when the count differs from the one shown or passes `BULK_MAX`. A finished maintenance job that failed or skipped entries shows its counts and first errors (`job_incomplete`, `services/views/_job_status.py`) and never reloads the page.
 
@@ -292,7 +295,8 @@ The dev stack runs on the fleet's dev host (`DEV_HOST := devhost`, an ssh alias 
 
 ```bash
 make dev-deploy    # publish-sha + dev-pin + smoke: the way to put a commit on the dev stack
-make smoke         # probe the deployed stack: /health names the commit, CSS served, forged Host refused, auth, containers healthy, entry points import
+make smoke         # probe the deployed stack: /health names the commit, CSS served, forged Host refused, auth, containers healthy, entry points import; then smoke-browser
+make smoke-browser # Chromium over every page of the deployed stack, signed out and as viewer, editor and admin, then tests/browser/journeys.py (about 9 minutes)
 make publish-sha   # PUBLISH ONLY: build + scan + push both images as :sha-<commit> (an already-published sha is reused, never rebuilt)
 make dev-up        # START ONLY: `compose up -d` on the dev host — does NOT build; runs whatever tag .env.dev pins
 make dev-pin TAG=sha-…  # point .env.dev at an already-PUBLISHED tag and restart (the rollback path)
@@ -302,7 +306,7 @@ make dev-shell     # bash into the server container
 make dev-down      # stop the stack (volume preserved)
 ```
 
-Dev runs **baked images** (code COPYd in — no source bind-mounts), so a code change reaches the stack only through a build: use `make dev-deploy`. `make dev-up` alone recreates the containers onto the tag `.env.dev` already pins, and `make dev-restart` just bounces them; both run the old code. `make dev-deploy` and `make publish-sha` need `REGISTRY` and `PRIVATE_REGISTRY` (REGISTRY's host, declared private because releases go to ghcr.io) as literals in `Makefile.local`, or they refuse. `make smoke` probes `https://dev-luxswirl.$(DEV_DOMAIN)` (`SMOKE_DEV_NAME`, committed) and needs `DEV_DOMAIN` in `Makefile.local` (see `Makefile.local.example`); its authenticated probe runs when `Makefile.local` sets `SMOKE_AUTH_PATH` (e.g. `/metrics` on a stack that requires the metrics token) and `SMOKE_AUTH_TOKEN` is in the environment. The `luxswirl_db_data` volume persists across `down`/`up`; only `make clean-all` (`down -v`) drops it.
+Dev runs **baked images** (code COPYd in — no source bind-mounts), so a code change reaches the stack only through a build: use `make dev-deploy`. `make dev-up` alone recreates the containers onto the tag `.env.dev` already pins, and `make dev-restart` just bounces them; both run the old code. `make dev-deploy` and `make publish-sha` need `REGISTRY` and `PRIVATE_REGISTRY` (REGISTRY's host, declared private because releases go to ghcr.io) as literals in `Makefile.local`, or they refuse. `make smoke` probes `https://dev-luxswirl.$(DEV_DOMAIN)` (`SMOKE_DEV_NAME`, committed) and needs `DEV_DOMAIN` in `Makefile.local` (see `Makefile.local.example`); its authenticated probe (`/api/v1/admin/me`) runs once `.env.smoke` holds a `SMOKE_AUTH_TOKEN` line. `make smoke-browser` (`tests/browser/`: the guard's `conftest.py` and `test_pages.py`, our `journeys.py`) signs in as `smoke_viewer`, `smoke_editor` and `smoke_admin`, dev users whose passwords are in the main checkout's git-ignored `.env.smoke`, read from there by every worktree (`SMOKE_BROWSER_ENV_FILE`); from a worktree add `SMOKE_ENV_FILE=<main checkout>/.env.dev`, the deployed tag. A new page for some roles alone goes in `PAGES_FOR`, a new htmx fragment in `FRAGMENTS`; a journey leaves dev as it found it. The `luxswirl_db_data` volume persists across `down`/`up`; only `make clean-all` (`down -v`) drops it.
 
 ### Installing it (what a user runs)
 
