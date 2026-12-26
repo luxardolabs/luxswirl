@@ -134,8 +134,6 @@ _RESET_TIMEOUT = text("RESET statement_timeout")
 # meanwhile waits behind it: it gives up after this long, and its next run tries again.
 _SHORT_LOCK_WAIT = text("SET lock_timeout = '5s'")
 _RESET_LOCK_WAIT = text("RESET lock_timeout")
-# An exact count of a large table outlasts the web path's timeout.
-_NO_TIMEOUT_HERE = text("SET LOCAL statement_timeout = 0")
 
 
 def _cancelled_once[**P, T](
@@ -198,7 +196,7 @@ def _size_query(table: str) -> tuple[TextClause, dict[str, str]]:
 
 
 class DatabaseMaintenanceCRUD:
-    """Table-health reads and the two statements that need autocommit."""
+    """Table-health reads, and the statements that take a connection of their own."""
 
     @staticmethod
     async def table_size_bytes(db: AsyncSession, table: str) -> int | None:
@@ -208,13 +206,13 @@ class DatabaseMaintenanceCRUD:
         return (await db.execute(sql, params)).scalar()
 
     @staticmethod
-    async def row_count(db: AsyncSession, table: str) -> int:
-        """Exact row count of `table`; lifts the statement timeout to the end of the
-        transaction."""
+    @_cancelled_once
+    async def row_count(table: str) -> int:
+        """Exact row count of `table`, however long it takes."""
         _require_maintained(table)
-        await db.execute(_NO_TIMEOUT_HERE)
         stmt = select(func.count()).select_from(_MODELS[table])
-        return (await db.execute(stmt)).scalar_one()
+        async with _maintenance_connection() as conn:
+            return (await conn.execute(stmt)).scalar_one()
 
     @staticmethod
     async def tuple_stats(db: AsyncSession, table: str) -> tuple[int, int]:

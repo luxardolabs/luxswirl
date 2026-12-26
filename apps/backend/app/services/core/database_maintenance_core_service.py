@@ -28,6 +28,7 @@ rest still run. The SQL lives in `DatabaseMaintenanceCRUD`.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -74,6 +75,9 @@ VACUUM_DEAD_TUPLES = 1_000
 
 # The scheduler job that is VACUUM FULL's switch, and the hours it may run in.
 FULL_VACUUM_JOB = "full_vacuum"
+# How long one run may go on: less than the job's own limit, so it ends by itself,
+# with a report of what it did.
+FULL_VACUUM_SECONDS = 7000
 FULL_VACUUM_START_HOUR = "database.full_vacuum_start_hour"
 FULL_VACUUM_HOURS = "database.full_vacuum_hours"
 
@@ -108,8 +112,8 @@ class DatabaseMaintenanceCoreService:
         """Size, row count and dead/live tuples for `table` (read-only)."""
         async with worker_session() as db:
             size = await DatabaseMaintenanceCRUD.table_size_bytes(db, table)
-            rows = await DatabaseMaintenanceCRUD.row_count(db, table)
             dead, live = await DatabaseMaintenanceCRUD.tuple_stats(db, table)
+        rows = await DatabaseMaintenanceCRUD.row_count(table)
         return TableBloat(
             table=table,
             size_bytes=int(size or 0),
@@ -235,6 +239,7 @@ class DatabaseMaintenanceCoreService:
         rewriting one, can outlast the hours or the job's switch."""
         service = DatabaseMaintenanceCoreService
         report = MaintenanceReport(started_at=datetime.now(UTC))
+        deadline = asyncio.get_running_loop().time() + FULL_VACUUM_SECONDS
         for table in CYCLE_TABLES:
             report.skipped = await service._full_vacuum_held(datetime.now(UTC))
             if report.skipped is not None:
@@ -245,8 +250,28 @@ class DatabaseMaintenanceCoreService:
             report.skipped = await service._full_vacuum_held(datetime.now(UTC))
             if report.skipped is not None:
                 break
-            await service._vacuum_into(report, bloat, full=True)
+            try:
+                async with asyncio.timeout_at(deadline):
+                    await service._vacuum_into(report, bloat, full=True)
+            except TimeoutError:
+                report.failures.append(f"vacuum:{table}:TimeoutError")
+                report.skipped = await service._turn_full_vacuum_off(table)
+                break
         return report
+
+    @staticmethod
+    async def _turn_full_vacuum_off(table: str) -> str:
+        """Turn the job off for a table it could not finish: the next try would lock
+        it as long, for nothing. Why, as the run's report says it."""
+        async with worker_session() as db:
+            job = await JobConfigurationCRUD.lock(db, FULL_VACUUM_JOB)
+            if job is not None:
+                job.enabled = False
+        logger.warning(
+            "Full vacuum turned off: a table took too long",
+            extra={"table_name": table, "limit_seconds": FULL_VACUUM_SECONDS},
+        )
+        return f"turned itself off: {table} was not done within its time"
 
     @staticmethod
     async def run_cycle() -> MaintenanceReport:

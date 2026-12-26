@@ -81,8 +81,14 @@ class SchedulerRunResult(BaseSchema):
         took = f"{self.duration_seconds or 0:.1f}s"
         if self.status == SchedulerExecutionStatus.FAILED:
             return f"Job failed ({took}) - {self.error}", "error"
-        if self.output and (skipped := self.output.get("skipped")):
-            return f"Job held back ({took}) - {skipped}", "warning"
-        if self.status == SchedulerExecutionStatus.SUCCESS:
+        output = self.output or {}
+        skipped = output.get("skipped")
+        why = f" - {skipped}" if skipped else ""
+        if self.status != SchedulerExecutionStatus.SUCCESS:
+            return f"Job completed with errors ({took}){why}", "warning"
+        if not skipped:
             return f"Job completed ({took})", "success"
-        return f"Job completed with errors ({took})", "warning"
+        did_some = output.get("vacuumed", "none") != "none"
+        return f"Job {'stopped early' if did_some else 'held back'} ({took}){why}", (
+            "warning"
+        )

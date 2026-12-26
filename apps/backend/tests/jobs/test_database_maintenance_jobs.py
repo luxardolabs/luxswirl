@@ -21,6 +21,9 @@ from app.main import app
 from app.models.enum_model import SchedulerExecutionStatus
 from app.models.scheduler_model import JobConfiguration, JobExecution
 from app.schemas.database_maintenance_schema import TableBloat
+from app.services.core import (
+    database_maintenance_core_service as maintenance_service,
+)
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.database_maintenance_core_service import (
     FULL_VACUUM_HOURS,
@@ -196,39 +199,92 @@ async def test_a_run_by_hand_held_back_says_why_at_once(worker_db: Maker) -> Non
     assert kind == "warning"
 
 
-async def test_a_full_vacuum_past_its_limit_is_tried_once_more_then_off(
-    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("by_hand", [False, True], ids=["scheduled", "by hand"])
+async def test_full_vacuum_gives_up_a_table_it_cannot_finish_and_turns_off(
+    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch, by_hand: bool
 ) -> None:
-    """A table it cannot finish is locked for nothing."""
+    """Another try would lock it as long, for nothing."""
 
     async def slow(table: str, *, full: bool) -> tuple[int, int]:
-        await asyncio.sleep(30)
+        vacuums.append((table, full))
+        if table == "jobs":
+            await asyncio.sleep(30)
         return 1, 1
 
     monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(slow))
+    monkeypatch.setattr(maintenance_service, "FULL_VACUUM_SECONDS", 1)
     await _seed(worker_db, on=True)
+    service = SchedulerCoreService()
 
-    async def due_run() -> JobConfiguration:
+    if by_hand:
+        ran = await service.execute_job_synchronously(FULL_VACUUM_JOB)
+        assert "with errors" in ran.toast[0]
+        assert "turned itself off" in ran.toast[0]
+    else:
         async with worker_db() as s:
             await s.execute(
                 update(JobConfiguration)
                 .where(JobConfiguration.job_key == FULL_VACUUM_JOB)
-                .values(
-                    max_runtime_seconds=1,
-                    next_run_at=datetime.now(UTC) - timedelta(seconds=1),
-                )
+                .values(next_run_at=datetime.now(UTC) - timedelta(seconds=1))
             )
             await s.commit()
-        service = SchedulerCoreService()
         await service._process_due_jobs()
         await asyncio.gather(*service._dispatched)
-        return await _job(worker_db, FULL_VACUUM_JOB)
 
-    first = await due_run()
-    assert first.enabled is True
-    assert first.next_run_at is not None
-    assert first.next_run_at > datetime.now(UTC) + timedelta(minutes=29)
-    assert (await due_run()).enabled is False
+    _, (run, *_) = await service.get_job_history(FULL_VACUUM_JOB)
+    assert run.output is not None
+    assert run.output["vacuumed"] == "agents"
+    assert run.output["errors"] == ["vacuum:jobs:TimeoutError"]
+    assert run.output["skipped"].startswith("turned itself off: jobs")
+    assert (await _job(worker_db, FULL_VACUUM_JOB)).enabled is False
+
+
+async def test_a_run_by_hand_that_did_some_of_its_work_is_not_called_held_back(
+    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def then_off(table: str, *, full: bool) -> tuple[int, int]:
+        await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, False)
+        return 1, 1
+
+    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(then_off))
+    await _seed(worker_db, on=True)
+
+    ran = await SchedulerCoreService().execute_job_synchronously(FULL_VACUUM_JOB)
+
+    message, kind = ran.toast
+    assert message.startswith("Job stopped early (")
+    assert message.endswith("- the job is off")
+    assert kind == "warning"
+
+
+@pytest.mark.parametrize("cancels", [1, 2])
+async def test_a_count_cancelled_leaves_none_going_on(
+    worker_db: Maker, cancels: int
+) -> None:
+    """It has no time limit, so one nobody told would go on, holding its table."""
+    running = text(
+        "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND "
+        "query LIKE 'SELECT count(*)%FROM agents%' AND pid <> pg_backend_pid() "
+        "AND datname = current_database()"
+    )
+    async with worker_db() as holder, worker_db() as watcher:
+        await holder.execute(text("LOCK TABLE agents IN ACCESS EXCLUSIVE MODE"))
+        count = asyncio.create_task(DatabaseMaintenanceCRUD.row_count("agents"))
+        async with asyncio.timeout(10):
+            while not await watcher.scalar(running):
+                await watcher.rollback()
+                await asyncio.sleep(0.05)
+
+        for _ in range(cancels):
+            count.cancel()
+            await asyncio.sleep(0)
+        with pytest.raises(asyncio.CancelledError):
+            await count
+
+        await asyncio.sleep(0.5)
+        await watcher.rollback()
+        assert await watcher.scalar(running) == 0
+        await holder.rollback()
 
 
 @pytest_asyncio.fixture
