@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enum_model import SchedulerExecutionStatus
@@ -122,6 +122,25 @@ class JobExecutionCRUD:
         )
 
     @staticmethod
+    async def cut_off_unleased(db: AsyncSession, error: str, now: datetime) -> None:
+        """Fail every run recorded as running whose job no live lease holds (see
+        `cut_off_running`)."""
+        await db.execute(
+            update(JobExecution)
+            .where(
+                JobExecution.status == SchedulerExecutionStatus.RUNNING,
+                ~select(JobConfiguration.id)
+                .where(
+                    JobConfiguration.job_key == JobExecution.job_key,
+                    JobConfiguration.lease_expires_at > now,
+                )
+                .exists(),
+            )
+            .values(status=SchedulerExecutionStatus.FAILED, error_message=error)
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
     async def mean_durations(
         db: AsyncSession, job_key: str | None = None
     ) -> dict[str, float]:
@@ -152,7 +171,8 @@ class JobExecutionCRUD:
     @staticmethod
     async def delete_before(db: AsyncSession, cutoff_date: datetime) -> int:
         """
-        Delete job execution records older than cutoff date.
+        Delete job execution records older than cutoff date; one of a run still
+        going stays.
 
         Args:
             db: Database session
@@ -162,7 +182,10 @@ class JobExecutionCRUD:
             Number of deleted records
         """
         result = await db.execute(
-            delete(JobExecution).where(JobExecution.started_at < cutoff_date)
+            delete(JobExecution).where(
+                JobExecution.started_at < cutoff_date,
+                JobExecution.status != SchedulerExecutionStatus.RUNNING,
+            )
         )
         return int(result.rowcount)  # type: ignore[attr-defined]
 
@@ -267,29 +290,6 @@ class JobConfigurationCRUD:
             .with_for_update()
         )
         return result.scalar_one_or_none()
-
-    @staticmethod
-    async def reset(
-        db: AsyncSession, job: JobConfiguration, *, next_run_if_off: datetime | None
-    ) -> JobConfiguration:
-        """Clear the job's failures and turn it on, in one statement; one that was
-        off, as the row then says, runs next at `next_run_if_off`. The job, re-read."""
-        await db.execute(
-            update(JobConfiguration)
-            .where(JobConfiguration.id == job.id)
-            .values(
-                retry_count=0,
-                failed_runs=0,
-                enabled=True,
-                next_run_at=case(
-                    (JobConfiguration.enabled, JobConfiguration.next_run_at),
-                    else_=next_run_if_off,
-                ),
-            )
-            .execution_options(synchronize_session=False)
-        )
-        await db.refresh(job)
-        return job
 
     @staticmethod
     async def clear_lapsed_leases(db: AsyncSession, now: datetime) -> list[str]:

@@ -56,7 +56,8 @@ logger = get_logger("luxswirl.scheduler")
 STOP_JOBS_SECONDS = 2.0
 _RELEASE_SECONDS = 1.5
 
-# A lease this process took: the job's key and the token that holds it.
+# A lease this process took: the job's key and the token that holds it, which is
+# the id of the run it is for too.
 type _Lease = tuple[str, UUID]
 # The task a run of a job, scheduled or by hand, runs in.
 type _Run = asyncio.Task[None] | asyncio.Task[SchedulerRunResult]
@@ -117,6 +118,12 @@ class SchedulerCoreService:
         # Each lease this process holds, with the run it is for (None until that
         # starts): what a stop gives back.
         self._leases: dict[_Lease, _Run | None] = {}
+        # The leases on their way back, each in a task of its own, so a run
+        # cancelled twice (its request cut off, then the server stopped) cuts none
+        # off.
+        self._returning: dict[_Lease, asyncio.Task[None]] = {}
+        # Whether this process has closed the runs an earlier one left behind.
+        self._swept = False
         # Strong references to the runs, scheduled and by hand. asyncio holds only a
         # WEAK reference to a running task, so a bare `create_task(...)` can be
         # garbage-collected mid-await: the lease stays held until it expires and
@@ -178,31 +185,41 @@ class SchedulerCoreService:
         left = [
             lease for lease, run in self._leases.items() if run is None or run.done()
         ]
-        if left:
-            try:
-                async with asyncio.timeout(_RELEASE_SECONDS):
-                    for lease in left:
-                        await self._give_back(lease)
-                        self._leases.pop(lease, None)
-            except TimeoutError:
+        for lease in left:
+            self._start_giving_back(lease)
+        if self._returning:
+            _, late = await asyncio.wait(
+                set(self._returning.values()), timeout=_RELEASE_SECONDS
+            )
+            if late:
+                for returning in late:
+                    returning.cancel()
                 logger.warning("Job leases not given back in time; they lapse")
         logger.info("Async scheduler stopped")
 
-    async def _give_back(self, lease: _Lease, execution_id: UUID | None = None) -> None:
+    def _start_giving_back(self, lease: _Lease) -> asyncio.Task[None]:
+        """Give the lease back in a task of its own; the one under way, if any."""
+        returning = self._returning.get(lease)
+        if returning is None:
+            returning = asyncio.create_task(self._give_back(lease))
+            self._returning[lease] = returning
+        return returning
+
+    async def _give_back(self, lease: _Lease) -> None:
         """Release the lease of a run that did not get to record its outcome, and
         say so on the run's row, in a transaction of its own."""
         try:
             async with worker_session() as db:
                 await JobConfigurationCRUD.release_lease(db, *lease)
-                if execution_id is not None:
-                    await JobExecutionCRUD.cut_off(
-                        db, execution_id, CUT_OFF, datetime.now(UTC)
-                    )
+                await JobExecutionCRUD.cut_off(db, lease[1], CUT_OFF, datetime.now(UTC))
         except Exception:
             # The database gone, say: whoever stops the run goes on.
             logger.exception(
                 "Job lease not given back; it lapses", extra={"job_key": lease[0]}
             )
+        finally:
+            self._returning.pop(lease, None)
+        self._leases.pop(lease, None)
 
     @staticmethod
     async def _close_lapsed(db: AsyncSession, now: datetime) -> None:
@@ -243,6 +260,11 @@ class SchedulerCoreService:
         async with worker_session() as db:
             now = datetime.now(UTC)
             await self._close_lapsed(db, now)
+            if not self._swept:
+                # Once a process, even if it fails: it reads the whole history. What
+                # it finds an older release left, which cleared the lease alone.
+                self._swept = True
+                await JobExecutionCRUD.cut_off_unleased(db, CUT_OFF, now)
 
             # Select due jobs no lease holds
             jobs = await JobConfigurationCRUD.get_due_jobs(db, now)
@@ -280,41 +302,43 @@ class SchedulerCoreService:
         and the outcome is recorded with the count and the lease given back, in one
         transaction. A run cut off before that gives its lease back all the same.
         """
-        execution_id = uuid4()
         try:
-            started = await self._start_run(lease, execution_id, by_hand)
-            if started is None:
-                return None
-            outcome = await self._call(lease[0], started, by_hand)
-            try:
-                return await self._record(lease, started, outcome, by_hand)
-            except Exception as e:
-                if outcome.status == SchedulerExecutionStatus.FAILED:
-                    raise
-                # What the job answered cannot be stored (it is not JSON, say).
-                error = self._log_failure(lease[0], e, by_hand)
-                outcome = replace(
-                    outcome,
-                    status=SchedulerExecutionStatus.FAILED,
-                    output=None,
-                    error=error,
-                )
-                return await self._record(lease, started, outcome, by_hand)
+            result = await self._run_and_record(lease, by_hand)
         except asyncio.CancelledError:
-            await self._give_back(lease, execution_id)
+            await asyncio.shield(self._start_giving_back(lease))
             raise
         except Exception:
-            await self._give_back(lease, execution_id)
+            await asyncio.shield(self._start_giving_back(lease))
             if by_hand:
                 raise
             logger.exception("Job run not recorded", extra={"job_key": lease[0]})
             return None
-        finally:
-            self._leases.pop(lease, None)
+        self._leases.pop(lease, None)
+        return result
 
-    async def _start_run(
-        self, lease: _Lease, execution_id: UUID, by_hand: bool
-    ) -> _Started | None:
+    async def _run_and_record(
+        self, lease: _Lease, by_hand: bool
+    ) -> SchedulerRunResult | None:
+        """`_run_leased`, but for what a run that breaks off leaves to do."""
+        started = await self._start_run(lease, by_hand)
+        if started is None:
+            return None
+        outcome = await self._call(lease[0], started, by_hand)
+        try:
+            return await self._record(lease, started, outcome, by_hand)
+        except Exception as e:
+            if outcome.status == SchedulerExecutionStatus.FAILED:
+                raise
+            # What the job answered cannot be stored (it is not JSON, say).
+            outcome = replace(
+                outcome,
+                status=SchedulerExecutionStatus.FAILED,
+                output=None,
+                error=self._log_failure(lease[0], e, by_hand),
+            )
+            return await self._record(lease, started, outcome, by_hand)
+
+    async def _start_run(self, lease: _Lease, by_hand: bool) -> _Started | None:
         """Commit the run's row, if the lease is still this run's."""
         job_key, lease_token = lease
         async with worker_session() as db:
@@ -331,7 +355,7 @@ class SchedulerCoreService:
                 )
             execution = await JobExecutionCRUD.create_execution(
                 db,
-                execution_id=execution_id,
+                execution_id=lease_token,
                 job_key=job_key,
                 job_name=job.display_name,
                 category=job.category,
@@ -339,7 +363,7 @@ class SchedulerCoreService:
                 status=SchedulerExecutionStatus.RUNNING,
             )
             return _Started(
-                execution_id=execution_id,
+                execution_id=lease_token,
                 started_at=execution.started_at,
                 function_name=job.function_name,
                 parameters=dict(job.parameters or {}),
@@ -608,7 +632,7 @@ class SchedulerCoreService:
             SchedulerJobNotFoundException: If job not found
         """
         async with worker_session() as db:
-            job = await JobConfigurationCRUD.get_by_job_key(db, job_key)
+            job = await JobConfigurationCRUD.lock(db, job_key)
             if not job:
                 raise SchedulerJobNotFoundException(job_key)
             if job.enabled != enabled:
@@ -635,7 +659,7 @@ class SchedulerCoreService:
             SchedulerJobNotFoundException: If job not found
         """
         async with worker_session() as db:
-            job = await JobConfigurationCRUD.get_by_job_key(db, job_key)
+            job = await JobConfigurationCRUD.lock(db, job_key)
 
             if not job:
                 raise SchedulerJobNotFoundException(job_key)
@@ -710,6 +734,8 @@ class SchedulerCoreService:
         """
         Reset a job's retry state and re-enable it.
 
+        The row is held from the read: a failing run may be turning the job off.
+
         Args:
             job_key: Job ID to reset
 
@@ -720,16 +746,18 @@ class SchedulerCoreService:
             SchedulerJobNotFoundException: If job not found
         """
         async with worker_session() as db:
-            job = await JobConfigurationCRUD.get_by_job_key(db, job_key)
+            job = await JobConfigurationCRUD.lock(db, job_key)
 
             if not job:
                 raise SchedulerJobNotFoundException(job_key)
 
-            # In one statement, on the row as it then is: a failing run may turn the
-            # job off between this read and the write.
-            job = await JobConfigurationCRUD.reset(
-                db, job, next_run_if_off=self._calculate_next_run(job)
-            )
+            job.retry_count = 0
+            job.failed_runs = 0
+            # Schedule next run if it was disabled
+            if not job.enabled:
+                job.enabled = True
+                job.next_run_at = self._calculate_next_run(job)
+            job = await JobConfigurationCRUD.save_job(db, job)
 
             logger.info("Job reset", extra={"job_key": job_key})
             return await self._described(db, job)

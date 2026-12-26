@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,7 +19,6 @@ from uuid import UUID, uuid4
 import pytest
 from app.core.config import settings
 from app.core.exceptions import SchedulerJobNotFoundException
-from app.crud.scheduler_crud import JobConfigurationCRUD
 from app.main import app
 from app.models.enum_model import (
     SchedulerExecutionStatus,
@@ -27,6 +27,7 @@ from app.models.enum_model import (
 )
 from app.models.scheduler_model import JobConfiguration, JobExecution
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.cleanup_core_service import cleanup_old_job_executions
 from app.services.core.scheduler_core_service import SchedulerCoreService
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
@@ -86,6 +87,23 @@ async def _runs(maker: Maker) -> list[JobExecution]:
         return list(
             await s.scalars(select(JobExecution).order_by(JobExecution.started_at))
         )
+
+
+@asynccontextmanager
+async def _admin_client(maker: Maker) -> AsyncIterator[AsyncClient]:
+    async with maker() as s:
+        user = make_user(role="admin")
+        s.add(user)
+        await s.flush()
+        _, token = await AuthCoreService().create_session(s, user.id)
+        await s.commit()
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="https://test",
+        headers={"Origin": "https://test", "HX-Request": "true"},
+    ) as client:
+        client.cookies.set(settings.security.session_cookie_name, token)
+        yield client
 
 
 async def _end_idle_transactions(maker: Maker) -> int:
@@ -220,32 +238,44 @@ async def test_a_run_whose_job_was_deleted_meanwhile_keeps_its_record(
 
 
 async def test_a_reset_during_a_failing_runs_disable_leaves_the_job_on(
-    worker_db: Maker, monkeypatch: pytest.MonkeyPatch
+    worker_db: Maker,
 ) -> None:
-    """The reset reads the job as on, and the disable lands before it writes."""
+    """The reset comes while the run that turns the job off has yet to commit."""
     await _seed(worker_db, retry_count=4)
-    read = JobConfigurationCRUD.get_by_job_key
+    async with worker_db() as failing:
+        await failing.execute(
+            update(JobConfiguration).values(enabled=False, retry_count=5)
+        )
+        reset = asyncio.create_task(SchedulerCoreService().reset_job(KEY))
+        await asyncio.sleep(0.5)
+        assert not reset.done()
+        await failing.commit()
 
-    async def then_disabled(db: AsyncSession, key: str) -> JobConfiguration | None:
-        job = await read(db, key)
-        async with worker_db() as s:
-            await s.execute(
-                update(JobConfiguration).values(enabled=False, retry_count=5)
-            )
-            await s.commit()
-        return job
-
-    monkeypatch.setattr(
-        JobConfigurationCRUD, "get_by_job_key", staticmethod(then_disabled)
-    )
-
-    answered = await SchedulerCoreService().reset_job(KEY)
+    answered = await reset
 
     stored = await _job(worker_db)
     assert stored.enabled is answered.enabled is True
     assert stored.retry_count == answered.retry_count == 0
     assert stored.next_run_at is not None
     assert stored.next_run_at > datetime.now(UTC)
+
+
+async def test_a_reset_of_a_job_that_is_on_leaves_its_next_run(
+    worker_db: Maker,
+) -> None:
+    """Even one whose cron only an edit in SQL can have made."""
+    due = datetime.now(UTC) + timedelta(minutes=5)
+    await _seed(
+        worker_db,
+        trigger_type=SchedulerTriggerType.CRON,
+        cron_expression="*/15 * * * *",
+        retry_count=2,
+        next_run_at=due,
+    )
+
+    answered = await SchedulerCoreService().reset_job(KEY)
+
+    assert (answered.retry_count, answered.next_run_at) == (0, due)
 
 
 @pytest.mark.parametrize("retry_limit", [0, 100_000])
@@ -327,6 +357,61 @@ async def test_a_run_under_a_live_lease_is_left_alone(worker_db: Maker) -> None:
 
     (live,) = await _runs(worker_db)
     assert live.status == SchedulerExecutionStatus.RUNNING
+
+
+async def test_a_dead_run_whose_lease_an_older_release_cleared_is_closed(
+    worker_db: Maker,
+) -> None:
+    await _seed(worker_db, enabled=False)
+    await _cut_off_run(worker_db, datetime.now(UTC) - timedelta(seconds=1))
+    async with worker_db() as s:
+        await s.execute(
+            update(JobConfiguration).values(lease_token=None, lease_expires_at=None)
+        )
+        await s.commit()
+
+    await SchedulerCoreService()._process_due_jobs()
+
+    (dead,) = await _runs(worker_db)
+    assert dead.status == SchedulerExecutionStatus.FAILED
+
+
+async def test_the_history_cleanup_keeps_its_own_record(worker_db: Maker) -> None:
+    await _seed(worker_db, parameters={"days_to_keep": 0})
+    await _history(worker_db, KEY, 1.0)
+
+    await _run(_service(cleanup_old_job_executions), by_hand=True)
+
+    (run,) = await _runs(worker_db)
+    assert run.output == {"deleted": 1, "days_to_keep": 0}
+
+
+@pytest.mark.parametrize("ticks", [0, 1, 3, 10, 30])
+async def test_a_stop_as_a_cut_off_run_gives_its_lease_back_waits_for_that(
+    worker_db: Maker, ticks: int
+) -> None:
+    """The server's stop cancels the requests in flight, then the scheduler's runs:
+    a run by hand is cancelled twice."""
+    await _seed(worker_db)
+    began = asyncio.Event()
+
+    async def job() -> None:
+        began.set()
+        await asyncio.sleep(60)
+
+    service = _service(job)
+    request = asyncio.create_task(service.execute_job_synchronously(KEY))
+    await asyncio.wait_for(began.wait(), 10)
+    request.cancel()
+    for _ in range(ticks):
+        await asyncio.sleep(0)
+
+    await service.stop()
+    await asyncio.gather(request, return_exceptions=True)
+
+    (run,) = await _runs(worker_db)
+    assert run.status == SchedulerExecutionStatus.FAILED
+    assert (await _job(worker_db)).lease_token is None
 
 
 @BY
@@ -421,17 +506,7 @@ async def test_the_page_shows_the_mean_and_the_time_to_the_next_run(
         next_run_at=datetime.now(UTC) + timedelta(seconds=40),
     )
     await _history(worker_db, KEY, 1.0, 2.0, 6.0)
-    async with worker_db() as s:
-        user = make_user(role="admin")
-        s.add(user)
-        await s.flush()
-        _, token = await AuthCoreService().create_session(s, user.id)
-        await s.commit()
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="https://test"
-    ) as client:
-        client.cookies.set(settings.security.session_cookie_name, token)
+    async with _admin_client(worker_db) as client:
         page = (await client.get("/scheduler")).text
 
     rows = {
