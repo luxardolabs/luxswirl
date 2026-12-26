@@ -25,7 +25,7 @@ def reads_as_text(charset: str) -> bool:
         # As the body is decoded: a letter that fills no character (UTF-16) is
         # replaced, and a codec that refuses all text (`undefined`) raises still.
         b"a".decode(charset, errors="replace")
-    except UnicodeError, LookupError:
+    except ValueError, LookupError:
         return False
     return codecs.lookup(charset).name not in _HOST_NAME_CODECS
 

@@ -158,9 +158,7 @@ def _described(found: object) -> str:
         return json.dumps(found)
     if isinstance(found, list):
         return f"a list of {len(found)}"
-    if isinstance(found, dict):
-        return f"an object of {len(found)}"
-    return "no value"
+    return f"an object of {len(found)}" if isinstance(found, dict) else "no value"
 
 
 def _holds(number: int, found: object, op: str, value: Any) -> bool:
@@ -168,7 +166,9 @@ def _holds(number: int, found: object, op: str, value: Any) -> bool:
         case "eq":
             return _equals(found, value)
         case "ne":
-            return not _equals(found, value)
+            # Neither equal nor different: a path that finds several values would
+            # differ from each of them.
+            return not isinstance(found, list | dict) and not _equals(found, value)
         case "exists":
             return True
         case "not_empty":
@@ -208,6 +208,11 @@ def value_failure(number: int, entry: dict[str, Any], found: object) -> str | No
     if more is None:
         return None
     values = value if isinstance(value, list) else [value]
+    if op == "ne" and isinstance(found, list | dict):
+        return (
+            f"{named(entry['query'])} cannot be compared with {_quoted(value)}: "
+            f"found {_described(found)}"
+        )
     quoted = values if op in ("gt", "lt", "between", "age_lt") else map(_quoted, values)
     return (
         f"{named(entry['query'])} {_SAID[op].format(*quoted)}: "

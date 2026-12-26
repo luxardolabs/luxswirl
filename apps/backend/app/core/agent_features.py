@@ -16,9 +16,13 @@ CHECK_FEATURES = frozenset(FEATURE_OF.values())
 
 
 def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
-    """The entries of the list `field` of a stored config; none when it has none."""
+    """The entries of the list `field` of a stored config; none when it has none.
+    Assertions stored as anything else are one entry no agent can judge: read as none,
+    the check would pass unjudged."""
     value = (config or {}).get(field)
-    return value if isinstance(value, list) else []
+    if isinstance(value, list):
+        return value
+    return [{}] if field == "assertions" and value is not None else []
 
 
 def needed_features(config: Mapping[str, Any] | None) -> frozenset[str]:

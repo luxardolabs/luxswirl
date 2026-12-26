@@ -187,21 +187,24 @@ def _query_cost(size: int, path: str) -> float:
     return size * parts
 
 
-def _is_quick_json(size: int, question: JsonQuestion) -> bool:
-    """Whether every query together, of an answer of `size` bytes, is bounded."""
+def _quick_text_chars(size: int, question: JsonQuestion) -> int | None:
+    """The longest text a query may find for the question to stay bounded, of an answer
+    of `size` bytes; None when it is not bounded already."""
     queries = question.queries()
     if size > _QUICK_BYTES or sum(map(len, queries)) > _QUICK_PATH_CHARS:
-        return False
+        return None
     cost = sum(_query_cost(size, each) for each in queries)
     if cost > _QUICK_QUERY_COST:
-        return False
-    # No text a query finds is longer than what the query reads.
+        return None
+    # A query finds no longer text than it reads, unless it writes one itself.
     longest = max(size, int(cost))
     searched = sum(search_cost(each, longest) for each in question.patterns())
-    return searched <= QUICK_SEARCH_COST
+    return longest if searched <= QUICK_SEARCH_COST else None
 
 
-def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
+def _resolve_json_path(
+    json_data: Any, path: str, seconds: float, longest: int | None
+) -> Any:
     """Resolve a JSONata query expression to a value.
 
     Uses JSONata (jsonata.org) query language for full Uptime Kuma compatibility.
@@ -221,6 +224,7 @@ def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
         json_data: The parsed JSON data
         path: The JSONata query expression
         seconds: What is left of the run's time
+        longest: The longest text it may find in the agent itself; None for any
 
     Returns:
         The value(s) returned by the query
@@ -233,15 +237,20 @@ def _resolve_json_path(json_data: Any, path: str, seconds: float) -> Any:
     if not path:
         return json_data
 
-    found = _found(json_data, path, seconds)
+    found = _found(json_data, path, seconds, longest)
     return None if found is NOTHING else found
 
 
-def _found(json_data: Any, path: str, seconds: float) -> Any:
+class _NotQuickError(Exception):
+    """The question is not bounded after all: it is for a process of its own."""
+
+
+def _found(json_data: Any, path: str, seconds: float, longest: int | None) -> Any:
     """What the query `path` finds, a null as None and nothing as `NOTHING`.
 
     Raises:
         JSONPathError, TimeoutError: As `_resolve_json_path`.
+        _NotQuickError: It finds a text longer than `longest` characters.
     """
     try:
         # Compile and evaluate the JSONata expression
@@ -249,7 +258,7 @@ def _found(json_data: Any, path: str, seconds: float) -> Any:
         # Converted, a null could not be told from nothing.
         expr.set_output_convert_nulls(False)
         found = expr.evaluate(json_data)
-        return NOTHING if found is None else Utils.convert_nulls(found)
+        found = NOTHING if found is None else Utils.convert_nulls(found)
 
     except MemoryError:
         raise
@@ -272,6 +281,13 @@ def _found(json_data: Any, path: str, seconds: float) -> Any:
             ) from e
         else:
             raise JSONPathError(f"JSONata query error: {error_msg}") from e
+    if found is NOTHING or found is None:
+        return found
+    if not isinstance(found, str | int | float | list | dict):
+        raise JSONPathError("It finds a function, not a value: call it, as $count(...)")
+    if longest is not None and isinstance(found, str) and len(found) > longest:
+        raise _NotQuickError
+    return found
 
 
 def _compare_values(
@@ -391,21 +407,27 @@ def _compared(actual: Any, question: JsonQuestion) -> Verdict:
     return _failed(error or "", "content_mismatch" if known else "invalid_config")
 
 
-def _path_verdict(parsed: Any, question: JsonQuestion, path: str) -> Verdict:
+def _path_verdict(
+    parsed: Any, question: JsonQuestion, path: str, longest: int | None
+) -> Verdict:
     """The verdict on what `path` finds beside the expected value.
 
     Raises:
         TimeoutError: The query ran past the question's time.
     """
     try:
-        actual = _resolve_json_path(parsed, path, question.seconds)
+        actual = _resolve_json_path(parsed, path, question.seconds, longest)
     except JSONPathError as e:
         return _failed(f"JSON path error: {e}", "invalid_response")
     return _compared(actual, question)
 
 
 def _asserted(
-    parsed: Any, number: int, entry: dict[str, Any], seconds: float
+    parsed: Any,
+    number: int,
+    entry: dict[str, Any],
+    seconds: float,
+    longest: int | None,
 ) -> Verdict:
     """The verdict on the assertion `entry`, the `number`th of its check.
 
@@ -414,7 +436,7 @@ def _asserted(
     """
     query = entry["query"]
     try:
-        said = value_failure(number, entry, _found(parsed, query, seconds))
+        said = value_failure(number, entry, _found(parsed, query, seconds, longest))
     except JSONPathError as e:
         # The engine's words can quote a value of the answer whole.
         said = f"{named(query)} cannot be asked: {shortened(str(e))}"
@@ -432,10 +454,13 @@ def _together(verdicts: list[Verdict]) -> Verdict:
     return _failed("; ".join(each.error or "" for each in failed), failed[0].failure)
 
 
-def _json_verdict(content: bytes, question: JsonQuestion) -> Verdict:
+def _json_verdict(
+    content: bytes, question: JsonQuestion, longest: int | None = None
+) -> Verdict:
     """The verdict on a JSON answer.
 
     Raises:
+        _NotQuickError: A query finds a text longer than `longest` characters.
         MemoryError: It takes more memory than its process may use.
     """
     until = time.monotonic() + question.seconds
@@ -449,10 +474,10 @@ def _json_verdict(content: bytes, question: JsonQuestion) -> Verdict:
     verdicts = []
     try:
         if question.path is not None:
-            verdicts.append(_path_verdict(parsed, question, question.path))
+            verdicts.append(_path_verdict(parsed, question, question.path, longest))
         for number, entry in enumerate(question.assertions, start=1):
             left = until - time.monotonic()
-            verdicts.append(_asserted(parsed, number, entry, left))
+            verdicts.append(_asserted(parsed, number, entry, left, longest))
     except TimeoutError as e:
         return _failed(str(e), "timeout_error")
     return _together(verdicts)
@@ -474,9 +499,13 @@ def quick_verdict(content: bytes, question: Question) -> Verdict | None:
         if not quick_on_page(len(content), question.assertions):
             return None
         return _page_verdict(content, question)
-    if not _is_quick_json(len(content), question):
+    longest = _quick_text_chars(len(content), question)
+    if longest is None:
         return None
-    return _json_verdict(content, question)
+    try:
+        return _json_verdict(content, question, longest)
+    except _NotQuickError:
+        return None
 
 
 def encoded_question(question: Question, size: int, max_memory: int) -> bytes:

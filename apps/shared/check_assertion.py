@@ -132,7 +132,7 @@ def _pattern(value: object) -> str:
 # How each operator reads its value.
 _VALUES: dict[str, Callable[[object], str | list[str]]] = {
     "contains": _scalar,
-    "not_contains": _text,
+    "not_contains": _scalar,
     "matches": _pattern,
     "eq": _scalar,
     "ne": _scalar,
@@ -214,5 +214,6 @@ def require_assertions_of(
         raise ValueError("Only an http or json check takes assertions")
     if method == "HEAD":
         raise ValueError("The answer to HEAD has no body to assert anything of")
-    if any(subject not in entry for entry in assertions):
+    # A stored list is judged too, and may hold anything.
+    if any(not isinstance(e, dict) or subject not in e for e in assertions):
         raise ValueError(f"Each assertion of a {check_type} check has a `{subject}`")

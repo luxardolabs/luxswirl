@@ -204,7 +204,7 @@ Each assertion is a JSONata query, a comparison and a value, at most 20 on a che
 | Comparison         | `op`        | Holds when the query finds                                                            |
 | ------------------ | ----------- | ------------------------------------------------------------------------------------- |
 | **equals**         | `eq`        | The value, compared as the type found: `5` equals `5` and `"5"`, `true` equals `true` |
-| **does not equal** | `ne`        | Something else                                                                        |
+| **does not equal** | `ne`        | Something else: one value, not a list                                                 |
 | **exists**         | `exists`    | Anything, a `null` or an empty list included                                          |
 | **is not empty**   | `not_empty` | Anything but `null`, `""`, `[]` and `{}`                                              |
 | **is over**        | `gt`        | A larger number, or a text that reads as one (`"12.5"`)                               |
@@ -214,7 +214,7 @@ Each assertion is a JSONata query, a comparison and a value, at most 20 on a che
 | **matches regex**  | `matches`   | A text, or a number, in which the Python regular expression is found                  |
 | **is newer than**  | `age_lt`    | A time less than this long ago: `90s`, `10m`, `2h`, `1d`                              |
 
-A query that finds nothing fails every comparison, `does not equal` too, so a misspelt path never passes. A list or an object equals nothing: use `$count(...)`, or a query that picks one item.
+A query that finds nothing fails every comparison, `does not equal` too, so a misspelt path never passes. A list or an object equals nothing and differs from nothing, so both comparisons fail on it: use `$count(...)`, or a query that picks one item.
 
 A failure quotes at most 200 characters of a text, and of a list or an object only its size. Editors, admins and an alert's recipients read it; a viewer reads `Response did not match what the check expects`. A query that does not parse is found when the check runs, not when it is saved. A number of over 300 digits matches no regular expression.
 

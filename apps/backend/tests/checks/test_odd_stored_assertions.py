@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = pytest.mark.integration
 
 api, new = base.api, base.new
+ENTRY = {"on": "body", "op": "contains", "value": "Welcome"}
 
 
 @pytest.mark.parametrize(
@@ -73,3 +74,43 @@ async def test_an_odd_stored_list_is_read_by_every_path(
                 json=_call("get_check", {"check_id": str(check.id)}),
             )
         assert len(_payload(read)["assertions"]) == len(stored)
+
+
+@pytest.mark.parametrize(
+    "stored", [[ENTRY], ["x"], ENTRY, "Welcome"], ids=["control", "odd", "dict", "text"]
+)
+async def test_stored_assertions_are_served_or_the_check_fails(
+    db: AsyncSession, new: Agent, stored: object
+) -> None:
+    check = make_check(
+        agent_id=new.id,
+        display_name="odd",
+        check_type="http",
+        target=base.URL,
+        check_config={"assertions": stored},
+    )
+    db.add(check)
+    await db.flush()
+    assert check.assertions, "dropped: the check passes on its status alone"
+    assert check.needed_features, "an agent that knows none would pass it"
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [[ENTRY], ["x"], [3], [ENTRY, None]],
+    ids=["control", "text", "int", "null"],
+)
+async def test_a_change_of_an_odd_check_is_answered(
+    db: AsyncSession, api: AsyncClient, new: Agent, stored: list[object]
+) -> None:
+    check = make_check(
+        agent_id=new.id,
+        display_name="odd",
+        check_type="http",
+        target=base.URL,
+        check_config={"assertions": stored},
+    )
+    db.add(check)
+    await db.flush()
+    changed = await api.patch(f"{base.CHECKS}/{check.id}", json={"http_method": "POST"})
+    assert changed.status_code in (200, 422), changed.text

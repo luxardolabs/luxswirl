@@ -4,6 +4,7 @@ takes long to read: it fails by name, and no other task of the agent waits."""
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import Any
 
@@ -221,3 +222,55 @@ async def test_a_query_holding_a_pattern_is_never_read_in_the_agent(
 
     pause, _ = await _longest_pause(run())
     assert pause < 1.5
+
+
+@pytest.mark.parametrize(
+    "literal", ["b" * 4, "b" * 430, "\x01" * 430], ids=["control", "text", "escaped"]
+)
+async def test_text_a_query_writes_itself_never_holds_up_the_agent(
+    monkeypatch: pytest.MonkeyPatch, literal: str
+) -> None:
+    """The answer is 361 bytes of `[1,1,...]`; the query says a text once per item."""
+    items = 40 if literal[0] == "\x01" else 180
+    body = json.dumps([1] * items, separators=(",", ":")).encode()
+    began = time.thread_time()
+    done = await _run(
+        monkeypatch,
+        "json",
+        body,
+        {"query": f'$string(*.$string("{literal}"))', "op": "matches", "value": ".*z"},
+        content_type="application/json",
+        timeout=60,
+    )
+    spent = time.thread_time() - began
+    assert done["success"] is False
+    assert spent < 0.7, f"the event loop's own thread spent {spent:.2f} s"
+
+
+@pytest.mark.parametrize("op", ["exists", "not_empty", "ne"])
+@pytest.mark.parametrize("query", ["$count(gone.x) > 0 ? 1", "$count", "$sum"])
+async def test_a_query_that_finds_no_value_never_passes(
+    monkeypatch: pytest.MonkeyPatch, query: str, op: str
+) -> None:
+    """The first is a control: it finds nothing. A function named and not called is
+    no value of the answer either."""
+    entry: dict[str, Any] = {"query": query, "op": op}
+    if op == "ne":
+        entry["value"] = "0"
+    done = await _run(
+        monkeypatch, "json", b'{"a": 1}', entry, content_type="application/json"
+    )
+    assert done["success"] is False, done
+
+
+@pytest.mark.parametrize("found", ["[1, 2]", '{"b": 1}'])
+async def test_several_values_never_pass_for_a_different_one(
+    monkeypatch: pytest.MonkeyPatch, found: str
+) -> None:
+    done = await _run(
+        monkeypatch,
+        "json",
+        b'{"a": ' + found.encode() + b"}",
+        {"query": "a", "op": "ne", "value": "1"},
+    )
+    assert done["error"].startswith('Assertion 1: a cannot be compared with "1": found')
