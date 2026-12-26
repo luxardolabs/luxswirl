@@ -57,7 +57,7 @@ Point the proxy at `http://luxswirl_nginx:80`, or `https://luxswirl_nginx:443` f
 ./setup.sh luxswirl.example.com --port 127.0.0.1:9443
 ```
 
-Then set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open, and run `./setup.sh`. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx` (`setup.sh` says when that has changed). Do that only while the port is on loopback, where nothing but this host can reach it.
+Then set `SERVER__CORS_ORIGINS=["https://luxswirl.example.com"]` in `.env`, the address people open, and run `./setup.sh`. Where [the agent runs on the host's network](../user-guide/agents.md#an-agent-in-docker), set `LUXSWIRL_SERVER_URL=https://luxswirl.example.com` there too. The proxy arrives as one client, Docker's gateway: to have LuxSwirl see each real one, add to `nginx/conf.d/luxswirl.conf`, inside `server`, `real_ip_header X-Forwarded-For;` and `set_real_ip_from` with the address the proxy shows in `docker logs luxswirl_nginx` (`setup.sh` says when that has changed). Do that only while the port is on loopback, where nothing but this host can reach it.
 
 ## When a Change Does Not Work
 

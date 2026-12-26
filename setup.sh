@@ -276,13 +276,18 @@ if [ -n "$old_site" ] && [ "$old_site" != "$url" ]; then
   put ALLOWED_HOSTS "$(value ALLOWED_HOSTS | tr ',' '\n' | sed "s/^$(printf '%s' "$old_domain" | sed 's/\./\\./g')\$/$domain/" | tr '\n' ',' | sed 's/,$//')"
 fi
 # The agent on this machine's network reaches the server as people do.
-if has_profile standalone-agent && [ -n "$old_site" ]; then
+if has_profile standalone-agent && [ -n "$old_site" ] && [ "$old_site" != "$url" ]; then
   reports_to=$(value LUXSWIRL_SERVER_URL)
   case "${reports_to%/}" in
     "$old_site") put LUXSWIRL_SERVER_URL "$url";;
     "https://$old_domain") put LUXSWIRL_SERVER_URL "https://$domain";;
-    *) [ "$old_site" = "$url" ] || say "The agent on this machine's network reports to $reports_to. If that changed too, set LUXSWIRL_SERVER_URL in .env, then run ./setup.sh";;
+    "$url") ;;
+    *) say "The agent on this machine's network reports to $reports_to. If that changed too, set LUXSWIRL_SERVER_URL in .env, then run ./setup.sh";;
   esac
+fi
+# A port on this machine alone is for a proxy here, which people reach at another address.
+if has_profile standalone-agent && [ -n "$port" ] && ! local_only && [ "$(value LUXSWIRL_SERVER_URL)" = "$url" ]; then
+  case "$(value HTTP_PORT)" in 127.*) say "The agent on this machine's network reports to $url, and that port now answers on $(value HTTP_PORT) alone. Set LUXSWIRL_SERVER_URL in .env to the address people open, then run ./setup.sh";; esac
 fi
 for host in "$domain" luxswirl_server; do
   case ",$(value ALLOWED_HOSTS)," in *",$host,"*) ;; *) put ALLOWED_HOSTS "$(value ALLOWED_HOSTS),$host";; esac
