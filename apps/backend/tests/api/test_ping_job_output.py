@@ -10,7 +10,13 @@ from uuid import UUID
 import pytest
 from app.api.v1.routers import ping_router
 from app.core import rate_limit
-from app.core.job_output import KEPT_BYTES, MOST_READ_BYTES, LastBytes, output_to_send
+from app.core.job_output import (
+    KEPT_BYTES,
+    MOST_READ_BYTES,
+    LastBytes,
+    output_to_send,
+    without_links,
+)
 from app.models.check_result_model import CheckResult
 from app.notifications.providers.base import NotificationContext
 from app.notifications.providers.email import EmailNotificationProvider
@@ -116,6 +122,20 @@ REASON = "tar: Cannot open: Permission denied"
         "password: hunter2",
         "api_key: hunter2",
         "\x1b[1menv: \x1b(B\x1b[mPASS=hunter2",
+        "token: hunter2",
+        "X-Api-Key: hunter2",
+        "> Authorization: Basic hunter2",
+        "AWS_SECRET_ACCESS_KEY: hunter2",
+        "spring.datasource.password: hunter2",
+        "password: correct hunter2",
+        '{"token": "hunter2", "user": "bob"}',
+        '{"pin": 1, "api_key": "a\\"hunter2"}',
+        '{"log": "{\\"password\\": \\"hunter2\\"}"}',
+        "{'client_secret': 'hunter2'}",
+        "+ mysql --password hunter2 -h db",
+        "remote: gh" + "p_hunter2" + "a" * 30,
+        "db:\n  password: |\n    hunter2\n    hunter2\n  user: bob",
+        '{\n "password":\n  "hunter2"\n}',
     ],
 )
 async def test_a_logs_credentials_are_hidden(line: str) -> None:
@@ -130,12 +150,69 @@ async def test_a_logs_credentials_are_hidden(line: str) -> None:
         f"https://backup.example.com refused\n{REASON}\nmailing ops@example.com",
         f"session=42 opened; copying\nkey=7\n{REASON}\nexit 2",
         f"opened session=42\n{REASON}\nexit 2; giving up",
+        f"auth: {REASON}",
+        f"auth.example.com:443: {REASON}",
+        f"/srv/token: {REASON}",
+        f"keys: 12 copied. {REASON}",
+        f'{{"token_count": 5, "error": "{REASON}"}}',
+        f"--no-token-check --token -v {REASON}",
+        f"password: |\n  hunter2\n{REASON}",
     ],
 )
 async def test_the_reason_survives_the_masking(log: str) -> None:
     """One line's credential hides nothing of the next."""
     kept = await _text(log.encode())
     assert REASON in (kept or "") and REASON in (output_to_send(kept) or "")
+
+
+KIND = "RSA PRIVATE KEY"
+KEY = (
+    f"-----BEGIN {KIND}-----\n{'Ab1+' * 16}\n{'Cd2/' * 16}\nEf3=\n-----END {KIND}-----"
+)
+
+
+@pytest.mark.parametrize(
+    ("log", "kept"),
+    [
+        (f"key is\n{KEY}\n{REASON}", f"key is\n***\n{REASON}"),
+        # Its start was cut off, or its end never came.
+        (f"{KEY[40:]}\n{REASON}", f"***\n***\n***\n***\n{REASON}"),
+        (f"{REASON}\n{KEY[32:]}\nend", f"{REASON}\n***\n***\n***\n***\nend"),
+        (f"{REASON}\n{KEY[:120]}", f"{REASON}\n***"),
+    ],
+)
+async def test_a_private_key_is_not_kept(log: str, kept: str) -> None:
+    assert await _text(log.encode()) == kept
+
+
+async def test_a_forms_field_is_read_as_what_was_put_in_it() -> None:
+    sent = (
+        b"log=start+now%0Apassword%3Dhunter2%0Apostgresql%3A%2F%2Fu%3Ahunter2%40db%2Fx"
+    )
+    assert await _text(sent) == "log=start now\npassword=***\npostgresql://***@db/x"
+
+
+@pytest.mark.parametrize("length", [5000, 9000, 20_000])
+async def test_a_long_line_is_not_lost_to_a_short_one_after_it(length: int) -> None:
+    kept = await _text(b"why " * (length // 4) + b"\nexit 1\n")
+    assert kept is not None and kept.endswith("why \nexit 1")
+    assert KEPT_BYTES - 8 <= len(kept) <= KEPT_BYTES
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("https://a.example.com/x", "https[:]//a.example.com/x"),
+        ("http:/a.example.com", "http[:]/a.example.com"),
+        ("at a.example.com/login now", "at a[.]example[.]com/login now"),
+        ("ops@example.com", "ops[@]example.com"),
+        ("mailto:ops@example.com", "mailto[:]ops[@]example.com"),
+        ("WWW2.example.com", "WWW2[.]example.com"),
+        ("/srv/site.com/a: line 3 of run.sh", "/srv/site.com/a: line 3 of run.sh"),
+    ],
+)
+def test_an_address_is_no_link(said: str, shown: str) -> None:
+    assert without_links(said) == shown
 
 
 @pytest.mark.parametrize("before", range(0, 24, 4))

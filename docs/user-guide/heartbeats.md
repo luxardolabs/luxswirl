@@ -72,15 +72,15 @@ address=https://luxswirl.example.com/api/v1/ping/<token>
 if /opt/backup.sh > /tmp/backup.log 2>&1; then
   curl -fsS -m 10 --retry 5 -X POST "$address"
 else
-  tail -c 4000 /tmp/backup.log | curl -fsS -m 10 --retry 5 --data-binary @- "$address/fail"
+  tail -n 50 /tmp/backup.log | curl -fsS -m 10 --retry 5 --data-binary @- "$address/fail"
 fi
 ```
 
-The last 4 KB are kept, from the start of a line, as plain text: colors and control characters are dropped. A shorter log needs no `tail`, but a web server in front refuses a body over its limit (10 MB with the nginx LuxSwirl ships), and the call with it. A web server in front also waits for the whole of it, so a call cut off halfway is heard only if it is sent again, as `--retry` does. What is sent with a call that does not end in `/fail` is ignored.
+The last 4 KB are kept, from the start of a line unless one line is longer than that, as plain text: colors and control characters are dropped. Cut a log by its lines, as `tail -n` does, never by its bytes (`tail -c`): half a password is not recognized as one. A short log needs no `tail`, but a web server in front refuses a body over its limit (10 MB with the nginx LuxSwirl ships), and the call with it. A web server in front also waits for the whole of it, so a call cut off halfway is heard only if it is sent again, as `--retry` does. What is sent with a call that does not end in `/fail` is ignored.
 
-An editor reads it in the check's panel, in the failed result (`response_data`) and in the notification log. A viewer does not.
+An editor reads it in the check's panel, in the failed result (`response_data`) and, over the [admin API](admin-api.md), in the notification log (`message.job_output`). A viewer does not. Send it as plain text: a compressed one is kept as it came, unreadable.
 
-**It leaves LuxSwirl with the alert**, by email or to a webhook, so keep secrets out of what the job sends. Credentials LuxSwirl recognizes are hidden (`password=***`), and addresses are cut to their host in the alert, but it cannot know every form a secret takes. Whoever has the job's address can write this text, so the alert shows it as the job's words, never in the subject, and an email writes a web address in it (`https[:]//`) so that it is no link.
+**It leaves LuxSwirl with the alert**, by email or to a webhook, so keep secrets out of what the job sends. Credentials LuxSwirl recognizes are hidden: a value after a name such as `password`, `token` or `Authorization`, a password in an address, a private key, and tokens of the well-known issuers. Addresses are cut to their host in the alert. It cannot know every form a secret takes (`mysqldump -pSECRET`, "the password is ..."). Whoever has the job's address can write this text, so the alert shows it as the job's words, never in the subject, and an email breaks up the addresses in it (`https[:]//`, `ops[@]example.com`) so that they are no links. A bare name (`example.com`) stays as it is, and some mail readers link it.
 
 ## What it shows
 

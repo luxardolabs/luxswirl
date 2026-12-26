@@ -7,10 +7,11 @@ job's own words, never as a link or as markup.
 """
 
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
+from urllib.parse import unquote_plus
 
-from app.core.credential_mask import mask_credentials, mask_url_paths
-from app.shared.log_redaction import scrub_text
+from app.core.credential_mask import mask_url_paths
+from app.core.job_log_mask import mask_log
 
 # How much of the end is kept, in bytes.
 KEPT_BYTES = 4096
@@ -21,14 +22,17 @@ _MASKED_BYTES = 2 * KEPT_BYTES
 MOST_READ_BYTES = 16 * 1024 * 1024
 
 # What a terminal reads as an instruction (a color, a moved cursor, a title), and every
-# control or direction character but a tab and a line break.
+# control, direction or invisible character but a tab and a line break.
 _TERMINAL = re.compile(
     r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)|[ -/]+[0-~]|.)?"
 )
 _LINE_BREAK = re.compile("\r\n?|[\x0b\x0c\x85\u2028\u2029]")
 _CONTROL = re.compile(
-    "[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]"
+    "[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff"
+    "\u00ad\u180e\u2060-\u2064]"
 )
+# What a space, a line break, a `:` and a `=` become in a form's field.
+_FORM_ENCODED = re.compile(r"(?i)%(?:20|0a|3a|3d)")
 # Where a value ends, for text whose first one is cut.
 _VALUE_END = re.compile(r"[\s\"',;&@]")
 
@@ -54,43 +58,58 @@ class LastBytes:
         return _storable(self._end, cut=self._read > len(self._end))
 
 
-def _by_line(mask: Callable[[str], str], text: str) -> str:
-    """`text` with each line masked by itself, as each is an entry of a log: the masks
-    read their text as one value, and would take a whole log for a connection string."""
-    return "\n".join(mask(line) if line else line for line in text.split("\n"))
+def _is_enough(lines: str) -> bool:
+    """Whether `lines` say enough without the cut line before them."""
+    return len(lines.strip()) >= KEPT_BYTES // 4
 
 
 def _from_a_start(text: str) -> str:
     """`text`, cut at an unknown place, from its first whole line; from its first whole
-    value when it is one line, and all of it when it is one value."""
+    value when little follows that line, and all of it when it is one value."""
     _, _, lines = text.partition("\n")
-    if lines.strip():
+    if _is_enough(lines):
         return lines
     end = _VALUE_END.search(text)
     return text[end.end() :] if end and text[end.end() :].strip() else text
 
 
 def _storable(end: bytes, *, cut: bool) -> str | None:
-    text = _LINE_BREAK.sub("\n", end.decode("utf-8", "replace"))
+    text = end.decode("utf-8", "replace")
+    if _FORM_ENCODED.search(text) and not re.search(r"\s", text.strip()):
+        # Sent as a form's field: read as what was put in it.
+        text = unquote_plus(text)
+    text = _LINE_BREAK.sub("\n", text)
     text = _CONTROL.sub("", _TERMINAL.sub("", text))
     if cut:
         text = _from_a_start(text)
-    text = _by_line(lambda line: mask_credentials(scrub_text(line)), text).strip()
+    text = mask_log(text).strip()
     kept = text.encode()[-KEPT_BYTES:].decode("utf-8", "ignore")
     if kept != text:
-        # Masked already: a line longer than what is kept is cut where it falls.
+        # Masked already, so a long line can be cut where it falls.
         _, _, lines = kept.partition("\n")
-        kept = lines.strip() or kept
+        kept = lines.strip() if _is_enough(lines) else kept
     return kept or None
 
 
 def output_to_send(output: str | None) -> str | None:
     """A job's `output` as a notification carries it, and the log of notifications
     keeps it: each web address cut to its host, which is where a token sits."""
-    return _by_line(mask_url_paths, output) if output else None
+    if not output:
+        return None
+    return "\n".join(mask_url_paths(line) for line in output.split("\n"))
+
+
+# What a mail reader makes a link of: a scheme, a `www.` name, a mail address, and a name
+# with a path after it. A name alone is left, since it reads as a file's does.
+_SCHEME = re.compile(r"(?i)\b(https?|ftp|mailto|tel|sms):|:(?=//)")
+_WWW = re.compile(r"(?i)(?<![a-z0-9])(www\d*)\.")
+_MAIL_AT = re.compile(r"(?<=[^\s@])@(?=[^\s@])")
+_NAME_AND_PATH = re.compile(r"(?i)(?<![\w./-])(?:[\w-]++\.)++[a-z]{2,24}(?=/)")
 
 
 def without_links(output: str) -> str:
-    """`output` with each web address written so that a mail reader makes no link of
-    it."""
-    return re.sub(r"(?i)\b(www)\.", r"\1[.]", output.replace("://", "[:]//"))
+    """`output` with each address in it written so that a mail reader makes no link of
+    it; a bare name (`example.com`) stays, and some readers link that."""
+    output = _SCHEME.sub(lambda found: f"{found[1] or ''}[:]", output)
+    output = _NAME_AND_PATH.sub(lambda found: found[0].replace(".", "[.]"), output)
+    return _MAIL_AT.sub("[@]", _WWW.sub(r"\1[.]", output))
