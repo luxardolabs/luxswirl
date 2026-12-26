@@ -216,15 +216,15 @@ async def test_random_deletes_on_shared_agents_keep_every_survivor_placed(
             asyncio.gather(
                 _attempt(
                     worker_db,
-                    lambda s: CheckCoreService.bulk_delete(
-                        s, bulk, actor_is_admin=True
+                    lambda s, b=bulk: CheckCoreService.bulk_delete(
+                        s, b, actor_is_admin=True
                     ),
                     job=True,
                 ),
                 _attempt(
                     worker_db,
-                    lambda s: AgentCoreService.delete_agent(
-                        s, doomed_agent, actor_is_admin=True
+                    lambda s, a=doomed_agent: AgentCoreService.delete_agent(
+                        s, a, actor_is_admin=True
                     ),
                     job=True,
                 ),

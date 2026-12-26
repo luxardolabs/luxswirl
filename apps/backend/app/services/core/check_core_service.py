@@ -329,14 +329,15 @@ class CheckCoreService:
             db, {parent_id}
         ):
             raise CheckBusyException()
-        if parent_id is not None:
-            # The parent's row held FOR KEY SHARE before the insert touches the
-            # agent's: a delete of the parent's agent (its checks, then its
-            # row) waits for this create, or this create for it, never across
-            # it; a parent deleted meanwhile is refused as not found, before
-            # the insert, which would find its agent gone too.
-            if not await CheckCRUD.key_share_existing(db, [parent_id]):
-                raise ValidationException(f"Parent check {parent_id} not found")
+        # The parent's row held FOR KEY SHARE before the insert touches the agent's:
+        # a delete of the parent's agent (its checks, then its row) waits for this
+        # create, or this create for it, never across it; a parent deleted meanwhile
+        # is refused as not found, before the insert, which would find its agent
+        # gone too.
+        if parent_id is not None and not await CheckCRUD.key_share_existing(
+            db, [parent_id]
+        ):
+            raise ValidationException(f"Parent check {parent_id} not found")
 
         require_selector(data.assignment_mode, data.agent_selector)
         check_config = pack_config(data, data.check_type)
