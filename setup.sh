@@ -352,10 +352,22 @@ addresses() {
   # of it never asks for the address the running one holds.
   if [ "$front" = nginx_proxy ] || [ -n "$(value FRONT_SERVER_ADDRESS)" ]; then FRONT_SERVER_ADDRESS=${base%.*}.$server_at; fi
 }
+# The first range Docker has free, or, given a number, the one that many further on. Docker gives a
+# range that is let go to the next that asks, so installs that start together are all given the first.
 take_free_range() {
-  local probe free; probe="luxswirl-front-range-$(random_hex 4)"
-  free=$(docker network create "$probe" 2>&1) || die "Docker has no range left for a network: $free"
-  free=$(subnet_of "$probe"); docker network rm "$probe" >/dev/null
+  local more=${1:-0} probe probes= free said
+  while :; do
+    probe="luxswirl-front-range-$(random_hex 4)"
+    if ! said=$(docker network create "$probe" 2>&1); then
+      [ -n "$probes" ] || die "Docker has no range left for a network: $said"
+      break
+    fi
+    probes+=" $probe"; free=$(subnet_of "$probe")
+    [ "$more" -gt 0 ] || break
+    more=$((more - 1))
+  done
+  # shellcheck disable=SC2086  # a list of names
+  docker network rm $probes >/dev/null
   addresses "$free"
 }
 keep_addresses() {
@@ -369,7 +381,7 @@ keep_addresses() {
 make_network() {
   local try
   for try in 1 2 3 4 5 6; do
-    [ "$try" = 1 ] || take_free_range
+    [ "$try" = 1 ] || take_free_range "$((RANDOM % 8))"
     if message=$(docker compose up --no-start --no-deps luxswirl_server 2>&1); then
       [ "$try" = 1 ] || [ -z "$range" ] || say "The range in .env, $range, could not be had on this machine, so the network has $FRONT_SUBNET"
       keep_addresses
