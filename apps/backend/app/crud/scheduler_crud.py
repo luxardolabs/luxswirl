@@ -3,7 +3,7 @@ CRUD operations for scheduler models.
 """
 
 from collections.abc import Collection
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -295,6 +295,29 @@ class JobConfigurationCRUD:
             .with_for_update()
         )
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def set_interval(
+        db: AsyncSession, job_key: str, seconds: int, now: datetime
+    ) -> None:
+        """Give an interval job another interval, if it has not this one: it runs
+        next within that long from `now`."""
+        await db.execute(
+            update(JobConfiguration)
+            .where(
+                JobConfiguration.job_key == job_key,
+                JobConfiguration.interval_seconds != seconds,
+            )
+            .values(
+                interval_seconds=seconds,
+                # LEAST passes over a NULL, so a job with no next run gets one, which
+                # one that is off never reads.
+                next_run_at=func.least(
+                    JobConfiguration.next_run_at, now + timedelta(seconds=seconds)
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
 
     @staticmethod
     async def clear_lapsed_leases(db: AsyncSession, now: datetime) -> list[str]:

@@ -182,7 +182,7 @@ Three continuous aggregates roll up `check_results` at increasing granularity.
 
 **What a refresh covers.** A refresh deletes every bucket whose results are gone, and the hourly and daily aggregates outlive the results, so neither is ever refreshed past the point where the results are whole (`AggregateRefreshCoreService`): no earlier than the retention in force keeps them, than any earlier retention kept them (recorded in the `settings` row `database.results_dropped_before`, which is not listed as a setting), and than the oldest results there are. Both refresh policies are fitted to that at each start, each maintenance cycle and each change of `database.retention_days` (at most 7 days back for the hourly one, 30 for the daily one); a changed retention first runs six hours later, once every refresh judged by the old one has ended. The maintenance cycle refreshes the rest, so a late result is counted while the results around it are kept. `check_results_5min` is refreshed whole and holds what the results hold. Never refresh the hourly or daily aggregate by hand with a `NULL` start: that deletes its history.
 
-An hour that has results and no hourly row (dropped by an hourly retention once set below 90 days) is rebuilt at start and by the maintenance cycle; until then uptime reads those hours from the results.
+An hour that has results and no hourly row (dropped by an hourly retention once set below 90 days) is rebuilt at start and by the maintenance cycle (the scheduler job `database_maintenance`); until then uptime reads those hours from the results.
 
 ### Retention Policies
 

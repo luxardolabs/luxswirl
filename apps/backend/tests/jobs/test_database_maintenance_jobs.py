@@ -1,0 +1,320 @@
+"""Database maintenance as scheduler jobs: the cycle, and VACUUM FULL.
+
+VACUUM FULL locks a table whole while it rewrites it, so it runs only while its job
+is on and within its hours, a run by hand included, and the cycle never does it.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from app.core.config import settings
+from app.crud.database_maintenance_crud import DatabaseMaintenanceCRUD
+from app.db import scheduler_init, worker_session
+from app.db.scheduler_init import init_scheduler_defaults
+from app.main import app
+from app.models.enum_model import SchedulerExecutionStatus
+from app.models.scheduler_model import JobConfiguration, JobExecution
+from app.schemas.database_maintenance_schema import TableBloat
+from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.database_maintenance_core_service import (
+    FULL_VACUUM_HOURS,
+    FULL_VACUUM_JOB,
+    FULL_VACUUM_START_HOUR,
+    DatabaseMaintenanceCoreService,
+    in_hours,
+)
+from app.services.core.scheduler_core_service import SchedulerCoreService
+from app.services.core.settings_core_service import SettingsCoreService
+from fixtures.factories import make_user
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+pytestmark = pytest.mark.integration
+
+type Maker = async_sessionmaker[AsyncSession]
+type Vacuums = list[tuple[str, bool]]
+CYCLE_JOB = "database_maintenance"
+
+
+@pytest.fixture
+def vacuums(monkeypatch: pytest.MonkeyPatch) -> Vacuums:
+    """Each VACUUM asked for, in order: `jobs` and `agents` are large and mostly
+    dead, `checks` has some dead rows, and the rest are clean."""
+    asked: Vacuums = []
+    dead = {"jobs": 50_000, "agents": 50_000, "checks": 2_000}
+
+    async def measure(table: str) -> TableBloat:
+        return TableBloat(
+            table=table,
+            size_bytes=1024,
+            row_count=10_000,
+            live_tuples=10_000,
+            dead_tuples=dead.get(table, 0),
+        )
+
+    async def vacuum(table: str, *, full: bool) -> tuple[int, int]:
+        asked.append((table, full))
+        return 2 * 1024 * 1024, 1024 * 1024
+
+    monkeypatch.setattr(
+        DatabaseMaintenanceCoreService, "measure_bloat", staticmethod(measure)
+    )
+    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(vacuum))
+    return asked
+
+
+async def _seed(
+    maker: Maker, *, on: bool, start_hour: int = 0, hours: int = 24
+) -> None:
+    async with worker_session() as db:
+        await SettingsCoreService.ensure_default_settings(db)
+        await init_scheduler_defaults(db)
+        await SettingsCoreService.set_setting(db, FULL_VACUUM_START_HOUR, start_hour)
+        await SettingsCoreService.set_setting(db, FULL_VACUUM_HOURS, hours)
+    if on:
+        await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, True)
+
+
+async def _by_hand(job_key: str) -> dict[str, Any]:
+    """Run the job as the Run button does; what its history keeps."""
+    service = SchedulerCoreService()
+    ran = await service.execute_job_synchronously(job_key)
+    _, (recorded, *_) = await service.get_job_history(job_key)
+    assert recorded.id == ran.execution_id
+    assert recorded.output is not None
+    return recorded.output
+
+
+def _hour(offset: int) -> int:
+    return (datetime.now(UTC).hour + offset) % 24
+
+
+async def test_the_cycle_never_locks_a_table_and_its_history_says_what_it_did(
+    worker_db: Maker, vacuums: Vacuums
+) -> None:
+    await _seed(worker_db, on=True)
+
+    output = await _by_hand(CYCLE_JOB)
+
+    assert vacuums == [("checks", False), ("agents", False), ("jobs", False)]
+    assert output["vacuumed"] == "checks, agents, jobs"
+    assert output["space_reclaimed_mb"] == 3.0
+    assert output["tables"]["jobs"]["dead_rows"] == 50_000
+    assert output["aggregates_refreshed"] == 3
+    assert output["errors"] == []
+
+
+async def test_full_vacuum_is_off_until_turned_on_by_hand_included(
+    worker_db: Maker, vacuums: Vacuums
+) -> None:
+    await _seed(worker_db, on=False)
+
+    output = await _by_hand(FULL_VACUUM_JOB)
+
+    assert vacuums == []
+    assert output["skipped"] == "the job is off"
+
+
+async def test_full_vacuum_waits_for_its_hours_by_hand_included(
+    worker_db: Maker, vacuums: Vacuums
+) -> None:
+    await _seed(worker_db, on=True, start_hour=_hour(3), hours=1)
+
+    output = await _by_hand(FULL_VACUUM_JOB)
+
+    assert vacuums == []
+    assert output["skipped"].startswith("outside its hours (")
+
+
+async def test_full_vacuum_within_its_hours_rewrites_what_is_mostly_dead(
+    worker_db: Maker, vacuums: Vacuums
+) -> None:
+    await _seed(worker_db, on=True, start_hour=_hour(0), hours=2)
+
+    output = await _by_hand(FULL_VACUUM_JOB)
+
+    assert vacuums == [("agents", True), ("jobs", True)]
+    assert output["vacuumed"] == "agents, jobs"
+    assert "skipped" not in output
+
+
+async def test_full_vacuum_turned_off_during_a_run_starts_on_no_other_table(
+    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _seed(worker_db, on=True)
+
+    async def then_off(table: str, *, full: bool) -> tuple[int, int]:
+        vacuums.append((table, full))
+        await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, False)
+        return 1, 1
+
+    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(then_off))
+
+    output = await _by_hand(FULL_VACUUM_JOB)
+
+    assert vacuums == [("agents", True)]
+    assert output["skipped"] == "the job is off"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("hour", "start", "hours", "inside"),
+    [
+        (2, 2, 2, True),
+        (3, 2, 2, True),
+        (4, 2, 2, False),
+        (1, 2, 2, False),
+        (0, 23, 2, True),
+        (1, 23, 2, False),
+        (12, 5, 24, True),
+    ],
+)
+def test_the_hours_end_before_their_last_and_cross_midnight(
+    hour: int, start: int, hours: int, inside: bool
+) -> None:
+    assert in_hours(datetime(2026, 1, 5, hour, 59, tzinfo=UTC), start, hours) is inside
+
+
+async def test_the_hours_are_the_default_timezones(worker_db: Maker) -> None:
+    await _seed(worker_db, on=True, start_hour=2, hours=2)
+    async with worker_session() as db:
+        await SettingsCoreService.set_setting(
+            db, "general.timezone", "America/New_York"
+        )
+    held = DatabaseMaintenanceCoreService._full_vacuum_held
+
+    # Two in the morning in New York, winter and summer.
+    assert await held(datetime(2026, 1, 5, 7, 30, tzinfo=UTC)) is None
+    assert await held(datetime(2026, 7, 5, 6, 30, tzinfo=UTC)) is None
+    assert await held(datetime(2026, 1, 5, 2, 30, tzinfo=UTC)) == (
+        "outside its hours (02:00-04:00 America/New_York)"
+    )
+
+
+async def test_a_full_vacuum_gives_up_on_a_table_in_use(worker_db: Maker) -> None:
+    """Whoever comes to the table while it waits for its lock waits behind it."""
+    async with worker_db() as reader:
+        await reader.execute(text("SELECT count(*) FROM jobs"))
+        result = await DatabaseMaintenanceCoreService.vacuum("jobs", full=True)
+        await reader.rollback()
+
+    assert result.error is not None
+    assert result.duration_seconds < 20
+    again = await DatabaseMaintenanceCoreService.vacuum("jobs", full=True)
+    assert again.error is None
+    async with worker_db() as db:
+        assert await db.scalar(text("SHOW lock_timeout")) == "0"
+
+
+async def _job(maker: Maker, key: str) -> JobConfiguration:
+    async with maker() as s:
+        return (
+            await s.scalars(
+                select(JobConfiguration).where(JobConfiguration.job_key == key)
+            )
+        ).one()
+
+
+async def test_an_upgraded_install_gets_the_cycle_on_and_full_vacuum_off(
+    worker_db: Maker,
+) -> None:
+    async with worker_session() as db:
+        await init_scheduler_defaults(db)
+    async with worker_db() as s:
+        await s.execute(
+            delete(JobConfiguration).where(
+                JobConfiguration.job_key.in_([CYCLE_JOB, FULL_VACUUM_JOB])
+            )
+        )
+        await s.commit()
+
+    async with worker_session() as db:
+        await init_scheduler_defaults(db)
+
+    cycle, full = (
+        await _job(worker_db, CYCLE_JOB),
+        await _job(worker_db, FULL_VACUUM_JOB),
+    )
+    hours = settings.server.database_maintenance_interval_hours
+    assert (cycle.enabled, cycle.interval_seconds) == (True, hours * 3600)
+    assert cycle.next_run_at is not None
+    assert (full.enabled, full.next_run_at) == (False, None)
+
+
+async def test_a_restart_leaves_the_cycles_next_run_where_it_was(
+    worker_db: Maker,
+) -> None:
+    """So a server restarted more often than the interval still runs it."""
+    due = datetime.now(UTC) + timedelta(minutes=7)
+    async with worker_session() as db:
+        await init_scheduler_defaults(db)
+    async with worker_db() as s:
+        await s.execute(
+            update(JobConfiguration)
+            .where(JobConfiguration.job_key == CYCLE_JOB)
+            .values(next_run_at=due, enabled=False)
+        )
+        await s.commit()
+
+    async with worker_session() as db:
+        await init_scheduler_defaults(db)
+
+    stored = await _job(worker_db, CYCLE_JOB)
+    assert stored.next_run_at == due
+    assert stored.enabled is False
+
+
+async def test_a_start_gives_the_cycle_the_configured_interval(
+    worker_db: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with worker_session() as db:
+        await init_scheduler_defaults(db)
+    async with worker_db() as s:
+        await s.execute(
+            update(JobConfiguration)
+            .where(JobConfiguration.job_key == CYCLE_JOB)
+            .values(next_run_at=datetime.now(UTC) + timedelta(hours=20))
+        )
+        await s.commit()
+    monkeypatch.setattr(scheduler_init, "MAINTENANCE_INTERVAL_SECONDS", 6 * 3600)
+
+    async with worker_session() as db:
+        await init_scheduler_defaults(db)
+
+    stored = await _job(worker_db, CYCLE_JOB)
+    assert stored.interval_seconds == 6 * 3600
+    assert stored.next_run_at is not None
+    assert stored.next_run_at <= datetime.now(UTC) + timedelta(hours=6)
+
+
+async def test_the_history_shows_what_went_wrong(
+    worker_db: Maker, vacuums: Vacuums, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refused(table: str, *, full: bool) -> tuple[int, int]:
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(DatabaseMaintenanceCRUD, "vacuum", staticmethod(refused))
+    await _seed(worker_db, on=False)
+    output = await _by_hand(CYCLE_JOB)
+    assert "vacuum:jobs:RuntimeError" in output["errors"]
+    async with worker_db() as s:
+        run = (await s.scalars(select(JobExecution))).one()
+        assert run.status == SchedulerExecutionStatus.WARNING
+        user = make_user(role="admin")
+        s.add(user)
+        await s.flush()
+        _, token = await AuthCoreService().create_session(s, user.id)
+        await s.commit()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="https://test"
+    ) as client:
+        client.cookies.set(settings.security.session_cookie_name, token)
+        panel = await client.get(f"/scheduler/jobs/{CYCLE_JOB}/history")
+
+    assert "vacuum:jobs:RuntimeError" in panel.text
+    assert "vacuumed: none" in panel.text

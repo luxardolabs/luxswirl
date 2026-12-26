@@ -28,12 +28,21 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.crud.timescale_crud import TimescaleCRUD
 from app.db.database import init_timescale
-from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus
+from app.models.enum_model import (
+    MaintenanceJobKind,
+    MaintenanceJobStatus,
+    SchedulerJobCategory,
+    SchedulerTriggerType,
+)
 from app.models.maintenance_job_model import MaintenanceJob
+from app.models.scheduler_model import JobConfiguration
 from app.services.core.database_maintenance_core_service import (
     DatabaseMaintenanceCoreService,
 )
-from app.services.core.scheduler_core_service import SchedulerCoreService
+from app.services.core.scheduler_core_service import (
+    STOP_JOBS_SECONDS,
+    SchedulerCoreService,
+)
 from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_agent, make_check, make_check_result
 from sqlalchemy import text
@@ -311,39 +320,42 @@ async def _an_hour_without_its_row(maker, engine: AsyncEngine) -> str:
 
 @pytest.mark.parametrize("cycle", [False, True], ids=["rebuild", "cycle"])
 async def test_a_stop_ends_a_refresh_and_the_next_start_makes_it_good(
-    worker_db, outside: AsyncEngine, monkeypatch: pytest.MonkeyPatch, cycle: bool
+    worker_db, outside: AsyncEngine, cycle: bool
 ) -> None:
     await init_timescale(outside)
     table = await _an_hour_without_its_row(worker_db, outside)
+    scheduler = SchedulerCoreService()
     if cycle:
-        real = DatabaseMaintenanceCoreService.rebuild_hourly_gaps
-
-        async def later() -> int:
-            """The start's rebuild finds nothing; the cycle's refresh is what waits."""
-            return 0
-
-        monkeypatch.setattr(
-            DatabaseMaintenanceCoreService, "rebuild_hourly_gaps", staticmethod(later)
-        )
-        monkeypatch.setattr(
-            settings.server, "database_maintenance_interval_hours", 0.00001
-        )
+        async with worker_db() as db:
+            db.add(
+                JobConfiguration(
+                    job_key="database_maintenance",
+                    function_name="run_database_maintenance",
+                    display_name="Database Maintenance",
+                    category=SchedulerJobCategory.SYSTEM,
+                    trigger_type=SchedulerTriggerType.INTERVAL,
+                    interval_seconds=86400,
+                    max_runtime_seconds=7200,
+                    enabled=True,
+                    next_run_at=utc_now() - timedelta(minutes=1),
+                )
+            )
+            await db.commit()
     before = asyncio.all_tasks()
     # What a refresh writes; a plain read of the aggregate goes on.
     async with outside.connect() as holder:
         await holder.execute(text(f"LOCK TABLE {table} IN EXCLUSIVE MODE"))
-        database_maintenance.start_database_maintenance_task()
+        stop: Step
+        if cycle:
+            await scheduler.start()
+            stop = scheduler.stop
+        else:
+            database_maintenance.start_hourly_rebuild_task()
+            stop = database_maintenance.stop_hourly_rebuild_task
         await _someone_waits(outside)
-        monkeypatch.setattr(settings.server, "database_maintenance_interval_hours", 24)
-        took = await _seconds_to_stop(
-            database_maintenance.stop_database_maintenance_task, before
-        )
+        took = await _seconds_to_stop(stop, before)
         await holder.rollback()
-    assert took < PROMPT
-    if cycle:
-        monkeypatch.setattr(
-            DatabaseMaintenanceCoreService, "rebuild_hourly_gaps", staticmethod(real)
-        )
+    assert took < (STOP_JOBS_SECONDS + PROMPT if cycle else PROMPT)
 
     assert await DatabaseMaintenanceCoreService.rebuild_hourly_gaps() == 1
     async with worker_db() as db:

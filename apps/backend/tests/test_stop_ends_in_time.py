@@ -172,5 +172,5 @@ async def test_a_running_rebuild_does_not_keep_the_server_from_stopping(
             ended = await _stopped(server)
     said = _said(log)
     assert ended is not None, said[-2000:]
-    assert "Database maintenance task stopped" in said
+    assert "Hourly rebuild stopped" in said
     assert "Database connections closed" in said

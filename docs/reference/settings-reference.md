@@ -64,6 +64,8 @@ Data retention and compression policies for check results and aggregates.
 | `database.notification_logs_retention_days` | 90      | int  | 0–3650               | Keep notification log records for this many days before deletion; the newest record of a live outage, threshold or silence alert for a check or agent that still exists is kept whatever its age, since it decides the alert's next notification. 0 keeps all. |
 | `database.hourly_aggregate_retention_days`  | 365     | int  | 90–1825              | Keep hourly aggregated metrics for this many days (1 year default). 90-day uptime is counted from them.                                                                                                                                                        |
 | `database.daily_aggregate_retention_days`   | 1825    | int  | 90–3650              | Keep daily aggregated metrics for this many days (5 years default).                                                                                                                                                                                            |
+| `database.full_vacuum_start_hour`           | 2       | int  | 0–23                 | The hour of the day, in the Default Timezone, from which the Full Vacuum job may run. The job is off until turned on on the Scheduler page.                                                                                                                    |
+| `database.full_vacuum_hours`                | 2       | int  | 1–24                 | For how many hours from its start hour the Full Vacuum job may start on a table.                                                                                                                                                                               |
 
 ### security
 
@@ -181,7 +183,7 @@ The container's own healthcheck (`http://localhost:9000/health` from inside the 
 | `SERVER__JOB_RETENTION_DAYS`                  | `7`                 | How long to keep completed jobs before auto-purge (1–365)                                                                                                                      |
 | `SERVER__JOB_PURGE_INTERVAL_HOURS`            | `1`                 | How often the job cleanup task runs (1–24)                                                                                                                                     |
 | `SERVER__JOB_MAX_DISPATCH_PER_HEARTBEAT`      | `10`                | Max jobs dispatched per heartbeat (1–100)                                                                                                                                      |
-| `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` | `24`                | How often database maintenance (VACUUM, bloat cleanup) runs (1–168)                                                                                                            |
+| `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` | `24`                | How often the Database Maintenance scheduler job runs (1–168); read at each start                                                                                              |
 
 CORS credentials/methods/headers are also configurable (`SERVER__CORS_CREDENTIALS` default `true`, `SERVER__CORS_METHODS`/`SERVER__CORS_HEADERS` default `["*"]`).
 

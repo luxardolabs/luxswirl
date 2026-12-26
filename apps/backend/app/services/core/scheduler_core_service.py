@@ -42,6 +42,10 @@ from app.services.core.cleanup_core_service import (
     cleanup_old_sessions,
     cleanup_stale_agents,
 )
+from app.services.core.database_maintenance_core_service import (
+    run_database_maintenance,
+    run_full_vacuum,
+)
 from app.services.core.heartbeat_core_service import check_heartbeats
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.monitoring_core_service import (
@@ -162,6 +166,9 @@ class SchedulerCoreService:
             "cleanup_stale_agents": cleanup_stale_agents,
             "cleanup_check_artifacts": cleanup_check_artifacts,
             "cleanup_old_sessions": cleanup_old_sessions,
+            # Database maintenance
+            "run_database_maintenance": run_database_maintenance,
+            "run_full_vacuum": run_full_vacuum,
             # Monitoring jobs
             "collect_database_metrics": collect_database_metrics,
             "collect_operational_metrics": collect_operational_metrics,

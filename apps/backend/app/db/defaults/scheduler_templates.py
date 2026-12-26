@@ -5,6 +5,8 @@ Default job configurations for the LuxSwirl scheduler.
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from app.core.config import settings
+
 # Job categories (string constants - no enum needed for simple cases)
 CATEGORY_CLEANUP = "cleanup"
 CATEGORY_MONITORING = "monitoring"
@@ -14,6 +16,12 @@ CATEGORY_SYSTEM = "system"
 TRIGGER_INTERVAL = "interval"
 TRIGGER_CRON = "cron"
 TRIGGER_MANUAL = "manual"
+
+# The maintenance job, and how often the server's configuration has it run.
+MAINTENANCE_JOB = "database_maintenance"
+MAINTENANCE_INTERVAL_SECONDS = (
+    settings.server.database_maintenance_interval_hours * 3600
+)
 
 # Initial job configurations to create on first startup
 DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
@@ -100,6 +108,42 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
         "interval_seconds": 21600,  # Every 6 hours
         "next_run_at": datetime.now(UTC) + timedelta(hours=6),
         "max_runtime_seconds": 120,
+        "notify_on_failure": True,
+    },
+    # ==========================================================================
+    # DATABASE MAINTENANCE
+    # ==========================================================================
+    # Plain VACUUM and the aggregates' refresh, which lock nobody out. Its interval
+    # follows SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS at every start
+    # (`init_scheduler_defaults`).
+    {
+        "job_key": MAINTENANCE_JOB,
+        "function_name": "run_database_maintenance",
+        "display_name": "Database Maintenance",
+        "description": "Vacuum the tables with many dead rows and refresh the hourly and daily aggregates; locks no table against reads or writes",
+        "category": CATEGORY_SYSTEM,
+        "enabled": True,
+        "parameters": {},
+        "trigger_type": TRIGGER_INTERVAL,
+        "interval_seconds": MAINTENANCE_INTERVAL_SECONDS,
+        "next_run_at": datetime.now(UTC) + timedelta(hours=1),
+        "max_runtime_seconds": 7200,
+        "retry_limit": 0,  # Never auto-disable - tables bloat without it
+        "notify_on_failure": True,
+    },
+    # VACUUM FULL, looking twice an hour so a window of one hour is never missed.
+    {
+        "job_key": "full_vacuum",
+        "function_name": "run_full_vacuum",
+        "display_name": "Full Vacuum (locks tables)",
+        "description": "Rewrite the large tables that are mostly dead rows to give their space back to the disk. Each is locked whole while it is rewritten, so this runs only while the job is on and within the Full Vacuum hours in Settings",
+        "category": CATEGORY_SYSTEM,
+        "enabled": False,  # Off by default - it locks tables
+        "parameters": {},
+        "trigger_type": TRIGGER_INTERVAL,
+        "interval_seconds": 1800,
+        "next_run_at": None,  # Disabled, no next run
+        "max_runtime_seconds": 7200,
         "notify_on_failure": True,
     },
     # ==========================================================================

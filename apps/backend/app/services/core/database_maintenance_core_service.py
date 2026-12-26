@@ -1,15 +1,22 @@
 """
-Database maintenance: bloat-driven VACUUM and continuous-aggregate refresh.
+Database maintenance: VACUUM, and the continuous aggregates' refresh.
 
-One cycle:
+Two scheduler jobs run it, so each has its history, its on and off, and a run by
+hand on the Scheduler page.
 
-1. measure bloat on the large tables;
-2. VACUUM FULL a table over 50% bloat or 10,000 dead tuples, plain VACUUM over
-   10% or 1,000;
+`run_database_maintenance`, the cycle:
+
+1. measure the large tables;
+2. plain VACUUM a table past 10% or 1,000 dead rows, which locks nobody out;
 3. refresh the TimescaleDB continuous aggregates: the hourly and daily ones, kept
    longer than the results, only from where the results are whole
    (`AggregateRefreshCoreService`), and rebuild hours the hourly one lacks while
    their results are there.
+
+`run_full_vacuum`, off unless an admin turns its job on: VACUUM FULL, which gives a
+table's space back to the disk and locks the table whole while it does, for a table
+that is mostly dead rows, inside the hours the settings give it and never outside
+them, by hand included.
 
 Artifact and notification-log retention are the scheduler's cleanup jobs
 (`cleanup_core_service`), which read the retention settings.
@@ -22,11 +29,14 @@ rest still run. The SQL lives in `DatabaseMaintenanceCRUD`.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.crud.database_maintenance_crud import (
     CONTINUOUS_AGGREGATES,
     DatabaseMaintenanceCRUD,
 )
+from app.crud.scheduler_crud import JobConfigurationCRUD
 from app.db import worker_session
 from app.schemas.database_maintenance_schema import (
     MaintenanceReport,
@@ -38,6 +48,7 @@ from app.services.core.aggregate_refresh_core_service import (
     HOURLY,
     AggregateRefreshCoreService,
 )
+from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.background.db_maintenance")
@@ -52,25 +63,41 @@ CYCLE_TABLES = (
     "notification_logs",
 )
 
+# Both: a small table is rewritten for nothing, and a large one with few dead rows
+# is locked for nothing.
 FULL_VACUUM_BLOAT_PCT = 50
 FULL_VACUUM_DEAD_TUPLES = 10_000
+# Either.
 VACUUM_BLOAT_PCT = 10
 VACUUM_DEAD_TUPLES = 1_000
 
 
-def vacuum_kind(bloat: TableBloat) -> bool | None:
-    """True for VACUUM FULL, False for plain VACUUM, None for no VACUUM."""
-    if (
-        bloat.bloat_percentage > FULL_VACUUM_BLOAT_PCT
-        or bloat.dead_tuples > FULL_VACUUM_DEAD_TUPLES
-    ):
-        return True
-    if (
+# The scheduler job that is VACUUM FULL's switch, and the hours it may run in.
+FULL_VACUUM_JOB = "full_vacuum"
+FULL_VACUUM_START_HOUR = "database.full_vacuum_start_hour"
+FULL_VACUUM_HOURS = "database.full_vacuum_hours"
+
+
+def needs_vacuum(bloat: TableBloat) -> bool:
+    """Whether the cycle vacuums the table."""
+    return (
         bloat.bloat_percentage > VACUUM_BLOAT_PCT
         or bloat.dead_tuples > VACUUM_DEAD_TUPLES
-    ):
-        return False
-    return None
+    )
+
+
+def needs_full_vacuum(bloat: TableBloat) -> bool:
+    """Whether the table is large and mostly dead rows, so rewriting it pays."""
+    return (
+        bloat.bloat_percentage > FULL_VACUUM_BLOAT_PCT
+        and bloat.dead_tuples > FULL_VACUUM_DEAD_TUPLES
+    )
+
+
+def in_hours(at: datetime, start_hour: int, hours: int) -> bool:
+    """Whether `at`'s own clock is within `hours` hours from `start_hour`, past
+    midnight included."""
+    return (at.hour - start_hour) % 24 < hours
 
 
 class DatabaseMaintenanceCoreService:
@@ -140,51 +167,99 @@ class DatabaseMaintenanceCoreService:
         return len(gaps)
 
     @staticmethod
+    async def _measure(report: MaintenanceReport, table: str) -> TableBloat | None:
+        """Measure a table into the report; None, and reported, when it failed."""
+        try:
+            bloat = await DatabaseMaintenanceCoreService.measure_bloat(table)
+        # swallowed-exceptions: per-table measurement; reported, the rest still run.
+        except Exception as exc:
+            logger.exception("Error calculating bloat", extra={"table_name": table})
+            report.failures.append(f"bloat:{table}:{type(exc).__name__}")
+            return None
+        report.bloat.append(bloat)
+        logger.info(
+            "Table bloat report",
+            extra={
+                "table_name": table,
+                "actual_size_mb": bloat.size_mb,
+                "row_count": bloat.row_count,
+                "bloat_percentage": bloat.bloat_percentage,
+                "dead_tuples": bloat.dead_tuples,
+            },
+        )
+        return bloat
+
+    @staticmethod
+    async def _vacuum_into(
+        report: MaintenanceReport, bloat: TableBloat, *, full: bool
+    ) -> None:
+        """Vacuum a measured table into the report."""
+        result = await DatabaseMaintenanceCoreService.vacuum(bloat.table, full=full)
+        report.vacuums.append(result)
+        if result.error is not None:
+            report.failures.append(f"vacuum:{bloat.table}:{result.error}")
+            return
+        logger.info(
+            "VACUUM complete",
+            extra={
+                "table_name": bloat.table,
+                "full": full,
+                "bloat_pct": bloat.bloat_percentage,
+                "dead_tuples": bloat.dead_tuples,
+                "space_reclaimed_mb": result.space_reclaimed_mb,
+                "duration_seconds": result.duration_seconds,
+            },
+        )
+
+    @staticmethod
+    async def _full_vacuum_held(now: datetime) -> str | None:
+        """Why VACUUM FULL may not run at `now`; None when it may."""
+        async with worker_session() as db:
+            job = await JobConfigurationCRUD.get_by_job_key(db, FULL_VACUUM_JOB)
+            if job is None or not job.enabled:
+                return "the job is off"
+            start = await SettingsCoreService.get_setting(db, FULL_VACUUM_START_HOUR, 2)
+            hours = await SettingsCoreService.get_setting(db, FULL_VACUUM_HOURS, 2)
+            timezone = await SettingsCoreService.get_setting(
+                db, "general.timezone", "UTC"
+            )
+        if in_hours(now.astimezone(ZoneInfo(timezone)), start, hours):
+            return None
+        until = (start + hours) % 24
+        return f"outside its hours ({start:02d}:00-{until:02d}:00 {timezone})"
+
+    @staticmethod
+    async def run_full_vacuum() -> MaintenanceReport:
+        """VACUUM FULL each table that needs it, asking again before each whether it
+        may: a rewrite can outlast the hours, and the next one then waits."""
+        report = MaintenanceReport(started_at=datetime.now(UTC))
+        for table in CYCLE_TABLES:
+            held = await DatabaseMaintenanceCoreService._full_vacuum_held(
+                datetime.now(UTC)
+            )
+            if held is not None:
+                report.skipped = held
+                break
+            bloat = await DatabaseMaintenanceCoreService._measure(report, table)
+            if bloat is not None and needs_full_vacuum(bloat):
+                await DatabaseMaintenanceCoreService._vacuum_into(
+                    report, bloat, full=True
+                )
+        return report
+
+    @staticmethod
     async def run_cycle() -> MaintenanceReport:
-        """One full maintenance cycle (see the module docstring)."""
+        """One maintenance cycle (see the module docstring)."""
         report = MaintenanceReport(started_at=datetime.now(UTC))
         logger.info("Starting database maintenance cycle")
 
         for table in CYCLE_TABLES:
-            try:
-                bloat = await DatabaseMaintenanceCoreService.measure_bloat(table)
-            # swallowed-exceptions: per-table measurement; reported, the rest still run.
-            except Exception as exc:
-                logger.exception("Error calculating bloat", extra={"table_name": table})
-                report.failures.append(f"bloat:{table}:{type(exc).__name__}")
-                continue
-            report.bloat.append(bloat)
-            logger.info(
-                "Table bloat report",
-                extra={
-                    "table_name": table,
-                    "actual_size_mb": bloat.size_mb,
-                    "row_count": bloat.row_count,
-                    "bloat_percentage": bloat.bloat_percentage,
-                    "dead_tuples": bloat.dead_tuples,
-                },
-            )
-
+            await DatabaseMaintenanceCoreService._measure(report, table)
         for bloat in report.bloat:
-            full = vacuum_kind(bloat)
-            if full is None:
-                continue
-            result = await DatabaseMaintenanceCoreService.vacuum(bloat.table, full=full)
-            report.vacuums.append(result)
-            if result.error is not None:
-                report.failures.append(f"vacuum:{bloat.table}:{result.error}")
-                continue
-            logger.info(
-                "VACUUM complete",
-                extra={
-                    "table_name": bloat.table,
-                    "full": full,
-                    "bloat_pct": bloat.bloat_percentage,
-                    "dead_tuples": bloat.dead_tuples,
-                    "space_reclaimed_mb": result.space_reclaimed_mb,
-                    "duration_seconds": result.duration_seconds,
-                },
-            )
+            if needs_vacuum(bloat):
+                await DatabaseMaintenanceCoreService._vacuum_into(
+                    report, bloat, full=False
+                )
 
         try:
             async with worker_session() as db:
@@ -229,3 +304,13 @@ class DatabaseMaintenanceCoreService:
             },
         )
         return report
+
+
+async def run_database_maintenance() -> dict[str, Any]:
+    """The scheduler job `database_maintenance`: one cycle, and what it did."""
+    return (await DatabaseMaintenanceCoreService.run_cycle()).summary()
+
+
+async def run_full_vacuum() -> dict[str, Any]:
+    """The scheduler job `full_vacuum`: what it rewrote, or why it did not."""
+    return (await DatabaseMaintenanceCoreService.run_full_vacuum()).summary()

@@ -241,6 +241,26 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "description": "Keep daily aggregated metrics for this many days (5 years default).",
         "validation": {"min": 90, "max": 3650},
     },
+    {
+        "key": "database.full_vacuum_start_hour",
+        "category": "database",
+        "subcategory": None,
+        "value": 2,
+        "type": "int",
+        "display_name": "Full Vacuum Start Hour",
+        "description": "The hour of the day (0-23, in the Default Timezone) from which the Full Vacuum job may run. It locks a table while it rewrites it, and is off until turned on on the Scheduler page.",
+        "validation": {"min": 0, "max": 23},
+    },
+    {
+        "key": "database.full_vacuum_hours",
+        "category": "database",
+        "subcategory": None,
+        "value": 2,
+        "type": "int",
+        "display_name": "Full Vacuum Window (hours)",
+        "description": "For how many hours from its start hour the Full Vacuum job may start on a table.",
+        "validation": {"min": 1, "max": 24},
+    },
     # ------------------------------------------------------------------
     # security  (source: settings_core_service.ensure_security_defaults)
     # NOTE: the 3 dead keys that only database.py defined are intentionally

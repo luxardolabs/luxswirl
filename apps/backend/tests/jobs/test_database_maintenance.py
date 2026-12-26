@@ -29,7 +29,8 @@ from app.schemas.database_maintenance_schema import TableBloat
 from app.services.core.cleanup_core_service import cleanup_check_artifacts
 from app.services.core.database_maintenance_core_service import (
     DatabaseMaintenanceCoreService,
-    vacuum_kind,
+    needs_full_vacuum,
+    needs_vacuum,
 )
 from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_agent, make_check
@@ -67,18 +68,22 @@ def _bloat(live: int, dead: int) -> TableBloat:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("live", "dead", "expected"),
+    ("live", "dead", "vacuum", "full"),
     [
-        (0, 0, None),
-        (100, 5, None),
-        (100, 12, False),  # 10.7% bloat
-        (1_000_000, 1_001, False),  # 0.1% but over 1,000 dead
-        (100, 101, True),  # 50.2% bloat
-        (10_000_000, 10_001, True),  # 0.1% but over 10,000 dead
+        (0, 0, False, False),
+        (100, 5, False, False),
+        (100, 12, True, False),  # 10.7% dead
+        (1_000_000, 1_001, True, False),  # 0.1% but over 1,000 dead
+        (10_000_000, 10_001, True, False),  # locked whole for 0.1%
+        (100, 101, True, False),  # mostly dead, but nothing to give back
+        (10_000, 20_000, True, True),  # large and mostly dead
     ],
 )
-def test_vacuum_kind_thresholds(live: int, dead: int, expected: bool | None) -> None:
-    assert vacuum_kind(_bloat(live, dead)) is expected
+def test_which_vacuum_a_table_needs(
+    live: int, dead: int, vacuum: bool, full: bool
+) -> None:
+    assert needs_vacuum(_bloat(live, dead)) is vacuum
+    assert needs_full_vacuum(_bloat(live, dead)) is full
 
 
 @pytest.mark.unit

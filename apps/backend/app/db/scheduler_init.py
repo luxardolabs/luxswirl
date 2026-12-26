@@ -2,10 +2,16 @@
 Scheduler initialization - seed default job configurations.
 """
 
+from datetime import UTC, datetime
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.scheduler_crud import JobConfigurationCRUD
-from app.db.defaults.scheduler_templates import DEFAULT_JOB_CONFIGURATIONS
+from app.db.defaults.scheduler_templates import (
+    DEFAULT_JOB_CONFIGURATIONS,
+    MAINTENANCE_INTERVAL_SECONDS,
+    MAINTENANCE_JOB,
+)
 from app.models.scheduler_model import JobConfiguration
 from app.shared.logger import get_logger
 
@@ -16,7 +22,8 @@ async def init_scheduler_defaults(db: AsyncSession) -> None:
     """
     Initialize scheduler with default job configurations.
 
-    Idempotent - only creates jobs that don't already exist.
+    Idempotent - only creates jobs that don't already exist, and gives the
+    maintenance job the interval the server is configured with.
 
     Note: This function does NOT commit - the caller must commit the transaction.
     """
@@ -30,6 +37,9 @@ async def init_scheduler_defaults(db: AsyncSession) -> None:
         ]
         await JobConfigurationCRUD.add_all(db, missing)
         configs_created = len(missing)
+        await JobConfigurationCRUD.set_interval(
+            db, MAINTENANCE_JOB, MAINTENANCE_INTERVAL_SECONDS, datetime.now(UTC)
+        )
 
         logger.info(
             "Scheduler defaults initialized",

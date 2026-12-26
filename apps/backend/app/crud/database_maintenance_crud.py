@@ -127,6 +127,12 @@ _NO_TIMEOUT = text("SET statement_timeout = 0")
 # Back to the connection's startup value (the engine's server_settings), so the
 # pooled connection carries the web-path timeout again for its next user.
 _RESET_TIMEOUT = text("RESET statement_timeout")
+# VACUUM FULL waits for a lock that shuts everyone out, and whoever comes to the table
+# meanwhile waits behind it: it gives up after this long, and its next run tries again.
+_SHORT_LOCK_WAIT = text("SET lock_timeout = '5s'")
+_RESET_LOCK_WAIT = text("RESET lock_timeout")
+# An exact count of a large table outlasts the web path's timeout.
+_NO_TIMEOUT_HERE = text("SET LOCAL statement_timeout = 0")
 
 
 @asynccontextmanager
@@ -171,8 +177,10 @@ class DatabaseMaintenanceCRUD:
 
     @staticmethod
     async def row_count(db: AsyncSession, table: str) -> int:
-        """Exact row count of `table`."""
+        """Exact row count of `table`; lifts the statement timeout to the end of the
+        transaction."""
         _require_maintained(table)
+        await db.execute(_NO_TIMEOUT_HERE)
         stmt = select(func.count()).select_from(_MODELS[table])
         return (await db.execute(stmt)).scalar_one()
 
@@ -190,15 +198,20 @@ class DatabaseMaintenanceCRUD:
     async def vacuum(table: str, *, full: bool) -> tuple[int | None, int | None]:
         """VACUUM (FULL) ANALYZE `table`; returns its size before and after.
 
-        One AUTOCOMMIT connection for all three statements, so the size read
-        after the VACUUM sees its effect.
+        One AUTOCOMMIT connection for every statement, so the size read after the
+        VACUUM sees its effect. A failure drops the connection, and with it the
+        short lock wait a VACUUM FULL runs under.
         """
         _require_maintained(table)
         sql, params = _size_query(table)
         vacuum_sql = _TABLE_SQL[table]["vacuum_full" if full else "vacuum"]
         async with _maintenance_connection() as conn:
             before = (await conn.execute(sql, params)).scalar()
+            if full:
+                await conn.execute(_SHORT_LOCK_WAIT)
             await conn.execute(vacuum_sql)
+            if full:
+                await conn.execute(_RESET_LOCK_WAIT)
             after = (await conn.execute(sql, params)).scalar()
         return before, after
 

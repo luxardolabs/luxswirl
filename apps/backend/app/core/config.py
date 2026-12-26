@@ -173,7 +173,7 @@ class ServerSettings(BaseSettings):
         default=24,
         ge=1,
         le=168,
-        description="How often to run database maintenance (VACUUM, bloat cleanup) in hours",
+        description="How often the Database Maintenance job runs (VACUUM, aggregate refresh), in hours",
     )
 
     model_config = SettingsConfigDict(

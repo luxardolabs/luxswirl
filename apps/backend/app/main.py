@@ -20,11 +20,11 @@ from starlette.routing import Route
 from app.api import api_router
 from app.api.audit_middleware import AdminApiAuditMiddleware
 from app.background import (
-    start_database_maintenance_task,
+    start_hourly_rebuild_task,
     start_job_purge_task,
     start_session_cleanup_task,
     start_trusted_proxy_refresh_task,
-    stop_database_maintenance_task,
+    stop_hourly_rebuild_task,
     stop_job_purge_task,
     stop_session_cleanup_task,
     stop_trusted_proxy_refresh_task,
@@ -237,7 +237,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     start_job_purge_task()
     start_session_cleanup_task()
     start_trusted_proxy_refresh_task()
-    start_database_maintenance_task()
+    start_hourly_rebuild_task()
     register_maintenance_handlers()
     await start_maintenance_worker()
     # Decides the alerts of the results reports queue (alert_decision_queue),
@@ -269,7 +269,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         stop_job_purge_task(),
         stop_session_cleanup_task(),
         stop_trusted_proxy_refresh_task(),
-        stop_database_maintenance_task(),
+        stop_hourly_rebuild_task(),
     )
 
     await close_db()
