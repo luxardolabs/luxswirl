@@ -347,7 +347,7 @@ class CheckCoreService:
             db,
             Judging(
                 rules=judging_rules(check_config),
-                needed=needed_features(check_config),
+                needed=needed_features(data.check_type, check_config),
                 agent=agent,
                 mode=data.assignment_mode,
                 selector=data.agent_selector,

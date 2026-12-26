@@ -158,7 +158,7 @@ Test TCP port connectivity: the check opens a connection and closes it, sending 
 
 - The certificate is read, not verified. A self-signed one passes, and an expired one does too: the check says the port answers TLS, and the alert says the certificate needs renewing.
 - The host name in the target is the one asked for. A target that is an IP address asks for none, and gets the port's default certificate.
-- A port that does not complete the handshake fails the check, saying why. So does one that insists on a client certificate, on TLS 1.2 and earlier.
+- A port that does not complete the handshake within the check's timeout fails the check, saying why. So does one that insists on a client certificate, on TLS 1.2, one that offers only TLS 1.0 or 1.1, and one whose certificate cannot be read.
 - A port that starts in plain text and upgrades (STARTTLS: SMTP on 587, IMAP on 143) is not covered.
 - It needs an agent of this release or later. An older one is refused by name.
 

@@ -34,11 +34,11 @@ _NAMED = 5
 def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
     """How a stored check is judged, once `changes` place it."""
     changes = changes or {}
-    judged = changes.get("check_type", check.check_type) in FEATURED_CHECK_TYPES
-    config = check.check_config if judged else None
+    check_type = changes.get("check_type", check.check_type)
+    config = check.check_config if check_type in FEATURED_CHECK_TYPES else None
     return Judging(
         rules=judging_rules(config),
-        needed=needed_features(config),
+        needed=needed_features(check_type, config),
         agent=check.agent,
         mode=changes.get("assignment_mode", check.assignment_mode),
         selector=changes.get("agent_selector", check.agent_selector),

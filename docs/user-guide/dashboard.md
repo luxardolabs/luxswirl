@@ -113,7 +113,7 @@ Hovering a bar shows how many minutes ago, the status (✓ Up / ✗ Down), the n
 - **Uptime %** — success rate over the range, color-coded (green ≥99%, yellow 95–99%, red \<95%); `-` with no results in the range.
 - **Total Checks** — executions over the range (e.g. `240` for 4h at a 60s interval).
 
-### SSL certificate (HTTPS checks)
+### SSL certificate (HTTPS checks, and TCP checks with TLS on)
 
 For HTTP checks against HTTPS endpoints, the panel validates and shows the certificate:
 

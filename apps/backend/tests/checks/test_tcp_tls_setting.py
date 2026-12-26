@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from app.core.agent_features import needed_features
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import limiter
@@ -193,3 +194,18 @@ async def test_its_certificate_is_watched(db: AsyncSession, wire: Wire) -> None:
     assert told.detail is not None and "5 days" in told.detail
     async with web_client_as(db, "viewer") as web:
         assert "SSL Certificate" in (await web.get(f"/check/{check['id']}")).text
+
+
+@pytest.mark.parametrize(
+    ("check_type", "config", "needs"),
+    [
+        ("tcp", {"tls": True}, {FEATURE_TCP_TLS}),
+        ("http", {"tls": True}, set()),
+        ("tcp", {"accepted_statuses": ["2xx"]}, set()),
+    ],
+)
+def test_a_setting_another_type_left_behind_asks_for_nothing(
+    check_type: str, config: dict[str, Any], needs: set[str]
+) -> None:
+    """A release that does not know a setting keeps it as it changes the type."""
+    assert needed_features(check_type, config) == needs

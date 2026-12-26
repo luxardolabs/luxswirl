@@ -13,13 +13,17 @@ def certificate_details(der_cert: bytes, hostname: str) -> dict[str, Any]:
     that names none.
 
     Raises:
-        ValueError: `der_cert` is no certificate.
+        ValueError: `der_cert` is no certificate that can be read.
     """
     # Parse the DER certificate using cryptography library
     # Suppress warning about NULL parameters in signature (common with IPMI/BMC certs)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning)
-        cert = x509.load_der_x509_certificate(der_cert, default_backend())
+        try:
+            cert = x509.load_der_x509_certificate(der_cert, default_backend())
+        except x509.InvalidVersion as e:
+            # No ValueError, though what is not a certificate at all is one.
+            raise ValueError(str(e)) from e
 
     # Extract expiration dates (use UTC versions)
     not_after = cert.not_valid_after_utc

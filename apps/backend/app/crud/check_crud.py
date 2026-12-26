@@ -794,14 +794,14 @@ class CheckCRUD:
         (`app.core.agent_features`). Each config read is decrypted, so ask only when
         an agent lacks a feature."""
         result = await db.execute(
-            select(Check.id, Check.check_config).where(
+            select(Check.id, Check.check_type, Check.check_config).where(
                 Check.id.in_(list(check_ids)),
                 Check.check_type.in_(FEATURED_CHECK_TYPES),
             )
         )
         found: dict[UUID, frozenset[str]] = {}
-        for check_id, config in result.all():
-            if needed := needed_features(config):
+        for check_id, check_type, config in result.all():
+            if needed := needed_features(check_type, config):
                 found[check_id] = needed
         return found
 

@@ -4,6 +4,7 @@ TCP Check Module - Implements TCP connection health checks.
 
 import asyncio
 import contextlib
+import functools
 import socket
 import ssl
 import time
@@ -22,6 +23,9 @@ logger = get_logger("luxswirl.agent.checks.tcp")
 
 # How long a connection may take to close.
 _CLOSE_SECONDS = 1.0
+# What is kept of the run's timeout to say that the handshake did not finish in it: the
+# executor cuts the run off at the timeout itself, and says that alone.
+_RESULT_MARGIN_SECONDS = 0.1
 
 
 type AddressInfo = tuple[Any, ...]
@@ -53,10 +57,12 @@ class HandshakeError(OSError):
 _NOT_TLS = frozenset({"WRONG_VERSION_NUMBER", "PACKET_LENGTH_TOO_LONG"})
 
 
+@functools.cache
 def _any_certificate() -> ssl.SSLContext:
     """TLS that takes whatever certificate comes: it is read, not relied on, since
-    nothing is sent, and a self-signed one expires as any does."""
-    context = ssl.create_default_context()
+    nothing is sent, and a self-signed one expires as any does. One for every check,
+    without the system's CAs: loading them takes 10 ms of the event loop."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     return context
@@ -99,9 +105,11 @@ class TCPCheck(BaseCheck):
         host = self.config["target"]
         port = self.config["port"]
         timeout = self.config.get("timeout", 2)
+        ends = time.monotonic() + timeout
         retries = self.config.get("retries", 1)
 
         # Optional config parameters
+        tls = self.config.get("tls") is True
         send_string = self.config.get("send_string")
         expect_string = self.config.get("expect_string")
 
@@ -149,8 +157,8 @@ class TCPCheck(BaseCheck):
                 additional_data["connect_latency_ms"] = latency_ms
 
                 try:
-                    if self.config.get("tls") is True:
-                        await self._finish_tls(writer, host, timeout, metrics)
+                    if tls:
+                        await self._finish_tls(writer, host, ends, metrics)
                     # If we need to send/receive data
                     if send_string or expect_string:
                         response, echo_latency = await self._test_echo(
@@ -164,12 +172,14 @@ class TCPCheck(BaseCheck):
                     # Closed however the exchange went, a failed echo included.
                     # A target that reads nothing never takes what is still to be
                     # sent, and the close would wait on it: it is dropped then.
+                    # With TLS its goodbye is sent and not waited on: many a server
+                    # never answers it, and the wait can outlast the run's timeout.
                     writer.close()
                     try:
                         # swallowed-exceptions: the result is already decided, and
                         # the connection is dropped whatever its close said.
                         with contextlib.suppress(OSError):
-                            async with asyncio.timeout(_CLOSE_SECONDS):
+                            async with asyncio.timeout(0 if tls else _CLOSE_SECONDS):
                                 await writer.wait_closed()
                     finally:
                         writer.transport.abort()
@@ -243,7 +253,7 @@ class TCPCheck(BaseCheck):
         self,
         writer: asyncio.StreamWriter,
         host: str,
-        timeout: float,
+        ends: float,
         metrics: dict[str, Any],
     ) -> None:
         """Finish a TLS handshake on the open connection, asking for `host` by name
@@ -251,18 +261,21 @@ class TCPCheck(BaseCheck):
         check has its own.
 
         Raises:
-            HandshakeError: The handshake failed, or took over `timeout`.
+            HandshakeError: The handshake failed, or did not finish before the run
+                `ends` (a `time.monotonic()`).
         """
         begun = self.start_timer()
         try:
-            async with asyncio.timeout(timeout):
+            left = ends - time.monotonic() - _RESULT_MARGIN_SECONDS
+            async with asyncio.timeout(left):
                 await writer.start_tls(
                     _any_certificate(),
-                    server_hostname=None if is_address(host) else host,
+                    # The root's dot is no part of the name TLS asks for (RFC 6066).
+                    server_hostname=None if is_address(host) else host.rstrip("."),
                 )
         except TimeoutError:
             raise HandshakeError(
-                f"The port opened, and its TLS handshake took over {timeout}s"
+                "The port opened, and its TLS handshake did not finish in time"
             ) from None
         except ssl.SSLError as e:
             if e.reason in _NOT_TLS:

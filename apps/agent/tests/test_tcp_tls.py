@@ -4,8 +4,11 @@ certificate, whoever signed it and whether or not it has expired."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import socket
 import ssl
-from collections.abc import AsyncIterator, Awaitable, Callable
+import threading
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,12 +17,14 @@ from typing import Any
 import pytest
 from app.agent.check_manager import CheckManager
 from app.checks import tcp
+from app.checks._certificate import certificate_details
 from app.checks.tcp import TCPCheck
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_TCP_TLS
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from test_check_ends_at_its_timeout import _executor
 
 pytestmark = pytest.mark.unit
 
@@ -69,8 +74,8 @@ async def _listening(
         server.close()
 
 
-async def _run(port: int, host: str = "127.0.0.1", **config: Any) -> dict[str, Any]:
-    return await TCPCheck(
+def _check(port: int, host: str = "127.0.0.1", **config: Any) -> TCPCheck:
+    return TCPCheck(
         {
             "check_id": "c",
             "name": "broker",
@@ -81,7 +86,19 @@ async def _run(port: int, host: str = "127.0.0.1", **config: Any) -> dict[str, A
             "tls": True,
             **config,
         }
-    ).run()
+    )
+
+
+async def _run(port: int, host: str = "127.0.0.1", **config: Any) -> dict[str, Any]:
+    return await _check(port, host, **config).run()
+
+
+async def _reported(port: int, **config: Any) -> dict[str, Any]:
+    """The result as the agent reports it: the executor holds the run to its timeout."""
+    executor = _executor()
+    await executor.run_check(_check(port, name="c", interval=60, **config))
+    result: dict[str, Any] = executor.result_queue.get_nowait()
+    return result
 
 
 @pytest.mark.parametrize("days", [30, -3], ids=["valid", "expired"])
@@ -100,8 +117,9 @@ async def test_any_certificate_passes_and_is_reported(
     assert result["metrics"]["tcp"]["tls_ms"] > 0
 
 
+@pytest.mark.parametrize("host", ["broker.test", "broker.test."])
 async def test_the_server_is_asked_for_the_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: str
 ) -> None:
     look_up = tcp._timed_lookup
     monkeypatch.setattr(
@@ -116,7 +134,7 @@ async def test_the_server_is_asked_for_the_name(
     context.sni_callback = note
     async with _listening(context=context) as port:
         await _run(port)
-        named = await _run(port, host="broker.test")
+        named = await _run(port, host=host)
     assert named["success"] is True, named
     # No name is sent for an address.
     assert asked == [None, "broker.test"]
@@ -160,17 +178,62 @@ async def _hangs_up(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) 
     ("handler", "says"),
     [
         (_plain, "does not speak TLS"),
-        (_silent, "handshake took over"),
+        (_silent, "handshake did not finish"),
         (_hangs_up, "closed the connection"),
     ],
     ids=["plain", "silent", "hangs-up"],
 )
 async def test_a_port_without_tls_fails_saying_so(handler: Handler, says: str) -> None:
     async with _listening(handler) as port:
-        result = await asyncio.wait_for(_run(port, timeout=0.3), 5)
+        result = await asyncio.wait_for(_reported(port, timeout=0.5), 5)
     assert result["success"] is False
     assert says in result["error"], result["error"]
     assert result["error_kind"] == "tls_error"
+
+
+@contextlib.contextmanager
+def _never_says_goodbye(context: ssl.SSLContext) -> Iterator[int]:
+    """A TLS server that finishes the handshake, then neither reads nor closes."""
+    stop = threading.Event()
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+
+        def serve() -> None:
+            accepted, _ = listener.accept()
+            with accepted, context.wrap_socket(accepted, server_side=True):
+                stop.wait(20)
+
+        serving = threading.Thread(target=serve, daemon=True)
+        serving.start()
+        try:
+            yield listener.getsockname()[1]
+        finally:
+            stop.set()
+            serving.join(5)
+
+
+async def test_a_server_that_never_says_goodbye_is_up(tmp_path: Path) -> None:
+    context = _server_context(tmp_path, datetime.now(UTC) + timedelta(days=9))
+    with _never_says_goodbye(context) as port:
+        result = await _reported(port, timeout=0.8)
+    assert result["success"] is True, result
+    assert result["metrics"]["response"]["ssl_certificate"]["subject"] == "broker.test"
+
+
+def test_every_handshake_shares_one_context_without_the_systems_cas() -> None:
+    """Loading them for each took 10 ms of the event loop."""
+    assert tcp._any_certificate() is tcp._any_certificate()
+    assert tcp._any_certificate().cert_store_stats()["x509"] == 0
+
+
+def test_a_certificate_of_an_odd_version_cannot_be_read(tmp_path: Path) -> None:
+    """One an old device presents: what is raised is what the check says it of."""
+    _server_context(tmp_path, datetime.now(UTC) + timedelta(days=9))
+    pem = (tmp_path / "server.pem").read_text()
+    der = ssl.PEM_cert_to_DER_cert(pem[pem.index("-----BEGIN CERTIFICATE") :])
+    assert certificate_details(der, "h")["subject"] == "broker.test"
+    odd = der.replace(b"\xa0\x03\x02\x01\x02", b"\xa0\x03\x02\x01\x01", 1)
+    with pytest.raises(ValueError, match="version"):
+        certificate_details(odd, "h")
 
 
 async def test_a_closed_port_is_refused_as_before() -> None:

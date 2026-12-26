@@ -33,10 +33,17 @@ def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
     return [{}] if field == "assertions" and value is not None else []
 
 
-def needed_features(config: Mapping[str, Any] | None) -> frozenset[str]:
-    """The features an agent must name to judge a check of this `check_config`."""
+def needed_features(
+    check_type: str | None, config: Mapping[str, Any] | None
+) -> frozenset[str]:
+    """The features an agent must name to judge a check of this type and
+    `check_config`. A setting of another type, which a release that did not know it
+    kept through a change of type, asks for nothing: `tls` is a tcp check's, and the
+    rest are not."""
     return frozenset(
-        feature for field, feature in FEATURE_OF.items() if listed(config, field)
+        feature
+        for field, feature in FEATURE_OF.items()
+        if (field == "tls") == (check_type == "tcp") and listed(config, field)
     )
 
 
