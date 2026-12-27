@@ -289,7 +289,7 @@ class InsightCoreService:
                 [
                     each
                     for each in holds
-                    if each.hold.released_at is None or each.hold.released_at >= since
+                    if each.hold.ended_at is None or each.hold.ended_at >= since
                 ][:MAX_OTHER_NOTICES],
             ),
         )
@@ -307,8 +307,7 @@ class InsightCoreService:
                 and each.trigger_type in OUTAGE_TRIGGERS
                 and (ended is None or each.hold.since <= ended)
                 and (
-                    each.hold.released_at is None
-                    or each.hold.released_at >= span.started_at
+                    each.hold.ended_at is None or each.hold.ended_at >= span.started_at
                 )
             )
         )

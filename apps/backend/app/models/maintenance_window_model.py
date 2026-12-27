@@ -241,3 +241,9 @@ class MaintenanceHold(UUIDBaseModel):
         nullable=True,
         comment="When it ended: the alert was judged again, or there was nothing left to tell",
     )
+
+    @property
+    def ended_at(self) -> datetime | None:
+        """When it held no more: judged again, or, for one that nothing has spoken for
+        since, when its window let go of it."""
+        return self.released_at or self.uncovered_at

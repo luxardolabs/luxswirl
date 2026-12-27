@@ -58,7 +58,7 @@ ______________________________________________________________________
 | A notification was decided before it opened, and is not delivered yet | It waits. After the window it is sent if it is still true                    |
 | Reminders of an outage                                                | None inside the window; they go on after it                                  |
 
-What still goes on is sent within about a minute of the end (a check gone silent, about two), once the results measured inside the window are in. An agent that reports less often than every 10 seconds is given that much longer, and one that is cut off when the window closes is waited for up to 5 minutes, since it may have seen the end of an outage. A check moved to another agent or changed meanwhile is judged on its first result since. One whose agent was paused, disabled or archived sends nothing.
+What still goes on is sent within about a minute of the end (a check gone silent, about two), once the results measured inside the window are in. An agent that reports less often than every 10 seconds is given that much longer, and one that is cut off when the window closes is waited for up to 5 minutes, since it may have seen the end of an outage. A check moved to another agent or changed meanwhile is judged on its first result since. One switched off, or whose agent was paused, disabled or archived, sends nothing until it runs again: then it is judged with what happened inside the window.
 
 The same goes for every kind of alert: slow answers, expiring certificates, checks that stopped reporting and agents gone offline. A [heartbeat](heartbeats.md) is covered as any check is.
 
@@ -66,7 +66,7 @@ The same goes for every kind of alert: slow answers, expiring certificates, chec
 - **A window changed, ended or deleted while it is open** counts as closed for what it no longer covers.
 - **End now** closes a weekly window until its next day, even when its times are changed meanwhile. An edit form opened before a window was ended or changed saves nothing, so it cannot open the window again.
 - **A check that depends on a covered one** stays quiet while that one is down, covered or not. If it is still down once the other is back, it is sent, unless the window covers it too.
-- **A snoozed alert** sends nothing until the snooze is over, window or not. When the snooze is on as the window closes, what the window held is judged once the snooze ends: an outage still going on is sent then, and so is the recovery of one sent before the window.
+- **A snoozed alert** sends nothing until the snooze is over, window or not. When the snooze is on inside the window or as it closes, what the window held is judged once the snooze ends: an outage still going on is sent then, and so is the recovery of one sent before the window.
 
 ______________________________________________________________________
 

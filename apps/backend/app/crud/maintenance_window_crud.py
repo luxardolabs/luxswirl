@@ -7,8 +7,9 @@ from collections.abc import Collection, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Row, Table, and_, delete, func, insert, or_, select, update
+from sqlalchemy import Row, Table, and_, case, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql import ColumnElement
 
 from app.models.agent_model import Agent
@@ -20,8 +21,10 @@ from app.models.enum_model import (
     AgentApprovalStatus,
     AlertTriggerType,
     AssignmentMode,
+    CheckType,
     MaintenanceWindowKind,
 )
+from app.models.heartbeat_model import Heartbeat
 from app.models.maintenance_window_model import (
     MaintenanceHold,
     MaintenanceWindow,
@@ -32,6 +35,12 @@ from app.schemas.maintenance_cover_schema import CoverRow
 
 # Serializes the writes that add a live window, so their limit is counted whole.
 _WINDOWS_LOCK_KEY = 4_102_666_037
+
+
+# When a hold held no more (`MaintenanceHold.ended_at`).
+_HOLD_ENDED_AT = func.coalesce(
+    MaintenanceHold.released_at, MaintenanceHold.uncovered_at
+)
 
 
 def _tags(tags: Sequence[str] | None) -> frozenset[str]:
@@ -393,6 +402,53 @@ class MaintenanceHoldCRUD:
         return set(rows)
 
     @staticmethod
+    async def spoken_for(db: AsyncSession, hold_ids: Collection[UUID]) -> set[UUID]:
+        """Those of these whose check is enabled and has a result measured since it was
+        last changed, by an active agent (the one covered, for a hold of one active
+        agent's); for a heartbeat, whose last call or deadline still says how it is."""
+        if not hold_ids:
+            return set()
+        covered = aliased(Agent)
+        covered_runs = (
+            select(covered.id)
+            .where(
+                covered.id == MaintenanceHold.agent_id,
+                covered.approval_status == AgentApprovalStatus.ACTIVE,
+            )
+            .exists()
+        )
+        reported = (
+            select(CheckResult.id)
+            .join(Agent, Agent.id == CheckResult.agent_id)
+            .where(
+                CheckResult.check_id == Check.id,
+                CheckResult.timestamp >= Check.updated_at,
+                Agent.approval_status == AgentApprovalStatus.ACTIVE,
+                or_(
+                    MaintenanceHold.agent_id.is_(None),
+                    CheckResult.agent_id == MaintenanceHold.agent_id,
+                    ~covered_runs,
+                ),
+            )
+            .exists()
+        )
+        called = (
+            select(Heartbeat.check_id)
+            .where(Heartbeat.check_id == Check.id, Heartbeat.last_success.is_not(None))
+            .exists()
+        )
+        rows = await db.scalars(
+            select(MaintenanceHold.id)
+            .join(Check, Check.id == MaintenanceHold.check_id)
+            .where(
+                MaintenanceHold.id.in_(list(hold_ids)),
+                Check.enabled.is_(True),
+                case((Check.check_type == CheckType.HEARTBEAT, called), else_=reported),
+            )
+        )
+        return set(rows)
+
+    @staticmethod
     async def set_uncovered(
         db: AsyncSession, hold_ids: Collection[UUID], at: datetime | None
     ) -> None:
@@ -429,10 +485,7 @@ class MaintenanceHoldCRUD:
             select(MaintenanceHold, Alert.name, Alert.trigger_type)
             .join(Alert, Alert.id == MaintenanceHold.alert_id)
             .where(
-                or_(
-                    MaintenanceHold.released_at.is_(None),
-                    MaintenanceHold.released_at >= since,
-                )
+                or_(_HOLD_ENDED_AT.is_(None), since <= _HOLD_ENDED_AT),
             )
             .order_by(MaintenanceHold.since.desc(), MaintenanceHold.id)
             .limit(limit)
@@ -445,7 +498,7 @@ class MaintenanceHoldCRUD:
         """Delete those that ended before `cutoff`; how many."""
         gone = await db.execute(
             delete(MaintenanceHold)
-            .where(MaintenanceHold.released_at < cutoff)
+            .where(cutoff > _HOLD_ENDED_AT)
             .returning(MaintenanceHold.id)
         )
         return len(gone.all())

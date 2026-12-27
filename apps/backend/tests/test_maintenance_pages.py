@@ -18,8 +18,10 @@ from app.models.check_model import Check
 from app.models.enum_model import Weekday
 from app.models.maintenance_window_model import MaintenanceWindow
 from app.models.status_page_model import StatusPage
+from app.services.core.check_core_service import CheckCoreService
 from app.services.core.maintenance_cover_core_service import schedule_of
 from app.services.views.status_pages_view_service import public_renders
+from fixtures.alert_scene import make_scene
 from fixtures.factories import make_agent, make_check
 from fixtures.maintenance import open_window
 from fixtures.web_client import web_client_as
@@ -258,6 +260,23 @@ async def test_a_form_opened_before_the_window_was_ended_or_changed_saves_nothin
         assert schedule_of(window).open_at(utc_now()) is None
     else:
         assert window.name == "Rack 9 and 10"
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_a_form_opened_before_a_named_check_was_deleted(
+    db: AsyncSession, deleted: bool
+) -> None:
+    scene = await make_scene(db)
+    gone = await make_scene(db)
+    window = await open_window(db, checks=[scene.check.id, gone.check.id])
+    path = f"/maintenance-windows/{window.id}"
+    async with web_client_as(db, "editor") as client:
+        fields = _fields((await client.get(f"{path}/edit")).text)
+        if deleted:
+            await CheckCoreService.delete_check(db, gone.check.id, actor_is_admin=True)
+        fields["name"] = ["renamed"]
+        answer = await client.post(path, data=fields)
+    assert answer.status_code < 300, (answer.text, dict(answer.headers))
 
 
 async def test_a_save_with_no_version_is_refused(db: AsyncSession) -> None:

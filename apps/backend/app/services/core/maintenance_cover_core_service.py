@@ -17,13 +17,21 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.datetime_utils import utc_now
 from app.core.dependency_chain import DependencyLinks
 from app.core.maintenance_schedule import WindowSchedule
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
+from app.models.check_result_model import CheckResult
 from app.models.enum_model import Weekday
 from app.models.maintenance_window_model import MaintenanceWindow
-from app.schemas.maintenance_cover_schema import Cover, CoverRow, Reach, WindowRow
+from app.schemas.maintenance_cover_schema import (
+    Cover,
+    CoverRow,
+    HeldBy,
+    Reach,
+    WindowRow,
+)
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 
 
@@ -72,6 +80,26 @@ class MaintenanceCoverCoreService:
             db, windows, check_ids, agent_ids=agent_ids
         )
         return Cover({window.id: window for window in windows}, reach, runners)
+
+    @staticmethod
+    def of_result(
+        cover: Cover | None, check_result: CheckResult, *, as_measured: bool
+    ) -> tuple[HeldBy | None, frozenset[UUID]]:
+        """The maintenance window that holds what this result has to tell, and, when
+        none covers the whole check, the other agents of it that one covers."""
+        if not cover:
+            return None, frozenset()
+        now = utc_now()
+        behind = timedelta(seconds=check_result.agent.clock_behind_seconds or 0)
+        measured = min(check_result.timestamp + behind, now)
+        held = cover.holds_result(
+            check_result.check_id,
+            check_result.agent_id,
+            (now, measured) if as_measured else (now,),
+        )
+        if held is not None and held.agent_id is None:
+            return held, frozenset()
+        return held, cover.away(check_result.check_id, now) - {check_result.agent_id}
 
     @staticmethod
     async def runners(

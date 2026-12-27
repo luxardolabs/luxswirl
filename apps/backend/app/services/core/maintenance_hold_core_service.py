@@ -9,7 +9,9 @@ was deleted. A hold of something that ended inside the window ends with it.
 
 One of an alert a silence pass judges (`no_data`, `agent_offline`) is ended by the
 first pass that no longer holds it; every other by the alert decision worker
-(`AlertDecisionCoreService.judge_released`). One whose alert is snoozed for the check as
+(`AlertDecisionCoreService.judge_released`), once a result says how its check is now
+(`spoken_for`): a check switched off, or whose agent is held out, over the window's end
+is owed what was held until it runs again. One whose alert is snoozed for the check as
 its window closes waits for the end of the snooze too, and the alert judges nothing of the
 check until then: what was held is still owed.
 """
@@ -27,6 +29,7 @@ from app.crud.alert_coverage_crud import SILENCE_TRIGGERS
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.crud.maintenance_window_crud import (
     MaintenanceHoldCRUD,
     MaintenanceWindowCRUD,
@@ -106,6 +109,31 @@ class MaintenanceHoldCoreService:
                 "window_id": str(held_by.window_id),
             },
         )
+
+    @staticmethod
+    async def keep_for(
+        db: AsyncSession, holds: Sequence[MaintenanceHold], agent_ids: Collection[UUID]
+    ) -> None:
+        """Keep, of `holds` that are judged now, what each of these agents last said of
+        the check before it was changed: it is no news until the agent speaks again."""
+        kept = {
+            (hold.alert_id, hold.check_id, agent_id): hold
+            for hold in holds
+            for agent_id in agent_ids
+        }
+        for (alert_id, check_id, agent_id), hold in kept.items():
+            await MaintenanceHoldCRUD.add(
+                db,
+                MaintenanceHold(
+                    alert_id=alert_id,
+                    check_id=check_id,
+                    agent_id=agent_id,
+                    window_id=hold.window_id,
+                    window_name=hold.window_name,
+                    since=hold.since,
+                    uncovered_at=hold.uncovered_at,
+                ),
+            )
 
     @staticmethod
     async def end_for(db: AsyncSession, alert_id: UUID, check_id: UUID) -> None:
@@ -230,18 +258,26 @@ class MaintenanceHoldCoreService:
         due = await MaintenanceHoldCoreService.due(
             db, [hold for hold in holds if hold.check_id is not None], now
         )
-        awake = await MaintenanceHoldCoreService._awake(db, due, now)
+        spoken = await MaintenanceHoldCRUD.spoken_for(db, [hold.id for hold in due])
+        awake = await MaintenanceHoldCoreService._awake(
+            db, [hold for hold in due if hold.id in spoken], now
+        )
         return list(dict.fromkeys(hold.check_id for hold in awake if hold.check_id))
 
     @staticmethod
     async def spoken_for(db: AsyncSession, check: Check) -> SpokenFor | None:
         """Whose results say how the check is now, and since when: those of the active
         agents that run it, measured since it was last changed (moved, enabled, given
-        another target). None when it is disabled, or no active agent runs it."""
+        another target). None when it is disabled, or no active agent runs it, or it is
+        a heartbeat waited for afresh."""
         if not check.enabled:
             return None
         if check.check_type == CheckType.HEARTBEAT:
-            # Its job calls the server: its last word stands, whatever was edited.
+            # Its job calls the server: its last word stands, whatever was edited, until
+            # it is switched off and on.
+            beat = (await HeartbeatCRUD.get_many(db, [check.id])).get(check.id)
+            if beat is None or beat.last_success is None:
+                return None
             return SpokenFor(frozenset({check.agent_id}), None)
         running = await AgentAssignmentCoreService.agents_running(db, check)
         active = {agent.id for agent in await AgentCRUD.list_active_unloaded(db)}
@@ -302,9 +338,14 @@ class MaintenanceHoldCoreService:
         if held is not None:
             return held.name
         if row.held_by is not None and not followed:
-            waits = await MaintenanceHoldCRUD.open_of_pair(
-                db, row.alert_id, row.check_id, row.agent_id
-            )
+            waits = [
+                hold
+                for hold in await MaintenanceHoldCRUD.open_of_pair(
+                    db, row.alert_id, row.check_id, row.agent_id
+                )
+                # Past that, one of a check that nothing speaks for: `over` judges it.
+                if hold.uncovered_at is None or now < hold.uncovered_at + UNHEARD
+            ]
             return row.held_by if waits else None
         return None
 
@@ -371,7 +412,7 @@ class MaintenanceHoldCoreService:
         return [
             HeldNotice(
                 held_since=each.hold.since,
-                held_until=each.hold.released_at,
+                held_until=each.hold.ended_at,
                 alert_name=each.alert_name,
                 about=(
                     checks.get(each.hold.check_id, "A deleted check")

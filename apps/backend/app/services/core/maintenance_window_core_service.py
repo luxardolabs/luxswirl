@@ -176,18 +176,32 @@ class MaintenanceWindowCoreService:
     # ── Writes ───────────────────────────────────────────────────────────────
 
     @staticmethod
-    async def _require_named(
+    async def still_there(
         db: AsyncSession, check_ids: Collection[UUID], agent_ids: Collection[UUID]
-    ) -> None:
-        """Every check and agent named exists."""
+    ) -> tuple[list[UUID], list[UUID]]:
+        """Those of these checks and agents that exist: a form may have been opened
+        before one was deleted."""
         found = {
             check.id
             for check in await CheckCoreService.get_checks_by_ids(db, list(check_ids))
         }
-        missing = [check_id for check_id in check_ids if check_id not in found]
+        agents = await MaintenanceWindowCRUD.agent_tags(db, agent_ids)
+        return (
+            [check_id for check_id in check_ids if check_id in found],
+            [agent_id for agent_id in agent_ids if agent_id in agents],
+        )
+
+    @staticmethod
+    async def _require_named(
+        db: AsyncSession, check_ids: Collection[UUID], agent_ids: Collection[UUID]
+    ) -> None:
+        """Every check and agent named exists."""
+        checks, agents = await MaintenanceWindowCoreService.still_there(
+            db, check_ids, agent_ids
+        )
+        missing = [check_id for check_id in check_ids if check_id not in checks]
         if missing:
             raise ValidationException(f"No check has the id {missing[0]}")
-        agents = await MaintenanceWindowCRUD.agent_tags(db, agent_ids)
         unknown = [agent_id for agent_id in agent_ids if agent_id not in agents]
         if unknown:
             raise ValidationException(f"No agent has the id {unknown[0]}")

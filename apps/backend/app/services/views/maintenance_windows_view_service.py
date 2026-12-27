@@ -310,8 +310,12 @@ class MaintenanceWindowsViewService:
         }
 
     @staticmethod
-    def _sent(form: dict[str, Any]) -> dict[str, Any]:
-        """The posted form as the fields of a window."""
+    async def _sent(db: AsyncSession, form: dict[str, Any]) -> dict[str, Any]:
+        """The posted form as the fields of a window, but for a check or agent deleted
+        since it was opened."""
+        check_ids, agent_ids = await MaintenanceWindowCoreService.still_there(
+            db, form["check_ids"] or [], form["agent_ids"] or []
+        )
         zone = form["time_zone"].strip()
         try:
             read_time_zone(zone)
@@ -322,8 +326,8 @@ class MaintenanceWindowsViewService:
             "kind": form["kind"],
             "time_zone": zone,
             "tags": form["tags"] or [],
-            "agent_ids": form["agent_ids"] or [],
-            "check_ids": form["check_ids"] or [],
+            "agent_ids": agent_ids,
+            "check_ids": check_ids,
             "include_dependents": form["include_dependents"],
             "show_on_status_pages": form["show_on_status_pages"],
             "public_text": form["public_text"].strip() or None,
@@ -359,7 +363,9 @@ class MaintenanceWindowsViewService:
             ValidationException: A field is not what a window takes.
         """
         try:
-            data = MaintenanceWindowCreate(**MaintenanceWindowsViewService._sent(form))
+            data = MaintenanceWindowCreate(
+                **await MaintenanceWindowsViewService._sent(db, form)
+            )
         except ValueError as e:
             raise ValidationException(value_error_message(e)) from None
         window = await MaintenanceWindowCoreService.create_window(
@@ -387,7 +393,7 @@ class MaintenanceWindowsViewService:
         """
         stored = await MaintenanceWindowCoreService.get_window(db, window_id)
         try:
-            sent = MaintenanceWindowsViewService._sent(form)
+            sent = await MaintenanceWindowsViewService._sent(db, form)
             same_zone = sent["time_zone"] == stored.time_zone
             for name in ("starts_at", "ends_at"):
                 shown = MaintenanceWindowsViewService._shown(

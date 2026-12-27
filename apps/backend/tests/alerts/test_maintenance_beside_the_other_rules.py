@@ -369,7 +369,9 @@ async def test_nothing_is_told_of_what_was_switched_off_meanwhile(
     await close_window(db, window)
     await release_in(db)
     assert wire.told() == []
-    assert await holds(db, still=True) == []
+    # A check switched off is judged when it runs again.
+    owed = ["patch night"] if how == "check" else []
+    assert await holds(db, still=True) == owed
 
 
 async def test_a_payload_that_names_no_agent_stops_no_delivery(

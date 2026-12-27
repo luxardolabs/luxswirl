@@ -51,10 +51,7 @@ from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreS
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
-from app.services.core.maintenance_hold_core_service import (
-    UNHEARD,
-    MaintenanceHoldCoreService,
-)
+from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.alert_decision")
@@ -345,8 +342,9 @@ class AlertDecisionCoreService:
         """Judge a check's alerts on its newest result once no maintenance window
         holds them any longer, in the caller's transaction; whether they were judged.
 
-        An outage that goes on is told now, whenever the check runs next. One told
-        before the window and over since gets its end, one that followed it inside
+        An outage that goes on is told now, whenever the check runs next. While no
+        result says how the check is since it was last changed, by an agent that runs
+        it now, what was held stays owed. One told before the window and over since gets its end, one that followed it inside
         the window told as a new one: what came in meanwhile is the history the
         result is judged with (`CutOff`), as a cut-off agent's is. A check with
         results queued, or being decided, is left for the next pass.
@@ -371,30 +369,29 @@ class AlertDecisionCoreService:
             return False
         since = min(hold.since for hold in due)
         spoken_for = await MaintenanceHoldCoreService.spoken_for(db, check)
-        results = (
-            [
-                result
-                for result in await AlertDecisionCoreService._newest_of_each(
-                    db, check, now, since
-                )
-                if spoken_for.by(result.agent_id, result.timestamp)
-            ]
-            if spoken_for is not None
-            else []
-        )
-        if (
-            spoken_for is not None
-            and not results
-            and any(now < (hold.uncovered_at or now) + UNHEARD for hold in due)
-        ):
-            # Moved, taken over or changed since its last result: the next one says how
-            # it is, and is waited for a while.
+        if spoken_for is None:
+            return False
+        newest = await AlertDecisionCoreService._newest_of_each(db, check, now, since)
+        results = [
+            result
+            for result in newest
+            if spoken_for.by(result.agent_id, result.timestamp)
+        ]
+        # Of several agents, those that have not run it since it was changed: what they
+        # last said is of the check as it was.
+        unspoken = frozenset(
+            result.agent_id
+            for result in newest
+            if check.assignment_mode == AssignmentMode.REPLICATE
+            and result.agent_id in spoken_for.agent_ids
+        ) - {result.agent_id for result in results}
+        due = [hold for hold in due if hold.agent_id not in unspoken]
+        if not results or not due:
             return False
         await MaintenanceHoldCoreService.release(db, due, now)
-        if not results or not await AlertCoverageCoreService.checks_with_result_alerts(
-            db, {check_id}
-        ):
+        if not await AlertCoverageCoreService.checks_with_result_alerts(db, {check_id}):
             return False
+        await MaintenanceHoldCoreService.keep_for(db, due, unspoken)
         cover = await AlertDecisionCoreService._cover(db, check_id, results)
         # Oldest first, so each agent's newest is what is kept.
         known = {result.agent_id: result.timestamp for result in results}
@@ -407,9 +404,10 @@ class AlertDecisionCoreService:
                 again=True,
                 cover=cover,
                 as_measured=False,
+                settling=unspoken,
                 resting=resting,
             )
-        return bool(results)
+        return True
 
     @staticmethod
     def _with_held(
