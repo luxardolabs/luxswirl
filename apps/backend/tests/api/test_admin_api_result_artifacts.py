@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import struct
+import zlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -39,9 +40,36 @@ async def web_client() -> AsyncIterator[AsyncClient]:
         yield client
 
 
-def _png(width: int = 640, height: int = 480, padding: int = 0) -> bytes:
-    header = struct.pack(">I4sII", 13, b"IHDR", width, height)
-    return _SIGNATURE + header + b"\x08\x02\x00\x00\x00" + b"\0" * (4 + padding)
+def _chunk(name: bytes, body: bytes) -> bytes:
+    checksum = struct.pack(">I", zlib.crc32(name + body))
+    return struct.pack(">I", len(body)) + name + body + checksum
+
+
+def _png(width: int = 64, height: int = 48, padding: int = 0) -> bytes:
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    lines = (b"\0" + b"\x7f" * (width * 3)) * height
+    return (
+        _SIGNATURE
+        + _chunk(b"IHDR", header)
+        + (_chunk(b"tEXt", b"\0" * padding) if padding else b"")
+        + _chunk(b"IDAT", zlib.compress(lines))
+        + _chunk(b"IEND", b"")
+    )
+
+
+def _broken(where: int) -> bytes:
+    whole = _png()
+    return whole[:where] + bytes([whole[where] ^ 0xFF]) + whole[where + 1 :]
+
+
+def _without_its_picture() -> bytes:
+    return _png()[:33] + _chunk(b"IEND", b"")
+
+
+def _bomb() -> bytes:
+    """A small image whose data unpacks to far more than its size."""
+    packed = zlib.compress(b"\0" * 50_000_000)
+    return _png()[:33] + _chunk(b"IDAT", packed) + _chunk(b"IEND", b"")
 
 
 class Scene:
@@ -221,8 +249,24 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
         (b"no image at all", "PNG"),
         (_png()[:20], "PNG"),
         (_png(width=0), "PNG"),
+        (_png()[: len(_png()) // 2], "PNG"),
+        (_png()[:-12], "PNG"),
+        (_broken(60), "PNG"),
+        (_without_its_picture(), "PNG"),
+        (_bomb(), "PNG"),
     ],
-    ids=["heavy", "tall", "not-an-image", "cut-short", "empty"],
+    ids=[
+        "heavy",
+        "tall",
+        "not-an-image",
+        "cut-short",
+        "empty",
+        "half",
+        "no-end",
+        "bad-checksum",
+        "no-picture",
+        "unpacks-to-too-much",
+    ],
 )
 async def test_an_image_an_assistant_cannot_take_is_an_address(
     db: AsyncSession, data: bytes, why: str

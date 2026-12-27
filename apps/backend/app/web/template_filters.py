@@ -42,6 +42,7 @@ def format_datetime(
     timezone: str | None = None,
     include_date: bool = False,
     date_only: bool = False,
+    seconds: bool = False,
 ) -> str:
     """
     Format a datetime with timezone conversion using user preferences.
@@ -54,6 +55,8 @@ def format_datetime(
         format_str: Optional explicit strftime format (overrides settings)
         timezone: Target timezone name (default: uses cached setting from database)
         include_date: If True, includes date + time; if False, time only
+        seconds: If True, the time to the second: for runs a minute may hold
+            several of.
         date_only: If True, the date alone — for a field where a time would be
             noise (when a key was created, when it was revoked). Wins over
             include_date.
@@ -92,7 +95,10 @@ def format_datetime(
     if format_str is None:
         # Time format based on setting
         # 24h or 12h
-        time_fmt = "%H:%M" if display.time_format == "24h" else "%I:%M%p"
+        minutes = "%M:%S" if seconds else "%M"
+        time_fmt = (
+            f"%H:{minutes}" if display.time_format == "24h" else f"%I:{minutes}%p"
+        )
 
         if include_date or date_only:
             # Date format based on setting

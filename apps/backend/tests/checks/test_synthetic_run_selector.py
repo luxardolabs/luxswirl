@@ -286,3 +286,54 @@ async def test_a_check_of_another_type_offers_no_runs(
 
     assert response.status_code == 200
     assert 'name="result_id"' not in response.text
+
+
+async def test_runs_within_a_minute_are_told_apart(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    check = await _check(db)
+    start = utc_now().replace(second=5) - timedelta(minutes=5)
+    for nth in range(3):
+        db.add(
+            make_check_result(
+                check_id=check.id,
+                agent_id=check.agent_id,
+                timestamp=start + timedelta(seconds=nth * 20),
+            )
+        )
+    await db.flush()
+    await _sign_in(client, db, "editor")
+
+    options = _options((await _panel(client, check)).text)
+
+    assert len({text.removesuffix(" · latest") for _, _, text in options}) == 3
+
+
+async def test_an_id_an_agent_used_twice_names_the_newest(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    check = await _check(db)
+    twice = uuid4()
+    await _run(db, check, 20, "older-step", id=twice)
+    await _run(db, check, 5, "newest-step", id=twice)
+    await _sign_in(client, db, "editor")
+
+    html = (await _panel(client, check)).text
+
+    assert [(value, chosen) for value, chosen, _ in _options(html)] == [
+        ("", True),
+        (str(twice), False),
+    ]
+
+
+async def test_a_latency_that_is_no_figure_is_left_out(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    check = await _check(db)
+    await _run(db, check, 60 * 24 * 10, "odd", latency_ms=float("inf"))
+    await _sign_in(client, db, "editor")
+
+    response = await _panel(client, check, hours=4)
+
+    assert response.status_code == 200
+    assert "ms" not in _options(response.text)[0][2]

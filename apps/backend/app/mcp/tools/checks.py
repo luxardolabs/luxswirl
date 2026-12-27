@@ -5,6 +5,7 @@ role, so a viewer reads every credential masked and a synthetic check stays an
 admin's, by the core services' own rules.
 """
 
+import asyncio
 import base64
 from datetime import datetime
 from typing import Any
@@ -424,7 +425,11 @@ async def handle_get_check_artifact(
         validate_uuid(arguments.get("artifact_id"), "artifact_id"),
     )
     is_image = artifact.content_type == ArtifactContentType.PNG
-    refused = unfit_for_an_assistant(artifact.data) if is_image else None
+    refused = (
+        await asyncio.to_thread(unfit_for_an_assistant, artifact.data)
+        if is_image
+        else None
+    )
     about: dict[str, Any] = {
         **artifact.model_dump(mode="json", exclude={"data"}),
         "content_path": AdminCheckResultCoreService.content_path(

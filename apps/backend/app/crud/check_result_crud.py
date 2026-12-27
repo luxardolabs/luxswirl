@@ -1018,6 +1018,8 @@ class CheckResultCRUD:
                 CheckResult.check_id == check_id,
                 CheckResult.id == check_result_id,
             )
+            # An id an agent used twice names its newest result.
+            .order_by(desc(CheckResult.timestamp))
             .limit(1)
         )
         result = await db.execute(query)

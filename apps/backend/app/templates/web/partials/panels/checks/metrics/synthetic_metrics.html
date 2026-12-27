@@ -24,7 +24,7 @@
                     <label class="text-xs text-dark-text-muted flex-shrink-0" for="run">Run:</label>
                     {% call select(name="result_id", id="run", hx_get=check_urls.detail_base, hx_target="#check-detail-panel", hx_trigger="change", hx_include="#hours", hx_swap="innerHTML", class="input text-xs py-1 px-2 min-w-0 flex-1") %}
                         {% for option in runs %}
-                        <option value="{{ option.value }}"{% if option.chosen %} selected{% endif %}>{{ '✓ passed' if option.success else '✗ failed' }} · {{ option.timestamp | format_datetime(include_date=true) }}{% if option.latency_ms %} · {{ option.latency_ms | int }} ms{% endif %}{% if option.agent %} · {{ option.agent }}{% endif %}{% if not option.value %} · latest{% endif %}</option>
+                        <option value="{{ option.value }}"{% if option.chosen %} selected{% endif %}>{{ '✓ passed' if option.success else '✗ failed' }} · {{ option.timestamp | format_datetime(include_date=true, seconds=true) }}{% if option.latency_ms %} · {{ option.latency_ms | int }} ms{% endif %}{% if option.agent %} · {{ option.agent }}{% endif %}{% if not option.value %} · latest{% endif %}</option>
                         {% endfor %}
                     {% endcall %}
                 </div>

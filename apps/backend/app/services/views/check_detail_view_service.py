@@ -4,6 +4,7 @@ Check detail service - provides detailed check information for side panel.
 
 import copy
 import json
+import math
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
@@ -292,7 +293,7 @@ class CheckDetailViewService:
 
     @staticmethod
     def _run_options(
-        runs: list[CheckRun], *, newest: UUID, shown: UUID
+        runs: list[CheckRun], *, newest: RecentCheckResult, shown: RecentCheckResult
     ) -> list[dict[str, Any]]:
         """The run selector's options, newest first. The check's newest run is blank,
         so a panel that shows it goes on to the next one when it is drawn again; the
@@ -300,11 +301,20 @@ class CheckDetailViewService:
         agents = {run.agent_name for run in runs}
         return [
             {
-                "value": "" if run.id == newest else str(run.id),
-                "chosen": run.id == shown,
+                "value": (
+                    ""
+                    if (run.id, run.timestamp) == (newest.id, newest.timestamp)
+                    else str(run.id)
+                ),
+                "chosen": (run.id, run.timestamp) == (shown.id, shown.timestamp),
                 "timestamp": run.timestamp,
                 "success": run.success,
-                "latency_ms": run.latency_ms,
+                # One an earlier release stored may be no finite figure.
+                "latency_ms": (
+                    run.latency_ms
+                    if run.latency_ms is not None and math.isfinite(run.latency_ms)
+                    else None
+                ),
                 "agent": run.agent_name if len(agents) > 1 else None,
             }
             for run in runs
@@ -752,8 +762,8 @@ class CheckDetailViewService:
                         utc_now() - timedelta(hours=hours),
                         {newest_run.id, row_shown.id},
                     ),
-                    newest=newest_run.id,
-                    shown=row_shown.id,
+                    newest=newest_run,
+                    shown=row_shown,
                 )
 
         dependency_info = await CheckDependencyCoreService.get_dependency_info(
