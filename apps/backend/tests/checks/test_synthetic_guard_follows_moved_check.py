@@ -12,7 +12,7 @@ it does not hold.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -194,15 +194,17 @@ async def _import_synthetic(
 ) -> dict[str, Any]:
     """An admin's overwriting import of a synthetic entry named as the check;
     with `move_to`, an editor's bulk move of the check commits mid-import,
-    after the import read the agent's checks."""
+    after the import read the agent's checks and before it holds their rows."""
     if move_to is not None:
-        original = CheckTransferCoreService._import_one
+        original = CheckCRUD.get_locked_by_ids
 
-        async def import_one(*args: Any, **kwargs: Any) -> str:
+        async def move_then_hold(*args: Any, **kwargs: Any) -> Sequence[Check]:
+            # Once: the move holds the check's row by this too.
+            monkeypatch.setattr(CheckCRUD, "get_locked_by_ids", original)
             await _move(worker_db, check_id, move_to)
             return await original(*args, **kwargs)
 
-        monkeypatch.setattr(CheckTransferCoreService, "_import_one", import_one)
+        monkeypatch.setattr(CheckCRUD, "get_locked_by_ids", move_then_hold)
     async with worker_db() as admin:
         result = await CheckTransferCoreService.bulk_import_checks(
             admin,
