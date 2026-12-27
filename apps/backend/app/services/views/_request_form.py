@@ -9,6 +9,7 @@ from app.schemas.auth_schema import AuthedUser
 from app.schemas.check_schema import CheckView
 from app.services.core.stored_secret_core_service import StoredSecretCoreService
 
+
 async def request_form_context(
     db: AsyncSession, current_user: AuthedUser, check: CheckView | None = None
 ) -> dict[str, Any]:
@@ -21,4 +22,3 @@ async def request_form_context(
             db, actor_is_admin=current_user.role == UserRole.ADMIN
         ),
     }
-

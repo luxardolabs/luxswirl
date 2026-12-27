@@ -84,7 +84,9 @@ from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.user_core_service import UserCoreService
 from app.shared.agent_protocol import (
+    FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
+    FEATURE_REQUEST,
     FEATURE_SECRETS,
     FEATURE_TCP_TLS,
 )
@@ -113,6 +115,18 @@ KEPT_FOR = timedelta(hours=1)
 LOOK_AGAIN_SECONDS = 1.0
 # The agent's timeout for a check stored with none.
 DEFAULT_TIMEOUT_SECONDS = 5
+
+# What an agent that lacks a feature cannot do, and what to do about it. One that has a
+# later feature has the earlier ones, but for the secrets, which its address decides.
+_LACKS = {
+    FEATURE_SECRETS: "takes no secrets: update it, and give it its server's address as https",
+    FEATURE_REQUEST: "cannot send headers or a body, nor connect elsewhere: update it",
+    FEATURE_TCP_TLS: "cannot do TLS on a TCP check: update it",
+    FEATURE_ASSERTIONS: "cannot judge assertions: update it",
+    FEATURE_ACCEPTED_STATUSES: (
+        "cannot judge several accepted statuses: update it, or use one expected status"
+    ),
+}
 
 NOT_TAKEN = (
     "The agent did not take the run in time: it was busy with other runs, or lost the "
@@ -380,22 +394,9 @@ class CheckRunCoreService:
                 "update it"
             )
         if not can_judge(agent.features, needed):
-            if FEATURE_TCP_TLS in needed:
-                raise ValidationException(
-                    f"Agent {name} cannot do TLS on a TCP check: update it"
-                )
-            if not can_judge(agent.features, needed & {FEATURE_SECRETS}):
-                raise ValidationException(
-                    f"Agent {name} takes no secrets: update it, and give it its "
-                    "server's address as https"
-                )
-            # An agent that has the later feature has the earlier one.
-            raise ValidationException(
-                f"Agent {name} cannot judge assertions: update it"
-                if FEATURE_ASSERTIONS in needed
-                else f"Agent {name} cannot judge several accepted statuses: update it, "
-                "or use one expected status"
-            )
+            missing = needed - set(agent.features or ())
+            why = next(text for each, text in _LACKS.items() if each in missing)
+            raise ValidationException(f"Agent {name} {why}")
         await CheckRunCRUD.hold_asks(db, agent.id)
         every, own = await CheckRunCRUD.count_open(db, agent.id, asker_id, now)
         if own >= MAX_OPEN_FOR_USER:

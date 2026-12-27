@@ -15,6 +15,7 @@ from app.models.mcp_tool_call_model import MCPToolCall
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_REQUEST
 from checks.test_check_forms_save_what_they_show import _posted, _save, _signed_in
+from fixtures.check_runs import add_agent, api, http_body, orders, token_of
 from fixtures.envelope import api_body
 from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
 from httpx import AsyncClient, Response
@@ -307,3 +308,20 @@ async def test_an_mcp_client_sets_them_and_the_audit_keeps_no_value(
         assert value not in kept
     assert "Authorization" in kept
     assert "X-Key" in kept
+
+
+async def test_a_check_that_is_tried_sends_them_too(db: AsyncSession) -> None:
+    agent = await add_agent(db, recovery_secret_hash="s")
+    who = await token_of(db, "editor")
+    async with api() as client:
+        body = http_body(agent.id, target=URL, **SENT)
+        asked = await client.post(f"{CHECKS}/test", json=body, headers=who)
+        assert asked.status_code == 202, asked.text
+        ((run,),) = [await orders(client, agent.id)]
+        assert {name: run["check"][name] for name in SENT} == SENT
+
+        agent.features = [f for f in AGENT_FEATURES if f != FEATURE_REQUEST]
+        await db.flush()
+        refused = await client.post(f"{CHECKS}/test", json=body, headers=who)
+        assert refused.status_code == 422
+        assert "cannot send headers" in refused.json()["message"]
