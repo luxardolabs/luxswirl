@@ -20,7 +20,6 @@ from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.routing import Route
-from starlette.types import ASGIApp
 
 from app.api import api_router
 from app.api.audit_middleware import AdminApiAuditMiddleware
@@ -71,7 +70,6 @@ from app.core.security_headers import SecurityHeadersMiddleware, apply_security_
 from app.core.telemetry import configure_tracing, shutdown_tracing
 from app.core.tracing import (
     UNTRACED_URLS,
-    EachRequestItsOwnTrace,
     IncomingTraceContext,
     StatementsInATrace,
 )
@@ -347,18 +345,11 @@ app = FastAPI(
 )
 
 
-# Tracing: a span for each request, and outside it a layer in which each begins outside
-# the trace of the one before on its connection.
+# Tracing: a span for each request.
 if tracer_provider is not None:
     FastAPIInstrumentor.instrument_app(
         app, excluded_urls=UNTRACED_URLS, exclude_spans=["receive", "send"]
     )
-    _traced_stack = app.build_middleware_stack
-
-    def _each_request_its_own_trace() -> ASGIApp:
-        return EachRequestItsOwnTrace(_traced_stack())
-
-    vars(app)["build_middleware_stack"] = _each_request_its_own_trace
 
 
 # Rate Limiting
@@ -618,4 +609,7 @@ if __name__ == "__main__":
         log_level=settings.logging.level.lower(),
         log_config=None,
         timeout_graceful_shutdown=STOP_REQUESTS_SECONDS,
+        # A request that follows another on its connection begins inside that one's
+        # context, and would be filed as a step of its trace.
+        reset_contextvars=tracer_provider is not None,
     )

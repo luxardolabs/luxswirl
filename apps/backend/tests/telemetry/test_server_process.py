@@ -272,29 +272,36 @@ async def test_the_story_arrives_and_nothing_private_does(
     assert not {"/health", "/health/ready"} & routes
 
 
-async def test_a_request_after_a_long_one_is_a_trace_of_its_own(
+async def test_a_request_that_follows_another_is_a_trace_of_its_own(
     worker_db: async_sessionmaker[AsyncSession], collector: Collector, hook: Hook
 ) -> None:
-    """uvicorn reads the rest of a body over 64 KiB, and the connection's next request,
-    from inside the request before."""
+    """The server begins a connection's next request from inside the one before, when
+    both came in one piece or the first was longer than its buffer."""
     seeded = await _seed(worker_db, hook.port)
     async with running(
         **_sending_to(collector.url, OTEL_METRICS_EXPORTER="none")
     ) as server:
         collector.clear()
-        limits = httpx.Limits(max_connections=1)
-        async with httpx.AsyncClient(
-            base_url=server.url,
-            limits=limits,
-            headers={"Authorization": f"Bearer {seeded.key}"},
-        ) as agent:
-            for _ in range(3):
-                long = _report(seeded, response_data="x" * 60_000)
-                long["checks"] *= 8
-                await agent.post("/api/v1/agent/reports", json=long)
-                await agent.get("/api")
+        reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
+        long = _report(seeded, response_data="x" * 60_000)
+        long["checks"] *= 8
+        body = json.dumps(long).encode()
+        report = (
+            b"POST /api/v1/agent/reports HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"Authorization: Bearer " + seeded.key.encode() + b"\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body
+        )
+        short = b"GET /api HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        writer.write((report + short + short) * 2)
+        await writer.drain()
+        answered = b""
+        while answered.count(b"HTTP/1.1 ") < 6:
+            answered += await asyncio.wait_for(reader.read(65536), 20)
+        writer.close()
+        await writer.wait_closed()
         await server.stop()
-    requests = [span for span in collector.spans if span.kind == 2]
+    requests = [span for span in collector.spans if span.attributes.get("http.route")]
     assert len(requests) == 6
     assert len({span.trace_id for span in requests}) == 6
     assert {span.parent_id for span in requests} == {""}

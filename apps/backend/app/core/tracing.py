@@ -45,7 +45,6 @@ from opentelemetry.trace import (
 )
 from opentelemetry.util import types
 from opentelemetry.util._decorator import _AgnosticContextManager
-from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.telemetry import create_service_span, set_span_attribute
 from app.shared.tracing import (
@@ -193,25 +192,6 @@ class StatementsInATrace(TracerProvider):
         )
 
 
-class EachRequestItsOwnTrace:
-    """The outermost layer: a request begins outside every trace.
-
-    uvicorn goes on reading a connection from inside a request's own `receive()` (a body
-    over 64 KiB, as an agent's report has) and `send()`, and the connection's next request
-    then runs in a copy of that context, so it would be filed as a step of the one before.
-    """
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        token = attach(Context())
-        try:
-            await self.app(scope, receive, send)
-        finally:
-            detach(token)
-
-
 def _say(attributes: Mapping[str, object]) -> None:
     for key, value in attributes.items():
         set_span_attribute(key, value)
@@ -288,7 +268,6 @@ def fail_span(span: Span, kind: str) -> None:
 
 __all__ = [
     "UNTRACED_URLS",
-    "EachRequestItsOwnTrace",
     "IncomingTraceContext",
     "StatementsInATrace",
     "exporting",
