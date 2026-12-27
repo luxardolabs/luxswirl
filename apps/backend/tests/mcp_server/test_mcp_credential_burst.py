@@ -9,24 +9,31 @@ limit, so any number of right tokens from one address are all let through.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+import time
+from collections.abc import Coroutine, Iterator
 from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
 from app.core import rate_limit
+from app.core.config import settings
+from app.core.datetime_utils import utc_now
 from app.core.rate_limit import (
     BUSY_RETRY_AFTER_SECONDS,
     CredentialAttempt,
     KeyedLimiter,
+    KnownCredentials,
     buckets_in_flight,
     reset_in_flight,
 )
 from app.db.database import AsyncSessionLocal
+from app.main import app
+from app.models.enum_model import UserRole
 from app.schemas.api_token_schema import ApiPrincipal, ApiTokenCreate
+from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
-from fixtures.factories import make_user
+from fixtures.factories import make_agent, make_user
 from fixtures.mcp_wire import mcp_http
 
 pytestmark = pytest.mark.integration
@@ -145,6 +152,132 @@ async def test_right_tokens_beside_wrong_ones_under_the_limit_are_let_through(
         codes = await asyncio.gather(*(_send(http, t) for t in sent))
 
     assert codes == [401] * len(wrong) + [200] * len(right), codes
+
+
+async def _approved_agents(count: int) -> list[tuple[str, str]]:
+    """Agents and the key each was given."""
+    async with AsyncSessionLocal() as session:
+        agents = [make_agent(approval_status="pending") for _ in range(count)]
+        session.add_all(agents)
+        await session.flush()
+        approved = []
+        for agent in agents:
+            _, key = await AgentCoreService.approve_agent(
+                session, agent.id, actor_is_admin=True
+            )
+            approved.append((str(agent.id), key))
+        await session.commit()
+    return approved
+
+
+async def _beat(http: httpx.AsyncClient, agent_id: str, key: str) -> int:
+    response = await http.post(
+        "/api/v1/agent/heartbeat",
+        json={
+            "agent_id": agent_id,
+            "timestamp": utc_now().isoformat(),
+            "status": "online",
+        },
+        headers={"Authorization": f"Bearer {key}"},
+    )
+    return response.status_code
+
+
+async def test_agents_and_assistants_behind_a_guessers_address_are_heard_at_once(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three agents and five assistants share one address with somebody trying wrong
+    tokens without end: none of theirs is refused, before or after the limit is
+    spent, and none waits behind the guesses."""
+    monkeypatch.setattr(settings.security, "auth_enabled", True)
+    agents = await _approved_agents(3)
+    assistants = await _tokens(5)
+    lookups = _Lookups(monkeypatch)
+    answers: list[tuple[str, int, float]] = []
+    guesses: list[int] = []
+    over = asyncio.Event()
+
+    async def guess(http: httpx.AsyncClient) -> None:
+        while not over.is_set():
+            guesses.append(await _send(http, _wrong(1)[0]))
+            await asyncio.sleep(0.01)
+
+    async def timed(who: str, sent: Coroutine[Any, Any, int]) -> None:
+        began = time.monotonic()
+        code = await sent
+        answers.append((who, code, time.monotonic() - began))
+
+    async with (
+        mcp_http() as http,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as agent_http,
+    ):
+        assert [await _send(http, t) for t in assistants] == [200] * 5
+        assert [await _beat(agent_http, a, k) for a, k in agents] == [200] * 3
+        guessers = [asyncio.create_task(guess(http)) for _ in range(20)]
+        for _ in range(10):
+            await asyncio.gather(
+                *(timed("assistant", _send(http, t)) for t in assistants),
+                *(timed("agent", _beat(agent_http, a, k)) for a, k in agents),
+            )
+            await asyncio.sleep(0.05)
+        over.set()
+        await asyncio.gather(*guessers)
+
+    assert guesses.count(429) > 0
+    assert lookups.refused <= ALLOWED
+    assert {code for _, code, _ in answers} == {200}, answers
+    assert max(took for *_, took in answers) < 2, answers
+
+
+async def test_a_token_let_through_once_is_let_through_past_a_spent_limit(
+    worker_db: Any,
+) -> None:
+    known, new = await _tokens(2)
+    async with mcp_http() as http:
+        assert await _send(http, known) == 200
+        for token in _wrong(ALLOWED):
+            assert await _send(http, token) == 401
+        assert await _send(http, _wrong(1)[0]) == 429
+        assert await _send(http, known) == 200
+        # One the server has not let through yet cannot be told from a guess.
+        assert await _send(http, new) == 429
+
+
+async def test_a_revoked_token_is_refused_past_a_spent_limit_and_then_limited(
+    worker_db: Any,
+) -> None:
+    async with AsyncSessionLocal() as session:
+        user = make_user(role="viewer")
+        session.add(user)
+        await session.flush()
+        row, token = await ApiTokenCoreService.create_token(
+            session, user.id, ApiTokenCreate(name="revoked", scopes=["*"])
+        )
+        await session.commit()
+        user_id, token_id = user.id, row.id
+    async with mcp_http() as http:
+        assert await _send(http, token) == 200
+        for wrong in _wrong(ALLOWED):
+            assert await _send(http, wrong) == 401
+        async with AsyncSessionLocal() as session:
+            await ApiTokenCoreService.revoke_token(
+                session, token_id, user_id, UserRole.VIEWER
+            )
+            await session.commit()
+        assert [await _send(http, token) for _ in range(2)] == [401, 429]
+
+
+def test_only_so_many_let_through_are_remembered() -> None:
+    known = KnownCredentials(limit=2)
+    for name in ("a", "b", "a", "c"):
+        known.add(name)
+    # The one used longest ago makes room.
+    assert [n in known for n in ("a", "b", "c")] == [True, False, True]
+    known.forget("a")
+    known.forget("never-seen")
+    assert "a" not in known
 
 
 async def test_a_lookup_that_fails_counts_nothing_and_frees_its_room(

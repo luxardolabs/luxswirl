@@ -11,7 +11,7 @@ import asyncio
 import hashlib
 import itertools
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
 from uuid import UUID
 
@@ -253,8 +253,8 @@ _waiting: dict[tuple[str, ...], deque[asyncio.Future[None]]] = {}
 
 # How long a request waits for that room: longer than a check waits for a database
 # connection (30 s) and runs its statements, each cut at 5 s, and shorter than nginx
-# waits for an answer (60 s). A database slower than
-# that for several rounds of checks can still make it run out.
+# waits for an answer (60 s). A database slower than that for several rounds of checks
+# can still make it run out.
 CREDENTIAL_WAIT_SECONDS = 45.0
 
 
@@ -414,11 +414,46 @@ class KeyedLimiter:
         self.storage.reset()
 
 
+class KnownCredentials:
+    """The credentials a surface has let through, so that one of them is told from a
+    guess before it is looked up: a client at its limit on wrong ones is not kept from
+    using a right one. Known is not accepted: each is looked up at every use, and
+    forgotten once refused. Only a digest is kept, of at most `limit`, those used last.
+    """
+
+    def __init__(self, limit: int = 10_000) -> None:
+        self._limit = limit
+        self._digests: OrderedDict[bytes, None] = OrderedDict()
+
+    @staticmethod
+    def _digest(credential: str) -> bytes:
+        return hashlib.sha256(b"known:" + credential.encode("utf-8")).digest()
+
+    def __contains__(self, credential: str) -> bool:
+        return self._digest(credential) in self._digests
+
+    def add(self, credential: str) -> None:
+        digest = self._digest(credential)
+        self._digests[digest] = None
+        self._digests.move_to_end(digest)
+        if len(self._digests) > self._limit:
+            self._digests.popitem(last=False)
+
+    def forget(self, credential: str) -> None:
+        self._digests.pop(self._digest(credential), None)
+
+    def reset(self) -> None:
+        """Forget every one (the test suite's reset)."""
+        self._digests.clear()
+
+
 # Failed credentials one client may present per minute on a credential surface that is
 # not a route this limiter can decorate (the /mcp mount authenticates in its own ASGI
 # middleware). Only a refused token counts; a client at the limit is refused before
 # its token is looked up, and each lookup holds room until it is known (`reserve`).
 credential_attempts = KeyedLimiter("10/minute")
+# The API tokens /mcp has let through since this process started.
+mcp_known_tokens = KnownCredentials()
 # Requests one API token may make over the whole admin API, whatever route each names
 # and whatever it is answered. The routes' own decorators count only a request that
 # passed its dependencies, each route apart; they stay for the stricter ones.

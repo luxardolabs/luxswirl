@@ -78,6 +78,7 @@ async def mcp_http() -> AsyncIterator[httpx.AsyncClient]:
     exited in the task that entered it.
     """
     rate_limit.credential_attempts.reset()
+    rate_limit.mcp_known_tokens.reset()
     rate_limit.mcp_token_calls.reset()
     rate_limit.admin_token_calls.reset()
     rate_limit.mcp_password_resets.reset()

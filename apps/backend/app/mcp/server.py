@@ -428,10 +428,16 @@ class MCPAuthMiddleware:
         # before its token is looked up; only a refused token counts against it, so
         # valid tokens from a shared address never do (FLEET-RATE-LIMIT-STANDARD §3).
         # The lookup holds room in the limit until it is answered, so wrong tokens
-        # sent at once are held to it as those sent in turn are.
+        # sent at once are held to it as those sent in turn are. A token let through
+        # before is no guess: it neither waits for room nor stops at a spent limit.
         client_ip = client_ip_from_request(request)
-        attempt = await rate_limit.credential_attempts.reserve(
-            _MCP_AUTH_SURFACE, client_ip
+        known = rate_limit.mcp_known_tokens
+        attempt = (
+            None
+            if token in known
+            else await rate_limit.credential_attempts.reserve(
+                _MCP_AUTH_SURFACE, client_ip
+            )
         )
         if isinstance(attempt, int):
             response = JSONResponse(
@@ -450,12 +456,16 @@ class MCPAuthMiddleware:
                 principal = await ApiTokenCoreService.authenticate(db, token)
             refused = principal is None
         finally:
-            attempt.settle(refused=refused)
+            if attempt is not None:
+                attempt.settle(refused=refused)
         if principal is None:
+            if attempt is None:
+                self._refuse_known(token, client_ip)
             # Deliberately indistinguishable across unknown/revoked/expired/inactive
             # user — don't help an attacker enumerate valid tokens.
             await _unauthorized(request)(scope, receive, send)
             return
+        known.add(token)
 
         # The token's own call budget: caps what a leaked token can pull.
         retry_after = rate_limit.mcp_token_calls.retry_after(
@@ -501,7 +511,7 @@ class MCPAuthMiddleware:
         async with worker_session() as db:
             principal = await ApiTokenCoreService.authenticate(db, token)
         if principal is None:
-            rate_limit.credential_attempts.count(_MCP_AUTH_SURFACE, client_ip)
+            self._refuse_known(token, client_ip)
             await _unauthorized(request)(scope, receive, send)
             return
 
@@ -531,6 +541,13 @@ class MCPAuthMiddleware:
             _in_flight[token_id] -= 1
             if _in_flight[token_id] <= 0:
                 del _in_flight[token_id]
+
+    @staticmethod
+    def _refuse_known(token: str, client_ip: str) -> None:
+        """Count the refusal of a token let through before, which held no room in the
+        limit, and hold its next use to the limit as any wrong one."""
+        rate_limit.mcp_known_tokens.forget(token)
+        rate_limit.credential_attempts.count(_MCP_AUTH_SURFACE, client_ip)
 
     @staticmethod
     def _extract_token(request: Request) -> str | None:
