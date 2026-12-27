@@ -138,6 +138,9 @@ def _entry(
         connection_string=check.connection_string,
         query=check.query,
         script_code=check.script_code,
+        script_ref=check.script_ref,
+        script_params=check.script_params,
+        script_secrets=check.script_secrets,
         depends_on=parent_name,
         depends_on_check_id=parent if parent_name is None else None,
     )

@@ -1,7 +1,7 @@
 """The check a bulk-create request asks for, once its URL is classified and named."""
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import ParseResult, urlparse, urlsplit
 
 from app.core.check_port import tcp_target
 from app.models.enum_model import CheckType
@@ -83,3 +83,29 @@ def bulk_check_create(
             else req.retry_interval_seconds
         ),
     )
+
+
+def classify_bulk_url(url: str) -> tuple[str, str, ParseResult]:
+    """A bulk-import URL's check type, the URL to monitor, and its parts.
+
+    The check type comes from the scheme ("http" for both http:// and
+    https://); a URL with no scheme, a port or not, is taken as https.
+    """
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme in ("http", "https"):
+            return "http", url, parsed
+        if not parsed.scheme:
+            full_url = f"https://{url}"
+            return "http", full_url, urlparse(full_url)
+    except ValueError:
+        # The parser's own message quotes what it refused.
+        raise ValueError("The URL could not be parsed") from None
+    try:
+        CheckType(parsed.scheme)
+    except ValueError:
+        if names_host_and_port(url):
+            return "http", f"https://{url}", urlparse(f"https://{url}")
+        # What reads as a scheme can be a user (`user:pw@db`), and the error quotes it.
+        raise ValueError("The URL's scheme is no check type") from None
+    return parsed.scheme, url, parsed  # tcp, etc.

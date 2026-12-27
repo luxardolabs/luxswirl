@@ -7,6 +7,7 @@ from app.core.check_config import (
     clone_overrides,
     cloned_assertions,
     cloned_request,
+    cloned_script,
     cloned_statuses,
 )
 from app.core.check_placement import copied_selector
@@ -106,7 +107,7 @@ def clone_data(
             tags=override_fields.get("tags", source.tags),
             assignment_mode=mode,
             agent_selector=override_fields.get("agent_selector", kept_selector),
-            script_code=override_fields.get("script_code", source.script_code),
+            **cloned_script(source, override_fields),
             depends_on_check_id=override_fields.get(
                 "depends_on_check_id", source.depends_on_check_id
             ),

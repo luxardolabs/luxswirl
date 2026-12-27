@@ -165,6 +165,12 @@ REGISTRY: dict[str, ToolGate] = {
     "get_secret": ToolGate(("secrets:read",), _EDITOR),
     "list_secrets": ToolGate(("secrets:read",), _EDITOR),
     "update_secret": ToolGate(("secrets:admin",), _ADMIN),
+    # --- Shared scripts (code on every agent their checks run on) ------------
+    "create_script": ToolGate(("checks:admin",), _ADMIN),
+    "delete_script": ToolGate(("checks:admin",), _ADMIN),
+    "get_script": ToolGate(("checks:read",), _EDITOR),
+    "list_scripts": ToolGate(("checks:read",), _EDITOR),
+    "update_script": ToolGate(("checks:admin",), _ADMIN),
     # --- Settings (an admin's; every change needs the admin action) ----------
     "create_metrics_token": ToolGate(("settings:admin",), _ADMIN),
     "get_setting": ToolGate(("settings:read",), _ADMIN),

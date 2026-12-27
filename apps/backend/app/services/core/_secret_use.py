@@ -52,6 +52,11 @@ def _origin(text: str) -> Origin | None:
 
 def _place_refusal(use: SecretUse, secret: StoredSecret) -> str | None:
     """Why `secret` may not go where a check would send it, or None."""
+    if use.by_script and not secret.allow_scripts:
+        return (
+            f"The secret {secret.name} is not given to scripts: an admin allows that on "
+            "the secret"
+        )
     allowed = {read for text in secret.origins if (read := _origin(text)) is not None}
     for origin in use.origins:
         if origin not in allowed:

@@ -98,6 +98,10 @@ Stores health-check definitions. Defined by the `Check` model (`check_model.py`)
 
 Note: there is no unique constraint on `(agent_id, display_name)` — checks are identified by their UUID `id`.
 
+### shared_scripts
+
+Synthetic scripts that several checks run (`shared_script_model.py`): `name` (VARCHAR(64), unique, never changed), `script_code` (TEXT), `description`, `created_by`, `updated_by`. A check runs one through `checks.script_id` (`ON DELETE RESTRICT`), set with the `script_ref` its `check_config` holds.
+
 ### stored_secrets
 
 A credential checks refer to by name (`stored_secret_model.py`). `value` is encrypted at rest. `stored_secret_agents` (`secret_id`, `agent_id`) lists the agents it may be given to, and `check_secrets` (`check_id`, `secret_id`, `by_admin`) the checks whose use of it was judged: a reference with no row there is given nothing. A secret with a row there cannot be deleted (`ON DELETE RESTRICT`).

@@ -89,6 +89,30 @@ class SecretNotFoundException(NotFoundException):
         )
 
 
+class ScriptNotFoundException(NotFoundException):
+    """Raised when no shared script has the id."""
+
+    def __init__(self, script_id: object):
+        super().__init__(
+            message=f"Shared script not found: {script_id}",
+            details={"script_id": str(script_id)},
+        )
+
+
+class ScriptInUseException(LuxSwirlException):
+    """Raised when a shared script that checks run is asked to be deleted."""
+
+    status_code = 409
+    error_code = "SCRIPT_IN_USE"
+
+    def __init__(self, name: str, check_count: int):
+        checks = "1 check runs" if check_count == 1 else f"{check_count} checks run"
+        super().__init__(
+            message=f"{checks} the shared script {name}: give each another first",
+            details={"check_count": check_count},
+        )
+
+
 class SecretInUseException(LuxSwirlException):
     """Raised when a stored secret that checks refer to is asked to be deleted."""
 

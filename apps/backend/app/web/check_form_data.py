@@ -191,7 +191,8 @@ def transform_form_data(
     retry_interval_seconds: str | None = None,
     resend_notification_after: str | None = None,
     depends_on_check_id: UUID | None = None,
-    # What the check sends (`headers`, `body`, `connect_to`), as its schema takes it
+    # What the check sends (`headers`, `body`, `connect_to`) and its script is given
+    # (`script_ref`, `script_params`, `script_secrets`), as its schema takes it
     **sent: Any,
 ) -> CheckCreate:
     """
@@ -282,6 +283,9 @@ async def _cleared_fields(request: Request, check_type: str) -> set[str]:
     if form.getlist("assertion_op"):
         # Each assertion has a row; the blank field says there are no others.
         blank.discard("assertions")
+    if any(form.getlist("script_secrets")):
+        # A box is ticked; the blank field says the form shows them.
+        blank.discard("script_secrets")
     # The one Expected Status field holds either rule.
     return blank | ({"accepted_statuses"} if "expected_status" in blank else set())
 
@@ -325,7 +329,8 @@ def transform_form_data_for_update(
     depends_on_check_id: UUID | None = None,
     check_type: str | None = None,
     cleared: Collection[str] = (),
-    # What the check sends (`headers`, `body`, `connect_to`), as its schema takes it
+    # What the check sends (`headers`, `body`, `connect_to`) and its script is given
+    # (`script_ref`, `script_params`, `script_secrets`), as its schema takes it
     **sent: Any,
 ) -> CheckUpdate:
     """

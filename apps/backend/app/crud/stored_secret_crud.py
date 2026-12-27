@@ -86,11 +86,16 @@ class StoredSecretCRUD:
         return rows.all(), total or 0
 
     @staticmethod
-    async def names(db: AsyncSession, *, for_editors: bool) -> list[str]:
-        """Every secret's name; `for_editors`, of those an editor may refer to."""
+    async def names(
+        db: AsyncSession, *, for_editors: bool, for_scripts: bool = False
+    ) -> list[str]:
+        """Every secret's name; `for_editors`, of those an editor may refer to;
+        `for_scripts`, of those a script may be given."""
         query = select(StoredSecret.name).order_by(StoredSecret.name)
         if for_editors:
             query = query.where(StoredSecret.editors_may_use.is_(True))
+        if for_scripts:
+            query = query.where(StoredSecret.allow_scripts.is_(True))
         # unbounded-reads: a picker offers every one
         return list(await db.scalars(query))
 

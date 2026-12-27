@@ -27,6 +27,10 @@
            class="{% if active_section == 'secrets' %}border-brand-500 text-brand-500{% else %}border-transparent text-dark-text-muted hover:text-dark-text-primary hover:border-dark-border{% endif %} border-b-2 py-3 px-1 font-medium text-sm transition-colors">
             Secrets
         </a>
+        <a href="{{ nav.settings_scripts }}"
+           class="{% if active_section == 'scripts' %}border-brand-500 text-brand-500{% else %}border-transparent text-dark-text-muted hover:text-dark-text-primary hover:border-dark-border{% endif %} border-b-2 py-3 px-1 font-medium text-sm transition-colors">
+            Scripts
+        </a>
         <a href="{{ nav.settings_defaults }}"
            class="{% if active_section == 'defaults' %}border-brand-500 text-brand-500{% else %}border-transparent text-dark-text-muted hover:text-dark-text-primary hover:border-dark-border{% endif %} border-b-2 py-3 px-1 font-medium text-sm transition-colors">
             Defaults

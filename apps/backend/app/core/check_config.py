@@ -63,6 +63,7 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
     "dns": ("record_type", "nameserver", "port", "expect_value"),
     "mysql": ("connection_string", "query"),
     "postgres": ("connection_string", "query"),
+    "synthetic": ("script_ref", "script_params", "script_secrets"),
 }
 
 # DERIVED, never hand-written: every name that belongs in check_config for any
@@ -105,13 +106,13 @@ def left_unset(changes: CheckUpdate, check: CheckView) -> CheckUpdate:
 
 def _is_set(value: object) -> bool:
     """Whether a value is worth storing. An empty string is the form's "unset", and
-    no headers are none.
+    no headers, or no secrets, are none.
 
     `object`, not `Any`: this compares and never dereferences, so it genuinely
     takes any config scalar — while `Any` would blind mypy at a boundary that
     has a real type.
     """
-    return value is not None and value != "" and value != {}
+    return value is not None and value not in ("", {}, [])
 
 
 _OFF_UNLESS_ON = frozenset({"keep_failed_answer", "tls"})
@@ -242,6 +243,20 @@ def cloned_request(source: Check, overrides: Mapping[str, Any]) -> dict[str, Any
         field: overrides.get(field, getattr(source, field) if sends else None)
         for field in ("headers", "body", "connect_to")
     }
+
+
+def cloned_script(source: Check, overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """The script a clone of `source` runs, and what it is given: its source's, unless
+    `overrides` says. A script of its own takes a shared one's place, and the reverse."""
+    fields = ("script_code", "script_ref", "script_params", "script_secrets")
+    if overrides.get("check_type", source.check_type) != "synthetic":
+        return {field: overrides.get(field) for field in fields}
+    kept = {field: getattr(source, field) for field in fields}
+    if overrides.get("script_ref"):
+        kept["script_code"] = None
+    elif overrides.get("script_code"):
+        kept["script_ref"] = None
+    return kept | {field: overrides[field] for field in fields if field in overrides}
 
 
 def clone_overrides(overrides: CheckCreate | CheckUpdate | None) -> dict[str, Any]:

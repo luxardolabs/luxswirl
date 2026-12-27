@@ -9,6 +9,7 @@ from app.shared.agent_protocol import (
     FEATURE_ASSERTIONS,
     FEATURE_CHECK_RUNS,
     FEATURE_REQUEST,
+    FEATURE_SCRIPT_PARAMS,
     FEATURE_SECRETS,
     FEATURE_TCP_TLS,
 )
@@ -32,7 +33,14 @@ _ANSWERED = frozenset({"http", "json"})
 # The type judged by an open port, and by the TLS handshake on it.
 _CONNECTED = frozenset({"tcp"})
 # Every feature a check can need.
-CHECK_FEATURES = frozenset(FEATURE_OF.values()) | {FEATURE_SECRETS}
+CHECK_FEATURES = frozenset(FEATURE_OF.values()) | {
+    FEATURE_SECRETS,
+    FEATURE_SCRIPT_PARAMS,
+}
+# What a synthetic check's script is given that an agent of an earlier release cannot
+# give it. `script_takes` is how many of its parameters it names (`scripted_config`); a
+# shared script may come to name them all.
+_SCRIPT_GIVEN = ("script_ref", "script_params", "script_secrets")
 
 
 def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
@@ -62,6 +70,11 @@ def needed_features(
         if check_type in (_CONNECTED if field == "tls" else _ANSWERED)
         and listed(config, field)
     }
+    if check_type == "synthetic" and config:
+        if any(config.get(field) for field in _SCRIPT_GIVEN) or (
+            config.get("script_takes") or 1
+        ) > 1:
+            needed.add(FEATURE_SCRIPT_PARAMS)
     if check_type and refers_to_secrets(check_type, config):
         # One that knows of none would send the reference as it is written.
         needed.add(FEATURE_SECRETS)

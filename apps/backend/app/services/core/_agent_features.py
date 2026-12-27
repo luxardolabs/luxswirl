@@ -26,6 +26,7 @@ from app.services.core.agent_assignment_core_service import AgentAssignmentCoreS
 from app.shared.agent_protocol import (
     FEATURE_ASSERTIONS,
     FEATURE_REQUEST,
+    FEATURE_SCRIPT_PARAMS,
     FEATURE_SECRETS,
     FEATURE_TCP_TLS,
 )
@@ -50,7 +51,8 @@ def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
     )
     needed = needed_features(check_type, config)
     return Judging(
-        rules=judging_rules(config) | (needed & {FEATURE_SECRETS}),
+        rules=judging_rules(config)
+        | (needed & {FEATURE_SECRETS, FEATURE_SCRIPT_PARAMS}),
         needed=needed,
         agent=check.agent,
         mode=changes.get("assignment_mode", check.assignment_mode),
@@ -111,6 +113,11 @@ async def require_judged(
         raise ValidationException(
             "These agents take no secrets: update them, and give each its server's "
             f"address as https (see the docs on secrets): {names}{more}"
+        )
+    if FEATURE_SCRIPT_PARAMS in after.needed:
+        raise ValidationException(
+            "A shared script, or one given its target, parameters or secrets, needs an "
+            f"agent that can hand them to it. Update these agents: {names}{more}"
         )
     if FEATURE_REQUEST in after.needed:
         raise ValidationException(

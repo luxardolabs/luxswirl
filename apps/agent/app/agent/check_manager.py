@@ -599,6 +599,9 @@ class CheckManager:
         # Synthetic check fields
         if check_cfg.get("script_code") is not None:
             agent_check_cfg["script_code"] = check_cfg["script_code"]
+        for field in ("script_params", "script_secrets"):
+            if check_cfg.get(field) is not None:
+                agent_check_cfg[field] = check_cfg[field]
 
         if check_type == "tcp":
             agent_check_cfg["target"], agent_check_cfg["port"] = _tcp_endpoint(

@@ -25,6 +25,9 @@ from app.schemas.check_schema import (
     HeadersField,
     HttpMethodField,
     KeepFailedAnswer,
+    ScriptParamsField,
+    ScriptRefField,
+    ScriptSecretsField,
     StoredDescription,
     StoredSelector,
     StoredTags,
@@ -57,6 +60,9 @@ OPTIONAL_SETTINGS = (
     "connection_string",
     "query",
     "script_code",
+    "script_ref",
+    "script_params",
+    "script_secrets",
 )
 
 # Of those, the ones every check holds: replacing a check never clears one.
@@ -149,6 +155,9 @@ class CheckExport(BaseModel):
     script_code: StorableText | None = Field(
         default=None, description="Synthetic script"
     )
+    script_ref: ScriptRefField = None
+    script_params: ScriptParamsField = None
+    script_secrets: ScriptSecretsField = None
     assignment_mode: AssignmentMode | None = Field(
         default=None,
         description="Where the check runs: manual (on the agent imported onto), "
@@ -332,6 +341,11 @@ class CheckExportEntry(BaseModel):
     )
     query: str | None = Field(description="SQL query (mysql, postgres)")
     script_code: str | None = Field(description="Synthetic script")
+    script_ref: str | None = Field(description="Shared script it runs, by name")
+    script_params: dict[str, Any] | None = Field(description="What its script is given")
+    script_secrets: list[str] | None = Field(
+        description="Stored secrets its script is given, by name"
+    )
     assignment_mode: AssignmentMode | None = Field(
         description="Where the check runs: manual (on the agent imported onto), "
         "replicate or distribute (on the agents its selector reaches)",

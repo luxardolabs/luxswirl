@@ -10,6 +10,7 @@ Each dataclass is `kw_only` so a subclass can make an inherited field required
 `as_dict()` hands the view service the same mapping it already takes.
 """
 
+import json
 import re
 from dataclasses import asdict, dataclass
 from itertools import zip_longest
@@ -47,6 +48,17 @@ def _assertions(
     subject = "query" if query else "on"
     rows = zip_longest(query or on or (), op or (), value or ())
     return [{subject: s, "op": o, "value": v} for s, o, v in rows] or None
+
+
+def _params(typed: str | None) -> Any:
+    """The Parameters field's JSON; None for none. What is no JSON goes on as typed, for
+    the check's schema to refuse."""
+    if not (typed or "").strip():
+        return None
+    try:
+        return json.loads(typed or "")
+    except ValueError:
+        return typed
 
 
 def _headers(typed: str | None) -> dict[str, str] | None:
@@ -90,6 +102,12 @@ class CheckFormFields:
     json_path: Annotated[str | None, Form()] = None
     expected_value: Annotated[str | None, Form()] = None
     script_code: Annotated[str | None, Form()] = None
+    # A shared script, run in place of the check's own.
+    script_ref: Annotated[str | None, Form()] = None
+    # A JSON object.
+    script_params: Annotated[str | None, Form()] = None
+    # One a ticked box; a blank one says the form shows them.
+    script_secrets: Annotated[list[str] | None, Form()] = None
     # None, not a default_factory: FastAPI reads the dataclass default
     # verbatim, and a factory sentinel fails list validation. as_dict()
     # hands the view service the empty list it expects.
@@ -128,6 +146,11 @@ class CheckFormFields:
             fields.pop("assertion_value"),
         )
         fields["headers"] = _headers(self.headers)
+        fields["script_params"] = _params(self.script_params)
+        fields["script_secrets"] = [n for n in self.script_secrets or () if n] or None
+        if self.script_ref and self.script_code:
+            # Chosen, it takes the place of the one typed.
+            fields["script_code"] = ""
         fields["alert_ids"] = fields["alert_ids"] or []
         fields["offered_global_ids"] = fields["offered_global_ids"] or []
         return fields

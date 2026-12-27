@@ -7,19 +7,23 @@ for browser automation. It captures screenshots, traces, and browser metrics.
 
 import asyncio
 import contextlib
+import copy
+import inspect
 import re
 import time
 import traceback
 from pathlib import Path
 from typing import Any
 
-from playwright.async_api import Page
+from playwright.async_api import BrowserContext, Page
 
 from app.checks._browser_driver import async_playwright
 from app.checks._process_limit import refusals, why_not_started
+from app.checks._secrets import given_secrets
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
+from app.shared.script_params import ScriptParams, parameters_taken
 
 logger = get_logger("luxswirl.agent.checks.synthetic")
 
@@ -79,6 +83,10 @@ class SyntheticCheck(BaseCheck):
         """
         cfg = self.config
         script_code = cfg["script_code"]
+        params = self._params()
+        # A screenshot or a trace shows what the script typed, and is read by more
+        # people than may read a secret: a run given one keeps neither.
+        captures = not params.secrets
         timeout = cfg.get("timeout", 30)  # Default 30s for synthetic checks
         headless = cfg.get("headless", True)
 
@@ -132,12 +140,17 @@ class SyntheticCheck(BaseCheck):
                 try:
                     try:
                         # Start tracing with screenshots and snapshots
-                        await context.tracing.start(screenshots=True, snapshots=True)
+                        if captures:
+                            await context.tracing.start(
+                                screenshots=True, snapshots=True
+                            )
 
                         # Execute the user's script with timeout (time only the script, not Playwright overhead)
                         script_start = self.start_timer()
                         check_result, failed_as = await asyncio.wait_for(
-                            self._execute_user_script(script_code, page),
+                            self._execute_user_script(
+                                script_code, page, cfg["target"], params
+                            ),
                             timeout=timeout,
                         )
                         script_execution_time_ms = self.stop_timer(script_start)
@@ -190,70 +203,8 @@ class SyntheticCheck(BaseCheck):
                             extra={"error": timing_error},
                         )
 
-                    # Capture screenshot
-                    try:
-                        screenshot_bytes = await page.screenshot(
-                            type="png", full_page=True
-                        )
-                        result_data["artifacts"].append(
-                            {
-                                "type": "screenshot",
-                                "content_type": "image/png",
-                                "filename": f"{self.name}_screenshot.png",
-                                "data": screenshot_bytes,
-                                "size_bytes": len(screenshot_bytes),
-                            }
-                        )
-                    # swallowed-exceptions: the capture failure is recorded in the
-                    # check result's errors, sent to the server.
-                    except Exception as e:
-                        logger.debug(
-                            "Could not capture a screenshot after synthetic run",
-                            extra={"error": e},
-                        )
-                        result_data["errors"].append(
-                            f"Failed to capture screenshot: {str(e)}"
-                        )
-
-                    # Capture trace
-                    trace_path = Path(
-                        f"/tmp/trace_{self.check_id}_{int(time.time())}.zip"
-                    )
-                    try:
-                        try:
-                            # Stop tracing and get bytes
-                            await context.tracing.stop(path=trace_path)
-
-                            # to_thread, not a bare read: a Playwright trace zip is
-                            # routinely several MB, and this agent runs up to
-                            # max_concurrent_checks checks on one event loop — a
-                            # synchronous read here stalls every other check for the
-                            # length of the read.
-                            trace_bytes = await asyncio.to_thread(trace_path.read_bytes)
-                        finally:
-                            # Off-thread like the read above. Whatever ended the
-                            # capture: a run cut off here would leave its file.
-                            await asyncio.to_thread(trace_path.unlink, missing_ok=True)
-
-                        result_data["artifacts"].append(
-                            {
-                                "type": "trace",
-                                "content_type": "application/zip",
-                                "filename": f"{self.name}_trace.zip",
-                                "data": trace_bytes,
-                                "size_bytes": len(trace_bytes),
-                            }
-                        )
-                    # swallowed-exceptions: the capture failure is recorded in the
-                    # check result's errors, sent to the server.
-                    except Exception as e:
-                        logger.debug(
-                            "Could not capture a trace after synthetic run",
-                            extra={"error": e},
-                        )
-                        result_data["errors"].append(
-                            f"Failed to capture trace: {str(e)}"
-                        )
+                    if captures:
+                        await self._capture(page, context, result_data)
 
                 finally:
                     # Alone here: a run cut off (its timeout, a held agent) has
@@ -343,21 +294,107 @@ class SyntheticCheck(BaseCheck):
             metrics={"synthetic": result_data},  # result_data no longer has artifacts
         )
 
+    def _params(self) -> ScriptParams:
+        """The check's parameters, and the secrets it names for its script.
+
+        Raises:
+            CheckConfigError: A secret was not given, with the reason.
+        """
+        secrets = given_secrets(self.config)
+        named = self.config.get("script_secrets") or []
+        return ScriptParams(
+            # A copy: what a script writes into it is gone at its next run.
+            copy.deepcopy(self.config.get("script_params") or {}),
+            {str(name): secrets.get(str(name)).value or "" for name in named},
+        )
+
+    async def _capture(
+        self, page: Page, context: BrowserContext, result_data: dict[str, Any]
+    ) -> None:
+        """Add a screenshot and the trace of the run to its artifacts."""
+        # Capture screenshot
+        try:
+            screenshot_bytes = await page.screenshot(
+                type="png", full_page=True
+            )
+            result_data["artifacts"].append(
+                {
+                    "type": "screenshot",
+                    "content_type": "image/png",
+                    "filename": f"{self.name}_screenshot.png",
+                    "data": screenshot_bytes,
+                    "size_bytes": len(screenshot_bytes),
+                }
+            )
+        # swallowed-exceptions: the capture failure is recorded in the
+        # check result's errors, sent to the server.
+        except Exception as e:
+            logger.debug(
+                "Could not capture a screenshot after synthetic run",
+                extra={"error": e},
+            )
+            result_data["errors"].append(
+                f"Failed to capture screenshot: {str(e)}"
+            )
+
+        # Capture trace
+        trace_path = Path(
+            f"/tmp/trace_{self.check_id}_{int(time.time())}.zip"
+        )
+        try:
+            try:
+                # Stop tracing and get bytes
+                await context.tracing.stop(path=trace_path)
+
+                # to_thread, not a bare read: a Playwright trace zip is
+                # routinely several MB, and this agent runs up to
+                # max_concurrent_checks checks on one event loop — a
+                # synchronous read here stalls every other check for the
+                # length of the read.
+                trace_bytes = await asyncio.to_thread(trace_path.read_bytes)
+            finally:
+                # Off-thread like the read above. Whatever ended the
+                # capture: a run cut off here would leave its file.
+                await asyncio.to_thread(trace_path.unlink, missing_ok=True)
+
+            result_data["artifacts"].append(
+                {
+                    "type": "trace",
+                    "content_type": "application/zip",
+                    "filename": f"{self.name}_trace.zip",
+                    "data": trace_bytes,
+                    "size_bytes": len(trace_bytes),
+                }
+            )
+        # swallowed-exceptions: the capture failure is recorded in the
+        # check result's errors, sent to the server.
+        except Exception as e:
+            logger.debug(
+                "Could not capture a trace after synthetic run",
+                extra={"error": e},
+            )
+            result_data["errors"].append(
+                f"Failed to capture trace: {str(e)}"
+            )
+
     async def _execute_user_script(
-        self, script_code: str, page: Page
+        self, script_code: str, page: Page, target: str, params: ScriptParams
     ) -> tuple[dict[str, Any], str | None]:
         """Execute user-provided script code in a controlled environment.
 
         Args:
             script_code: Python code to execute
             page: Playwright Page object
+            target: The check's target
+            params: The check's parameters, its secrets among them
 
         Returns:
             The check results from the user script, and the class name of the
             exception that failed it (None when none did)
 
-        The user script must define an async function called `run_check(page)`
-        that accepts a Playwright Page object and returns a dict with:
+        The user script must define an async function called `run_check` that takes
+        `page`, a Playwright Page object, and may take `target` and `params` after it,
+        and returns a dict with:
             - status: "success" or "failure"
             - steps: List of step descriptions (optional)
             - errors: List of error messages (optional)
@@ -392,14 +429,21 @@ class SyntheticCheck(BaseCheck):
                 "status": "failure",
                 "steps": [],
                 "errors": [
-                    "Script must define an async function called 'run_check(page)'"
+                    "Script must define an async function called 'run_check(page, target, params)'"
                 ],
             }, None
 
         # Execute the run_check function
         try:
             run_check_func = script_globals["run_check"]
-            result = await run_check_func(page)
+            # Written for `page` alone, a script is given that alone.
+            named = [
+                each.name
+                for each in inspect.signature(run_check_func).parameters.values()
+                if each.kind in (each.POSITIONAL_ONLY, each.POSITIONAL_OR_KEYWORD)
+            ]
+            given = (page, target, params)[: parameters_taken(named) or 1]
+            result = await run_check_func(*given)
 
             # Validate result structure
             if not isinstance(result, dict):

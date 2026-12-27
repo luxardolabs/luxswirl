@@ -9,7 +9,8 @@ policy refuses. A viewer is shown a check through `mask_credentials` in
 `target`, `connection_string`, a database check's `query` (SQL can carry a
 connection string, as dblink does), the text of its `assertions` and the free-text
 `description`, and
-without the synthetic `script_code`, a header's value or a body.
+without the synthetic `script_code`, its parameters and secrets, a header's
+value or a body.
 
 A bulk action is judged whole before anything runs or is enqueued: an id no
 check has is refused (422), and so is a selection that names a synthetic
@@ -65,6 +66,7 @@ from app.services.core.check_dependency_core_service import (
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
+from app.services.core.shared_script_core_service import SharedScriptCoreService
 from app.shared.secret_mask import MASK
 
 # A check with its current result's success and latency: None, None with none.
@@ -100,6 +102,8 @@ class AdminCheckCoreService:
                     "headers": dict.fromkeys(response.headers or {}, MASK) or None,
                     "body": MASK if response.body else None,
                     "script_code": None,
+                    "script_params": None,
+                    "script_secrets": None,
                 }
             )
         return response
@@ -483,6 +487,8 @@ class AdminCheckCoreService:
         ids = await AdminCheckCoreService._judged_selection(
             db, data, actor_is_admin=actor_is_admin
         )
+        if data.sets_script:
+            await AdminCheckCoreService._require_scripts(db, ids, data.script_ref)
         if data.agent_id is not None:
             await CheckCoreService.get_admitted_agent(db, data.agent_id)
         if data.alert_id is not None:
@@ -502,6 +508,28 @@ class AdminCheckCoreService:
             owner_id=owner_id,
             actor_is_admin=actor_is_admin,
         )
+
+    @staticmethod
+    async def _require_scripts(
+        db: AsyncSession, check_ids: list[UUID], script_ref: str | None
+    ) -> None:
+        """Refuse a script for checks that run none, or one there is not.
+
+        Raises:
+            ValidationException: It says which.
+        """
+        others = [
+            check
+            for check in await CheckCoreService.get_checks_by_ids(db, check_ids)
+            if check.check_type != SYNTHETIC
+        ]
+        if others:
+            raise ValidationException(
+                f"{len(others)} of the checks are not synthetic, and run no script "
+                f"(the first is {others[0].display_name})"
+            )
+        if script_ref and script_ref not in await SharedScriptCoreService.names(db):
+            raise ValidationException(f"There is no shared script named {script_ref}")
 
     # ── Dependents ──────────────────────────────────────────────────────────
 

@@ -23,6 +23,7 @@ Risk Acceptance (v1.0):
 import ast
 
 from app.core.exceptions import ValidationException
+from app.shared.script_params import SIGNATURE, parameters_of, parameters_taken
 
 
 class SyntheticSecurityError(ValidationException):
@@ -230,11 +231,8 @@ def validate_synthetic_script(script_code: str) -> tuple[bool, list[str], list[s
                 visitor.errors.append(
                     "run_check() must be defined as an async function (async def run_check(page):)"
                 )
-            # Check if it accepts page parameter
-            if len(node.args.args) != 1 or node.args.args[0].arg != "page":
-                visitor.errors.append(
-                    "run_check() must accept exactly one parameter named 'page'"
-                )
+            if not parameters_taken(parameters_of(node)):
+                visitor.errors.append(SIGNATURE)
             break
 
     if not has_run_check:
@@ -249,6 +247,19 @@ def validate_synthetic_script(script_code: str) -> tuple[bool, list[str], list[s
     # Return validation results
     is_valid = len(visitor.errors) == 0
     return (is_valid, visitor.errors, visitor.warnings)
+
+
+def script_takes(script_code: str) -> int:
+    """How many of `page`, `target` and `params` a script's `run_check` takes; 1 for one
+    that cannot be read, which its agent reports."""
+    try:
+        tree = ast.parse(script_code)
+    except SyntaxError, ValueError:
+        return 1
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "run_check":
+            return parameters_taken(parameters_of(node)) or 1
+    return 1
 
 
 def validate_and_raise(script_code: str) -> None:

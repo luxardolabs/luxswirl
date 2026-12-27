@@ -7,7 +7,7 @@ Check service - business logic for check operations.
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
-from urllib.parse import ParseResult, urlparse
+from urllib.parse import ParseResult
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -66,9 +66,10 @@ from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
 from app.schemas.secret_use_schema import CheckUse
 from app.services.core._agent_features import judging, require_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
-from app.services.core._check_bulk_request import bulk_check_create, names_host_and_port
+from app.services.core._check_bulk_request import bulk_check_create, classify_bulk_url
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
 from app.services.core._check_clone_data import clone_data
+from app.services.core._check_script import scripted_config, take_one_script
 from app.services.core._check_endpoints import (
     endpoint_state,
     settle_changed_endpoints,
@@ -350,7 +351,9 @@ class CheckCoreService:
             raise ValidationException(f"Parent check {parent_id} not found")
 
         require_selector(data.assignment_mode, data.agent_selector)
-        check_config = pack_config(data, data.check_type)
+        script_id, check_config = await scripted_config(
+            db, data.check_type, pack_config(data, data.check_type), data.script_code
+        )
         judged = Judging(
             rules=judging_rules(check_config),
             needed=needed_features(data.check_type, check_config),
@@ -408,6 +411,7 @@ class CheckCoreService:
             ),
             # Only a synthetic check keeps a script, so none is stored unvalidated.
             script_code=data.script_code if data.check_type == SYNTHETIC else None,
+            script_id=script_id,
         )
 
         check = await CheckCRUD.add_check(db, check)
@@ -688,6 +692,8 @@ class CheckCoreService:
         if check_type != SYNTHETIC:
             # Only a synthetic check keeps a script.
             update_data["script_code"] = None
+        else:
+            take_one_script(check, update_data)
 
         # Named for a check that takes none, they are refused, never dropped.
         require_judgeable({"http_method": check.http_method, **update_data}, check_type)
@@ -721,6 +727,13 @@ class CheckCoreService:
             # Force SQLAlchemy to detect the JSONB change
             attributes.flag_modified(check, "check_config")
             require_judgeable(check.check_config, check_type)
+        if SYNTHETIC in (check_type, check.check_type):
+            update_data["script_id"], check.check_config = await scripted_config(
+                db,
+                check_type,
+                check.check_config,
+                update_data.get("script_code", check.script_code),
+            )
         if "connection_string" in config_updates or (
             type_changes and check.check_type not in DATABASE_CHECK_TYPES
         ):
@@ -1438,31 +1451,7 @@ class CheckCoreService:
             results=results,
         )
 
-    @staticmethod
-    def classify_bulk_url(url: str) -> tuple[str, str, ParseResult]:
-        """A bulk-import URL's check type, the URL to monitor, and its parts.
-
-        The check type comes from the scheme ("http" for both http:// and
-        https://); a URL with no scheme, a port or not, is taken as https.
-        """
-        try:
-            parsed = urlparse(url)
-            if parsed.scheme in ("http", "https"):
-                return "http", url, parsed
-            if not parsed.scheme:
-                full_url = f"https://{url}"
-                return "http", full_url, urlparse(full_url)
-        except ValueError:
-            # The parser's own message quotes what it refused.
-            raise ValueError("The URL could not be parsed") from None
-        try:
-            CheckType(parsed.scheme)
-        except ValueError:
-            if names_host_and_port(url):
-                return "http", f"https://{url}", urlparse(f"https://{url}")
-            # What reads as a scheme can be a user (`user:pw@db`), and the error quotes it.
-            raise ValueError("The URL's scheme is no check type") from None
-        return parsed.scheme, url, parsed  # tcp, etc.
+    classify_bulk_url = staticmethod(classify_bulk_url)
 
     @staticmethod
     def bulk_display_name(parsed: ParseResult) -> str:

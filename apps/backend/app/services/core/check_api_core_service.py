@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import CheckNotFoundException
+from app.crud.shared_script_crud import SharedScriptCRUD
 from app.models.check_model import Check
 from app.schemas.check_schema import (
     AgentCheck,
@@ -76,6 +77,9 @@ class CheckApiCoreService:
             resend_notification_after=check.resend_notification_after,
             tags=check.tags,
             script_code=check.script_code,
+            script_ref=check.script_ref,
+            script_params=check.script_params,
+            script_secrets=check.script_secrets,
             depends_on_check_id=check.depends_on_check_id,
             assignment_mode=check.assignment_mode,
             agent_selector=check.agent_selector,
@@ -167,9 +171,19 @@ class CheckApiCoreService:
         protection = await SettingsCoreService.get_network_protection(db)
         listed = CheckApiCoreService.build_check_list_response(checks, agent.agent_name)
         given = await given_secrets(db, agent, checks)
+        shared = {c.id: c.script_id for c in checks if c.script_id is not None}
+        codes = await SharedScriptCRUD.codes(db, set(shared.values())) if shared else {}
         response = AgentCheckList(
             checks=[
-                AgentCheck(**dict(check), secrets=given.get(check.id, []))
+                AgentCheck(
+                    **{
+                        **dict(check),
+                        # An agent runs a shared script as it does a check's own.
+                        "script_code": codes.get(shared.get(check.id))
+                        or check.script_code,
+                    },
+                    secrets=given.get(check.id, []),
+                )
                 for check in listed.checks
             ],
             total=listed.total,

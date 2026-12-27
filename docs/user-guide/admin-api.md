@@ -242,6 +242,20 @@ Each result carries `success`, `latency_ms`, `error`, `error_type`, `error_kind`
 
 A synthetic check's results are read differently, since what its script reports is text about the pages it opened, and a page's URL can carry a credential in its path (a password-reset link) in forms no mask can find. A viewer's token reads its `error` as the type of what failed alone: `Synthetic check failed: Page.goto` (the Playwright call that failed), `Synthetic check failed: TimeoutError` (the exception's class, which the agent reports in the result's `synthetic.error_type`), or `Synthetic check failed`. A name is shown only from a fixed vocabulary (Python's built-in exception classes, Playwright's error classes and calls), never a word read out of the script's text. This holds for every result of a check that is or has ever been synthetic, and for any result whose metrics carry a `synthetic` section or whose error starts as the agent writes a synthetic run's failure (`Script execution failed: `, `Script execution timed out after `, ...), whatever the check's type is now: a check retyped from synthetic keeps its old runs, as does one an agent ran before it reloaded. A result whose metrics the agent cut to its size note (`metrics_truncated`), with nothing left to say what wrote its error, reads as `Check failed` or `Check failed: <type>` from the same vocabulary. The same holds in `/history`. Its `synthetic` metrics are figures alone: `status` (`success`, `failure` or `unknown`), the run's durations (`script_execution_time_ms`, `total_execution_time_ms`, `browser_load_time_ms`), the browser's `browser_timing` marks, and each step's duration and marks under `Step 1`, `Step 2`, ... in `track_durations` and `track_timings`. Errors, console errors, failed requests, step names and the script's own fields are left out. An editor's or an admin's token reads every result as stored.
 
+## Shared scripts
+
+One synthetic script that several checks run, each naming it as `script_ref`. An editor's token reads them. Making, changing and deleting one takes an admin's with `checks:admin`, as does pointing a check at one.
+
+| Method   | Path                         | Purpose                                                                         |
+| -------- | ---------------------------- | ------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/scripts`      | One page, by name, each with `check_count` and `agent_count`                    |
+| `GET`    | `/api/v1/admin/scripts/{id}` | One                                                                             |
+| `POST`   | `/api/v1/admin/scripts`      | Make one (`201`): `name`, `script_code`, `description`                          |
+| `PATCH`  | `/api/v1/admin/scripts/{id}` | Change it, for every check that runs it; the answer counts the checks and agents |
+| `DELETE` | `/api/v1/admin/scripts/{id}` | Delete it (`204`); one a check runs is a `409`                                  |
+
+A synthetic check takes `script_code` or `script_ref`, never both, with `script_params` (an object) and `script_secrets` (names). A bulk modify takes `script_ref` and `script_params`, and is refused when any check of the selection is not synthetic. A viewer's token reads `script_ref` alone.
+
 ## Secrets
 
 A [secret](secrets.md) is a credential that checks refer to as `{{secret:name}}`. An editor's token reads them, to refer to one; making and changing them takes an admin's with `secrets:admin`. No answer holds a value.

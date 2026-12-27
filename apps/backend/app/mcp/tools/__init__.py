@@ -25,6 +25,7 @@ from app.mcp.tools import (
     registration_keys,
     scheduler,
     settings,
+    shared_scripts,
     status_pages,
     stored_secrets,
     users,
@@ -48,6 +49,7 @@ _MODULES = [
     settings,
     registration_keys,
     stored_secrets,
+    shared_scripts,
     scheduler,
 ]
 

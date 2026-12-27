@@ -64,6 +64,9 @@ FEATURE_SECRETS = "secrets"
 # Sends a check's `headers` and `body`, and dials its `connect_to`
 # (app.shared.request_settings).
 FEATURE_REQUEST = "request-settings"
+# Hands a synthetic script its check's target and parameters
+# (app.shared.script_params).
+FEATURE_SCRIPT_PARAMS = "script-params"
 # What an agent of this release can do.
 AGENT_FEATURES = (
     FEATURE_ACCEPTED_STATUSES,
@@ -72,6 +75,7 @@ AGENT_FEATURES = (
     FEATURE_TCP_TLS,
     FEATURE_SECRETS,
     FEATURE_REQUEST,
+    FEATURE_SCRIPT_PARAMS,
 )
 
 

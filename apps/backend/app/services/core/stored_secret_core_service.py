@@ -138,6 +138,11 @@ class StoredSecretCoreService:
         )
 
     @staticmethod
+    async def names_for_scripts(db: AsyncSession) -> list[str]:
+        """The secrets a script may be given."""
+        return await StoredSecretCRUD.names(db, for_editors=False, for_scripts=True)
+
+    @staticmethod
     async def get_secret(db: AsyncSession, secret_id: UUID) -> StoredSecretView:
         """Raises SecretNotFoundException."""
         secret = await StoredSecretCRUD.get(db, secret_id)

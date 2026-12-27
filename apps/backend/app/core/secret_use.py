@@ -37,6 +37,8 @@ class SecretUse:
     origins: tuple[Origin, ...]
     # Whether the check asks to send it where TLS does not prove who answers.
     unverified: bool
+    # Whether a script is given it, which may send it anywhere.
+    by_script: bool = False
 
 
 def _texts(value: object) -> list[str]:
@@ -54,6 +56,8 @@ def _texts(value: object) -> list[str]:
 
 def refers_to_secrets(check_type: str, config: Mapping[str, Any] | None) -> bool:
     """Whether a check of this `check_config` refers to a secret where one may be."""
+    if check_type == "synthetic":
+        return bool((config or {}).get("script_secrets"))
     return any(
         mentions_secret(text)
         for field in _REFERRING.get(check_type, ())
@@ -76,6 +80,11 @@ def require_references_placed(
     settings = {"target": target, "script_code": script_code, **(config or {})}
     for field, value in settings.items():
         if field not in allowed and any(map(names_secret, _texts(value))):
+            if check_type == "synthetic":
+                raise ValueError(
+                    f"{field} holds no secret: name it in script_secrets, and read it "
+                    'in the script as params.secrets["name"]'
+                )
             where = " or ".join(sorted(allowed)) or "no setting"
             raise ValueError(
                 f"{field} holds no secret: a {check_type} check refers to one in {where}"
@@ -120,6 +129,9 @@ def secret_uses(
     """
     if config is None or not refers_to_secrets(check_type, config):
         return ()
+    if check_type == "synthetic":
+        named = dict.fromkeys(str(name) for name in config["script_secrets"])
+        return tuple(SecretUse(name, (), False, by_script=True) for name in named)
     if check_type in ("http", "json"):
         return _request_uses(target, config)
     return _login_uses(check_type, str(config["connection_string"]))

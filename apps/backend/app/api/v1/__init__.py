@@ -30,6 +30,7 @@ from app.api.v1.routers import (
     admin_notification_provider_router,
     admin_registration_key_router,
     admin_scheduler_router,
+    admin_script_router,
     admin_secret_router,
     admin_setting_router,
     admin_status_page_router,
@@ -86,6 +87,7 @@ admin_api_router.include_router(
 )  # Agent registration keys
 admin_api_router.include_router(admin_status_page_router.router)  # Status pages
 admin_api_router.include_router(admin_secret_router.router)  # Stored secrets
+admin_api_router.include_router(admin_script_router.router)  # Shared scripts
 admin_api_router.include_router(admin_setting_router.router)  # Settings
 admin_api_router.include_router(admin_scheduler_router.router)  # Scheduled jobs
 admin_api_router.include_router(admin_user_router.router)  # User accounts

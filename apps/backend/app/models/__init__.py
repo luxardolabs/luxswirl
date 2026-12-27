@@ -52,6 +52,7 @@ from app.models.registration_key_model import RegistrationKey
 from app.models.scheduler_model import JobConfiguration, JobExecution
 from app.models.session_model import Session
 from app.models.setting_model import Setting
+from app.models.shared_script_model import SharedScript
 from app.models.status_page_model import StatusPage
 from app.models.stored_secret_model import (
     CheckSecret,
@@ -96,6 +97,7 @@ __all__ = [
     "User",
     "Session",
     "ApiToken",
+    "SharedScript",
     "StoredSecret",
     "StoredSecretAgent",
     "CheckSecret",

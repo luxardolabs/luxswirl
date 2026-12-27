@@ -33,6 +33,8 @@ from app.schemas.check_schema import (
     CheckCreate,
     CheckResponse,
     CheckUpdate,
+    ScriptParamsField,
+    ScriptRefField,
 )
 from app.schemas.check_type_schema import AgentCheckType
 from app.schemas.import_export_schema import CheckExport
@@ -209,6 +211,8 @@ class AdminBulkModify(AdminBulkChecks, TagChange):
     retry_attempts: int | None = Field(None, ge=0, le=10)
     agent_id: UUID | None = Field(None, description="Move the checks to this agent")
     alert_id: UUID | None = Field(None, description="Assign this alert to the checks")
+    script_ref: ScriptRefField = None
+    script_params: ScriptParamsField = None
 
     @model_validator(mode="after")
     def _changes_something(self) -> Self:
@@ -220,6 +224,11 @@ class AdminBulkModify(AdminBulkChecks, TagChange):
             raise ValueError(f"These fields cannot be null: {', '.join(cleared)}")
         return self
 
+    @property
+    def sets_script(self) -> bool:
+        """Whether it changes what a synthetic check runs."""
+        return self.script_ref is not None or self.script_params is not None
+
     def update_fields(self) -> CheckUpdate:
         """The per-check field changes, as the bulk modify job applies them."""
         return CheckUpdate(
@@ -229,6 +238,8 @@ class AdminBulkModify(AdminBulkChecks, TagChange):
                     "timeout_seconds",
                     "retry_attempts",
                     "tags",
+                    "script_ref",
+                    "script_params",
                 },
                 exclude_unset=True,
             )

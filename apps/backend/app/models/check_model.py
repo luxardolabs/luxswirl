@@ -53,6 +53,7 @@ class Check(UUIDBaseModel):
         Index("idx_checks_agent_id", "agent_id"),
         Index("idx_checks_type", "check_type"),
         Index("idx_checks_depends_on_check_id", "depends_on_check_id"),
+        Index("idx_checks_script_id", "script_id"),
         # One check of a name on each agent: an import merges by name, and the
         # metrics name a check by its agent and name. A partial index (every
         # row has a name), never a unique constraint: PostgreSQL counts a
@@ -197,6 +198,15 @@ class Check(UUIDBaseModel):
         comment="Python script code for synthetic checks (Playwright async)",
     )
 
+    # The shared script its check_config names (`script_ref`), so that one in use is
+    # never deleted and a change of it finds its checks.
+    script_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("shared_scripts.id", ondelete="RESTRICT"),
+        nullable=True,
+        comment="Shared script a synthetic check runs in place of one of its own",
+    )
+
     # Encrypted connection string (for database/MySQL/PostgreSQL checks)
     connection_string_encrypted: Mapped[str | None] = mapped_column(
         EncryptedString(1000),
@@ -323,6 +333,28 @@ class Check(UUIDBaseModel):
             dict(entry) if isinstance(entry, dict) else {}
             for entry in listed(self.check_config, "assertions")
         ] or None
+
+    @property
+    def script_ref(self) -> str | None:
+        """The shared script the check runs, by name."""
+        value = self._script_setting("script_ref")
+        return value if isinstance(value, str) else None
+
+    @property
+    def script_params(self) -> dict[str, Any] | None:
+        """What its script is given as `params`."""
+        value = self._script_setting("script_params")
+        return value if isinstance(value, dict) else None
+
+    @property
+    def script_secrets(self) -> list[str] | None:
+        """The stored secrets its script is given, by name."""
+        value = self._script_setting("script_secrets")
+        return [str(name) for name in value] if isinstance(value, list) else None
+
+    def _script_setting(self, key: str) -> Any:
+        """A setting of a synthetic check's script; None for any other type."""
+        return self.get_config(key) if self.check_type == CheckType.SYNTHETIC else None
 
     @property
     def headers(self) -> dict[str, str] | None:

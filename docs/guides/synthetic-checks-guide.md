@@ -126,6 +126,39 @@ async def run_check(page):
         }
 ```
 
+### Target, Parameters and Secrets
+
+A script that names them is given its check's own target and parameters, so one script serves many checks:
+
+```python
+async def run_check(page, target, params):
+    await page.goto(target)
+    await page.get_by_role("heading", name=params["heading"]).wait_for()
+    return {"status": "success", "steps": [f"{params['heading']} is shown"]}
+```
+
+| Parameter | What it is                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------- |
+| `page`    | The Playwright page. A script that takes `page` alone keeps working as it is                                    |
+| `target`  | The check's target, as text                                                                                     |
+| `params`  | The check's **Parameters** (`script_params`), a JSON object of up to 16,384 characters: `params["heading"]`, `params.get("path", "/")` |
+
+They are named and ordered as above: `page`, then `target`, then `params`.
+
+**Secrets.** Tick the [secrets](../user-guide/secrets.md) a script needs (`script_secrets`), and read each as `params.secrets["login"]`. Never write a password into a script or its parameters: every editor reads those, and an export carries them. The secret must allow scripts. A run that is given one keeps no screenshot and no trace, since both show what the script typed. LuxSwirl masks the value in what the script returns and logs, as it is and in common encodings, but a script can still send it anywhere: read it before trusting it with one.
+
+### Sharing One Script
+
+Keep a script in **Settings → Scripts**, and choose it on each check in place of a script of its own (`script_ref`). The checks then differ only in their targets and parameters, and a correction is made once.
+
+- **A change reaches every check that runs it**, on every agent that runs one, from each agent's next heartbeat. The form says how many checks and agents that is. Try a change on one check first, as that check's own script.
+- **Making, changing or choosing one takes an admin**, as writing a check's own script does. Over the API and MCP it takes a token with `checks:admin`.
+- **To move many checks to it at once**, send a bulk modify with `script_ref` and, when they all share them, `script_params`, for a list of checks or for a filter: `{"filters": {"tag": "dashboards"}, "expected_count": 10, "script_ref": "dashboard-loads"}`.
+- **One that checks run cannot be deleted.** Its name cannot change.
+- **An export names it** and does not carry its code. Make a script of that name before importing onto another server.
+
+An agent of an earlier release cannot hand a script its target or parameters, so a check that needs them is refused while such an agent would run it, and is never sent to it.
+
 ### Required Return Structure
 
 ```python
@@ -799,7 +832,7 @@ ______________________________________________________________________
 
 1. Script syntax is valid Python
 1. Function name is exactly `run_check`
-1. Function is async: `async def run_check(page):`
+1. Function is async: `async def run_check(page, target, params):`, or with `page` alone
 1. Returns a dictionary with `status` and `steps`
 
 ### Elements Not Found

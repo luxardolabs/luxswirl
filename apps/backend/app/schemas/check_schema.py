@@ -2,6 +2,7 @@
 Pydantic schemas for Check domain.
 """
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Self
@@ -37,6 +38,7 @@ from app.schemas.base_schema import (
     StorableJson,
     StorableText,
     TimestampSchema,
+    finite_json,
     upper_or_none,
 )
 from app.schemas.check_assertion_schema import AssertionsField, StoredAssertions
@@ -49,6 +51,8 @@ from app.shared.request_settings import (
     MAX_HEADERS,
     require_request_of,
 )
+from app.shared.script_params import MAX_PARAMS_CHARS, MAX_SCRIPT_SECRETS
+from app.shared.secret_reference import NAME_PATTERN
 
 # Accept the case a client sent (`get`, `aaaa`) and an empty form value.
 HttpMethodField = Annotated[HttpMethod | None, BeforeValidator(upper_or_none)]
@@ -120,6 +124,39 @@ ConnectToField = Annotated[
         description="An address and port an http or json check connects to in place of "
         "its target's name (`10.0.0.5:443`), as `curl --resolve` does: TLS and the Host "
         "header keep the name, and the certificate read is that address's",
+    ),
+]
+
+
+def _bounded_params(value: dict[str, Any]) -> dict[str, Any]:
+    if len(json.dumps(value)) > MAX_PARAMS_CHARS:
+        raise ValueError(f"script_params is at most {MAX_PARAMS_CHARS:,} characters")
+    return value
+
+
+ScriptRefField = Annotated[
+    str | None,
+    Field(
+        pattern=rf"^{NAME_PATTERN}$",
+        description="The shared script a synthetic check runs, by name, in place of "
+        "`script_code`",
+    ),
+]
+ScriptParamsField = Annotated[
+    Annotated[StorableJson, AfterValidator(finite_json), AfterValidator(_bounded_params)]
+    | None,
+    Field(
+        description="What a synthetic check's script is given as `params`: "
+        "`async def run_check(page, target, params)` reads `params[\"path\"]`. Not for "
+        "credentials, which are `script_secrets`"
+    ),
+]
+ScriptSecretsField = Annotated[
+    list[Annotated[str, Field(pattern=rf"^{NAME_PATTERN}$")]] | None,
+    Field(
+        max_length=MAX_SCRIPT_SECRETS,
+        description="The stored secrets a synthetic check's script is given, by name: it "
+        "reads `params.secrets[\"name\"]`. Such a run keeps no screenshot and no trace",
     ),
 ]
 
@@ -200,7 +237,17 @@ class CheckBase(BaseSchema):
     description: StoredDescription | None = Field(None, description="Check description")
 
 
-class CheckCreate(CheckBase, OneStatusRule):
+class OneScript(BaseSchema):
+    """A synthetic check runs a script of its own or a shared one, never both."""
+
+    @model_validator(mode="after")
+    def _one_script(self) -> Self:
+        if getattr(self, "script_code", None) and getattr(self, "script_ref", None):
+            raise ValueError("Send script_code or script_ref, not both")
+        return self
+
+
+class CheckCreate(CheckBase, OneStatusRule, OneScript):
     """Schema for creating a new check."""
 
     display_name: DisplayName = Field(
@@ -260,6 +307,9 @@ class CheckCreate(CheckBase, OneStatusRule):
     script_code: StorableText | None = Field(
         None, description="Python script code for synthetic checks (Playwright async)"
     )
+    script_ref: ScriptRefField = None
+    script_params: ScriptParamsField = None
+    script_secrets: ScriptSecretsField = None
 
     # Check-type-specific configuration (JSONB - accepts any fields)
     # These fields come from UI forms and get packed into check_config
@@ -329,7 +379,7 @@ class CheckCreate(CheckBase, OneStatusRule):
         return self
 
 
-class CheckUpdate(OneStatusRule):
+class CheckUpdate(OneStatusRule, OneScript):
     """Schema for updating a check."""
 
     display_name: DisplayName | None = Field(None, min_length=1, max_length=255)
@@ -352,6 +402,9 @@ class CheckUpdate(OneStatusRule):
 
     # Synthetic check script
     script_code: StorableText | None = None
+    script_ref: ScriptRefField = None
+    script_params: ScriptParamsField = None
+    script_secrets: ScriptSecretsField = None
 
     # Check-type-specific configuration (JSONB - accepts any fields)
     http_method: HttpMethodField = None
@@ -413,6 +466,9 @@ class CheckInDB(CheckBase, TimestampSchema):
     resend_notification_after: int | None = None
     tags: list[str] | None = None
     script_code: str | None = None
+    script_ref: str | None = None
+    script_params: dict[str, Any] | None = None
+    script_secrets: list[str] | None = None
     depends_on_check_id: UUID | None = None
     # Assignment: how the check reaches agents beyond its own
     assignment_mode: AssignmentMode = AssignmentMode.MANUAL
