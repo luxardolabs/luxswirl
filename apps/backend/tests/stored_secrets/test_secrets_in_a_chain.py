@@ -28,7 +28,7 @@ def _limits(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def _entry(name: str, parent: str | None, **fields: Any) -> dict[str, Any]:
-    return {"display_name": name, "depends_on": parent, **fields}
+    return {"name": name, "depends_on": parent, **fields}
 
 
 def _api(name: str, parent: str | None, secret: str) -> dict[str, Any]:
@@ -66,7 +66,7 @@ async def test_a_chain_of_checks_with_secrets_is_imported_and_exported(
     document = await CheckTransferCoreService.export_document(db, agent.id)
     exported = document.model_dump(mode="json", exclude_unset=True)["checks"]
     assert VALUE not in document.model_dump_json()
-    assert {each["display_name"]: each["depends_on"] for each in exported} == {
+    assert {each["name"]: each["depends_on"] for each in exported} == {
         "service": "api",
         "api": "database",
         "database": None,
