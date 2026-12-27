@@ -363,6 +363,13 @@ async def test_an_edit_of_an_ended_weekly_window_does_not_reopen_it(
     assert served.state.value == "upcoming"
 
 
+async def _run_all(
+    scene: Scene, runs: list[tuple[int, bool]], ago: float, step: float
+) -> None:
+    for n, (who, ok) in enumerate(runs):
+        await _run(scene, ago - n * step, ok, scene.agents[who])
+
+
 class Oracle:
     """What a replicate check of two agents should tell; agent 0 is covered."""
 
@@ -424,26 +431,18 @@ async def test_random_runs_with_one_agent_covered(
             ]
 
         before, inside, after = some(0, 3), some(1, 6), some(0, 3)
-        now = utc_now()
-
-        async def run(runs: list[tuple[int, bool]], ago: float, step: float) -> None:
-            for n, (who, ok) in enumerate(runs):
-                await scene.report(
-                    scene.agents[who], now - timedelta(minutes=ago - n * step), ok
-                )
-
-        await run(before, 90, 1)
+        await _run_all(scene, before, 90, 1)
         for who, ok in before:
             oracle.see(who, ok, inside=False)
         window = await open_window(db, agents=[scene.agents[0].id])
-        await run(inside, 40, 1)
+        await _run_all(scene, inside, 40, 1)
         for who, ok in inside:
             oracle.see(who, ok, inside=True)
         at_end = (list(wire.told()), list(oracle.told))
         await close_window(db, window)
         await release_in(db)
         oracle.close()
-        await run(after, 0.5, 0.1)
+        await _run_all(scene, after, 0.5, 0.1)
         for who, ok in after:
             oracle.see(who, ok, inside=False)
         if wire.told() != oracle.told:
