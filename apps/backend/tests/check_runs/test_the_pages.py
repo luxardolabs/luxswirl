@@ -6,11 +6,14 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from app.core.datetime_utils import utc_now
 from app.models.check_model import Check
-from fixtures.check_runs import FAILED, add_agent, answer, api, orders
+from app.models.check_run_model import CheckRun
+from app.services.core.check_run_core_service import NOT_ANSWERED
+from fixtures.check_runs import FAILED, PASSED, add_agent, answer, api, orders
 from fixtures.factories import make_check
 from fixtures.web_client import web_client_as
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -92,3 +95,32 @@ async def test_an_edit_names_its_agent_and_the_panel_runs_the_check(
     assert (order["check"]["id"], order["report"]) == (str(check.id), True)
     async with web_client_as(db, "viewer") as web:
         assert "/run" not in (await web.get(f"/check/{check.id}")).text
+
+
+@pytest.mark.parametrize(
+    ("result", "will_retry", "shown"),
+    [
+        (PASSED, False, ["Passed in 12 ms", "Stored as this check"]),
+        (FAILED, True, ["Failed", "The first attempt"]),
+        (None, False, [NOT_ANSWERED]),
+    ],
+    ids=["passed", "retried", "never-answered"],
+)
+async def test_how_an_enabled_checks_run_ended(
+    db: AsyncSession, result: dict[str, Any] | None, will_retry: bool, shown: list[str]
+) -> None:
+    agent = await add_agent(db)
+    check = make_check(agent_id=agent.id, check_type="http", target="https://192.0.2.1")
+    db.add(check)
+    await db.flush()
+    async with web_client_as(db, "editor") as web, api() as client:
+        await web.post(f"/checks/{check.id}/run")
+        (order,) = await orders(client, agent.id)
+        if result is None:
+            await db.execute(update(CheckRun).values(expires_at=utc_now()))
+        else:
+            await answer(client, order["run_id"], result, will_retry=will_retry)
+        page = (await web.get(f"/checks/runs/{order['run_id']}")).text
+    assert "hx-trigger" not in page
+    for words in shown:
+        assert words in page
