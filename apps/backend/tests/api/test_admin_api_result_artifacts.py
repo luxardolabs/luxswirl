@@ -74,6 +74,13 @@ def _without_its_picture() -> bytes:
     return _png()[:33] + _chunk(b"IEND", b"")
 
 
+def _parted_by_a_note() -> bytes:
+    packed = zlib.compress(_LINE * 48)
+    note = _chunk(b"IDAT", packed[:15]) + _chunk(b"tEXt", b"a\0b")
+    whole = _png(packed=packed[15:])
+    return whole[:33] + note + whole[33:]
+
+
 def _holding(unpacked: bytes, **parts: Any) -> bytes:
     return _png(packed=zlib.compress(unpacked), **parts)
 
@@ -273,6 +280,7 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
         (_png(extra=_chunk(b"IHDR", bytes(13))), "PNG"),
         (_png(extra=_chunk(b"ABCD", b"")), "PNG"),
         (_png(extra=_chunk(b"tEXt", b"") * 10_000), "PNG"),
+        (_parted_by_a_note(), "PNG"),
         (_holding(b"", width=8000, height=8000), "too many"),
     ],
     ids=[
@@ -296,6 +304,7 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
         "two-headers",
         "an-unknown-part",
         "ten-thousand-parts",
+        "a-picture-in-two-places",
         "too-many-pixels",
     ],
 )

@@ -99,12 +99,16 @@ def unfit_for_an_assistant(data: bytes) -> str | None:
     except ValueError:
         return _NOT_WHOLE
     # The file opens with its header and closes with its end mark. A name in capitals
-    # is of a chunk a reader must know: between the two, only the picture is.
+    # is of a chunk a reader must know: between the two, only the picture is, in chunks
+    # that follow one another.
     names = [name for name, _ in chunks]
+    picture = [at for at, name in enumerate(names) if name == b"IDAT"]
     if (
         len(names) < 3
         or (names[0], names[-1]) != (b"IHDR", b"IEND")
         or any(name[:1].isupper() and name != b"IDAT" for name in names[1:-1])
+        or not picture
+        or picture[-1] - picture[0] >= len(picture)
         or len(chunks[0][1]) != _HEADER.size
         or chunks[-1][1]
     ):
