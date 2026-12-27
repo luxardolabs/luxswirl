@@ -14,6 +14,8 @@ Create Date: 2026-12-26
 
 """
 
+from datetime import datetime
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -23,7 +25,7 @@ branch_labels = None
 depends_on = None
 
 
-def _made_and_changed() -> tuple[sa.Column[sa.DateTime], sa.Column[sa.DateTime]]:
+def _made_and_changed() -> tuple[sa.Column[datetime], sa.Column[datetime]]:
     return (
         sa.Column(
             "created_at",

@@ -143,6 +143,26 @@ class MaintenanceJobStartedException(LuxSwirlException):
         )
 
 
+class MaintenanceWindowNotFoundException(NotFoundException):
+    """Raised when no maintenance window has the id."""
+
+    def __init__(self, window_id: object):
+        super().__init__(
+            message=f"Maintenance window not found: {window_id}",
+            details={"window_id": str(window_id)},
+        )
+
+
+class MaintenanceWindowNotOpenException(LuxSwirlException):
+    """Raised by ending a maintenance window that is not open."""
+
+    status_code = 409
+    error_code = "WINDOW_NOT_OPEN"
+
+    def __init__(self) -> None:
+        super().__init__(message="The maintenance window is not open now")
+
+
 class UserNotFoundException(NotFoundException):
     """Raised when no user has the id."""
 

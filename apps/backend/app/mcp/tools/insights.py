@@ -22,6 +22,8 @@ TOOLS: list[Tool] = [
             "The outages of the last hours across every check, newest first: when each "
             "began, how long it lasted, whether it is over, ongoing or unknown (nothing "
             "has reported since), its error, and which notifications went out about it. "
+            "held_by names the maintenance window that kept one from being sent, and "
+            "held lists everything windows held. "
             "Use this for 'what happened overnight?'. other_notices are the "
             "notifications about anything else, a silent check or agent among them."
         ),
@@ -57,8 +59,8 @@ TOOLS: list[Tool] = [
         name="explain_alerts",
         description=(
             "Whether an outage of one check would be told, and to whom: each alert that "
-            "covers it, what holds it back now (off, snoozed, the check it depends on "
-            "down, no provider, a rate limit), its providers, and how its last "
+            "covers it, what holds it back now (off, snoozed, a maintenance window, the "
+            "check it depends on down, no provider, a rate limit), its providers, and how its last "
             "notification about the check went. not_covering says which alerts leave "
             "it out and why. Use this for 'why was nobody told?'."
         ),

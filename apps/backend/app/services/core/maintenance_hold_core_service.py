@@ -23,11 +23,22 @@ from app.core.datetime_utils import utc_now
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import SILENCE_TRIGGERS
 from app.crud.check_result_crud import CheckResultCRUD
-from app.crud.maintenance_window_crud import MaintenanceHoldCRUD
+from app.crud.check_dependency_crud import CheckDependencyCRUD
+from app.crud.maintenance_window_crud import (
+    MaintenanceHoldCRUD,
+    MaintenanceWindowCRUD,
+)
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.maintenance_window_model import MaintenanceHold
 from app.models.notification_log_model import NotificationLog
-from app.schemas.maintenance_cover_schema import AgentPayload, Cover, HeldBy
+from app.schemas.insight_schema import HeldNotice
+from app.schemas.maintenance_cover_schema import (
+    AgentPayload,
+    Cover,
+    HeldBy,
+    HeldByWindow,
+    maintenance_reason,
+)
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
@@ -39,6 +50,8 @@ logger = get_logger("luxswirl.services.maintenance_hold")
 # are in by then (an agent reports every 10 s), so an outage it saw the end of is not
 # told. A result measured after the end is judged at once, as any.
 SETTLE = timedelta(seconds=30)
+# The most holds one answer is made from.
+_MAX_HOLDS = 5_000
 
 
 class MaintenanceHoldCoreService:
@@ -190,10 +203,52 @@ class MaintenanceHoldCoreService:
                 db, row.check_id, row.sent_at
             )
             return newest is not None
-        agent = await AgentCRUD.get_by_id_with_checks(db, row.agent_id)
+        agent = (
+            await AgentCRUD.get_by_id_with_checks(db, row.agent_id)
+            if row.agent_id is not None
+            else None
+        )
         return agent is None or (
             agent.last_seen is not None and agent.last_seen > row.sent_at
         )
+
+    @staticmethod
+    async def held_since(db: AsyncSession, since: datetime) -> list[HeldByWindow]:
+        """What windows held at `since` or after, the newest first."""
+        return [
+            HeldByWindow(hold, alert_name, trigger_type)
+            for hold, alert_name, trigger_type in await MaintenanceHoldCRUD.list_since(
+                db, since, limit=_MAX_HOLDS
+            )
+        ]
+
+    @staticmethod
+    async def described(
+        db: AsyncSession, holds: Sequence[HeldByWindow]
+    ) -> list[HeldNotice]:
+        """Each as an answer says it."""
+        checks = await CheckDependencyCRUD.names_of(
+            db, {each.hold.check_id for each in holds if each.hold.check_id}
+        )
+        agents = await MaintenanceWindowCRUD.agent_names(
+            db, {each.hold.agent_id for each in holds if each.hold.agent_id}
+        )
+        return [
+            HeldNotice(
+                held_since=each.hold.since,
+                held_until=each.hold.released_at,
+                alert_name=each.alert_name,
+                about=(
+                    checks.get(each.hold.check_id, "A deleted check")
+                    if each.hold.check_id is not None
+                    else agents.get(each.hold.agent_id or UUID(int=0), "An agent")
+                ),
+                check_id=each.hold.check_id,
+                agent_id=each.hold.agent_id,
+                held_by=maintenance_reason(each.hold.window_name),
+            )
+            for each in holds
+        ]
 
     @staticmethod
     async def release(

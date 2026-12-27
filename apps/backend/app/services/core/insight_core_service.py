@@ -67,6 +67,7 @@ from app.schemas.insight_schema import (
     SlowCheck,
     WhatHappened,
 )
+from app.schemas.maintenance_cover_schema import HeldByWindow, maintenance_reason
 from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
 from app.services.core.admin_notification_core_service import shown_log_entry
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
@@ -75,6 +76,10 @@ from app.services.core.alert_coverage_core_service import AlertCoverageCoreServi
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.maintenance_cover_core_service import (
+    MaintenanceCoverCoreService,
+)
+from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_log_core_service import NotificationLogCoreService
 
@@ -250,6 +255,9 @@ class InsightCoreService:
         others += [notices[log_id] for log_id in unmatched if log_id in notices]
         others.sort(key=lambda notice: notice.sent_at, reverse=True)
 
+        holds = await MaintenanceHoldCoreService.held_since(
+            db, min([since, *(span.started_at for span in listed)])
+        )
         current = await CheckResultCoreService.get_current_results_batch(db, ids)
         failures = await OutageHistoryCRUD.results_at(
             db, [(span.check.id, span.last_failed_at) for span in listed]
@@ -267,10 +275,38 @@ class InsightCoreService:
                     current.get(each.span.check.id),
                     failures.get((each.span.check.id, each.span.last_failed_at)),
                     now,
+                    InsightCoreService._held_by(each.span, holds),
                 )
                 for each in shown
             ],
             other_notices=others[:MAX_OTHER_NOTICES],
+            held=await MaintenanceHoldCoreService.described(
+                db,
+                [
+                    each
+                    for each in holds
+                    if each.hold.released_at is None or each.hold.released_at >= since
+                ][:MAX_OTHER_NOTICES],
+            ),
+        )
+
+    @staticmethod
+    def _held_by(span: OutageSpan, holds: Sequence[HeldByWindow]) -> list[str]:
+        """The maintenance windows that held a notification about an outage: while
+        it lasted, or its end."""
+        ended = span.ended_at or span.until
+        return list(
+            dict.fromkeys(
+                maintenance_reason(each.hold.window_name)
+                for each in holds
+                if each.hold.check_id == span.check.id
+                and each.trigger_type in OUTAGE_TRIGGERS
+                and (ended is None or each.hold.since <= ended)
+                and (
+                    each.hold.released_at is None
+                    or each.hold.released_at >= span.started_at
+                )
+            )
         )
 
     @staticmethod
@@ -467,6 +503,7 @@ class InsightCoreService:
         current: AggregateRow | None,
         failure: AggregateRow | None,
         now: datetime,
+        held_by: list[str],
     ) -> Outage:
         span = outage.span
         state = span.state(None if current is None else bool(current.success))
@@ -491,6 +528,7 @@ class InsightCoreService:
                 news.reached or news.status == NotificationStatus.SENT
                 for news in outage.news
             ),
+            held_by=held_by,
             notice_count=len(outage.news),
             notices=[
                 notices[news.id] for news in outage.shown_news() if news.id in notices
@@ -755,6 +793,10 @@ class InsightCoreService:
         held = []
         if not check.enabled:
             held.append("The check is disabled")
+        now = utc_now()
+        cover = await MaintenanceCoverCoreService.cover(db, [now], [check.id])
+        if (by_window := cover.holds_check(check.id, now)) is not None:
+            held.append(by_window.told())
         if check.check_type == CheckType.HEARTBEAT:
             return held
         runners = await InsightCoreService._runners(db, check)

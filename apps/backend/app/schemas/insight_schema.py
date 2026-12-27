@@ -60,10 +60,31 @@ class Outage(BaseModel):
     failed_results: int
     error: str | None = Field(None, description="Its newest failure's")
     told: bool = Field(description="Somebody received a notification about it")
+    held_by: list[str] = Field(
+        default_factory=list,
+        description="What held back a notification about it that no notice records: "
+        "maintenance: <the window's name>",
+    )
     notice_count: int = Field(description="How many alerts decided about it")
     notices: list[SentNotice] = Field(
         description="At most 5 of those, newest first: the newest, and the first"
     )
+
+
+class HeldNotice(BaseModel):
+    """A notification a maintenance window kept from being sent, or its reminders."""
+
+    held_since: datetime = Field(description="When what it would have told was measured")
+    held_until: datetime | None = Field(
+        None,
+        description="When it was over, or was judged again after the window; null "
+        "while it is held",
+    )
+    alert_name: str
+    about: str = Field(description="The check, or the agent, it was about")
+    check_id: UUID | None = None
+    agent_id: UUID | None = None
+    held_by: str = Field(description="maintenance: <the window's name>")
 
 
 class WhatHappened(BaseModel):
@@ -81,6 +102,11 @@ class WhatHappened(BaseModel):
     other_notices: list[SentNotice] = Field(
         description="The newest 50 notifications about no outage here: a silent check or agent, a "
         "certificate, slow answers"
+    )
+    held: list[HeldNotice] = Field(
+        default_factory=list,
+        description="The newest 50 notifications maintenance windows held: nobody was "
+        "sent them",
     )
 
 

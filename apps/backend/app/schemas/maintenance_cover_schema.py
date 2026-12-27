@@ -9,6 +9,8 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.core.maintenance_schedule import Opening, WindowSchedule, last_to_close
+from app.models.enum_model import AlertTriggerType
+from app.models.maintenance_window_model import MaintenanceHold
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,15 @@ class HeldBy:
 def maintenance_reason(window_name: str) -> str:
     """Why a notification the window `window_name` held was not sent."""
     return f"maintenance: {window_name}"
+
+
+@dataclass(frozen=True)
+class HeldByWindow:
+    """A hold, with what its alert is called and tells of."""
+
+    hold: MaintenanceHold
+    alert_name: str
+    trigger_type: AlertTriggerType | None
 
 
 class AgentPayload(BaseModel):

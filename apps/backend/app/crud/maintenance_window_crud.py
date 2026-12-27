@@ -265,6 +265,20 @@ class MaintenanceWindowCRUD:
         return {agent_id: _tags(tags) for agent_id, tags in rows.all()}
 
 
+    @staticmethod
+    async def agent_names(
+        db: AsyncSession, agent_ids: Collection[UUID]
+    ) -> dict[UUID, str]:
+        """What each of these agents is called."""
+        if not agent_ids:
+            return {}
+        rows = await db.execute(
+            select(
+                Agent.id, func.coalesce(Agent.agent_name, Agent.hostname, "An agent")
+            ).where(Agent.id.in_(list(agent_ids)))
+        )
+        return {agent_id: name for agent_id, name in rows.all()}
+
 
 class MaintenanceHoldCRUD:
     """Database queries for what the windows held."""
@@ -339,7 +353,7 @@ class MaintenanceHoldCRUD:
     @staticmethod
     async def list_since(
         db: AsyncSession, since: datetime, *, limit: int
-    ) -> Sequence[Row[tuple[MaintenanceHold, str, AlertTriggerType | None]]]:
+    ) -> Sequence[Row[MaintenanceHold, str, AlertTriggerType | None]]:
         """The newest `limit` still held at `since` or after, each with its alert's
         name and trigger."""
         rows = await db.execute(

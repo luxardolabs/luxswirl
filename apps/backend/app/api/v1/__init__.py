@@ -25,6 +25,7 @@ from app.api.v1.routers import (
     admin_insight_router,
     admin_job_router,
     admin_maintenance_job_router,
+    admin_maintenance_window_router,
     admin_notification_log_router,
     admin_notification_provider_router,
     admin_registration_key_router,
@@ -59,6 +60,9 @@ admin_api_router = APIRouter(prefix="/admin")
 admin_api_router.include_router(admin_identity_router.router)  # Who am I, OpenAPI
 admin_api_router.include_router(admin_agent_router.router)  # Agents
 admin_api_router.include_router(admin_alert_router.router)  # Alert rules
+admin_api_router.include_router(
+    admin_maintenance_window_router.router
+)  # When alerts are held for planned work
 admin_api_router.include_router(
     admin_notification_provider_router.router
 )  # Where alerts send
