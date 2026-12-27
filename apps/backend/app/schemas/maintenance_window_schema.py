@@ -49,7 +49,7 @@ TimeZoneName = Annotated[
 ]
 """An IANA time zone, such as Europe/London."""
 
-TimeOfDay = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+TimeOfDay = Annotated[PlainText, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 """A time of day, HH:MM on a 24-hour clock."""
 
 Days = Annotated[

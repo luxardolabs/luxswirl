@@ -91,8 +91,8 @@ class CheckView:
         """Whether any running agent's latest latency meets the threshold."""
         return any(
             latency_breaches(result.latency_ms, config)
+            and result.agent_id not in self.away
             for result in self.latencies
-            if result.agent_id not in self.away
         )
 
     def held_back(
