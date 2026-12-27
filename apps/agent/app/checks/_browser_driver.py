@@ -40,6 +40,7 @@ def _running_under(roots: list[psutil.Process]) -> list[psutil.Process]:
     """`roots` and every process under them, without those that have ended."""
     found: dict[int, psutil.Process] = {}
     for root in roots:
+        # swallowed-exceptions: a process that has ended is one fewer to end.
         with contextlib.suppress(psutil.Error):
             for each in (root, *root.children(recursive=True)):
                 if each.is_running() and each.status() != psutil.STATUS_ZOMBIE:
@@ -51,10 +52,12 @@ def _kill(processes: list[psutil.Process]) -> int:
     """Kill `processes` and what they have started since; how many there were."""
     # Stopped first, so none starts another while the rest are found.
     for each in processes:
+        # swallowed-exceptions: a process that has ended is one fewer to end.
         with contextlib.suppress(psutil.Error):
             each.suspend()
     left = _running_under(processes)
     for each in left:
+        # swallowed-exceptions: a process that has ended is one fewer to end.
         with contextlib.suppress(psutil.Error):
             each.kill()
     return len(left)

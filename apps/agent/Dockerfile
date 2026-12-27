@@ -121,8 +121,9 @@ HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
 # A browser's processes outlive the driver that started them by a moment, and are then the
 # first process's to clear. Python clears none, and each dead one counts against pids_limit until
 # no check can start a process. tini clears them, hands SIGTERM on to the agent and exits with its
-# status; -s: it does so too where it is not the first process (`init: true`, `docker run --init`).
-ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
+# status, which is 0 for a clean stop; -s: it clears them, and warns of nothing, where it is not
+# the first process either (`init: true`, `docker run --init`).
+ENTRYPOINT ["tini", "-s", "--"]
 CMD ["python", "-m", "app.main"]
 
 # ---- test: the production image plus the lock's dev group ----
