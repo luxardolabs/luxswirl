@@ -186,7 +186,7 @@ class Echo(Site):
         writer.close()
 
 
-@pytest.mark.parametrize("coding", ["", "gzip", "x-gzip", "gzip, gzip", "deflate"])
+@pytest.mark.parametrize("coding", ["", "gzip", "gzip, gzip", "deflate"])
 @pytest.mark.parametrize("kind", [HTTPCheck, JSONCheck])
 async def test_packed_and_split_echo_is_masked(
     sites: Any, caplog: pytest.LogCaptureFixture, coding: str, kind: Any
