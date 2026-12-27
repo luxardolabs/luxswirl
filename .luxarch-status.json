@@ -2540,8 +2540,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:358",
-            "apps/backend/app/main.py:392"
+            "apps/backend/app/main.py:361",
+            "apps/backend/app/main.py:395"
           ],
           "fix": "",
           "example": ""
@@ -4176,6 +4176,6 @@
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "0a42b3ec7f1c5d17b4a986da8e6ff4cde7425b2d",
-  "generated_at": "2026-12-27T06:47:45Z"
+  "commit": "f004c428947d8a685036416a6c812bbc51209744",
+  "generated_at": "2026-12-27T13:18:50Z"
 }
