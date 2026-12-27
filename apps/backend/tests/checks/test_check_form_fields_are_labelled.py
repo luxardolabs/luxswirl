@@ -55,6 +55,22 @@ async def test_each_field_of_an_assertion_has_its_own_label(
     _assert_labelled(page.text)
 
 
+async def test_a_tcp_checks_own_fields_have_a_label(db: AsyncSession) -> None:
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id, check_type="tcp", target="broker.example.com:8883"
+    )
+    db.add(check)
+    await db.flush()
+    async with web_client_as(db, "editor") as client:
+        page = await client.get(f"/checks/{check.id}/edit-form")
+    assert page.status_code == 200
+    assert 'name="tls"' in page.text
+    _assert_labelled(page.text)
+
+
 def _assert_labelled(page: str) -> None:
     named = re.findall(r'<label\b[^>]*\sfor="([^"]+)"', page)
     ids = re.findall(r'\sid="([^"]+)"', page)

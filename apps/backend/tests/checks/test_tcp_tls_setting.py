@@ -195,6 +195,10 @@ async def test_its_certificate_is_watched(db: AsyncSession, wire: Wire) -> None:
     await deliver_in(db)
     ((_, told),) = wire.got
     assert told.detail is not None and "5 days" in told.detail
+    # The subject says what the alert found, not that the port is up.
+    assert told.subject.startswith("\u26a0") and "broker" in told.subject
+    assert told.subject.endswith(" - expires in 5 days"), told.subject
+    assert told.job_output is None
     async with web_client_as(db, "viewer") as web:
         assert "SSL Certificate" in (await web.get(f"/check/{check['id']}")).text
 
