@@ -98,6 +98,7 @@ Public status pages take no custom CSS. A page's stored `config` is never writte
 - ✅ Credential encryption (Fernet AES-128)
 
 - ⚠️ A failed HTTP or JSON check can keep the first 4 KB of the answer, switched on per check by an editor and off by default. It is stored unencrypted for as long as raw results are, and read by editors and admins, never viewers
+
 - ⚠️ The last 4 KB a heartbeat's job sends with a failure are stored too, unencrypted, for the same time, and go out with its alert. Credentials of the forms LuxSwirl knows are masked first; editors and admins read it, never viewers
 
 - ✅ Header values and bodies of http and json checks are encrypted with the check, shown to editors alone, hidden in the MCP audit and left out of an export unless asked. A redirect to another address carries none of them (`apps/agent/app/checks/_request.py`)

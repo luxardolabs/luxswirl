@@ -5329,6 +5329,18 @@
             ],
             "title": "Timeout Seconds"
           },
+          "tls": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A tcp check: finish a TLS handshake once connected, and report the certificate, as an https check does. The certificate is not verified: a self-signed one passes, and so does an expired one, which the SSL certificate alert tells of. Off unless set",
+            "title": "Tls"
+          },
           "updated_at": {
             "description": "When the record was last updated",
             "format": "date-time",
