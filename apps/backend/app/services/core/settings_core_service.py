@@ -653,7 +653,7 @@ class SettingsCoreService:
         return AlertDefaults.model_validate(
             {
                 "consecutive_failures": await SettingsCoreService.get_setting(
-                    db, "alert.default_consecutive_failures", 1
+                    db, "alert.default_consecutive_failures", 3
                 ),
                 "notify_on_recovery": await SettingsCoreService.get_setting(
                     db, "alert.default_notify_on_recovery", True

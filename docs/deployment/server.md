@@ -219,6 +219,12 @@ curl https://luxswirl.example.com:9000/health
 # Response: {"status":"healthy","version":"1.0.0","commit":"<build commit>","environment":"production"}
 ```
 
+**Ready to work** (`200` while the database answers, `503` while it does not): watch this one from outside, since `/health` answers whenever the process runs.
+
+```bash
+curl -f https://luxswirl.example.com:9000/health/ready
+```
+
 **Database connectivity:**
 
 ```bash

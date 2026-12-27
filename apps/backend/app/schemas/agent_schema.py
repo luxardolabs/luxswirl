@@ -475,6 +475,12 @@ class AgentHeartbeat(BaseSchema):
     container_process_limit: ReportedCount | None = Field(
         None, description="The most its container may hold (pids_limit)"
     )
+    container_memory_mb: ReportedCount | None = Field(
+        None, description="Memory the agent's container holds, in MiB"
+    )
+    container_memory_limit_mb: ReportedCount | None = Field(
+        None, description="The most memory its container may hold (mem_limit), in MiB"
+    )
 
 
 class AgentHeartbeatResponse(BaseSchema):

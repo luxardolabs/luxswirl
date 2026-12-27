@@ -10,6 +10,8 @@
         hx-swap="innerHTML"
         class="contents"
         id="alert-form"
+        data-consecutive-failures="{{ alert_defaults.consecutive_failures }}"
+        data-latency-threshold-ms="{{ alert_defaults.latency_threshold_ms }}"
     >
     {% call panel_content(padding='tight') %}
     <div class="space-y-4">
@@ -179,18 +181,19 @@
         </div>
 
         <!-- Notification Providers -->
-        {% if not alert %}
         <div class="space-y-2">
             <h3 class="text-xs font-semibold text-dark-text-secondary uppercase tracking-wider">Notification Providers</h3>
 
             {% if providers %}
             <div class="space-y-1">
                 {% for provider in providers %}
+                {# The providers this form lists: a save changes these alone. #}
+                {% if alert %}<input type="hidden" name="shown_providers" value="{{ provider.id }}">{% endif %}
                 <label class="flex items-center gap-2 p-2 border border-dark-border rounded hover:border-brand-500/30 transition-colors cursor-pointer">
-                    {{ checkbox(name=('provider_' ~ (provider.id)), value=provider.id, checked=(provider.is_default_enabled), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
+                    {{ checkbox(name=('provider_' ~ (provider.id)), value=provider.id, checked=(provider.id in provider_ids), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
                     <div class="flex-1">
                         <div class="text-sm font-medium">{{ provider.friendly_name }}</div>
-                        <div class="text-xs text-dark-text-muted">{{ provider.provider_type.replace('_', ' ') }}</div>
+                        <div class="text-xs text-dark-text-muted">{{ provider.provider_type.replace('_', ' ') }}{% if not provider.is_enabled %} (off){% endif %}</div>
                     </div>
                 </label>
                 {% endfor %}
@@ -201,7 +204,6 @@
             </div>
             {% endif %}
         </div>
-        {% endif %}
 
         <!-- Notification Settings -->
         <div class="space-y-2">

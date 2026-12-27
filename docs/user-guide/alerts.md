@@ -4,7 +4,7 @@ Alerts define when and how notifications are triggered. When a check fails, exce
 
 Alerts provide trigger conditions (status changes, latency thresholds, SSL-expiry warnings, missing data, offline agents), intelligent de-duplication, recovery notifications, global or per-check scope, custom message templates, and snooze.
 
-**Access:** **Alerts** in the sidebar, or `/alerts`. Each alert shows as a card with a status badge, trigger-type badge, scope indicator, provider count, and toggle/edit/delete actions.
+**Access:** **Settings → Alerts**, for an admin. An editor makes and changes alerts over the [admin API](admin-api.md) or [MCP](mcp.md). Each alert shows as a card with a status badge, trigger-type badge, scope indicator, provider count, and toggle/edit/delete actions.
 
 ______________________________________________________________________
 
@@ -193,9 +193,9 @@ ______________________________________________________________________
 
 ## Editing and deleting
 
-**Editable:** name, description, trigger configuration values (failures count, threshold, SSL days), notification settings, custom templates, enabled state. Changes take effect on the next check result.
+**Editable:** name, description, trigger configuration values (failures count, threshold, SSL days), notification providers, notification settings, custom templates, enabled state. Changes take effect on the next check result.
 
-**Not editable** (the edit form shows these as read-only): **trigger type** (it fundamentally changes evaluation), **scope**, **check assignments** (manage on the Checks page), and **notification providers** (manage in Settings → Notifications).
+**Not editable** (the edit form shows these as read-only): **trigger type** (it fundamentally changes evaluation), **scope**, and **check assignments** (manage on the Checks page).
 
 **Deleting** an alert (confirmation required) removes the alert configuration, its alert–check mappings, and its alert–provider mappings. It does **not** delete the checks, the providers, or the historical notification logs (kept for audit).
 
@@ -353,7 +353,7 @@ ______________________________________________________________________
 
 ## Permissions
 
-Creating, editing, and deleting alerts require an **Editor** or **Admin** account; **Viewers** have read-only access.
+The **Settings → Alerts** page is an admin's. Over the admin API and MCP an **Editor** or **Admin** creates, edits and deletes alerts, and a **Viewer** reads them.
 
 ______________________________________________________________________
 

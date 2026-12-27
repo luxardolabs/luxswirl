@@ -300,9 +300,9 @@ New checks inherit these; existing checks are unchanged and users can override p
 
 **Category:** `alert` — defaults for new alert rules.
 
-- **Default Consecutive Failures** (`alert.default_consecutive_failures`, int) — failures before alerting. Default **1**, range 1–100.
+- **Default Consecutive Failures** (`alert.default_consecutive_failures`, int) — the failures in a row the form of a new Status Change alert starts with. Default **3**, range 1–100.
 - **Default Notify on Recovery** (`alert.default_notify_on_recovery`, bool) — Default **true**.
-- **Default Latency Threshold (ms)** (`alert.default_latency_threshold`, int) — Default **1000**, range 1–60000.
+- **Default Latency Threshold (ms)** (`alert.default_latency_threshold`, int) — the threshold the form of a new Latency Threshold alert starts with. Default **1000**, range 1–60000.
 - **SSL Certificate Warning Days** (`alert.ssl_cert_warning_days`, int) — Default **30**, range 1–365.
 - **SSL Certificate Critical Days** (`alert.ssl_cert_critical_days`, int) — Default **14**, range 1–365.
 

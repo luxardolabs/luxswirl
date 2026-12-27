@@ -241,7 +241,7 @@ ______________________________________________________________________
 **Create:** Settings → Notifications → **Add Notification Provider** → pick a type → fill in the fields, plus:
 
 - **Friendly Name** — display name used throughout the UI (e.g. "On-Call Email", "Chat relay").
-- **Is Default Enabled** (default false) — when true, this provider is pre-checked on new alerts.
+- **Ticked on new alerts** (default off) — its box is ticked on the form of each new alert. Alerts already made are not changed.
 - **Is Enabled** (default true) — a disabled provider sends nothing.
 
 Then **Create Provider** and **Test** it to verify the configuration.
@@ -348,11 +348,11 @@ ______________________________________________________________________
 
 ## Rate limiting
 
-Each provider can cap its own volume to prevent spam:
+Each provider can cap its own volume to prevent spam, on its form or over the API:
 
 | Field                           | Default | Notes                                                             |
 | ------------------------------- | ------- | ----------------------------------------------------------------- |
-| **Rate Limit Count**            | null    | Max notifications per window. `null` = unlimited                  |
+| **Rate Limit Count**            | none    | Max notifications per window. Blank (`null`) = unlimited          |
 | **Rate Limit Window (minutes)** | 60      | The counting window, up to 525600 (a year); required with a count |
 
 When the delivery worker is about to send a notification, it counts how many were sent via that provider within the window, by when they were delivered (a failed one that somebody received, or may have, included), plus every other one being sent now (a notification left **Sending** by a server that stopped, whose claim has lapsed, is not counted, and a notification never counts against itself). One the limit held back was not sent and does not count, so a provider asked for more than its limit keeps sending up to it. If the count has reached the limit, it does not send and logs it as `rate_limited` until the window rolls forward:
@@ -373,7 +373,7 @@ ______________________________________________________________________
 
 ## Common workflows
 
-**Email for all alerts.** Settings → Notifications → Add Provider → **Email**. Configure SMTP (see the Gmail example above), set a Friendly Name, toggle **Is Default Enabled**, **Create**, then **Test**. New alerts now pre-select it.
+**Email for all alerts.** Settings → Notifications → Add Provider → **Email**. Configure SMTP (see the Gmail example above), set a Friendly Name, tick **Ticked on new alerts**, **Add Provider**, then **Test**. New alerts now pre-select it.
 
 **Send to Slack.** Slack takes only its own message shape, so put a relay between: in an automation tool, make a flow that starts from a webhook and posts `{"text": …}` to a Slack [incoming webhook](https://api.slack.com/messaging/webhooks) (see [Webhook](#webhook-http-post)). Add a **Webhook** provider whose Post URL is the flow's, **Test** it, and attach it to the alerts you want in Slack.
 

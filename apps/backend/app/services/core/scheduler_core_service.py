@@ -529,7 +529,9 @@ class SchedulerCoreService:
                 self._calculate_next_run(job),
             )
         elif by_hand:
-            await JobConfigurationCRUD.count_failure(db, job, counts_as_retry=False)
+            await JobConfigurationCRUD.count_failure(
+                db, job, datetime.now(UTC), counts_as_retry=False
+            )
         else:
             await self._handle_job_failure(db, job, outcome.error or "")
 
@@ -543,7 +545,9 @@ class SchedulerCoreService:
         - retry_limit = 0: Never auto-disable (infinite retries, critical jobs)
         - retry_limit > 0: Disable after retry_limit consecutive failures
         """
-        await JobConfigurationCRUD.count_failure(db, job, counts_as_retry=True)
+        await JobConfigurationCRUD.count_failure(
+            db, job, datetime.now(UTC), counts_as_retry=True
+        )
 
         # retry_limit = 0 means "never auto-disable" (infinite retries)
         if job.retry_limit == 0 or job.retry_count <= job.retry_limit:

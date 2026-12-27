@@ -262,16 +262,22 @@ class JobConfigurationCRUD:
 
     @staticmethod
     async def count_failure(
-        db: AsyncSession, job: JobConfiguration, *, counts_as_retry: bool
+        db: AsyncSession,
+        job: JobConfiguration,
+        now: datetime,
+        *,
+        counts_as_retry: bool,
     ) -> None:
         """Count a run that failed, in one statement, and re-read the job (see
-        `count_success`). A manual run is no retry."""
+        `count_success`). It is the job's last run as one that succeeded is. A manual
+        run is no retry."""
         await db.execute(
             update(JobConfiguration)
             .where(JobConfiguration.id == job.id)
             .values(
                 failed_runs=JobConfiguration.failed_runs + 1,
                 retry_count=JobConfiguration.retry_count + int(counts_as_retry),
+                last_run_at=now,
                 last_status=SchedulerExecutionStatus.FAILED,
             )
             .execution_options(synchronize_session=False)

@@ -5,6 +5,7 @@ Provides web-specific alert operations by delegating to core services.
 This layer isolates web routers from direct core service dependencies.
 """
 
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -57,6 +58,12 @@ class AlertsViewService:
         # Get available notification providers
         providers, _ = await NotificationCoreService.list_providers(db, limit=1000)
 
+        # The boxes ticked: an alert's own, or on a new one those offered by default.
+        if alert_id:
+            provider_ids, _ = await AlertCoreService.get_mapped_ids(db, alert_id)
+        else:
+            provider_ids = [p.id for p in providers if p.is_default_enabled]
+
         # Get all checks for assignment
         checks = await CheckApiCoreService.list_all_check_views(db)
 
@@ -78,6 +85,7 @@ class AlertsViewService:
         return {
             "alert": alert,
             "providers": providers,
+            "provider_ids": set(provider_ids),
             "checks": checks,
             "form_action": form_action,
             "ssl_days_thresholds": ssl_days_thresholds,
@@ -153,13 +161,20 @@ class AlertsViewService:
         custom_subject: str | None,
         custom_message: str | None,
         trigger_config: dict[str, Any] | None,
+        shown_provider_ids: Collection[UUID] = (),
+        notification_provider_ids: Collection[UUID] = (),
     ) -> AlertResponse:
         """Build the AlertUpdate DTO from raw form inputs and update the alert.
 
         The form posts the name back as it is: one left unchanged is not sent,
-        so an alert stored with a name the input now refuses is still edited.
+        so an alert stored with a name the input now refuses is still edited. Of
+        the alert's providers only those the form listed are changed.
         """
         stored = await AlertCoreService.get_alert_response(db, alert_id)
+        if shown_provider_ids:
+            await AlertsViewService._set_shown_providers(
+                db, alert_id, shown_provider_ids, notification_provider_ids
+            )
         if trigger_config is not None:
             trigger_config = AlertsViewService._with_what_the_form_hides(
                 trigger_config, stored.trigger_config or {}
@@ -176,6 +191,20 @@ class AlertsViewService:
             trigger_config=trigger_config,
         )
         return await AlertCoreService.update_alert_response(db, alert_id, update_data)
+
+    @staticmethod
+    async def _set_shown_providers(
+        db: AsyncSession, alert_id: UUID, shown: Collection[UUID], ticked: Collection[UUID]
+    ) -> None:
+        """Give the alert the providers ticked of those the form listed. One attached
+        since the form was drawn stays, and so does one deleted since."""
+        current, _ = await AlertCoreService.get_mapped_ids(db, alert_id)
+        wanted = [each for each in current if each not in shown]
+        wanted += [each for each in dict.fromkeys(ticked) if each not in wanted]
+        if set(wanted) == set(current):
+            return
+        await AlertCoreService.require_providers(db, wanted)
+        await AlertCoreService.set_providers(db, alert_id, wanted)
 
     @staticmethod
     def _with_what_the_form_hides(

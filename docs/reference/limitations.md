@@ -31,7 +31,7 @@ ______________________________________________________________________
 
 ```
 Monitor LuxSwirl itself with external tool:
-- UptimeRobot monitoring https://server.example.com/health
+- UptimeRobot monitoring https://server.example.com/health/ready
 - PagerDuty synthetic monitoring
 - Separate Uptime Kuma instance
 ```
@@ -443,7 +443,7 @@ ______________________________________________________________________
 **1. Monitor the Server**:
 
 ```
-Use external service to monitor https://server.example.com/health:
+Use external service to monitor https://server.example.com/health/ready:
 - UptimeRobot
 - Pingdom
 - Another LuxSwirl instance (monitor each other)

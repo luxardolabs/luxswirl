@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from app.crud.scheduler_crud import JobConfigurationCRUD
 from app.models.enum_model import SchedulerJobCategory, SchedulerTriggerType
 from app.models.scheduler_model import JobConfiguration
 from app.services.core.scheduler_core_service import SchedulerCoreService
@@ -227,3 +228,17 @@ async def test_a_failure_moves_the_next_run_to_its_backoff(worker_db) -> None:
     await _service(worker_db, fails=True)._execute_job(KEY, token)
 
     assert (await _stored(worker_db)).next_run_at > datetime.now(UTC)
+
+
+async def test_a_failed_run_is_the_jobs_last_run(worker_db) -> None:
+    """The Scheduler page's "Last run" is the last run, not the last success."""
+    await _seed(worker_db)
+    before = (await _stored(worker_db)).last_run_at
+    async with worker_db() as db:
+        job = await JobConfigurationCRUD.lock(db, KEY)
+        assert job is not None
+        await SchedulerCoreService()._handle_job_failure(db, job, "no answer")
+        await db.commit()
+
+    assert before is None
+    assert (await _stored(worker_db)).last_run_at is not None

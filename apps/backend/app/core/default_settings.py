@@ -109,10 +109,10 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "key": "alert.default_consecutive_failures",
         "category": "alert",
         "subcategory": None,
-        "value": 1,
+        "value": 3,
         "type": "int",
         "display_name": "Default Consecutive Failures",
-        "description": "Default number of consecutive failures before triggering alert",
+        "description": "Failures in a row a new Status Change alert starts with",
         "validation": {"min": 1, "max": 100},
     },
     {
@@ -132,7 +132,7 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "value": 1000,
         "type": "int",
         "display_name": "Default Latency Threshold (ms)",
-        "description": "Default latency threshold in milliseconds for threshold alerts",
+        "description": "Threshold in milliseconds a new Latency Threshold alert starts with",
         "validation": {"min": 1, "max": 60000},
     },
     {

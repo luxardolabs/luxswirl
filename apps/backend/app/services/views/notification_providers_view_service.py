@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enum_model import NotificationProviderType
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.notification_provider_schema import (
+    MAX_RATE_LIMIT_WINDOW_MINUTES,
     NotificationProviderCreate,
     NotificationProviderInDB,
     NotificationProviderUpdate,
@@ -52,6 +53,17 @@ def _posted_config(provider_type: str | None, form: dict[str, Any]) -> dict[str,
         if field["type"] == "boolean"
         else form.get(f"config_{name}")
         for name, field in schema.items()
+    }
+
+
+def _posted_rate_limit(form: dict[str, Any]) -> dict[str, int | None]:
+    """The rate limit the form posts: a blank count is no limit, and a window left
+    blank is the hour a new provider starts with."""
+    count = str(form.get("rate_limit_count") or "").strip()
+    window = str(form.get("rate_limit_window_minutes") or "").strip()
+    return {
+        "rate_limit_count": int(count) if count else None,
+        "rate_limit_window_minutes": int(window) if window else 60,
     }
 
 
@@ -154,6 +166,7 @@ class NotificationProvidersViewService:
             # http:// into an https:// page.
             "form_action": request.url_for("notification_providers.create").path,
             # Picking a type re-renders this form for that type.
+            "max_rate_limit_window": MAX_RATE_LIMIT_WINDOW_MINUTES,
             "create_form_url": str(
                 request.app.url_path_for("notification_providers.new")
             ),
@@ -175,6 +188,7 @@ class NotificationProvidersViewService:
             "config_fields": build_provider_config_fields(
                 available_types, provider.provider_type, provider
             ),
+            "max_rate_limit_window": MAX_RATE_LIMIT_WINDOW_MINUTES,
             "form_action": request.url_for(
                 "notification_providers.update", provider_id=provider_id
             ).path,
@@ -191,6 +205,7 @@ class NotificationProvidersViewService:
             config=_posted_config(form.get("provider_type"), form),
             is_enabled=form.get("is_enabled") == "true",
             is_default_enabled=form.get("is_default_enabled") == "true",
+            **_posted_rate_limit(form),
         )
         provider = await NotificationCoreService.create_provider(db, provider_data)
         logger.info(
@@ -227,6 +242,8 @@ class NotificationProvidersViewService:
             config=not_shown | posted,
             is_enabled=form.get("is_enabled") == "true",
             is_default_enabled=form.get("is_default_enabled") == "true",
+            # A form drawn by an older release does not show the limit: it is kept.
+            **(_posted_rate_limit(form) if "rate_limit_count" in form else {}),
         )
         provider = await NotificationCoreService.update_provider(
             db, provider_id, update_data

@@ -24,6 +24,7 @@ import psutil
 
 from app.agent import server_api
 from app.agent.admission import Admission
+from app.agent.error_counts import ErrorCounts
 from app.agent.features import agent_features
 from app.agent.http_client import (
     is_marked_refusal,
@@ -34,7 +35,7 @@ from app.agent.http_client import (
     server_client,
     server_refused,
 )
-from app.checks._process_limit import processes
+from app.checks._process_limit import memory, processes
 from app.checks._ssrf_policy import apply_server_policy
 from app.core.telemetry import spanned
 from app.shared.agent_protocol import response_data as protocol_response_data
@@ -58,6 +59,8 @@ logger = get_logger("luxswirl.agent.heartbeat")
 # A fixed path: the image's HEALTHCHECK names it (apps/agent/Dockerfile).
 HEALTH_FILE = Path("/app/data/agent_health")
 STAMP_EVERY_SECONDS = 60.0
+
+_MIB = 1024 * 1024
 
 # How long the last heartbeat may take: a stop has Docker's 10 s in all, and the
 # results still held are sent or stored after it.
@@ -179,6 +182,9 @@ class HeartbeatSender:
         # What the stop said is on disk, once the server took it.
         self._said_stored: dict[str, Any] | None = None
 
+        # What the agent logged of errors and warnings, said by each heartbeat.
+        self.error_counts = ErrorCounts()
+
         # Agent state (updated by parent)
         self.run_id: str | None = None
         self.hostname: str | None = None
@@ -268,6 +274,7 @@ class HeartbeatSender:
                         break
 
                     # Build heartbeat payload
+                    logged = self.error_counts.now()
                     heartbeat = {
                         # Read per beat: a re-registration (orphaned agent, or
                         # credentials from before recovery secrets) gives the
@@ -317,9 +324,7 @@ class HeartbeatSender:
                         ),
                         "running_job_ids": job_stats.get("running_job_ids", []),
                         # Error tracking
-                        "errors_since_last_heartbeat": 0,
-                        "warnings_since_last_heartbeat": 0,
-                        "last_error_message": None,
+                        **self.error_counts.since_told(logged),
                         "server_unreachable_count": reporter_metrics.get(
                             "failed_batches", 0
                         ),
@@ -339,6 +344,7 @@ class HeartbeatSender:
                         "fd_usage_percent": resource_metrics.get("fd_usage_percent"),
                         "subprocess_count": resource_metrics.get("subprocess_count"),
                         **self._container_processes(),
+                        **self._container_memory(),
                     }
 
                     # Send heartbeat
@@ -346,6 +352,7 @@ class HeartbeatSender:
                     response = await self._send(heartbeat_url, heartbeat, headers, 10.0)
 
                     if response.status_code == 200:
+                        self.error_counts.told(logged)
                         self.metrics["heartbeats"] += 1
                         self.last_heartbeat_time = time.time()
 
@@ -827,6 +834,17 @@ class HeartbeatSender:
             "container_process_limit": now.limit,
         }
 
+    @staticmethod
+    def _container_memory() -> dict[str, int]:
+        """What the container holds of its memory limit; nothing without a limit."""
+        now = memory()
+        if now is None:
+            return {}
+        return {
+            "container_memory_mb": now.held // _MIB,
+            "container_memory_limit_mb": now.limit // _MIB,
+        }
+
     async def send_shutdown_heartbeat(
         self,
         run_id: str,
@@ -859,6 +877,7 @@ class HeartbeatSender:
                 stored = await self._stored_figures()
 
             # Build shutdown heartbeat payload
+            logged = self.error_counts.now()
             heartbeat = {
                 "agent_id": str(agent_id),
                 "features": agent_features(self.config),
@@ -890,9 +909,7 @@ class HeartbeatSender:
                 "jobs_completed_since_last": 0,
                 "jobs_failed_since_last": 0,
                 # Error tracking
-                "errors_since_last_heartbeat": 0,
-                "warnings_since_last_heartbeat": 0,
-                "last_error_message": None,
+                **self.error_counts.since_told(logged),
                 "server_unreachable_count": 0,
                 # What stays on disk while it is stopped
                 **stored,
@@ -924,6 +941,7 @@ class HeartbeatSender:
 
             if response.status_code == 200:
                 self._said_stored = stored
+                self.error_counts.told(logged)
                 self.logger.info("Shutdown heartbeat sent successfully")
             else:
                 self.logger.warning(

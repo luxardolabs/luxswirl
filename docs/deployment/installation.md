@@ -678,7 +678,7 @@ ______________________________________________________________________
 
 ```
 Check Type: http
-Target: http://luxswirl_server:9000/health
+Target: http://luxswirl_server:9000/health/ready
 Expected Status: 200
 Interval: 60 seconds
 ```
@@ -696,14 +696,14 @@ Interval: 300 seconds
 
 ```
 Check Type: http
-Target: http://luxswirl_server:9000/health
+Target: http://luxswirl_server:9000/health/ready
 Expected: 200 status (validates the server is responding)
 Interval: 120 seconds
 ```
 
 ### External Monitoring (Recommended)
 
-**Use separate monitoring tool** to monitor LuxSwirl itself:
+**Use a separate monitoring tool** on `https://luxswirl.example.com/health/ready`, which answers `503` when the database is down (`/health` answers `200` whenever the process runs):
 
 - Uptime Kuma (simple)
 - Prometheus + Grafana (advanced)

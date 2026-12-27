@@ -4,11 +4,12 @@
 
 import { onPanelForm } from './panel-form.js';
 
-// Get alert defaults from global config (if available)
+// What a new alert starts from: the alert defaults in Settings, as the form carries them.
 const getAlertDefaults = () => {
+    const form = document.getElementById('alert-form');
     return {
-        consecutive_failures: 3,
-        latency_threshold_ms: 1000
+        consecutive_failures: Number(form?.dataset.consecutiveFailures) || 3,
+        latency_threshold_ms: Number(form?.dataset.latencyThresholdMs) || 1000
     };
 };
 

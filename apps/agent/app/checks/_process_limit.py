@@ -1,5 +1,5 @@
-"""How many processes the agent's container holds of those it may, and what a check says
-that could not start one.
+"""How many processes, and how much memory, the agent's container holds of those it may,
+and what a check says that could not start a process.
 
 A container's limit (`pids_limit`) counts threads and dead processes nobody cleared too.
 At it, no check that needs a process or a thread can run, whatever its target does.
@@ -47,6 +47,29 @@ def processes() -> Processes | None:
     held, limit = _read("pids.current"), _read("pids.max")
     try:
         return Processes(int(held or ""), int(limit or ""))
+    except ValueError:  # `max`: no limit
+        return None
+
+
+class Memory(NamedTuple):
+    """The bytes of memory a container holds, and the most it may."""
+
+    held: int
+    limit: int
+
+
+def memory() -> Memory | None:
+    """What the container holds of its memory limit; None when it has no limit. The
+    files the kernel keeps in memory only while nothing needs the room are left out:
+    they are given back before the limit is met."""
+    held, limit = _read("memory.current"), _read("memory.max")
+    kept = 0
+    for line in (_read("memory.stat") or "").splitlines():
+        name, _, value = line.partition(" ")
+        if name == "inactive_file" and value.isdigit():
+            kept = int(value)
+    try:
+        return Memory(max(int(held or "") - kept, 0), int(limit or ""))
     except ValueError:  # `max`: no limit
         return None
 

@@ -105,20 +105,32 @@
                 <span class="text-sm font-medium">Enable this notification provider</span>
             </label>
 
+            <!-- Rate limit -->
+            <div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="label" for="rate_limit_count">Rate limit</label>
+                        {{ input(name="rate_limit_count", type="number", min=1, class="input", placeholder="No limit", value=provider.rate_limit_count if provider and provider.rate_limit_count else '') }}
+                    </div>
+                    <div>
+                        <label class="label" for="rate_limit_window_minutes">In how many minutes</label>
+                        {{ input(name="rate_limit_window_minutes", type="number", min=1, max=max_rate_limit_window, class="input", placeholder="60", value=provider.rate_limit_window_minutes if provider and provider.rate_limit_window_minutes else 60) }}
+                    </div>
+                </div>
+                <p class="text-xs text-dark-text-muted mt-1">The most notifications it sends in that time. One past it is not sent; an outage nobody was told of is told once there is room. Blank: no limit.</p>
+            </div>
+
             <!-- Default Enabled Option -->
             <label class="flex items-start gap-3 cursor-pointer">
                 {{ checkbox(name="is_default_enabled", value="true", checked=(provider and provider.is_default_enabled), class="mt-1 w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border rounded focus:ring-brand-500 focus:ring-2") }}
                 <div class="flex-1">
-                    <span class="text-sm font-medium text-dark-text-primary">Default enabled</span>
+                    <span class="text-sm font-medium text-dark-text-primary">Ticked on new alerts</span>
                     <p class="text-xs text-dark-text-muted mt-1">
-                        This notification will be enabled by default for new monitors. You can still disable the notification separately for each monitor.
+                        Its box is ticked on the form of each new alert. The alerts you have are not changed: edit one to send it here.
                     </p>
                 </div>
             </label>
         </div>
-        {% endif %}
-
-        {% if selected_type %}
         {% endif %}
 
     </div>

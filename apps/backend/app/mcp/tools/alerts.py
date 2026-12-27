@@ -123,9 +123,11 @@ TOOLS: list[Tool] = [
             "Create an alert rule: when trigger_type's condition holds for a check it "
             "watches, it notifies every provider in notification_provider_ids "
             "(list_notification_providers has their ids; an alert with none notifies "
-            "no one). To be told when anything goes down and when it comes back, one "
-            "alert is enough: is_global true, trigger_type status_change, "
+            "no one). To be told when any check goes down and when it comes back: "
+            "is_global true, trigger_type status_change, "
             'trigger_config {"on_status": ["error"], "consecutive_failures": 3}. '
+            "That one says nothing of an agent that dies, since a dead agent reports "
+            "no failure: make an agent_offline and a no_data alert too. "
             "Narrow a global alert with trigger_config.check_filters (agent_ids, "
             "check_types, check_names, tags; exclude_tags leaves checks out), or send "
             "is_global false and check_ids. "
