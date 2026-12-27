@@ -20,7 +20,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
-from urllib.parse import urlsplit
 
 from opentelemetry import trace
 from opentelemetry.context import Context
@@ -71,21 +70,6 @@ def statement_shape(statement: str) -> str:
 
 def _statement(value: object) -> str | None:
     return statement_shape(value) if isinstance(value, str) else None
-
-
-def _origin(value: object) -> str | None:
-    """A URL as its scheme, host and port."""
-    if not isinstance(value, str):
-        return None
-    try:
-        parts = urlsplit(value)
-        host, port = parts.hostname, parts.port
-    except ValueError:
-        return None
-    if not parts.scheme or not host:
-        return None
-    host = f"[{host}]" if ":" in host else host
-    return f"{parts.scheme}://{host}" + (f":{port}" if port is not None else "")
 
 
 def _text(value: object) -> str | None:
@@ -139,8 +123,8 @@ def _stacktrace(value: object) -> str | None:
     )
 
 
-# Every attribute that leaves, and the shape of its value. A URL, path, query, header,
-# client address and user agent have no line here but as an origin or a route.
+# Every attribute that leaves, and the shape of its value. A request is its route: a URL,
+# path, query, header, address and user agent have no line here.
 _EXPORTED: dict[str, Callable[[object], Any]] = {
     # HTTP, by both conventions the instrumentors write
     "http.method": _METHOD,
@@ -150,11 +134,6 @@ _EXPORTED: dict[str, Callable[[object], Any]] = {
     "url.scheme": _WORD,
     "http.status_code": _number_or_status,
     "http.response.status_code": _number_or_status,
-    "http.url": _origin,
-    "url.full": _origin,
-    "server.address": _HOST,
-    "server.port": _number,
-    "net.peer.name": _HOST,
     # The database, never a user's name
     "db.system": _WORD,
     "db.system.name": _WORD,
@@ -193,11 +172,23 @@ _EXPORTED: dict[str, Callable[[object], Any]] = {
 }
 
 
+# Where LuxSwirl's own database is. Of any other span these are the host of a request, and
+# every one the server makes goes where someone pointed it: a webhook, a page to preview.
+_DATABASE_ADDRESS: dict[str, Callable[[object], Any]] = {
+    "server.address": _HOST,
+    "server.port": _number,
+    "net.peer.name": _HOST,
+    "net.peer.port": _number,
+}
+
+
 def exported_attributes(attributes: dict[str, Any]) -> Mapping[str, Any]:
     """The redactor: of `attributes`, those listed whose value has its shape."""
+    of_the_database = "db.system" in attributes or "db.system.name" in attributes
+    listed = {**_EXPORTED, **_DATABASE_ADDRESS} if of_the_database else _EXPORTED
     out: dict[str, Any] = {}
     for key, value in attributes.items():
-        shape = _EXPORTED.get(key)
+        shape = listed.get(key)
         if shape is None:
             continue
         kept = shape(value)

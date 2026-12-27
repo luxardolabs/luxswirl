@@ -70,11 +70,10 @@ def test_only_what_is_listed_leaves() -> None:
         (
             "url.full",
             f"https://u:{PLANT}@h.test:8443/{PLANT}?{PLANT}=1",
-            "https://h.test:8443",
+            None,
         ),
-        ("http.url", f"http://[::1]:9/{PLANT}", "http://[::1]:9"),
-        ("http.url", f"http://h:{PLANT}/", None),
-        ("http.url", PLANT, None),
+        ("server.address", "hooks.example.test", None),
+        ("net.peer.name", "hooks.example.test", None),
         (
             "http.route",
             "/api/v1/admin/checks/{check_id}",
@@ -104,6 +103,17 @@ def test_a_value_leaves_in_its_shape_or_not_at_all(
     key: str, value: Any, kept: Any
 ) -> None:
     assert exported_attributes({key: value}) == ({} if kept is None else {key: kept})
+
+
+def test_the_databases_address_is_told_and_no_requests_is() -> None:
+    address = {"net.peer.name": "timescaledb", "net.peer.port": 5432}
+    assert exported_attributes({"db.system": "postgresql", **address}) == {
+        "db.system": "postgresql",
+        **address,
+    }
+    assert exported_attributes({"http.method": "POST", **address}) == {
+        "http.method": "POST"
+    }
 
 
 def test_a_stack_names_no_code_made_at_run_time() -> None:

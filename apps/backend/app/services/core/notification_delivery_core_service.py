@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import RECOVERY_NOT_ANNOUNCED, news_in
-from app.core.telemetry import set_span_attribute, user_chosen_host
+from app.core.telemetry import set_span_attribute
 from app.core.tracing import fail_span, following
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
@@ -370,15 +370,14 @@ class NotificationDeliveryCoreService:
                 "notification.attempt": claimed.attempt,
             },
         ) as span:
-            with user_chosen_host():
-                outcome = await NotificationCoreService.deliver(
-                    claimed.provider_type,
-                    claimed.provider_id,
-                    claimed.provider_config,
-                    replace(claimed.context, notification_id=claimed.log_id),
-                    network,
-                    timeout_seconds=ATTEMPT_TIMEOUT_SECONDS,
-                )
+            outcome = await NotificationCoreService.deliver(
+                claimed.provider_type,
+                claimed.provider_id,
+                claimed.provider_config,
+                replace(claimed.context, notification_id=claimed.log_id),
+                network,
+                timeout_seconds=ATTEMPT_TIMEOUT_SECONDS,
+            )
             set_span_attribute("notification.status", outcome.status)
             set_span_attribute("notification.reached", outcome.reached)
             if outcome.status != NotificationStatus.SENT:

@@ -237,6 +237,8 @@ async def test_the_story_arrives_and_nothing_private_does(
         span for span in collector.spans if span.kind == 3 and span.name == "POST"
     ]
     assert posted.trace_id == TRACE
+    # Where it went is the operator's own business.
+    assert posted.attributes.keys() <= {"http.method", "http.status_code"}
     assert "traceparent" not in hook.requests[0]
     assert "baggage" not in hook.requests[0]
 
