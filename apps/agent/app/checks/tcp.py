@@ -13,6 +13,7 @@ from typing import Any
 from app.checks._certificate import certificate_details
 from app.checks._connect_time import handshake_ms
 from app.checks._lookups import LookupTimeoutError, run_blocking
+from app.checks._process_limit import NoProcessError
 from app.checks._ssrf_policy import assert_ip_allowed, ip_allowed, is_address
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
@@ -194,6 +195,10 @@ class TCPCheck(BaseCheck):
                 # on the same slow lookup again.
                 error = f"Could not resolve host: {host} ({e})"
                 error_type = CheckFailureKind.NAME_UNRESOLVED
+                break
+            except NoProcessError as e:
+                error = str(e)
+                error_type = CheckFailureKind.AGENT_NO_PROCESS
                 break
             except TimeoutError:
                 error = f"Connection timed out after {timeout}s"

@@ -18,6 +18,7 @@ from uuid_extensions import uuid7
 
 from app.agent.check_slots import CheckSlots
 from app.checks._lookups import LookupTimeoutError
+from app.checks._process_limit import NoProcessError
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind, result_error_fields
 from app.shared.logger import get_logger
@@ -28,6 +29,10 @@ logger = get_logger("luxswirl.agent.check_executor")
 # How long a run cut off (its timeout, or the server holding the agent out) may take
 # to clean up. Past it the run is left behind, so no target holds a slot.
 CLEANUP_SECONDS = 2.0
+
+
+class StillRunningError(Exception):
+    """The check's last run was cut off and has not ended."""
 
 
 def _number(check: BaseCheck, setting: str, default: float) -> float:
@@ -74,8 +79,8 @@ class CheckExecutor:
         self._config_errors: dict[str, str] = {}
         # The checks with a run that waits for its first slot.
         self._unstarted: set[str] = set()
-        # Runs that outlived their cleanup, held until they end.
-        self._left_behind: set[asyncio.Task[dict[str, Any]]] = set()
+        # Runs that outlived their cleanup, and whose they are, held until they end.
+        self._left_behind: dict[asyncio.Task[dict[str, Any]], BaseCheck] = {}
 
     @property
     def max_concurrent_checks(self) -> int:
@@ -230,11 +235,28 @@ class CheckExecutor:
                 check, f"Invalid configuration: {e}", CheckFailureKind.INVALID_CONFIG
             )
         except TimeoutError:
+            why = check.why_cut_off()
             self.logger.warning(
                 "Check timed out",
-                extra={"check_name": check.name},
+                extra={"check_name": check.name, "reason": why},
             )
-            result = self._failure(check, "timeout", CheckFailureKind.TIMEOUT_ERROR)
+            result = (
+                self._failure(check, why, CheckFailureKind.AGENT_NO_PROCESS)
+                if why
+                else self._failure(check, "timeout", CheckFailureKind.TIMEOUT_ERROR)
+            )
+        except (NoProcessError, StillRunningError) as e:
+            self.logger.warning(
+                "Check could not run",
+                extra={"check_name": check.name, "reason": e},
+            )
+            result = self._failure(
+                check,
+                str(e),
+                CheckFailureKind.AGENT_NO_PROCESS
+                if isinstance(e, NoProcessError)
+                else CheckFailureKind.UNKNOWN_ERROR,
+            )
         except LookupTimeoutError as e:
             # A slow resolver is the target's failure, like an unreachable host.
             self.logger.warning(
@@ -268,8 +290,10 @@ class CheckExecutor:
         a result, still ends as cancelled here.
 
         Raises:
+            StillRunningError: Its last run was cut off and still goes on.
             TimeoutError: It did not finish in time.
         """
+        await self._end_left_behind(check)
         run = asyncio.create_task(check.run())
         try:
             await asyncio.wait({run}, timeout=timeout)
@@ -280,18 +304,39 @@ class CheckExecutor:
                 await self._cut_off(check, run)
         raise TimeoutError
 
+    async def _end_left_behind(self, check: BaseCheck) -> None:
+        """Cut off again what an earlier cut left of `check`'s runs. One that takes
+        every cancel for an error of its own (a script's bare `except:`) keeps what
+        it holds, a browser for one, so no other is started beside it.
+
+        Raises:
+            StillRunningError: One still goes on.
+        """
+        left = {run for run, whose in self._left_behind.items() if whose is check}
+        if not left:
+            return
+        for run in left:
+            run.cancel()
+        _, going_on = await asyncio.wait(left, timeout=CLEANUP_SECONDS)
+        if going_on:
+            raise StillRunningError(
+                "The check's last run was cut off at its timeout and still goes on, "
+                "so it was not run again: a script must not catch the cancel (a bare "
+                "`except:` does; `except Exception:` does not)"
+            )
+
     async def _cut_off(
         self, check: BaseCheck, run: asyncio.Task[dict[str, Any]]
     ) -> None:
         """Cancel `run` and wait out its cleanup, at most `CLEANUP_SECONDS`."""
 
         def ended(task: asyncio.Task[dict[str, Any]]) -> None:
-            self._left_behind.discard(task)
+            self._left_behind.pop(task, None)
             # Read, or asyncio logs it as an error nobody looked at.
             if not task.cancelled():
                 task.exception()
 
-        self._left_behind.add(run)
+        self._left_behind[run] = check
         run.add_done_callback(ended)
         run.cancel()
         try:

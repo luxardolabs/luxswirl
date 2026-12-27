@@ -17,10 +17,15 @@ from typing import Any
 import psutil
 
 from app.agent.reporter import Reporter
+from app.checks._process_limit import processes
 from app.checks.base import BaseCheck
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.health")
+
+# How far under the warning line, in percent of the limit, the processes fall before
+# reaching it again is said again.
+_SAID_AGAIN_UNDER = 10
 
 
 class HealthMonitor:
@@ -76,6 +81,10 @@ class HealthMonitor:
         self.resource_subprocess_warning_count = config.get(
             "resource_subprocess_warning_count", 50
         )
+        self.resource_process_warning_percent = config.get(
+            "resource_process_warning_percent", 80
+        )
+        self._near_process_limit = False
         self.process = psutil.Process()
 
     async def monitor_result_processing(self) -> None:
@@ -109,6 +118,8 @@ class HealthMonitor:
                         stall_count = 0
                 else:
                     stall_count = 0
+
+                self._watch_process_limit()
 
                 # Log heartbeat
                 if current_time - self.last_heartbeat_time >= self.heartbeat_interval:
@@ -159,6 +170,28 @@ class HealthMonitor:
         """Wait out the watchdog's interval, or until the stop."""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._stop.wait(), self.watchdog_interval)
+
+    def _watch_process_limit(self) -> None:
+        """Say once that the container nears its process limit, before its checks
+        fail there; again only once it has been well below."""
+        now = processes()
+        if now is None or now.limit <= 0:
+            return
+        percent = round(now.held / now.limit * 100, 1)
+        line = self.resource_process_warning_percent
+        if percent >= line and not self._near_process_limit:
+            self._near_process_limit = True
+            self.logger.warning(
+                "The agent's container nears its process limit (pids_limit): at it, "
+                "no check can start a process or a thread",
+                extra={
+                    "processes": now.held,
+                    "process_limit": now.limit,
+                    "process_usage_percent": percent,
+                },
+            )
+        elif percent < line - _SAID_AGAIN_UNDER:
+            self._near_process_limit = False
 
     def _get_resource_metrics(self) -> dict[str, Any]:
         """

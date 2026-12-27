@@ -132,6 +132,19 @@ def test_a_synthetic_run_reads_as_its_failure_type_whatever_its_kind() -> None:
 
 
 @pytest.mark.unit
+def test_a_run_the_agent_had_no_process_for_says_so_a_synthetic_one_too() -> None:
+    """It is the agent's trouble, and the label is the server's own text."""
+    shown = masked_error(
+        f"Playwright initialization failed: {SECRET_PATH}",
+        {"synthetic": {"error_type": "Exception"}},
+        ran_synthetic=True,
+        configured=(),
+        error_kind="agent_no_process",
+    )
+    assert shown == "The agent could not start a process"
+
+
+@pytest.mark.unit
 def test_a_size_noted_result_with_a_kind_reads_as_its_label() -> None:
     note = json.dumps({"metrics_truncated": True})
     shown = masked_error(

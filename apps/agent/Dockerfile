@@ -39,6 +39,8 @@ RUN apt-get update && \
         iputils-ping \
         iproute2 \
         curl \
+        # The container's first process (ENTRYPOINT, below)
+        tini \
         # Playwright (its Node needs libatomic1) and Chromium system dependencies; a
         # page with text crashes Chromium when the image holds no font
         libatomic1 \
@@ -116,6 +118,11 @@ USER luxswirl
 HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
     CMD ["python", "-I", "-S", "/app/scripts/healthcheck.py", "alive", "/app/data/agent_health", "180"]
 
+# A browser's processes outlive the driver that started them by a moment, and are then the
+# first process's to clear. Python clears none, and each dead one counts against pids_limit until
+# no check can start a process. tini clears them, hands SIGTERM on to the agent and exits with its
+# status; -s: it does so too where it is not the first process (`init: true`, `docker run --init`).
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 CMD ["python", "-m", "app.main"]
 
 # ---- test: the production image plus the lock's dev group ----

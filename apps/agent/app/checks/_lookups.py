@@ -21,6 +21,8 @@ from collections.abc import Callable, Hashable
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
+from app.checks._process_limit import NoProcessError, why_not_started
+
 # Threads for checks' blocking calls. A thread runs on after its caller stops waiting
 # (a thread cannot be cancelled), so there are enough for many slow sites at once;
 # each is one pid of the agent container's `pids_limit`.
@@ -50,7 +52,12 @@ def _shared_call(fn: Callable[..., Any], args: tuple[Hashable, ...]) -> Future[A
         running = _in_flight.get(key)
         if running is not None:
             return running
-        call = TARGET_LOOKUPS.submit(contextvars.copy_context().run, fn, *args)
+        try:
+            call = TARGET_LOOKUPS.submit(contextvars.copy_context().run, fn, *args)
+        except RuntimeError as e:
+            if why := why_not_started(e):
+                raise NoProcessError(why) from e
+            raise
         _in_flight[key] = call
 
     def _forget(done: Future[Any]) -> None:
@@ -75,6 +82,7 @@ async def run_blocking[T](
     and every other caller as they were.
 
     Raises:
+        NoProcessError: There is no thread for it, and none can be started.
         LookupTimeoutError: It did not finish in time (it runs on, and a caller
             asking for the same call meanwhile waits on it).
         Exception: Whatever `fn` raises.

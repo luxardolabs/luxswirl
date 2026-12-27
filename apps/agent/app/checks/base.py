@@ -77,6 +77,11 @@ class BaseCheck(ABC):
                 - latency_ms: The check latency in milliseconds (or None)
         """
 
+    def why_cut_off(self) -> str | None:
+        """What kept a run just cut off at its timeout from its result, when that was
+        the agent having no process for it; None when it was the target's time."""
+        return None
+
     def start_timer(self) -> float:
         """Start a timer for measuring check latency.
 

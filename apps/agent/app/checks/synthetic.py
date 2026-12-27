@@ -6,17 +6,28 @@ for browser automation. It captures screenshots, traces, and browser metrics.
 """
 
 import asyncio
+import contextlib
+import re
 import time
 import traceback
 from pathlib import Path
 from typing import Any
 
-from playwright.async_api import Page, async_playwright
+from playwright.async_api import Page
 
+from app.checks._browser_driver import async_playwright
+from app.checks._process_limit import refusals, why_not_started
 from app.checks.base import BaseCheck, CheckConfigError
+from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.checks.synthetic")
+
+# How long a browser may take to close. Its driver ends it after that.
+_CLOSE_SECONDS = 1.0
+# What Playwright calls a page or a browser that lost a process.
+_LOST_A_PROCESS = re.compile("crashed|has been closed")
+_NOT_STARTED = "Playwright initialization failed: "
 
 
 def _described(error: BaseException) -> str:
@@ -27,6 +38,17 @@ def _described(error: BaseException) -> str:
 
 class SyntheticCheck(BaseCheck):
     """Synthetic monitoring check using Playwright browser automation."""
+
+    # How often the container had been refused a process when the browser that starts
+    # now began to; None once it runs.
+    _starting_from: int | None = None
+
+    def why_cut_off(self) -> str | None:
+        """A driver or a browser with no process left for it can hang in its start."""
+        if self._starting_from is None:
+            return None
+        why = why_not_started(None, self._starting_from)
+        return why and f"{_NOT_STARTED}{why}"
 
     def validate_config(self, config: dict[str, Any]) -> None:
         """Validate synthetic check configuration.
@@ -73,6 +95,9 @@ class SyntheticCheck(BaseCheck):
         start_time = self.start_timer()
         screenshot_bytes: bytes | None = None
         trace_bytes: bytes | None = None
+        refused_before = self._starting_from = refusals()
+        # Why the browser had no process for the run, when that is what failed it.
+        no_process: str | None = None
 
         try:
             async with async_playwright() as p:
@@ -80,6 +105,7 @@ class SyntheticCheck(BaseCheck):
                 browser = await p.chromium.launch(headless=headless)
                 context = await browser.new_context()
                 page = await context.new_page()
+                self._starting_from = None
 
                 # Capture console errors
                 page.on(
@@ -126,6 +152,10 @@ class SyntheticCheck(BaseCheck):
                                 result_data[key] = value
                         # Set after the script's own fields, so a script cannot name it.
                         result_data["error_type"] = failed_as
+                        if failed_as and _LOST_A_PROCESS.search(
+                            str(result_data["errors"][:1])
+                        ):
+                            no_process = why_not_started(None, refused_before)
 
                     except TimeoutError:
                         result_data["status"] = "failure"
@@ -224,7 +254,9 @@ class SyntheticCheck(BaseCheck):
                 finally:
                     # Alone here: a run cut off (its timeout, a held agent) has
                     # nobody to read a screenshot or a trace, and ends at once.
-                    await browser.close()
+                    with contextlib.suppress(TimeoutError):
+                        async with asyncio.timeout(_CLOSE_SECONDS):
+                            await browser.close()
 
         # swallowed-exceptions: the failure is the check's result, sent to the
         # server; its traceback goes to DEBUG so a browser that will not start
@@ -236,11 +268,13 @@ class SyntheticCheck(BaseCheck):
                 extra={"check_name": self.name},
             )
             result_data["status"] = "failure"
-            result_data["errors"].append(
-                f"Playwright initialization failed: {_described(e)}"
-            )
-            result_data["errors"].append(traceback.format_exc())
             result_data["error_type"] = type(e).__name__
+            no_process = why_not_started(e, refused_before)
+            if not no_process:
+                result_data["errors"].append(f"{_NOT_STARTED}{_described(e)}")
+                result_data["errors"].append(traceback.format_exc())
+        if no_process:
+            result_data["errors"] = [f"{_NOT_STARTED}{no_process}"]
 
         # Calculate total execution time (Playwright overhead + page load)
         total_execution_time = self.stop_timer(start_time)
@@ -291,6 +325,7 @@ class SyntheticCheck(BaseCheck):
             success=success,
             latency_ms=latency_ms,
             error=error_message,
+            error_type=CheckFailureKind.AGENT_NO_PROCESS if no_process else None,
             synthetic_status=result_data["status"],
             steps=result_data["steps"],
             console_errors=result_data["console_errors"],

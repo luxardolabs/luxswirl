@@ -69,6 +69,7 @@ type Failure = Literal[
     "content_mismatch",
     "invalid_config",
     "timeout_error",
+    "agent_no_process",
     "unknown_error",
 ]
 

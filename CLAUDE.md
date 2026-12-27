@@ -196,7 +196,7 @@ Available check types (in `apps/agent/app/checks/`):
 - `dns.py` - DNS query checks (A, AAAA, MX, TXT, etc.)
 - `mysql.py` - MySQL/MariaDB database query checks (this and `postgres.py` drop the connection past 16 MiB or 100,000 rows of an answer, `_answer_limit.py`)
 - `postgres.py` - PostgreSQL database query checks
-- `synthetic.py` - Playwright browser automation checks (**⚠️ Admin only - executes arbitrary code**)
+- `synthetic.py` - Playwright browser automation checks (**⚠️ Admin only - executes arbitrary code**). Its driver and browser are ended whole with the run, however it ends (`_browser_driver.py`): asked to end, then killed with every process under them, their temporary directory removed. A run whose script takes the cancel for an error of its own cannot be ended: its check is refused until it does (`CheckExecutor._end_left_behind`)
 
 **Synthetic Check Security (IMPORTANT):**
 
@@ -210,6 +210,8 @@ Available check types (in `apps/agent/app/checks/`):
 - **Trusted Environments Only**: Designed for self-hosted, single-organization deployments
 - **NOT Multi-Tenant Safe**: v1.0 requires Kubernetes pod isolation for managed SaaS
 - See `SECURITY.md` for complete security model and threat analysis
+
+**The agent's process limit:** the image's entrypoint is `tini -s`, since a browser's processes are left to the container's first process to clear and Python clears none. `_process_limit.py` reads the container's own figures (`pids.current`, `pids.max`, `pids.events`): the watchdog warns once at 80% (`HealthMonitor._watch_process_limit`), and a check that could start no process or thread fails with the kind `agent_no_process`, in plain words, for a synthetic check too when the limit refused one during its browser's start.
 
 **JSON Check Details:**
 

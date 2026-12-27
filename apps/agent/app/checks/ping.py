@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from app.checks._lookups import LookupTimeoutError
+from app.checks._process_limit import why_not_started
 from app.checks._ssrf_policy import lookup_allowed_addresses
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
@@ -121,6 +122,10 @@ class PingCheck(BaseCheck):
                     exc_info=True,
                     extra={"check_name": self.name},
                 )
+                if why := why_not_started(e):
+                    error = why
+                    error_type = CheckFailureKind.AGENT_NO_PROCESS
+                    continue
                 error = f"Ping failed: {str(e)}"
                 error_type = CheckFailureKind.UNKNOWN_ERROR
                 continue

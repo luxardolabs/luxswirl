@@ -151,6 +151,17 @@ sign_up() {
   echo "== approve it, create a check and wait for its result"
   drive check
 }
+agent_stops() {
+  cd "$work/luxswirl"
+  docker compose stop luxswirl_agent 2>/dev/null
+  ended=$(docker inspect --format '{{.State.ExitCode}}' "luxswirl_agent$STACK_SUFFIX")
+  [ "$ended" = 0 ] || fail "the agent did not end by itself when stopped (exit code $ended)"
+  docker compose logs --no-log-prefix luxswirl_agent 2>&1 | grep 'Shutdown complete' >/dev/null || fail "the agent logged no end of its stop"
+  said=$(docker compose exec -T timescaledb psql -U luxswirl -d luxswirl -tAc "SELECT status FROM agents WHERE NOT is_server" </dev/null)
+  [ "$said" = offline ] || fail "the server did not hear the agent stop (its status there: $said)"
+  docker compose start luxswirl_agent 2>/dev/null
+  cd /
+}
 again() {
   echo "== run setup again"
   before=$(cksum < "$work/luxswirl/.env")
@@ -190,8 +201,10 @@ r.urlopen(r.Request("http://luxswirl_server:9000/health?by=neighbour", headers={
 case "$mode" in
 readme)
   install
-  echo "== a browser draws a page in the agent, for synthetic checks"
-  ( cd "$work/luxswirl" && docker compose exec -T luxswirl_agent python - < tests/install/browser.py ) || fail "the agent's browser cannot draw a page"
+  echo "== browsers draw pages in the agent, for synthetic checks, and leave no process behind"
+  ( cd "$work/luxswirl" && docker compose exec -T luxswirl_agent python - < tests/install/browser.py ) || fail "the agent's browser cannot draw a page, or left a process behind"
+  echo "== a stop reaches the agent, which says its last word and ends in its time"
+  agent_stops
   echo "== back up, restore, and find the check still there"
   echo "# an operator's own line" >> "$work/luxswirl/nginx/conf.d/luxswirl.conf"
   ( cd "$work/luxswirl" && ./backup.sh "$work/backups" )

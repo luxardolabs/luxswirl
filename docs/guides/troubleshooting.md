@@ -162,6 +162,24 @@ docker compose up -d luxswirl_agent
 
 ______________________________________________________________________
 
+### Checks Fail With "The agent could not start a process"
+
+**Cause**: the agent's container is at its process limit (`pids_limit`), which counts threads and dead processes too. Up to release 2026.12.5 a browser's dead processes were never cleared: a container that runs synthetic checks filled up in hours, and the error read `Connection closed while reading from the driver`.
+
+**Diagnosis**:
+
+```bash
+# Held, and the limit
+docker exec luxswirl_agent cat /sys/fs/cgroup/pids.current /sys/fs/cgroup/pids.max
+```
+
+**Solutions**:
+
+1. On release 2026.12.5 or older, upgrade the agent. Until then add `init: true` to its service, or restart it.
+1. Otherwise more checks run at once than the limit holds (about 80 processes a synthetic check): raise `AGENT_PIDS_LIMIT` in `.env`, or `pids_limit` in a compose file of your own.
+
+______________________________________________________________________
+
 ### Agent Runs Out of Memory
 
 **Symptoms**:

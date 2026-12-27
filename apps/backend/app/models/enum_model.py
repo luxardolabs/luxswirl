@@ -167,6 +167,7 @@ class CheckFailureKind(StrEnum):
     DATABASE_ERROR = "database_error"
     QUERY_ERROR = "query_error"
     AUTHENTICATION_ERROR = "authentication_error"
+    AGENT_NO_PROCESS = "agent_no_process"
     UNKNOWN_ERROR = "unknown_error"
 
 

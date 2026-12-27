@@ -29,6 +29,7 @@ ERROR_TYPE_SHOWN: dict[CheckFailureKind, str] = {
     CheckFailureKind.DATABASE_ERROR: "Database error",
     CheckFailureKind.QUERY_ERROR: "Query failed",
     CheckFailureKind.AUTHENTICATION_ERROR: "Authentication failed",
+    CheckFailureKind.AGENT_NO_PROCESS: "The agent could not start a process",
     CheckFailureKind.UNKNOWN_ERROR: "Check failed",
 }
 

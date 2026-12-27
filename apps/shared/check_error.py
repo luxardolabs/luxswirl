@@ -42,6 +42,7 @@ class CheckFailureKind(StrEnum):
     DATABASE_ERROR = "database_error"
     QUERY_ERROR = "query_error"
     AUTHENTICATION_ERROR = "authentication_error"
+    AGENT_NO_PROCESS = "agent_no_process"
     UNKNOWN_ERROR = "unknown_error"
 
 
@@ -77,6 +78,7 @@ _CATEGORY: dict[CheckFailureKind, CheckErrorType] = {
     CheckFailureKind.CONTENT_MISMATCH: CheckErrorType.UNKNOWN_ERROR,
     CheckFailureKind.INVALID_RESPONSE: CheckErrorType.UNKNOWN_ERROR,
     CheckFailureKind.INVALID_CONFIG: CheckErrorType.UNKNOWN_ERROR,
+    CheckFailureKind.AGENT_NO_PROCESS: CheckErrorType.UNKNOWN_ERROR,
     CheckFailureKind.UNKNOWN_ERROR: CheckErrorType.UNKNOWN_ERROR,
 }
 

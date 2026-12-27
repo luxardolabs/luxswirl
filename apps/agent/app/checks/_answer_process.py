@@ -22,6 +22,7 @@ from pathlib import Path
 
 from app.checks import _answer_query
 from app.checks._answer_query import Question, Verdict
+from app.checks._process_limit import why_not_started
 from app.shared.logger import get_logger
 
 # The most processes at once. A check past it waits, within its own timeout.
@@ -123,6 +124,8 @@ class AnswerProcesses:
         try:
             process = await self._taken()
         except OSError as e:
+            if why := why_not_started(e):
+                return Verdict(False, why, "agent_no_process")
             return Verdict(
                 False,
                 f"The response could not be read: no process started ({e.strerror})",

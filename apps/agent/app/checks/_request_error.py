@@ -8,6 +8,7 @@ import ssl
 import httpx
 
 from app.checks._lookups import LookupTimeoutError
+from app.checks._process_limit import NoProcessError
 from app.checks._ssrf_http import ResponseTooLargeError
 from app.shared.check_error import CheckFailureKind
 from app.shared.ssrf import SsrfBlockedError
@@ -38,6 +39,8 @@ def request_error_type(error: BaseException | None) -> CheckFailureKind:
     chain = _chain(error)
     if any(isinstance(each, SsrfBlockedError) for each in chain):
         return CheckFailureKind.BLOCKED
+    if any(isinstance(each, NoProcessError) for each in chain):
+        return CheckFailureKind.AGENT_NO_PROCESS
     if any(
         isinstance(each, LookupTimeoutError | socket.gaierror | NoAddressError)
         for each in chain

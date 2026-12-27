@@ -2568,6 +2568,7 @@
                   "database_error",
                   "query_error",
                   "authentication_error",
+                  "agent_no_process",
                   "unknown_error"
                 ]
               },
@@ -2713,6 +2714,7 @@
                   "database_error",
                   "query_error",
                   "authentication_error",
+                  "agent_no_process",
                   "unknown_error"
                 ]
               },
@@ -7675,6 +7677,7 @@
           "database_error",
           "query_error",
           "authentication_error",
+          "agent_no_process",
           "unknown_error"
         ],
         "title": "CheckFailureKind",
@@ -8686,6 +8689,7 @@
                   "database_error",
                   "query_error",
                   "authentication_error",
+                  "agent_no_process",
                   "unknown_error"
                 ]
               },

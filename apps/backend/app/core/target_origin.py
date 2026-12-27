@@ -30,7 +30,7 @@ import re
 from collections.abc import Sequence
 from typing import overload
 
-from app.core.check_failure import shown_error_type
+from app.core.check_failure import shown_error_type, stored_kind
 from app.core.credential_mask import (
     mask_credentials,
     mask_mapping,
@@ -42,7 +42,7 @@ from app.core.synthetic_result import (
     shown_synthetic_error,
     shown_synthetic_metrics,
 )
-from app.models.enum_model import UserRole
+from app.models.enum_model import CheckFailureKind, UserRole
 
 _HIDDEN = "***"
 _SYNTHETIC = "synthetic"
@@ -461,7 +461,7 @@ def masked_error(
 
     A synthetic run's (`is_synthetic_result`) is read as the type of what failed
     alone (`shown_synthetic_error`): it is text about pages the hidden script
-    opened. Any other with a kind in the vocabulary is read as the kind's label
+    opened. One the agent had no process for reads so, whatever the check. Any other with a kind in the vocabulary is read as the kind's label
     (`shown_error_type`), the server's own text. A run with no kind whose metrics
     are the agent's size note is read as `shown_failure`: nothing left in it says
     a script did not write its error. Any other's has
@@ -472,6 +472,9 @@ def masked_error(
     target or a DNS-over-HTTPS nameserver is a URL whose path can be a token no
     credential pattern names, and a refusal can quote it whole."""
     decoded = _decoded(metrics)
+    if error and stored_kind(error_kind) is CheckFailureKind.AGENT_NO_PROCESS:
+        # Of the agent, never of what its check looks at: the same for a script's run.
+        return shown_error_type(error_kind)
     if is_synthetic_result(decoded, error, ran_synthetic=ran_synthetic):
         section = decoded.get(_SYNTHETIC) if isinstance(decoded, dict) else None
         return shown_synthetic_error(error, section)

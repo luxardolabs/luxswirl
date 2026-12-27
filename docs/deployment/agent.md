@@ -683,6 +683,15 @@ environment:
   LUXSWIRL_SERVER_URL: "https://server-lb.example.com:9000"
 ```
 
+## The first process, and the process limit
+
+The image starts the agent under `tini` (its entrypoint), which clears the processes a browser leaves as it ends and hands a stop on to the agent. It works the same with `init: true` or `docker run --init`, which are not needed. Two ways of starting the image go round it, and each browser run then leaves dead processes behind:
+
+- `--entrypoint` or compose's `entrypoint:` set to `python`. Give a command instead (`command:`, or the arguments after the image name).
+- Kubernetes' `command:`, which replaces the entrypoint. Use `args:`.
+
+`pids_limit` counts every process and thread of the container. A synthetic check takes about 80 while it runs. When the container holds 80% of its limit, the agent logs one warning, `The agent's container nears its process limit`, with both figures. At the limit, a check that needs a process fails with `The agent could not start a process`, which says nothing about its target. Raise `pids_limit` (`AGENT_PIDS_LIMIT` with the shipped `compose.yml`), or run fewer synthetic checks at once.
+
 ## Docker Swarm / Kubernetes
 
 ### Docker Swarm
