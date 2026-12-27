@@ -73,6 +73,7 @@ Authorization: Bearer {{secret:home-assistant}}
 
 - The secret goes only to the target's address, so that address is one of the secret's: `https://ha.example.com`, or `http://10.0.0.5:8123` for a site without TLS, where the value crosses the network in plain text. With **Connect to**, the address dialled is one of them too.
 - With **Verify SSL** off, the secret needs **Allow unverified TLS**.
+- For a certificate of your own CA, keep **Verify SSL** on and have the agent trust the CA, by [`SSL_CERT_FILE`](../guides/nginx-ssl.md).
 - A redirect to another address is not followed.
 - A value used in a header holds printable ASCII alone.
 
@@ -86,6 +87,7 @@ mysql://monitor:{{secret:orders-db}}@db.example.com/orders
 - The secret is the whole password, and the password is the only place it can be. One host, and no option but `sslmode` and `application_name` (PostgreSQL) or `ssl` (MySQL).
 - The password is typed into the secret as it is: a `/`, `@` or `%` in it needs no encoding.
 - The login is sent only over TLS with the server's certificate verified, whether or not the string asks for it. With **Allow unverified TLS** on, the string's own option decides.
+- `certificate verify failed` means that the agent does not trust the CA that issued the database's certificate: name that CA in [`SSL_CERT_FILE`](../guides/nginx-ssl.md) on the agent.
 
 Saving refuses a check that would send a secret to an address it does not name, or that would run on an agent it is not given to or whose synthetic checks could read it, and says what to change.
 
