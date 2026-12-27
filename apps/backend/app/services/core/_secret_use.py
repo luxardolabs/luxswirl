@@ -92,8 +92,9 @@ def agent_refusal(agent: Agent) -> str | None:
 
 async def scripts_refusal(db: AsyncSession, agent: Agent) -> str | None:
     """Why a secret kept from scripts is not given to `agent`, or None: one that runs a
-    synthetic check, whose script reads whatever the agent holds."""
-    if not await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent):
+    synthetic check, whose script reads whatever the agent holds. Asked in the middle of
+    a save, so it reloads nothing: a reload would drop what is not written yet."""
+    if not await AgentAssignmentCoreService.runs_scripts(db, agent):
         return None
     return (
         f"The agent {agent.agent_name or agent.id} runs synthetic checks, whose scripts "

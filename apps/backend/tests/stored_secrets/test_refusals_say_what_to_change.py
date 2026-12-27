@@ -184,3 +184,21 @@ async def test_the_usual_case_is_given_its_token(db: AsyncSession) -> None:
     await make_secret(admin, agent, name="ha", origins=[HOME])
     await _home(admin, agent)
     assert (await given(db, agent))["value"] == VALUE
+
+
+async def test_a_save_beside_a_secret_kept_from_scripts_is_kept(
+    db: AsyncSession,
+) -> None:
+    """Whether the agent runs scripts is asked before the change is written."""
+    admin, agent = await caller(db), await holder(db)
+    await make_secret(admin, agent, name="ha", origins=[HOME])
+    one = f"{CHECKS}/{api_body(await _home(admin, agent))['id']}"
+    sent = {"headers": {**BEARER, "X-Env": "prod"}, "interval_seconds": 75}
+
+    saved = await admin.patch(one, json=sent)
+    assert saved.status_code == 200, saved.text
+    await db.flush()
+    db.expire_all()
+
+    seen = api_body(await admin.get(one))
+    assert {field: seen[field] for field in sent} == sent

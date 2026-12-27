@@ -125,6 +125,6 @@ An agent removes a secret's value from a page before the check's assertions read
 
 ## Scripts
 
-A synthetic check's script is given the secrets ticked on its check, and reads one as `params.secrets["name"]`. Each must have **Allow on agents that run synthetic checks** on. Such a run keeps no screenshot and no trace.
+A synthetic check's script is given the secrets ticked on its check, and reads one as `params.secrets["name"]`. Each must have **Allow on agents that run synthetic checks** on. Such a run keeps no screenshot, no trace and no file its script returns.
 
 A synthetic check's script runs inside the agent, and can read every secret that agent was given, whichever check it was for. It can send one anywhere. So a secret is not given to an agent that has a synthetic check, enabled or not, unless the secret allows it. For the same reason no synthetic check is tried, or run with **Run now**, on an agent that such a secret names. An agent that was given a secret keeps it in memory until it restarts: restart it before its first synthetic check. Run synthetic checks on an agent of their own where you can.

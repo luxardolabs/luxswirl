@@ -298,6 +298,15 @@ class AgentAssignmentCoreService:
         return await CheckCRUD.list_assignment_candidates(db, agent.id, as_stored=True)
 
     @staticmethod
+    async def runs_scripts(db: AsyncSession, agent: Agent) -> bool:
+        """Whether a synthetic check is placed to run on `agent`, as the session holds
+        the checks: what a save has changed and not written stays as it is."""
+        candidates = await CheckCRUD.list_assignment_candidates(db, agent.id)
+        return bool(
+            AgentAssignmentCoreService.synthetic_checks_among(agent, candidates)
+        )
+
+    @staticmethod
     def synthetic_checks_among(agent: Agent, candidates: Sequence[Check]) -> set[UUID]:
         """Of `candidates` (`placement_candidates`), the synthetic checks
         `agent`, as it stands in the session, is placed to run."""

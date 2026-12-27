@@ -59,8 +59,16 @@ async def test_the_agent_reloads_once_the_script_is_gone(
         script.assignment_mode, script.agent_selector = "manual", None
         script.agent_id = held.id
         await db.flush()
-    await make_secret(admin, a, b)
+    # The script comes to the agents after the check: a secret kept from scripts is not
+    # given to an agent that runs one already.
+    placed = script.assignment_mode, script.agent_selector, script.agent_id
+    script.assignment_mode, script.agent_selector = "manual", None
+    script.agent_id = c.id
+    await db.flush()
+    assert (await make_secret(admin, a, b)).status_code == 201
     assert (await make_login(admin, held)).status_code == 201
+    script.assignment_mode, script.agent_selector, script.agent_id = placed
+    await db.flush()
 
     async def secret() -> dict[str, Any]:
         listed = await CheckApiCoreService.check_list_for_agent(

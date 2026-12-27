@@ -303,7 +303,7 @@ class CheckExecutor:
         said = sendable({k: v for k, v in result.items() if k != "artifacts"})
         # No file is kept of such a run, one its script made included: a picture shows
         # what was typed, and no mask reads one.
-        none = {"artifacts": []} if "artifacts" in result else {}
+        none: dict[str, Any] = {"artifacts": []} if "artifacts" in result else {}
         return without_secrets(said, mask) | none
 
     async def _within(self, check: BaseCheck, timeout: float) -> dict[str, Any]:
