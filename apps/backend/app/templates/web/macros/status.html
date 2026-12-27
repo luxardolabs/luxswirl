@@ -29,6 +29,13 @@
 {% endif %}
 {% endmacro %}
 
+{# A check a maintenance window covers now (`CheckMaintenance`, or none). #}
+{% macro maintenance_badge(maintenance) %}
+{% if maintenance %}
+<span class="flex-shrink-0" title="{{ maintenance.name }}, until {{ maintenance.until | format_datetime(include_date=true) }}: {{ 'some of the agents that run this check are covered, and their failures are not notified' if maintenance.in_part else 'its notifications are held' }}">{{ _badge('In maintenance on some agents' if maintenance.in_part else 'In maintenance', 'purple') }}</span>
+{% endif %}
+{% endmacro %}
+
 {# `user`: who reads the row; its target is shown as their role may read it. #}
 {% macro status_row_compressed(row, user) %}
 <div
@@ -95,6 +102,7 @@
                 Disabled
             </span>
             {% endif %}
+            {{ maintenance_badge(row.maintenance) }}
             {% if row.check_tags %}
                 {% for tag in row.check_tags[:2] %}
                 {{ _badge(tag, 'info') }}

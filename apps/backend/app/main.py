@@ -99,6 +99,9 @@ from app.web.routers.heartbeats_router import router as heartbeats_router
 from app.web.routers.import_export_router import router as import_export_router
 from app.web.routers.jobs_router import router as jobs_router
 from app.web.routers.maintenance_router import router as maintenance_router
+from app.web.routers.maintenance_windows_router import (
+    router as maintenance_windows_router,
+)
 from app.web.routers.metrics_router import router as metrics_router
 from app.web.routers.notification_logs_router import router as notification_logs_router
 from app.web.routers.notification_providers_router import (
@@ -438,6 +441,7 @@ app.include_router(web_users_router)  # Web UI - user management
 app.include_router(notification_providers_router)  # Web UI - notification providers
 app.include_router(registration_keys_router)  # Web UI - registration keys
 app.include_router(alerts_router)  # Web UI - alerts
+app.include_router(maintenance_windows_router)  # Web UI - maintenance windows
 app.include_router(notification_logs_router)  # Web UI - notification logs
 app.include_router(jobs_router)  # Web UI - jobs management
 app.include_router(maintenance_router)  # Web UI - maintenance job status polling

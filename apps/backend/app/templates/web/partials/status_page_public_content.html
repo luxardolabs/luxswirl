@@ -1,5 +1,20 @@
 {% from 'macros/cards.html' import card %}
 <!-- Public Status Page Content (refreshable) -->
+{% for work in maintenance %}
+{% call card(extra_classes='mb-4 border-purple-600/30') %}
+    <div class="flex items-start gap-3" role="status">
+        <span class="w-5 h-5 mt-0.5 flex-shrink-0 text-purple-300 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/wrench-screwdriver.svg" %}</span>
+        <div>
+            <p class="font-medium text-dark-text-primary">{{ 'Maintenance in progress' if work.is_open else 'Planned maintenance' }}</p>
+            <p class="text-sm text-dark-text-secondary">{{ work.text }}</p>
+            <p class="text-xs text-dark-text-muted mt-1">
+                {% if work.is_open %}Until{% else %}<time datetime="{{ work.opens_at.isoformat() }}">{{ work.opens_at | format_datetime(include_date=true) }}</time> to{% endif %}
+                <time datetime="{{ work.closes_at.isoformat() }}">{{ work.closes_at | format_datetime(include_date=true) }}</time> ({{ time_zone }})
+            </p>
+        </div>
+    </div>
+{% endcall %}
+{% endfor %}
 <!-- Overall Status Hero -->
 {% set card_classes %}mb-8 {% if overall_status == 'operational' %}bg-gradient-to-br from-green-900/20 to-emerald-900/10 border-green-600/30{% elif overall_status == 'degraded' %}bg-gradient-to-br from-yellow-900/20 to-amber-900/10 border-yellow-600/30{% elif overall_status in ('unknown', 'no_known_issues') %}bg-gradient-to-br from-slate-800/30 to-slate-900/10 border-slate-600/30{% else %}bg-gradient-to-br from-red-900/20 to-rose-900/10 border-red-600/30{% endif %}{% endset %}{% call card(extra_classes=card_classes) %}
     <div class="flex items-center justify-between">

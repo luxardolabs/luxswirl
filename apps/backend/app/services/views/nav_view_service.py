@@ -40,6 +40,7 @@ class NavViewService:
             jobs=u("jobs.index"),
             status_pages=u("status_pages.index"),
             notification_logs=u("notification_logs.index"),
+            maintenance_windows=u("maintenance_windows.index"),
             agents=u("agents.index"),
             settings=u("settings.index"),
             profile=u("profile.show"),

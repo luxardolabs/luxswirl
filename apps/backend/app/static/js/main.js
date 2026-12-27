@@ -19,6 +19,7 @@ import { init as initRegistrationKeys } from './registration-keys.js';
 import { init as initAgents } from './agents.js';
 import { init as initImportExport } from './import-export.js';
 import { init as initJobs } from './jobs.js';
+import { init as initMaintenanceForm } from './maintenance-form.js';
 import { init as initStatusPages } from './status-pages.js';
 import { init as initDependentsManager } from './dependents-manager.js';
 import { init as initNetworkScanDetail } from './network-scan-detail.js';
@@ -38,6 +39,7 @@ function initAll() {
     initAgents();
     initImportExport();
     initJobs();
+    initMaintenanceForm();
     initStatusPages();
     initDependentsManager();
     initNetworkScanDetail();

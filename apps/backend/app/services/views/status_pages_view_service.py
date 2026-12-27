@@ -37,6 +37,9 @@ from app.schemas.status_page_schema import (
 )
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
+from app.services.core.maintenance_window_core_service import (
+    MaintenanceWindowCoreService,
+)
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.status_page_core_service import StatusPageCoreService
 from app.services.views._dashboard_render import DashboardRender
@@ -739,7 +742,9 @@ class StatusPagesViewService:
         A public page's is kept for PUBLIC_RENDER_SECONDS per page, version and
         range, since anyone may ask for it: the page itself is read on every
         request, so one edited is drawn anew at once and one made private is
-        never answered from here. It holds nothing about who asks.
+        never answered from here; so are the maintenance windows marked for the
+        status pages, so one unmarked is gone at once. It holds nothing about who
+        asks.
         """
         minutes = _resolve_time_range(time_range, status_page.config)
 
@@ -762,8 +767,9 @@ class StatusPagesViewService:
 
         if not status_page.is_public:
             return await render()
+        windows = await MaintenanceWindowCoreService.shown_version(db)
         return await public_renders.get(
-            (status_page.id, status_page.updated_at, minutes), render
+            (status_page.id, status_page.updated_at, minutes, windows), render
         )
 
     @staticmethod

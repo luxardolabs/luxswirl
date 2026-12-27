@@ -1,5 +1,5 @@
 {% from 'macros/cards.html' import card %}
-{% from 'macros/status.html' import status_badge, check_type_icon %}
+{% from 'macros/status.html' import status_badge, check_type_icon, maintenance_badge %}
 {% from 'macros/form_fields.html' import select %}
 {% from 'macros/buttons.html' import icon_btn, icon_edit, delete_icon_button, collapse_toggle, confirm_action_btn, toggle_switch %}
 {% from 'macros/tables.html' import data_table %}
@@ -75,6 +75,7 @@
                         {% if heartbeat %}{{ heartbeat.expected }}{% else %}{{ check.interval_seconds or 60 }}s{% endif %}
 
                     </span>
+                    {{ maintenance_badge(maintenance) }}
                     {% for above in ancestors %}
                     <span class="text-dark-text-muted">{{ '•' if loop.first else '↑' }}</span>
                     <a hx-get="{{ above.url }}"

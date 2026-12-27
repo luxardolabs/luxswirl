@@ -31,6 +31,9 @@ from app.services.core.check_dependency_core_service import (
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.heartbeat_core_service import span_text
+from app.services.core.maintenance_window_core_service import (
+    MaintenanceWindowCoreService,
+)
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.views._heartbeat_address import address_calls
 from app.shared.logger import get_logger
@@ -726,6 +729,9 @@ class CheckDetailViewService:
         return {
             **build_synthetic_view((latest_metrics or {}).get("synthetic")),
             "check_urls": check_urls,
+            "maintenance": (
+                await MaintenanceWindowCoreService.of_checks(db, [check_id])
+            ).get(check_id),
             "heartbeat": heartbeat,
             "check": check,
             "agent": agent,

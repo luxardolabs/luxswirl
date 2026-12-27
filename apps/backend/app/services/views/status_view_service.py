@@ -29,6 +29,7 @@ from app.schemas.check_schema import (
     DashboardUrls,
     SearchText,
 )
+from app.schemas.maintenance_window_schema import CheckMaintenance
 from app.schemas.pagination_schema import build_pagination
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -36,6 +37,9 @@ from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.maintenance_window_core_service import (
+    MaintenanceWindowCoreService,
+)
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
@@ -64,6 +68,7 @@ class StatusRow:
         minute_bars: list[dict[str, Any]] | None = None,
         depends_on_check_id: UUID | None = None,
         dependent_count: int = 0,
+        maintenance: CheckMaintenance | None = None,
     ):
         self.check_id = check_id
         # Carried so the dashboard can name the agent without a second
@@ -86,6 +91,8 @@ class StatusRow:
         self.minute_bars = minute_bars or []
         self.depends_on_check_id = depends_on_check_id
         self.dependent_count = dependent_count
+        # The maintenance window that covers the check now.
+        self.maintenance = maintenance
         # Set by attach_row_urls() when these rows are headed for a template.
         # Rows built purely for status lookup (DashboardRender) never render, so
         # they legitimately have no URL — hence the loud property below rather
@@ -260,6 +267,14 @@ class StatusViewService:
             db, filtered_check_ids
         )
 
+        # Only the dashboard, which draws the bars, says it of each check: a status
+        # page says what its windows are marked to.
+        maintenance = (
+            await MaintenanceWindowCoreService.of_checks(db, filtered_check_ids)
+            if include_minute_bars
+            else {}
+        )
+
         # Batch query: Get 15-minute bars for all checks (if requested)
         minute_bars_map: dict[UUID, list[dict[str, Any]]] = {}
         if include_minute_bars:
@@ -368,6 +383,7 @@ class StatusViewService:
                 minute_bars=minute_bars,
                 depends_on_check_id=check.depends_on_check_id,
                 dependent_count=dependent_counts.get(check.id, 0),
+                maintenance=maintenance.get(check.id),
             )
 
             status_rows.append(status_row)

@@ -21,6 +21,7 @@ class NavUrls:
     jobs: str
     status_pages: str
     notification_logs: str
+    maintenance_windows: str
     agents: str
     settings: str
     profile: str

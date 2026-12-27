@@ -1,0 +1,100 @@
+{% extends "layouts/base.html" %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/page.html' import page_header %}
+{% from 'macros/buttons.html' import btn_create, confirm_action_btn, delete_icon_button, icon_edit %}
+{% from 'macros/tables.html' import pagination_controls, data_table %}
+{% from 'macros/filters.html' import filter_card, filter_select, filter_per_page %}
+
+{% block content %}
+{# Making, changing, ending and deleting a window are EditorUserWeb endpoints on a
+   CurrentUserWeb page: their controls are hidden from a viewer. #}
+{% set actions_html %}
+{% if can_edit %}
+{{ btn_create(label='New Maintenance Window', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+{% endif %}
+{% endset %}
+
+{{ page_header(
+    title='Maintenance',
+    description='While a window is open, notifications about what it covers are held. What is still down when it closes is notified then.',
+    actions=actions_html
+) }}
+
+{% call filter_card(list_url, layout='grid', grid_classes='grid-cols-1 md:grid-cols-3') %}
+    {% call filter_select('state', 'Show') %}
+        <option value="" {% if not state %}selected{% endif %}>All</option>
+        {% for value, label in states %}
+        <option value="{{ value }}" {% if state == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    {% endcall %}
+    {{ filter_per_page(pagination.per_page) }}
+{% endcall %}
+
+{% if windows %}
+{{ pagination_controls(pagination, list_url) }}
+
+<div class="card overflow-hidden">
+    {% call data_table([
+        {'label': 'Window'},
+        {'label': 'When'},
+        {'label': 'Covers now'},
+        {'label': 'Actions', 'align': 'right'} if can_edit else {'label': 'Status pages'},
+    ]) %}
+        {% for window in windows %}
+        <tr id="maintenance-window-{{ window.id }}">
+            <td>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-medium text-dark-text-primary">{{ window.name }}</span>
+                    {{ badge(window.badge, window.badge_variant) }}
+                    {% if window.public_text %}
+                    {{ badge('On status pages', 'neutral') }}
+                    {% endif %}
+                </div>
+            </td>
+            <td class="text-sm text-dark-text-secondary">
+                {% if window.is_open %}
+                <p>Until {{ window.closes_at | format_datetime(include_date=true) }}</p>
+                {% else %}
+                <p>{{ window.opens_at | format_datetime(include_date=true) }} to {{ window.closes_at | format_datetime(include_date=true) }}</p>
+                {% endif %}
+                {% if window.repeats %}
+                <p class="text-xs text-dark-text-muted">{{ window.repeats }}</p>
+                {% endif %}
+            </td>
+            <td class="text-sm">
+                {% if window.covers_nothing %}
+                <span class="text-yellow-300">Nothing: no check or agent matches</span>
+                {% else %}
+                {{ window.covers }}{% if window.with_dependents %}<span class="text-dark-text-muted">, with what depends on them</span>{% endif %}
+                {% endif %}
+                {% if window.tags %}
+                <div class="flex flex-wrap gap-1 mt-1">{% for tag in window.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
+                {% endif %}
+            </td>
+            {% if can_edit %}
+            <td class="whitespace-nowrap text-right">
+                <div class="flex items-center justify-end gap-3">
+                    {% if window.is_open %}
+                    {{ confirm_action_btn(label='End now', color='orange', hx_post=window.urls.end, title='Close this window now') }}
+                    {% endif %}
+                    {{ icon_edit(hx_get=window.urls.edit_form, hx_target='#panel-container') }}
+                    {{ delete_icon_button(delete_url=window.urls.delete, target_id='maintenance-window-' ~ window.id) }}
+                </div>
+            </td>
+            {% else %}
+            <td class="text-sm text-dark-text-secondary">{{ window.public_text or 'Not shown' }}</td>
+            {% endif %}
+        </tr>
+        {% endfor %}
+    {% endcall %}
+</div>
+
+{{ pagination_controls(pagination, list_url) }}
+{% else %}
+<div class="card p-12 text-center">
+    <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/wrench-screwdriver.svg" %}</span>
+    <h3 class="text-lg font-semibold mb-2">{{ 'No window like this' if state else 'No maintenance planned' }}</h3>
+    <p class="text-dark-text-muted">A window keeps planned work, such as a patch night, from sending an alert for every host that reboots.</p>
+</div>
+{% endif %}
+{% endblock %}

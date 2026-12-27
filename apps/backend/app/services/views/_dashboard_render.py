@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.display_settings import current_display_settings
 from app.core.percent import shown_percent
 from app.core.sparkline import sparkline_path
 from app.models.enum_model import CheckHealthStatus
@@ -31,6 +32,9 @@ from app.schemas.status_page_schema import FilterGroupMatch, StatusPageInDB
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.maintenance_window_core_service import (
+    MaintenanceWindowCoreService,
+)
 from app.services.views.status_view_service import StatusViewService
 from app.shared.logger import get_logger
 
@@ -790,6 +794,9 @@ class DashboardRender:
             UUID(check_id_str) if isinstance(check_id_str, str) else check_id_str
             for check_id_str in check_map
         ]
+        maintenance = await MaintenanceWindowCoreService.announced(
+            db, all_check_ids_uuid
+        )
 
         if all_check_ids_uuid:
             # Every uptime window and the last failure, in at most 4 queries.
@@ -915,6 +922,8 @@ class DashboardRender:
         mark_check_runs(rendered_items)
 
         return {
+            "maintenance": maintenance,
+            "time_zone": current_display_settings().timezone,
             "overall_status": overall_status,
             "overall_uptime": overall_uptime,
             "total_checks": total_checks,
