@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Iterator
 from uuid import UUID
 
 import pytest
+from app.api import deps
 from app.api.v1.routers import ping_router
 from app.core import rate_limit
 from app.core.datetime_utils import utc_now
@@ -319,9 +320,8 @@ async def test_a_flood_of_failures_stores_few_of_their_texts(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every call counts, but the address stores the text of only so many an hour."""
-    monkeypatch.setattr(
-        rate_limit, "_ping_calls", rate_limit.KeyedLimiter("1000/minute")
-    )
+    # As calls spread over the hour, past none of the limit by the minute.
+    monkeypatch.setattr(deps, "count_ping", lambda _: None)
     check_id, token = await make_heartbeat(db)
     async with web_client_as(db, "viewer") as client:
         await _fail(client, token)
