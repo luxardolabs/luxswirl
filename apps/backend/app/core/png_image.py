@@ -1,7 +1,10 @@
 """Whether a PNG is one an AI assistant can be shown.
 
 A model refuses a conversation that holds an image it cannot take, and that image
-then stays in the conversation, so one that would be refused is never sent.
+then stays in the conversation, so one that would be refused is never sent. Only the
+form a browser writes its screenshots in is taken: eight bits a sample, red, green
+and blue, with or without transparency, line by line. Any other PNG is read as unfit,
+and is given as an address instead.
 """
 
 import struct
@@ -11,30 +14,39 @@ from collections.abc import Iterator
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _LENGTH_AND_NAME = struct.Struct(">I4s")
 _CHECKSUM = struct.Struct(">I")
-# Width, height, bits a sample and the kind of colour, then three bytes more.
-_HEADER = struct.Struct(">IIBB3x")
-# How many samples a pixel of each kind of colour takes.
-_SAMPLES = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+# Width, height, bits a sample, kind of colour, and how it is packed, filtered and
+# interlaced.
+_HEADER = struct.Struct(">IIBBBBB")
+# How many bytes a pixel of each kind of colour takes: opaque, and with transparency.
+_PIXEL = {2: 3, 6: 4}
+# The filters a line may name.
+_FILTERS = frozenset(range(5))
 
 # The largest image sent, as the file is: as base64 it is a third larger, and 5 MB is
 # the most a model takes.
 MAX_IMAGE_BYTES = 3_750_000
 # The longest side a model takes, in pixels: a long page's screenshot passes it.
 MAX_IMAGE_SIDE = 8000
-# How much of the picture is unpacked at once to see that it is all there.
+# The largest picture unpacked to see that it is all there: 1920 by 8000 pixels.
+MAX_PICTURE_BYTES = 64_000_000
+# A screenshot has some hundreds of chunks at most.
+_MAX_CHUNKS = 10_000
 _UNPACKED_AT_ONCE = 1024 * 1024
 
-_NOT_WHOLE = "The file is not a whole PNG image"
+_NOT_WHOLE = "The file is not a whole PNG image as a browser writes one"
 
 
 def _chunks(data: bytes) -> Iterator[tuple[bytes, bytes]]:
     """Each chunk's name and body, to the end of the file.
 
     Raises:
-        ValueError: One is cut short, or its checksum is not its own.
+        ValueError: One is cut short, its checksum is not its own, or there are too
+            many.
     """
     at = len(_SIGNATURE)
-    while at < len(data):
+    for _ in range(_MAX_CHUNKS):
+        if at == len(data):
+            return
         if at + _LENGTH_AND_NAME.size > len(data):
             raise ValueError(_NOT_WHOLE)
         length, name = _LENGTH_AND_NAME.unpack_from(data, at)
@@ -47,10 +59,12 @@ def _chunks(data: bytes) -> Iterator[tuple[bytes, bytes]]:
             raise ValueError(_NOT_WHOLE)
         yield name, data[body_at:end]
         at = end + _CHECKSUM.size
+    raise ValueError(_NOT_WHOLE)
 
 
-def _unpacks(packed: bytes, most: int) -> bool:
-    """Whether the picture's data unpacks to its end, to no more than `most` bytes."""
+def _is_whole_picture(packed: bytes, line: int, lines: int) -> bool:
+    """Whether the data unpacks to exactly `lines` lines of `line` bytes, each naming a
+    filter there is."""
     stream = zlib.decompressobj()
     size = 0
     while not stream.eof:
@@ -59,10 +73,15 @@ def _unpacks(packed: bytes, most: int) -> bool:
         except zlib.error:
             return False
         packed = stream.unconsumed_tail
-        size += len(piece)
-        if size > most or (not piece and not packed and not stream.eof):
+        if not piece and not packed and not stream.eof:
             return False
-    return size > 0
+        first = -size % line
+        if not _FILTERS.issuperset(piece[first::line]):
+            return False
+        size += len(piece)
+        if size > line * lines:
+            return False
+    return size == line * lines and not stream.unused_data
 
 
 def unfit_for_an_assistant(data: bytes) -> str | None:
@@ -79,26 +98,28 @@ def unfit_for_an_assistant(data: bytes) -> str | None:
         chunks = list(_chunks(data))
     except ValueError:
         return _NOT_WHOLE
-    # The file opens with its header and closes with its end mark.
-    if len(chunks) < 3 or chunks[0][0] != b"IHDR" or chunks[-1][0] != b"IEND":
-        return _NOT_WHOLE
-    header = chunks[0][1]
-    if len(header) != _HEADER.size:
-        return _NOT_WHOLE
-    width, height, bits, colour = _HEADER.unpack(header)
+    # The file opens with its header and closes with its end mark. A name in capitals
+    # is of a chunk a reader must know: between the two, only the picture is.
+    names = [name for name, _ in chunks]
     if (
-        not width
-        or not height
-        or colour not in _SAMPLES
-        or bits not in (1, 2, 4, 8, 16)
+        len(names) < 3
+        or (names[0], names[-1]) != (b"IHDR", b"IEND")
+        or any(name[:1].isupper() and name != b"IDAT" for name in names[1:-1])
+        or len(chunks[0][1]) != _HEADER.size
+        or chunks[-1][1]
     ):
+        return _NOT_WHOLE
+    width, height, bits, colour, *packing = _HEADER.unpack(chunks[0][1])
+    if not width or not height or bits != 8 or colour not in _PIXEL or any(packing):
         return _NOT_WHOLE
     if max(width, height) > MAX_IMAGE_SIDE:
         return (
             f"The image is {width} by {height} pixels; "
             f"at most {MAX_IMAGE_SIDE} a side can be shown"
         )
-    # Each line and its filter; one sent in seven passes has some lines more.
-    line = (width * _SAMPLES[colour] * bits + 7) // 8 + 1
+    # Each line is led by the filter it was written with.
+    line = 1 + width * _PIXEL[colour]
+    if line * height > MAX_PICTURE_BYTES:
+        return f"The image is {width} by {height} pixels, too many to be shown"
     packed = b"".join(body for name, body in chunks if name == b"IDAT")
-    return None if _unpacks(packed, 2 * line * height + 64) else _NOT_WHOLE
+    return None if _is_whole_picture(packed, line, height) else _NOT_WHOLE

@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.core.config import settings
+from app.core.png_image import unfit_for_an_assistant
 from app.main import app
 from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
@@ -45,14 +46,21 @@ def _chunk(name: bytes, body: bytes) -> bytes:
     return struct.pack(">I", len(body)) + name + body + checksum
 
 
-def _png(width: int = 64, height: int = 48, padding: int = 0) -> bytes:
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    lines = (b"\0" + b"\x7f" * (width * 3)) * height
+def _png(
+    width: int = 64,
+    height: int = 48,
+    *,
+    packed: bytes | None = None,
+    extra: bytes = b"",
+    form: tuple[int, int, int, int, int] = (8, 2, 0, 0, 0),
+) -> bytes:
+    """A PNG of one grey, whole unless its parts are given."""
+    lines = (b"\0" + b"\x7f" * (width * (4 if form[1] == 6 else 3))) * height
     return (
         _SIGNATURE
-        + _chunk(b"IHDR", header)
-        + (_chunk(b"tEXt", b"\0" * padding) if padding else b"")
-        + _chunk(b"IDAT", zlib.compress(lines))
+        + _chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, *form))
+        + extra
+        + _chunk(b"IDAT", zlib.compress(lines) if packed is None else packed)
         + _chunk(b"IEND", b"")
     )
 
@@ -66,10 +74,11 @@ def _without_its_picture() -> bytes:
     return _png()[:33] + _chunk(b"IEND", b"")
 
 
-def _bomb() -> bytes:
-    """A small image whose data unpacks to far more than its size."""
-    packed = zlib.compress(b"\0" * 50_000_000)
-    return _png()[:33] + _chunk(b"IDAT", packed) + _chunk(b"IEND", b"")
+def _holding(unpacked: bytes, **parts: Any) -> bytes:
+    return _png(packed=zlib.compress(unpacked), **parts)
+
+
+_LINE = b"\0" + b"\x7f" * (64 * 3)
 
 
 class Scene:
@@ -244,7 +253,7 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
 @pytest.mark.parametrize(
     ("data", "why"),
     [
-        (_png(padding=4_000_000), "MB"),
+        (_png(extra=_chunk(b"tEXt", bytes(4_000_000))), "MB"),
         (_png(height=9_000), "9000"),
         (b"no image at all", "PNG"),
         (_png()[:20], "PNG"),
@@ -253,7 +262,18 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
         (_png()[:-12], "PNG"),
         (_broken(60), "PNG"),
         (_without_its_picture(), "PNG"),
-        (_bomb(), "PNG"),
+        (_holding(bytes(50_000_000)), "PNG"),
+        (_holding(b"x"), "PNG"),
+        (_holding(_LINE * 47), "PNG"),
+        (_holding(_LINE * 49), "PNG"),
+        (_holding(b"\x09" + _LINE[1:] + _LINE * 47), "PNG"),
+        (_png(form=(8, 3, 0, 0, 0)), "PNG"),
+        (_png(form=(8, 2, 7, 0, 0)), "PNG"),
+        (_png(form=(8, 2, 0, 0, 1)), "PNG"),
+        (_png(extra=_chunk(b"IHDR", bytes(13))), "PNG"),
+        (_png(extra=_chunk(b"ABCD", b"")), "PNG"),
+        (_png(extra=_chunk(b"tEXt", b"") * 10_000), "PNG"),
+        (_holding(b"", width=8000, height=8000), "too many"),
     ],
     ids=[
         "heavy",
@@ -266,6 +286,17 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
         "bad-checksum",
         "no-picture",
         "unpacks-to-too-much",
+        "one-byte",
+        "a-line-short",
+        "a-line-over",
+        "no-such-filter",
+        "a-palette",
+        "packed-otherwise",
+        "interlaced",
+        "two-headers",
+        "an-unknown-part",
+        "ten-thousand-parts",
+        "too-many-pixels",
     ],
 )
 async def test_an_image_an_assistant_cannot_take_is_an_address(
@@ -279,6 +310,19 @@ async def test_an_image_an_assistant_cannot_take_is_an_address(
     said = json.loads(about["text"])
     assert why in said["not_shown"]
     assert said["url"].endswith(f"/artifacts/{shot}/view")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        _png(form=(8, 6, 0, 0, 0)),
+        _png(extra=_chunk(b"sRGB", b"\0") + _chunk(b"pHYs", bytes(9))),
+        _png(1920, 8000),
+    ],
+    ids=["transparent", "with-notes", "a-long-page"],
+)
+def test_a_screenshot_as_a_browser_writes_it_is_fit(data: bytes) -> None:
+    assert unfit_for_an_assistant(data) is None
 
 
 async def test_a_trace_is_an_address(db: AsyncSession) -> None:
