@@ -1,10 +1,10 @@
 """Playwright's driver for one browser run, ended whole when the run ends.
 
 Playwright's own context manager keeps no hold of a driver (a Node.js process) whose
-start was cut off, and waits without a limit for one that does not end: either way the
-process, and the browser under it, stayed for as long as the agent ran. A driver that
-gets no thread, as in a container at its process limit, hangs in its start, so each run
-then left one.
+start is cut off, and waits without a limit for one that does not end: either way the
+process, and the browser under it, stays for as long as the agent runs. A driver that
+gets no thread, as in a container at its process limit, hangs in its start, so there
+each run leaves one.
 
 Here the driver is asked to end, which closes its browser, has a moment for it, and is
 then killed with every process under it. What it wrote goes too: each driver has a
