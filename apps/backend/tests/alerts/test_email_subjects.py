@@ -285,6 +285,7 @@ def test_a_problem_of_luxswirls_own_never_says_that_something_is_down() -> None:
         target="",
         agent_id=None,
         status="problem",
+        timestamp="2026-01-15T14:32:01+00:00",
         news=AlertNews.PROBLEM,
         detail="Holds 950 of the 1,000 processes its container may hold (95%)",
     )
