@@ -122,7 +122,12 @@ def require_assertions_bounded(checks: Iterable[object]) -> None:
         )
 
 
-def _bounded(checks: object) -> object:
+def assertions_bounded(checks: object) -> object:
+    """A request's list of checks as it was sent, before any check of it is read.
+
+    Raises:
+        PydanticCustomError: As `require_assertions_bounded`.
+    """
     if isinstance(checks, list):
         try:
             require_assertions_bounded(checks)
@@ -132,10 +137,6 @@ def _bounded(checks: object) -> object:
                 "too_many_assertions", "{why}", {"why": str(e)}
             ) from e
     return checks
-
-
-# On a request's list of checks: judged before any check of it is read.
-BoundedAssertions = BeforeValidator(_bounded)
 
 
 def _one_break(text: str) -> str:
