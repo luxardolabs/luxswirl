@@ -9,7 +9,7 @@ opened, whose delivery then waits.
 An earlier release knows none of it: after a downgrade a held row is delivered.
 
 Revision ID: 7a4e1c93b5d8
-Revises: 8e3b6f1d0c72
+Revises: 7a41c0d95be2
 Create Date: 2026-12-26
 
 """
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "7a4e1c93b5d8"
-down_revision = "8e3b6f1d0c72"
+down_revision = "7a41c0d95be2"
 branch_labels = None
 depends_on = None
 
