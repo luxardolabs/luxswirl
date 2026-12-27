@@ -163,6 +163,22 @@ class MaintenanceWindowNotOpenException(LuxSwirlException):
         super().__init__(message="The maintenance window is not open now")
 
 
+class StaleMaintenanceWindowException(LuxSwirlException):
+    """Raised by saving a form of a maintenance window that was changed or ended since
+    the form was opened: the times it holds may open the window again."""
+
+    status_code = 409
+    error_code = "STALE_WINDOW"
+
+    def __init__(self) -> None:
+        super().__init__(
+            message=(
+                "This window was changed or ended since the form was opened, so "
+                "nothing was saved. Open the form again"
+            )
+        )
+
+
 class UserNotFoundException(NotFoundException):
     """Raised when no user has the id."""
 

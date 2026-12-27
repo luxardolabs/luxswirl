@@ -106,6 +106,7 @@ class AlertEvaluationCoreService:
         cover: Cover | None = None,
         as_measured: bool = True,
         settling: frozenset[UUID] = frozenset(),
+        resting: Collection[UUID] = (),
     ) -> None:
         """
         Evaluate a check result against all applicable alerts.
@@ -127,6 +128,8 @@ class AlertEvaluationCoreService:
             as_measured: Whether a window open when it was measured holds it too
             settling: The agents whose last failure a window held, not judged since
                 (`MaintenanceHoldCoreService.settling`)
+            resting: The alerts snoozed for the check while a window's hold of theirs
+                waits: they judge nothing of it until the snooze is over
         """
         # Load the check with agent
         await AlertCRUD.load_result_check_and_agent(db, check_result)
@@ -169,7 +172,7 @@ class AlertEvaluationCoreService:
             else CheckView.of(check_result)
         )
         for alert, held_since in covering:
-            if alert.trigger_type in SILENCE_TRIGGER_TYPES:
+            if alert.trigger_type in SILENCE_TRIGGER_TYPES or alert.id in resting:
                 continue
             if not again and await AlertEvaluationCoreService._already_judged(
                 db, alert, check, check_result

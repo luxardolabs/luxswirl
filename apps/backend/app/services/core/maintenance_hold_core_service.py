@@ -9,7 +9,9 @@ was deleted. A hold of something that ended inside the window ends with it.
 
 One of an alert a silence pass judges (`no_data`, `agent_offline`) is ended by the
 first pass that no longer holds it; every other by the alert decision worker
-(`AlertDecisionCoreService.judge_released`).
+(`AlertDecisionCoreService.judge_released`). One whose alert is snoozed for the check as
+its window closes waits for the end of the snooze too, and the alert judges nothing of the
+check until then: what was held is still owed.
 """
 
 from collections.abc import Collection, Sequence
@@ -186,11 +188,26 @@ class MaintenanceHoldCoreService:
         return [*silences, *(hold for hold in waited if ready(hold))]
 
     @staticmethod
-    async def of_check(db: AsyncSession, check_id: UUID) -> Sequence[MaintenanceHold]:
-        """What is still held about a check, of the alerts judged on its results."""
-        return await MaintenanceHoldCRUD.open_holds(
+    async def of_check(
+        db: AsyncSession, check_id: UUID
+    ) -> tuple[list[MaintenanceHold], frozenset[UUID]]:
+        """What is still held about a check, of the alerts judged on its results, and
+        the alerts snoozed for it with something held: theirs is left out, and waits."""
+        holds = await MaintenanceHoldCRUD.open_holds(
             db, SILENCE_TRIGGERS, others=True, check_ids=[check_id]
         )
+        awake = await MaintenanceHoldCoreService._awake(db, holds, utc_now())
+        return awake, frozenset(hold.alert_id for hold in holds if hold not in awake)
+
+    @staticmethod
+    async def _awake(
+        db: AsyncSession, holds: Sequence[MaintenanceHold], now: datetime
+    ) -> list[MaintenanceHold]:
+        """Those of `holds` whose alert is not snoozed for their check."""
+        snoozed = await MaintenanceHoldCRUD.snoozed(
+            db, [hold.id for hold in holds], now
+        )
+        return [hold for hold in holds if hold.id not in snoozed]
 
     @staticmethod
     async def of_silences(db: AsyncSession) -> Sequence[MaintenanceHold]:
@@ -213,7 +230,8 @@ class MaintenanceHoldCoreService:
         due = await MaintenanceHoldCoreService.due(
             db, [hold for hold in holds if hold.check_id is not None], now
         )
-        return list(dict.fromkeys(hold.check_id for hold in due if hold.check_id))
+        awake = await MaintenanceHoldCoreService._awake(db, due, now)
+        return list(dict.fromkeys(hold.check_id for hold in awake if hold.check_id))
 
     @staticmethod
     async def spoken_for(db: AsyncSession, check: Check) -> SpokenFor | None:

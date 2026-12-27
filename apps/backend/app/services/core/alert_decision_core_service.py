@@ -235,7 +235,7 @@ class AlertDecisionCoreService:
             db, check, results, running
         )
         cover = await AlertDecisionCoreService._cover(db, check_id, fresh)
-        holds = await MaintenanceHoldCoreService.of_check(db, check_id)
+        holds, resting = await MaintenanceHoldCoreService.of_check(db, check_id)
         evaluated = 0
         for check_result in fresh:
             # swallowed-exceptions: one result's failed evaluation is logged with its id and rolled back to its savepoint; the check's later results must still be decided, and the queue must move past it
@@ -251,9 +251,12 @@ class AlertDecisionCoreService:
                         ),
                         cover=cover,
                         settling=MaintenanceHoldCoreService.settling(holds, running),
+                        resting=resting,
                     )
                 if cover:
-                    holds = await MaintenanceHoldCoreService.of_check(db, check_id)
+                    holds, resting = await MaintenanceHoldCoreService.of_check(
+                        db, check_id
+                    )
                 evaluated += 1
             except Exception:
                 logger.exception(
@@ -299,14 +302,15 @@ class AlertDecisionCoreService:
         if not await CheckCRUD.key_share_existing(db, [check_id]):
             return False
         check = await CheckCRUD.get_by_id(db, check_id)
+        holds, resting = await MaintenanceHoldCoreService.of_check(db, check_id)
         if (
             check is None
+            # `judge_released` has the say of what a maintenance window held.
+            or holds
             or not await AlertCoverageCoreService.checks_with_result_alerts(
                 db, {check_id}
             )
             or await AlertDecisionCRUD.queued_for_check(db, check_id, 1)
-            # `judge_released` has the say of what a maintenance window held.
-            or await MaintenanceHoldCoreService.of_check(db, check_id)
         ):
             return False
         newest = await CheckResultCRUD.newest_result_times(db, [check_id])
@@ -326,6 +330,7 @@ class AlertDecisionCoreService:
             again=True,
             cover=await AlertDecisionCoreService._cover(db, check_id, [result]),
             as_measured=False,
+            resting=resting,
         )
         return True
 
@@ -360,9 +365,8 @@ class AlertDecisionCoreService:
             or await AlertDecisionCRUD.of_agents(db, check_id, now)
         ):
             return False
-        due = await MaintenanceHoldCoreService.due(
-            db, await MaintenanceHoldCoreService.of_check(db, check_id), now
-        )
+        holds, resting = await MaintenanceHoldCoreService.of_check(db, check_id)
+        due = await MaintenanceHoldCoreService.due(db, holds, now)
         if not due:
             return False
         since = min(hold.since for hold in due)
@@ -403,6 +407,7 @@ class AlertDecisionCoreService:
                 again=True,
                 cover=cover,
                 as_measured=False,
+                resting=resting,
             )
         return bool(results)
 
@@ -526,7 +531,7 @@ class AlertDecisionCoreService:
             )
         }
         known = {who: result.timestamp for who, result in newest.items()}
-        holds = await MaintenanceHoldCoreService.of_check(db, check.id)
+        holds, resting = await MaintenanceHoldCoreService.of_check(db, check.id)
         cover = await AlertDecisionCoreService._cover(
             db, check.id, list(newest.values())
         )
@@ -553,6 +558,7 @@ class AlertDecisionCoreService:
                         again=True,
                         cover=cover,
                         settling=MaintenanceHoldCoreService.settling(holds, running),
+                        resting=resting,
                     )
             except Exception:
                 logger.exception(

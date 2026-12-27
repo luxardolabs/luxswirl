@@ -290,6 +290,7 @@ class MaintenanceWindowsViewService:
                     "maintenance_windows.update", window_id=window_id
                 ).path,
                 "is_edit": True,
+                "version": window.updated_at.isoformat(),
                 "name": window.name,
                 "kind": window.kind,
                 "starts_at": shown(window.starts_at, zone),
@@ -374,11 +375,14 @@ class MaintenanceWindowsViewService:
         current_user: AuthedUser,
         window_id: UUID,
         form: dict[str, Any],
+        version: datetime,
     ) -> str:
-        """Save the form; what to say of the window. A time left as it was shown is
-        left as it is: the form shows it to the minute.
+        """Save the form, opened on the window as it was at `version`; what to say of
+        the window. A time left as it was shown is left as it is: the form shows it to
+        the minute.
 
         Raises:
+            StaleMaintenanceWindowException: The window was changed or ended since.
             ValidationException: A field is not what a window takes.
         """
         stored = await MaintenanceWindowCoreService.get_window(db, window_id)
@@ -395,7 +399,7 @@ class MaintenanceWindowsViewService:
         except ValueError as e:
             raise ValidationException(value_error_message(e)) from None
         window = await MaintenanceWindowCoreService.update_window(
-            db, window_id, changes, current_user.username
+            db, window_id, changes, current_user.username, drawn=version
         )
         return (
             f"Window saved. It covers {MaintenanceWindowsViewService._covers(window)}"

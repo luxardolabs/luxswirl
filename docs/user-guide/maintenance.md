@@ -64,9 +64,9 @@ The same goes for every kind of alert: slow answers, expiring certificates, chec
 
 - **Windows that overlap** hold until the last of them closes.
 - **A window changed, ended or deleted while it is open** counts as closed for what it no longer covers.
-- **End now** closes a weekly window until its next day, even when its times are changed meanwhile.
+- **End now** closes a weekly window until its next day, even when its times are changed meanwhile. An edit form opened before a window was ended or changed saves nothing, so it cannot open the window again.
 - **A check that depends on a covered one** stays quiet while that one is down, covered or not. If it is still down once the other is back, it is sent, unless the window covers it too.
-- **A snoozed alert** stays snoozed: a snooze and a window do not add up.
+- **A snoozed alert** sends nothing until the snooze is over, window or not. When the snooze is on as the window closes, what the window held is judged once the snooze ends: an outage still going on is sent then, and so is the recovery of one sent before the window.
 
 ______________________________________________________________________
 

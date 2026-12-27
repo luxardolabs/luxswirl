@@ -28,6 +28,7 @@
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header('Edit Maintenance Window' if form.is_edit else 'New Maintenance Window', subtitle='While it is open, notifications about what it covers are held. Results are still recorded.') }}
     <form id="maintenance-window-form" hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="none" class="contents">
+    {% if form.is_edit %}<input type="hidden" name="version" value="{{ form.version }}">{% endif %}
     {% call panel_content() %}
     <div class="space-y-6">
         <div>

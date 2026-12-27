@@ -15,8 +15,10 @@ from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
 from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_model import Check
+from app.models.enum_model import Weekday
 from app.models.maintenance_window_model import MaintenanceWindow
 from app.models.status_page_model import StatusPage
+from app.services.core.maintenance_cover_core_service import schedule_of
 from app.services.views.status_pages_view_service import public_renders
 from fixtures.factories import make_agent, make_check
 from fixtures.maintenance import open_window
@@ -212,6 +214,62 @@ async def test_the_dashboard_and_the_panel_say_so(
         assert ("Rack 9 swap, until" in page) is (covered != "none")
         if covered in says:
             assert says[covered] in page
+
+
+@pytest.mark.parametrize("weekly", [False, True])
+@pytest.mark.parametrize("meanwhile", ["ended", "changed", "nothing"])
+async def test_a_form_opened_before_the_window_was_ended_or_changed_saves_nothing(
+    db: AsyncSession, weekly: bool, meanwhile: str
+) -> None:
+    now = utc_now()
+    every_day = {
+        "kind": "weekly",
+        "starts_at": None,
+        "ends_at": None,
+        "days": [day.value for day in Weekday],
+        "start_time": f"{now - timedelta(minutes=30):%H:%M}",
+        "duration_minutes": 120,
+    }
+    window = await open_window(
+        db, tags=["rack-9"], name="Rack 9 swap", **(every_day if weekly else {})
+    )
+    path = f"{PAGE}/{window.id}"
+    async with web_client_as(db, "editor") as client:
+        form = _fields((await client.get(f"{path}/edit")).text)
+        if meanwhile == "ended":
+            assert (await client.post(f"{path}/end")).status_code == 200
+        elif meanwhile == "changed":
+            other = _fields((await client.get(f"{path}/edit")).text)
+            other["name"] = ["Rack 9 and 10"]
+            assert (await client.post(path, data=other)).status_code == 200
+        form["public_text"] = ["Work"]
+        later = (
+            {"start_time": ["23:59"]} if weekly else {"ends_at": ["2027-01-20T10:00"]}
+        )
+        saved = await client.post(path, data=form | later)
+    await db.refresh(window)
+    if meanwhile == "nothing":
+        assert saved.status_code == 200, saved.text
+        assert window.public_text == "Work"
+        return
+    assert "Open the form again" in saved.headers["HX-Trigger"]
+    assert window.public_text is None
+    if meanwhile == "ended":
+        assert schedule_of(window).open_at(utc_now()) is None
+    else:
+        assert window.name == "Rack 9 and 10"
+
+
+async def test_a_save_with_no_version_is_refused(db: AsyncSession) -> None:
+    window = await open_window(db, tags=["rack-9"])
+    path = f"{PAGE}/{window.id}"
+    async with web_client_as(db, "editor") as client:
+        form = _fields((await client.get(f"{path}/edit")).text)
+        form.pop("version", None)
+        saved = await client.post(path, data=form | {"name": ["Other"]})
+    await db.refresh(window)
+    assert saved.status_code != 200
+    assert window.name == "patch night"
 
 
 # ── Status pages ─────────────────────────────────────────────────────────────

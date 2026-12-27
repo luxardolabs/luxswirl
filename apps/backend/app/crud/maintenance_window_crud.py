@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
 from app.models.agent_model import Agent
+from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -367,6 +368,29 @@ class MaintenanceHoldCRUD:
             query = query.where(MaintenanceHold.check_id.in_(list(check_ids)))
         # unbounded-reads: each one is to be judged again once its window closes
         return (await db.scalars(query)).all()
+
+    @staticmethod
+    async def snoozed(
+        db: AsyncSession, hold_ids: Collection[UUID], now: datetime
+    ) -> set[UUID]:
+        """Those of these whose alert is snoozed for their check."""
+        if not hold_ids:
+            return set()
+        rows = await db.scalars(
+            select(MaintenanceHold.id)
+            .join(
+                AlertCheckMapping,
+                and_(
+                    AlertCheckMapping.alert_id == MaintenanceHold.alert_id,
+                    AlertCheckMapping.check_id == MaintenanceHold.check_id,
+                ),
+            )
+            .where(
+                MaintenanceHold.id.in_(list(hold_ids)),
+                AlertCheckMapping.snoozed_until > now,
+            )
+        )
+        return set(rows)
 
     @staticmethod
     async def set_uncovered(

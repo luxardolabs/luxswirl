@@ -17,6 +17,7 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     MaintenanceWindowNotFoundException,
     MaintenanceWindowNotOpenException,
+    StaleMaintenanceWindowException,
     ValidationException,
     value_error_message,
 )
@@ -303,11 +304,20 @@ class MaintenanceWindowCoreService:
         window_id: UUID,
         changes: MaintenanceWindowUpdate,
         username: str,
+        *,
+        drawn: datetime | None = None,
     ) -> MaintenanceWindowResponse:
         """Change the fields sent. What the window no longer covers, or no longer
-        holds back as it closes sooner, is told of as after any window."""
+        holds back as it closes sooner, is told of as after any window.
+
+        Raises:
+            StaleMaintenanceWindowException: It is not as it was at `drawn`, when the
+                form that is saved was opened.
+        """
         now = utc_now()
         window = await MaintenanceWindowCoreService._locked(db, window_id)
+        if drawn is not None and window.updated_at != drawn:
+            raise StaleMaintenanceWindowException
         stored = await MaintenanceWindowCoreService._stored(db, window)
         data = MaintenanceWindowCoreService._changed(stored, changes)
         was_over = window.ends_at is not None and window.ends_at <= now

@@ -113,7 +113,7 @@ class _HeldBefore:
     """What maintenance windows held at the last pass, by alert and subject, and those
     of it whose wait for the results measured inside the window is not over."""
 
-    subjects: frozenset[tuple[UUID, UUID | None]]
+    all: Mapping[tuple[UUID, UUID | None], HeldBy]
     settling: Mapping[tuple[UUID, UUID | None], HeldBy]
 
 
@@ -210,17 +210,17 @@ class SilenceAlertCoreService:
         """What windows held at the last pass."""
         holds = await MaintenanceHoldCoreService.of_silences(db)
         due = {hold.id for hold in await MaintenanceHoldCoreService.due(db, holds, now)}
+        held = [
+            (
+                (hold.alert_id, hold.check_id or hold.agent_id),
+                HeldBy(hold.window_id, hold.window_name, now, hold.agent_id),
+                hold.id in due,
+            )
+            for hold in holds
+        ]
         return _HeldBefore(
-            subjects=frozenset(
-                (hold.alert_id, hold.check_id or hold.agent_id) for hold in holds
-            ),
-            settling={
-                (hold.alert_id, hold.check_id or hold.agent_id): HeldBy(
-                    hold.window_id, hold.window_name, now, hold.agent_id
-                )
-                for hold in holds
-                if hold.id not in due
-            },
+            all={subject: by for subject, by, _ in held},
+            settling={subject: by for subject, by, is_due in held if not is_due},
         )
 
     @staticmethod
@@ -390,6 +390,13 @@ class SilenceAlertCoreService:
             threshold = silent_after(check.interval_seconds, missed)
             covered_by = cover.holds_check(check.id, now)
             held_by = covered_by or before.settling.get((alert.id, check.id))
+            mapping = pairs[check.id]
+            # What a window held of a pair snoozed since waits for the snooze's end too.
+            owed = (
+                before.all.get((alert.id, check.id))
+                if mapping and mapping.snoozed_until and mapping.snoozed_until > now
+                else None
+            )
             recovery = _Notice(
                 alert_id=alert.id,
                 state_key=CHECK_REPORTING,
@@ -418,14 +425,23 @@ class SilenceAlertCoreService:
                 ):
                     notices.append(
                         await SilenceAlertCoreService._end_of(
-                            db, alert, last_row, recovery, covered_by
+                            db, alert, last_row, recovery, covered_by or owed
                         )
                     )
                 continue
 
             counts.silent_checks += 1
-            mapping = pairs[check.id]
             if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
+                if owed is not None:
+                    notices.append(
+                        _Notice(
+                            alert_id=alert.id,
+                            state_key=CHECK_SILENT,
+                            counter="held",
+                            check_id=check.id,
+                            held=owed,
+                        )
+                    )
                 continue
             held_since = held.get(check.id)
             reported = max(
@@ -441,7 +457,7 @@ class SilenceAlertCoreService:
             if (
                 last_row is not None
                 and not in_episode
-                and (alert.id, check.id) in before.subjects
+                and (alert.id, check.id) in before.all
                 and last_row.notification_hash in told_as(CHECK_SILENT)
             ):
                 # It reported inside the window, and is silent again.
@@ -703,7 +719,7 @@ class SilenceAlertCoreService:
                     )
                 )
                 continue
-            if told_offline is not None and (alert.id, agent.id) in before.subjects:
+            if told_offline is not None and (alert.id, agent.id) in before.all:
                 # It was back inside the window, and is offline again.
                 notices.append(
                     await SilenceAlertCoreService._end_of(

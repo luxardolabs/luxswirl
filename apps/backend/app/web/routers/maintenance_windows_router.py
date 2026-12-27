@@ -4,10 +4,11 @@ Maintenance windows router - web UI for planned work, while which notifications 
 Any signed-in user reads the page; every change is an editor's.
 """
 
+from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
@@ -113,10 +114,11 @@ async def update_maintenance_window(
     current_user: EditorUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     fields: Annotated[MaintenanceWindowFields, Depends()],
+    version: Annotated[datetime, Form()],
 ) -> Response:
     """Save the form."""
     said = await MaintenanceWindowsViewService.update(
-        db, current_user, window_id, fields.as_dict()
+        db, current_user, window_id, fields.as_dict(), version
     )
     return hx_empty_with_toast(said, extra_events=_SAVED)
 
