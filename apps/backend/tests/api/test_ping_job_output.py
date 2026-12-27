@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from app.api.v1.routers import ping_router
 from app.core import rate_limit
+from app.core.datetime_utils import utc_now
 from app.core.job_output import (
     KEPT_BYTES,
     MOST_READ_BYTES,
@@ -17,11 +18,13 @@ from app.core.job_output import (
     output_to_send,
     without_links,
 )
+from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.notifications.providers.base import NotificationContext
 from app.notifications.providers.email import EmailNotificationProvider
 from app.notifications.providers.homeassistant import HomeAssistantNotificationProvider
 from app.notifications.providers.webhook import WebhookNotificationProvider
+from app.services.core.notification_core_service import check_notification
 from fixtures.alert_scene import Wire, open_wire
 from fixtures.envelope import api_body
 from fixtures.heartbeats import ADMIN, bearer, make_heartbeat, watch_all
@@ -310,6 +313,53 @@ async def test_a_job_that_never_finishes_saying_why_still_failed(
         answer = await client.post(f"/api/v1/ping/{token}/fail", content=stalls())
     assert answer.status_code == 200
     assert [success for success, _ in await _kept(db, check_id)] == [False]
+
+
+async def test_a_flood_of_failures_stores_few_of_their_texts(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every call counts, but the address stores the text of only so many an hour."""
+    monkeypatch.setattr(
+        rate_limit, "_ping_calls", rate_limit.KeyedLimiter("1000/minute")
+    )
+    check_id, token = await make_heartbeat(db)
+    async with web_client_as(db, "viewer") as client:
+        await _fail(client, token)
+        for _ in range(rate_limit.PING_OUTPUTS + 1):
+            await _fail(client, token, b"why")
+        other_id, other = await make_heartbeat(db, display_name="other")
+        await _fail(client, other, b"why")
+
+    said = [text for _, text in await _kept(db, check_id)]
+    # A call that said nothing spent nothing.
+    assert said == [None, *["why"] * rate_limit.PING_OUTPUTS, None]
+    assert await _kept(db, other_id) == [(False, "why")]
+
+
+async def test_the_panel_shows_it_once_and_as_the_jobs_own(db: AsyncSession) -> None:
+    """The card of a failed answer kept (an http check's) reads the same column."""
+    check_id, token = await make_heartbeat(db)
+    async with web_client_as(db, "editor") as client:
+        await _fail(client, token, b"the disk is full")
+        panel = (await client.get(f"/check/{check_id}")).text
+        assert panel.count("the disk is full") == 1
+        assert "Last Failed Answer" not in panel
+        await client.post(f"/api/v1/ping/{token}")
+        assert "the disk is full" not in (await client.get(f"/check/{check_id}")).text
+
+
+async def test_a_kept_answer_goes_out_with_no_alert(db: AsyncSession) -> None:
+    """An http check's kept answer sits in the same column as a job's words."""
+    result = CheckResult(
+        success=False,
+        error="HTTP 500",
+        response_data="Access denied for jane@example.test",
+        timestamp=utc_now(),
+    )
+    check = Check(check_type="http", display_name="api", target="https://a.example.com")
+    assert check_notification(check, result).job_output is None
+    check.check_type = "heartbeat"
+    assert check_notification(check, result).job_output is not None
 
 
 async def test_an_editor_reads_it_and_a_viewer_does_not(db: AsyncSession) -> None:

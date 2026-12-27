@@ -76,7 +76,7 @@ else
 fi
 ```
 
-The last 4 KB are kept, from the start of a line where it can be, as plain text: colors and control characters are dropped. Cut a log by its lines, as `tail -n` does, never by its bytes (`tail -c`): half a password is not recognized as one. A short log needs no `tail`, but a web server in front refuses a body over its limit (10 MB with the nginx LuxSwirl ships), and the call with it. A web server in front also waits for the whole of it, so a call cut off halfway is heard only if it is sent again, as `--retry` does. What is sent with a call that does not end in `/fail` is ignored.
+The last 4 KB are kept, from the start of a line where it can be, as plain text: colors and control characters are dropped. Cut a log by its lines, as `tail -n` does, never by its bytes (`tail -c`): half a password is not recognized as one. A short log needs no `tail`, but a web server in front refuses a body over its limit (10 MB with the nginx LuxSwirl ships), and the call with it. A web server in front also waits for the whole of it, so a call cut off halfway is heard only if it is sent again, as `--retry` does. What is sent with a call that does not end in `/fail` is ignored. An address has the text of 60 failures kept an hour; a failure past that counts and is told of, without its text.
 
 An editor reads it in the check's panel, in the failed result (`response_data`) and, over the [admin API](admin-api.md), in the notification log (`message.job_output`). A viewer does not. Send it as plain text: a compressed one is kept as it came, unreadable.
 

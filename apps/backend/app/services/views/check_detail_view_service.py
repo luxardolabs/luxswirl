@@ -685,12 +685,13 @@ class CheckDetailViewService:
         )
 
         # The answers a check was set to keep are an editor's: a masked one can still
-        # hold personal data.
+        # hold personal data. What a heartbeat's job sent is in the same column, and
+        # has a place of its own.
         kept_answer = (
             await CheckResultCoreService.get_latest_kept_answer(
                 db, check_id, utc_now() - timedelta(hours=hours)
             )
-            if reads_full_target(role)
+            if reads_full_target(role) and check.check_type != CheckType.HEARTBEAT
             else None
         )
 

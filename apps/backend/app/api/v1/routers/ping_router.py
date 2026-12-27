@@ -15,7 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import ClientDisconnect
 
 from app.api.deps import HeartbeatToken, unknown_heartbeat
+from app.core.heartbeat_token import heartbeat_digest
 from app.core.job_output import KEPT_BYTES, LastBytes
+from app.core.rate_limit import may_keep_ping_output
 from app.db import get_db
 from app.schemas.envelope_schema import DataResponse, ErrorResponse
 from app.schemas.ping_schema import PingAnswer
@@ -98,4 +100,8 @@ async def ping_fail(
             await said.read(request.stream())
     except TimeoutError, ClientDisconnect:
         logger.info("A failed job's call ended before all it sent was read")
-    return await _record(db, token, response, failed=True, output=said.text())
+    output = said.text()
+    if output and not may_keep_ping_output(heartbeat_digest(token)):
+        # The failure counts and is told of; its text is not stored.
+        output = None
+    return await _record(db, token, response, failed=True, output=output)

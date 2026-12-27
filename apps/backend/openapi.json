@@ -2768,7 +2768,7 @@
                 "type": "null"
               }
             ],
-            "description": "The first 4 KB of the answer, for a failed result of a check whose `keep_failed_answer` was on; null for any other, and always for a viewer",
+            "description": "The first 4 KB of the answer, for a failed result of a check whose `keep_failed_answer` was on, or the end of what a heartbeat's job sent as it failed; null for any other, and always for a viewer",
             "title": "Response Data"
           },
           "success": {
@@ -10237,6 +10237,18 @@
             "description": "When the job last called",
             "title": "Last Call At"
           },
+          "last_output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The end of what the job sent as it last failed, in its own words, while it is down for that. Null for a viewer",
+            "title": "Last Output"
+          },
           "latest_status": {
             "$ref": "#/components/schemas/CheckHealthStatus"
           },
@@ -11103,6 +11115,18 @@
           "is_recovery": {
             "title": "Is Recovery",
             "type": "boolean"
+          },
+          "job_output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The end of what a heartbeat's job sent as it failed, in its own words. Null for a viewer",
+            "title": "Job Output"
           },
           "latency_ms": {
             "anyOf": [
@@ -22428,6 +22452,17 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors and sent with the alert",
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
