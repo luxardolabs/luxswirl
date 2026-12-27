@@ -25,8 +25,12 @@ logger = get_logger("luxswirl.agent.checks.synthetic")
 
 # How long a browser may take to close. Its driver ends it after that.
 _CLOSE_SECONDS = 1.0
-# What Playwright calls a page or a browser that lost a process.
-_LOST_A_PROCESS = re.compile("crashed|has been closed")
+# Playwright's own words for a page or a browser that lost a process, in the first line
+# of a script's failure.
+_LOST_A_PROCESS = re.compile(
+    r"^Script execution failed: (?:Error|TargetClosedError): .*"
+    r"(?:(?:Page|Target) crashed|Target page, context or browser has been closed)"
+)
 _NOT_STARTED = "Playwright initialization failed: "
 
 
@@ -153,7 +157,7 @@ class SyntheticCheck(BaseCheck):
                         # Set after the script's own fields, so a script cannot name it.
                         result_data["error_type"] = failed_as
                         if failed_as and _LOST_A_PROCESS.search(
-                            str(result_data["errors"][:1])
+                            str(next(iter(result_data["errors"]), ""))
                         ):
                             no_process = why_not_started(None, refused_before)
 
@@ -274,7 +278,11 @@ class SyntheticCheck(BaseCheck):
                 result_data["errors"].append(f"{_NOT_STARTED}{_described(e)}")
                 result_data["errors"].append(traceback.format_exc())
         if no_process:
-            result_data["errors"] = [f"{_NOT_STARTED}{no_process}"]
+            # A script's own error stays beside it, without its traceback.
+            result_data["errors"] = [
+                f"{_NOT_STARTED}{no_process}",
+                *map(str, result_data["errors"][:1]),
+            ]
 
         # Calculate total execution time (Playwright overhead + page load)
         total_execution_time = self.stop_timer(start_time)

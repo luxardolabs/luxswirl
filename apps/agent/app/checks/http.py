@@ -20,6 +20,7 @@ from app.checks._charset import header_charset
 from app.checks._configured_assertions import configured_assertions
 from app.checks._kept_answer import kept_answer
 from app.checks._lookups import LookupTimeoutError, run_blocking
+from app.checks._process_limit import NoProcessError
 from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
 from app.checks._ssrf_policy import ip_allowed, lookup_allowed_addresses
@@ -173,11 +174,12 @@ class HTTPCheck(BaseCheck):
 
         # If we have no response after all retries, return failure
         if http_response is None:
-            error_message = (
-                f"Failed after {retries} attempts: {str(last_error)}"
-                if last_error
-                else "Unknown error"
-            )
+            if isinstance(last_error, NoProcessError):
+                error_message = str(last_error)
+            elif last_error:
+                error_message = f"Failed after {retries} attempts: {last_error}"
+            else:
+                error_message = "Unknown error"
             return self.create_result(
                 success=False,
                 latency_ms=None,

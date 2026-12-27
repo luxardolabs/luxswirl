@@ -142,10 +142,17 @@ async def test_a_run_cut_off_as_its_page_hangs_leaves_nothing(tmp_path: Path) ->
     assert _files(tmp_path) == []
 
 
+@pytest.mark.parametrize("listed", [True, False], ids=["listed", "searched"])
 async def test_a_driver_that_answers_nothing_is_killed_with_its_browser(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    listed: bool,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """As one whose threads the container refused: it lives, and never answers."""
+    """As one whose threads the container refused: it lives, and never answers. Its
+    processes are found whether or not the kernel lists a thread's children."""
+    assert _browser_driver._KERNEL_LISTS_CHILDREN
+    monkeypatch.setattr(_browser_driver, "_KERNEL_LISTS_CHILDREN", listed)
     began = 0.0
     with caplog.at_level(logging.WARNING):
         async with _browser_driver.async_playwright() as p:
@@ -197,6 +204,15 @@ async def test_a_script_that_ignores_its_end_holds_one_browser_at_most(
         assert second["success"] is False
         assert "still goes on" in second["error"]
         assert {each.pid for each in _alive()} <= held
+
+        # The checks are made anew each time the agent loads them.
+        third = await executor.try_once(SyntheticCheck(check.config), CheckSlots(1))
+
+        assert "still goes on" in third["error"]
+        assert {each.pid for each in _alive()} <= held
+
+        corrected = SyntheticCheck({**check.config, "script_code": DRAWS})
+        assert (await executor.try_once(corrected, CheckSlots(1)))["success"]
     finally:
         monkeypatch.setattr(sys, "deaf_may_end", True, raising=False)
         assert await _none_alive(10), _alive()

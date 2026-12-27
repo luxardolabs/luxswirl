@@ -35,6 +35,14 @@ class StillRunningError(Exception):
     """The check's last run was cut off and has not ended."""
 
 
+def _same(one: BaseCheck, other: BaseCheck) -> bool:
+    """Whether both run the same check with the same script. A reload of the checks
+    makes each anew; one whose script was corrected is another."""
+    return str(one.check_id) == str(other.check_id) and one.config.get(
+        "script_code"
+    ) == other.config.get("script_code")
+
+
 def _number(check: BaseCheck, setting: str, default: float) -> float:
     """The check's `setting` above zero, or `default` when it holds no such number:
     a setting that cannot be read never keeps the check from its result."""
@@ -312,7 +320,7 @@ class CheckExecutor:
         Raises:
             StillRunningError: One still goes on.
         """
-        left = {run for run, whose in self._left_behind.items() if whose is check}
+        left = {run for run, whose in self._left_behind.items() if _same(whose, check)}
         if not left:
             return
         for run in left:

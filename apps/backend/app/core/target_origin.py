@@ -532,12 +532,18 @@ def bucket_error(
     `error_kinds` are the distinct kinds of its failed results (None for one
     with no kind): when every one is a kind in the vocabulary and no error is a
     synthetic run's, the bucket reads as their labels, since which error is
-    whose is no longer known."""
+    whose is no longer known. One whose every failure is the agent's having no
+    process reads so, a synthetic check's too."""
     if not masked:
         shown: list[str | None] = list(errors or ())
     else:
         judged = {_SIZE_NOTED: True} if size_noted else metrics
         labels = [shown_error_type(kind) for kind in error_kinds or ()]
+        # The agent's own trouble, whatever the check: read so of a script's run too.
+        if errors and set(map(stored_kind, error_kinds or ())) == {
+            CheckFailureKind.AGENT_NO_PROCESS
+        }:
+            return labels[0]
         if (
             errors
             and labels

@@ -16,6 +16,8 @@ import contextlib
 import os
 import shutil
 import tempfile
+from collections.abc import Iterable
+from pathlib import Path
 from types import TracebackType
 from typing import Any
 
@@ -34,28 +36,60 @@ _END_SECONDS = 1.0
 # How often a driver just asked for is looked for.
 _PROCESS_LOOK_SECONDS = 0.005
 _TMPDIR = "TMPDIR"
+# Whether the kernel lists a thread's children. psutil finds them by reading every
+# process of the machine, which among thousands holds the event loop for long.
+_KERNEL_LISTS_CHILDREN = Path("/proc/thread-self/children").exists()
 
 
-def _running_under(roots: list[psutil.Process]) -> list[psutil.Process]:
-    """`roots` and every process under them, without those that have ended."""
-    found: dict[int, psutil.Process] = {}
-    for root in roots:
+def _running(processes: Iterable[psutil.Process]) -> list[psutil.Process]:
+    """Those of `processes` that have not ended."""
+    running = []
+    for each in processes:
         # swallowed-exceptions: a process that has ended is one fewer to end.
         with contextlib.suppress(psutil.Error):
-            for each in (root, *root.children(recursive=True)):
-                if each.is_running() and each.status() != psutil.STATUS_ZOMBIE:
+            if each.is_running() and each.status() != psutil.STATUS_ZOMBIE:
+                running.append(each)
+    return running
+
+
+def _children(process: psutil.Process) -> list[psutil.Process]:
+    """The processes `process` started that still belong to it."""
+    if not _KERNEL_LISTS_CHILDREN:
+        return process.children()
+    pids: list[str] = []
+    # blocking-io: the kernel answers from memory; there is no disk behind it.
+    for thread in Path(f"/proc/{process.pid}/task").iterdir():
+        # swallowed-exceptions: a thread that has ended has no children: they pass to
+        # another of its process's.
+        with contextlib.suppress(OSError):
+            pids += (thread / "children").read_text().split()
+    return [psutil.Process(int(pid)) for pid in pids]
+
+
+def _with_all_under(roots: list[psutil.Process]) -> list[psutil.Process]:
+    """`roots` and every process under them."""
+    found = {each.pid: each for each in roots}
+    waiting = list(roots)
+    while waiting:
+        # swallowed-exceptions: a process that has ended is one fewer to end.
+        with contextlib.suppress(psutil.Error, OSError):
+            for each in _children(waiting.pop()):
+                if each.pid not in found:
                     found[each.pid] = each
+                    waiting.append(each)
     return list(found.values())
 
 
 def _kill(processes: list[psutil.Process]) -> int:
-    """Kill `processes` and what they have started since; how many there were."""
+    """Kill those of `processes` that still run, and what they have started since; how
+    many there were."""
+    left = _running(processes)
     # Stopped first, so none starts another while the rest are found.
-    for each in processes:
+    for each in left:
         # swallowed-exceptions: a process that has ended is one fewer to end.
         with contextlib.suppress(psutil.Error):
             each.suspend()
-    left = _running_under(processes)
+    left = _running(_with_all_under(left))
     for each in left:
         # swallowed-exceptions: a process that has ended is one fewer to end.
         with contextlib.suppress(psutil.Error):
@@ -143,7 +177,7 @@ class BrowserDriver:
     ) -> None:
         roots: list[psutil.Process] = []
         with contextlib.suppress(psutil.Error):
-            roots = _running_under([psutil.Process(process.pid)])
+            roots = _with_all_under(_running([psutil.Process(process.pid)]))
         try:
             transport.request_stop()
             with contextlib.suppress(TimeoutError):

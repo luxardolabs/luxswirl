@@ -145,6 +145,24 @@ def test_a_run_the_agent_had_no_process_for_says_so_a_synthetic_one_too() -> Non
 
 
 @pytest.mark.unit
+def test_a_synthetic_checks_history_says_the_agent_had_no_process() -> None:
+    def shown(kinds: list[str | None]) -> str | None:
+        return bucket_error(
+            [f"Playwright initialization failed: {SECRET_PATH}"],
+            {"synthetic": {}},
+            size_noted=False,
+            nameservers=None,
+            error_kinds=kinds,
+            masked=True,
+            ran_synthetic=True,
+            configured=(),
+        )
+
+    assert shown(["agent_no_process"]) == "The agent could not start a process"
+    assert shown(["agent_no_process", None]) == "Synthetic check failed"
+
+
+@pytest.mark.unit
 def test_a_size_noted_result_with_a_kind_reads_as_its_label() -> None:
     note = json.dumps({"metrics_truncated": True})
     shown = masked_error(

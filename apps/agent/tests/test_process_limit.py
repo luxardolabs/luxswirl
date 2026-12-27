@@ -16,6 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+import test_synthetic_error_type as browsers
 from app.agent import health as health_module
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_slots import CheckSlots
@@ -153,7 +154,7 @@ async def test_a_lookup_without_a_thread_says_so(
 
     monkeypatch.setattr(_lookups, "TARGET_LOOKUPS", Full())
     result = await _run(check())
-    assert AT_LIMIT in result["error"]
+    assert result["error"] == AT_LIMIT
     assert result["error_kind"] == "agent_no_process"
 
 
@@ -216,6 +217,32 @@ async def test_a_browser_that_fails_otherwise_keeps_its_own_words(
     result = await _browser(monkeypatch, cgroup, _closed, refused=False)
     assert "Connection closed while reading from the driver" in result["error"]
     assert "error_kind" not in result
+
+
+@pytest.mark.parametrize(
+    ("said", "agents"),
+    [
+        ("Your account has been closed", False),
+        ("Page.goto: Page crashed", True),
+        ("Page.title: Target page, context or browser has been closed", True),
+    ],
+)
+async def test_only_a_browser_that_lost_a_process_is_the_agents_trouble(
+    said: str, agents: bool, cgroup: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process refused meanwhile, to this run or another, is not what failed a script
+    that failed for reasons of its own; and its own error is kept either way."""
+    script = (
+        "from pathlib import Path\n"
+        "class Error(Exception): pass\n"
+        "async def run_check(page):\n"
+        f"    Path({str(cgroup / 'pids.events')!r}).write_text('max 9')\n"
+        f"    raise Error({said!r})\n"
+    )
+    result = await browsers._run(monkeypatch, script)
+    assert said in result["error"]
+    assert result["error"].startswith("Playwright init") is agents
+    assert (result.get("error_kind") == "agent_no_process") is agents
 
 
 def _said(caplog: pytest.LogCaptureFixture) -> list[Any]:
