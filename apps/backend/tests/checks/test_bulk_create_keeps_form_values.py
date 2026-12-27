@@ -11,7 +11,7 @@ import pytest
 from app.models.check_model import Check
 from app.schemas.check_schema import BulkCheckCreateRequest
 from app.services.core.check_core_service import CheckCoreService
-from app.services.views.checks_view_service import ChecksViewService
+from app.services.views._check_form_data import build_bulk_requests
 from fixtures.factories import make_agent
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +22,7 @@ async def _bulk_create(db: AsyncSession, **form: str) -> list[Check]:
     agent = make_agent()
     db.add(agent)
     await db.flush()
-    requests = ChecksViewService.build_bulk_requests(
+    requests = build_bulk_requests(
         ["https://127.0.0.1/a", "https://127.0.0.1/b"],
         ["a", "b"],
         interval=60,

@@ -16,7 +16,7 @@ from app.services.core.agent_assignment_core_service import AgentAssignmentCoreS
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
-from app.services.views.checks_view_service import ChecksViewService
+from app.services.views._check_form_data import build_bulk_requests
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_ACCEPTED_STATUSES
 from checks import test_accepted_statuses as base
 from checks.test_check_forms_save_what_they_show import (
@@ -304,7 +304,7 @@ async def test_a_form_keeps_the_line_breaks_of_each_assertion_left_alone(
 async def test_the_forms_bulk_import_gives_each_check_them(
     db: AsyncSession, new: Agent
 ) -> None:
-    requests = ChecksViewService.build_bulk_requests(
+    requests = build_bulk_requests(
         [URL, "http://192.0.2.11/"], ["a", "b"], 60, True, assertions=LIST
     )
 
