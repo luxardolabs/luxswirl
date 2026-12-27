@@ -3,6 +3,7 @@ an agent that can do it, and its certificate watched by the expiry alert."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
@@ -251,3 +252,69 @@ async def test_a_change_of_type_takes_up_no_setting_left_behind(
     assert check.check_type == becomes
     assert not left_behind.keys() & (check.check_config or {}).keys()
     assert check.needed_features == frozenset()
+
+
+@pytest.mark.parametrize("left", [{}, {"accepted_statuses": ["200", "401"]}])
+async def test_a_rule_a_type_change_sends_is_judged_as_new(
+    db: AsyncSession, left: dict[str, Any]
+) -> None:
+    """Whatever was left there: an agent too old for it would be served the check no
+    more, and nobody told."""
+    agent = make_agent(features=[])
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id,
+        check_type="tcp",
+        target="b.example.com:80",
+        check_config=dict(left),
+    )
+    db.add(check)
+    await db.flush()
+    refused = await _api(
+        db,
+        "PATCH",
+        f"{CHECKS}/{check.id}",
+        {
+            "check_type": "http",
+            "target": "https://b.example.com",
+            "accepted_statuses": ["200", "401"],
+        },
+    )
+    assert refused.status_code == 422, refused.text
+
+
+@pytest.mark.parametrize(
+    "left", [{"accepted_statuses": ["200", "401"]}, {"expected_status": 503}]
+)
+@pytest.mark.parametrize("path", ["clone", "form"])
+async def test_a_copy_and_the_form_take_up_no_status_left_behind(
+    db: AsyncSession, path: str, left: dict[str, Any]
+) -> None:
+    agent = make_agent(features=[])
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id,
+        check_type="tcp",
+        target="b.example.com:80",
+        check_config=dict(left),
+    )
+    db.add(check)
+    await db.flush()
+    if path == "form":
+        async with web_client_as(db, "editor") as web:
+            form = (await web.get(f"/checks/{check.id}/edit-form")).text
+        (field,) = re.findall(r'<input[^>]*\sname="expected_status"[^>]*>', form)
+        assert 'value="200"' in field
+        return
+    body = {
+        "display_name": "copy",
+        "check_type": "http",
+        "target": "https://b.example.com",
+    }
+    copied = await _api(db, "POST", f"{CHECKS}/{check.id}/clone", body)
+    assert copied.status_code == 201, copied.text
+    made = api_body(copied)
+    assert made["accepted_statuses"] is None
+    assert made["expected_status"] != 503

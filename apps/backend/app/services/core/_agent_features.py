@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_features import can_judge, needed_features
+from app.core.check_config import keep_type_fields
 from app.core.exceptions import ValidationException
 from app.crud.agent_crud import AgentCRUD
 from app.models.agent_model import Agent
@@ -35,7 +36,13 @@ def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
     """How a stored check is judged, once `changes` place it."""
     changes = changes or {}
     check_type = changes.get("check_type", check.check_type)
-    config = check.check_config if check_type in FEATURED_CHECK_TYPES else None
+    # What another type left in the config is no rule of this one: taken for one, a
+    # type change that sends the same rule would read as no change, and not be judged.
+    config = (
+        keep_type_fields(check.check_config or {}, check_type)
+        if check_type in FEATURED_CHECK_TYPES
+        else None
+    )
     return Judging(
         rules=judging_rules(config),
         needed=needed_features(check_type, config),

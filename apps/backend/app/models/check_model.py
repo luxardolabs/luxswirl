@@ -299,10 +299,16 @@ class Check(UUIDBaseModel):
 
     @property
     def expected_status(self) -> int | None:
+        """The one status an answer is judged by; None for a check of a type that gets
+        none, whatever a change of type left in its config."""
+        if self.check_type not in ANSWER_CHECK_TYPES:
+            return None
         return self._config_int("expected_status")
 
     @property
     def accepted_statuses(self) -> list[str] | None:
+        if self.check_type not in ANSWER_CHECK_TYPES:
+            return None
         value = self.get_config("accepted_statuses")
         return [str(entry) for entry in value] if isinstance(value, list) else None
 
