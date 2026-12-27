@@ -81,6 +81,7 @@ async def test_a_run_its_decision_and_its_mail_are_one_trace(
     assert UUID(decided.attributes["agent.id"]) == box.scene.agents[0].id
     assert delivered.attributes["notification.provider_type"] == "email"
     assert delivered.attributes["notification.status"] == "sent"
+    assert delivered.attributes["notification.reached"] is True
     assert not delivered.failed
 
 

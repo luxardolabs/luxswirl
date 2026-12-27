@@ -26,6 +26,11 @@ class DeliveryOutcome:
     retryable: bool
     reached: bool = False
 
+    @property
+    def received(self) -> bool:
+        """Whether somebody received it, or may have."""
+        return self.reached or self.status == NotificationStatus.SENT
+
 
 @dataclass(frozen=True)
 class ClaimedDelivery:

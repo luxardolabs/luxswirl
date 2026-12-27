@@ -379,7 +379,7 @@ class NotificationDeliveryCoreService:
                 timeout_seconds=ATTEMPT_TIMEOUT_SECONDS,
             )
             set_span_attribute("notification.status", outcome.status)
-            set_span_attribute("notification.reached", outcome.reached)
+            set_span_attribute("notification.reached", outcome.received)
             if outcome.status != NotificationStatus.SENT:
                 fail_span(span, "NotificationNotDelivered")
             return outcome
@@ -422,7 +422,7 @@ class NotificationDeliveryCoreService:
                 "status": NotificationStatus.FAILED,
                 "error_message": outcome.error,
             }
-        if outcome.reached or outcome.status == NotificationStatus.SENT:
+        if outcome.received:
             values["reached"] = True
         recorded = await NotificationLogCRUD.finish_attempt(
             db, claimed.log_id, claimed.attempt, values
