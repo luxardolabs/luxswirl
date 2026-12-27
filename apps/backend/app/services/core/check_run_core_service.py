@@ -256,7 +256,7 @@ class CheckRunCoreService:
             asker_id=asker_id,
             token_id=token_id,
             stored=False,
-            as_admin=actor_is_admin,
+            actor_is_admin=actor_is_admin,
         )
 
     @staticmethod
@@ -416,7 +416,7 @@ class CheckRunCoreService:
         asker_id: UUID,
         token_id: UUID | None,
         stored: bool,
-        as_admin: bool = False,
+        actor_is_admin: bool = False,
     ) -> CheckRunResponse:
         now, run_id = utc_now(), uuid4()
         expires_at = await CheckRunCoreService._given_up_at(db, agent, asker_id, now)
@@ -436,7 +436,7 @@ class CheckRunCoreService:
                 body=(
                     None
                     if isinstance(source, Check)
-                    else {**_agents_form(run_id, source), _AS_ADMIN: as_admin}
+                    else {**_agents_form(run_id, source), _AS_ADMIN: actor_is_admin}
                 ),
                 will_retry=False,
                 requested_at=now,

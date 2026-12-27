@@ -2,10 +2,10 @@
 Check CRUD - database queries for check operations.
 """
 
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import (
@@ -26,9 +26,9 @@ from sqlalchemy import (
     true,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, INTERVAL
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 from sqlalchemy.orm import selectinload, undefer
 from sqlalchemy.sql import ColumnElement
@@ -39,6 +39,7 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNameTakenException
 from app.crud._check_health import current_result, health_condition
 from app.crud._check_search import ids_matching_search
+from app.crud._request_wait import within_request_wait
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import (
@@ -48,8 +49,6 @@ from app.models.enum_model import (
     CheckType,
 )
 from app.models.heartbeat_model import Heartbeat
-
-_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,17 +82,6 @@ _BULK_CHECK_WRITES_KEY = 0
 # two keys this class and 0.
 _DEPENDENCY_CHAINS_LOCK_CLASS = 1_826_301_572
 _DEPENDENCY_CHAINS_KEY = 0
-# The share of a transaction's statement timeout it waits for the locks a
-# judged write takes (the web pool's 5 s gives 3 s), so a refusal comes before
-# the timeout's 500.
-_REQUEST_WAIT_SHARE = 0.6
-# The transaction's statement timeout in milliseconds, 0 for none.
-_STATEMENT_TIMEOUT_MS = select(
-    func.extract("epoch", cast(func.current_setting("statement_timeout"), INTERVAL))
-    * 1000
-)
-# PostgreSQL lock_not_available: a lock not granted within lock_timeout.
-_LOCK_NOT_AVAILABLE = "55P03"
 
 
 NAME_CONSTRAINT = "uq_checks_agent_id_display_name"
@@ -259,38 +247,6 @@ class CheckCRUD:
         )
 
     @staticmethod
-    async def within_request_wait(
-        db: AsyncSession, take: Callable[[], Awaitable[_T]]
-    ) -> _T | None:
-        """Run `take` (statements that wait for locks) waiting at most
-        `_REQUEST_WAIT_SHARE` of the transaction's statement timeout, in a
-        savepoint on the connection (so nothing pending is flushed ahead of
-        it). A transaction under a statement timeout (a request) is refused
-        before the timeout cuts it off; one with none (a maintenance job) waits.
-        None when the wait ran out: what `take` locked is released, and the
-        transaction is usable."""
-        timeout_ms = int(await db.scalar(_STATEMENT_TIMEOUT_MS) or 0)
-        connection = await db.connection()
-        try:
-            async with connection.begin_nested():
-                if timeout_ms:
-                    wait_ms = int(timeout_ms * _REQUEST_WAIT_SHARE)
-                    await db.execute(
-                        select(func.set_config("lock_timeout", f"{wait_ms}ms", True))
-                    )
-                taken = await take()
-                if timeout_ms:
-                    await db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
-        except DBAPIError as exc:
-            if _LOCK_NOT_AVAILABLE not in (
-                getattr(exc.orig, "sqlstate", None),
-                getattr(exc.orig, "pgcode", None),
-            ):
-                raise
-            return None
-        return taken
-
-    @staticmethod
     async def _advisory_locks(
         db: AsyncSession, lock_class: int, keys: Collection[UUID]
     ) -> bool:
@@ -310,7 +266,7 @@ class CheckCRUD:
                 )
             return True
 
-        return await CheckCRUD.within_request_wait(db, take) is not None
+        return await within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_synthetic_guard(
@@ -353,7 +309,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD.within_request_wait(db, take) is not None
+        return await within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_bulk_check_writes(db: AsyncSession) -> bool:
@@ -377,7 +333,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD.within_request_wait(db, take) is not None
+        return await within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_agent_for_placement(
@@ -403,7 +359,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD.within_request_wait(db, take) is not None
+        return await within_request_wait(db, take) is not None
 
     @staticmethod
     async def any_by_selector_named(
@@ -535,7 +491,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD.within_request_wait(db, take) is not None
+        return await within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_rows(
@@ -579,7 +535,7 @@ class CheckCRUD:
                     held[check_id] = check
             return held
 
-        return await CheckCRUD.within_request_wait(db, take)
+        return await within_request_wait(db, take)
 
     @staticmethod
     async def hold_dependents_of(
@@ -603,7 +559,7 @@ class CheckCRUD:
             )
             return {row.id: row.depends_on_check_id for row in rows}
 
-        return await CheckCRUD.within_request_wait(db, take)
+        return await within_request_wait(db, take)
 
     @staticmethod
     async def ids_of_agents(db: AsyncSession, agent_ids: Collection[UUID]) -> set[UUID]:

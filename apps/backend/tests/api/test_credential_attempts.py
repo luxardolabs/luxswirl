@@ -193,7 +193,7 @@ def _fleet(monkeypatch: pytest.MonkeyPatch, n: int) -> list[tuple[UUID, str]]:
     async def get(db, agent_id):
         return agents.get(agent_id)
 
-    async def regen(db, agent_id):
+    async def regen(db, agent_id, *, shown):
         await asyncio.sleep(0.01)
         return None, "new-key"
 

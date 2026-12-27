@@ -236,7 +236,7 @@ class StoredSecretCoreService:
             ValidationException: As `create_secret`, or it would go somewhere new and
                 its value was not sent with the change.
         """
-        secret = await StoredSecretCRUD.lock(db, secret_id)
+        secret = await StoredSecretCRUD.hold_to_change(db, secret_id)
         if secret is None:
             raise SecretNotFoundException(secret_id)
         if drawn is not None and drawn != StoredSecretCoreService.shown(
@@ -285,7 +285,7 @@ class StoredSecretCoreService:
             SecretNotFoundException: No such secret.
             SecretInUseException: A check refers to it.
         """
-        secret = await StoredSecretCRUD.lock(db, secret_id)
+        secret = await StoredSecretCRUD.hold_to_change(db, secret_id)
         if secret is None:
             raise SecretNotFoundException(secret_id)
         used = (await StoredSecretCRUD.check_counts(db, [secret_id])).get(secret_id, 0)

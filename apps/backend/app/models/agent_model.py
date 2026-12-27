@@ -473,6 +473,14 @@ class Agent(UUIDBaseModel):
         lazy="raise_on_sql",  # refuse a lazy load — time-series data
     )
 
+    def take_key(self, key_hash: str, at: datetime, *, shown: bool) -> None:
+        """Give the agent a new key in place of any it has; `shown` when a person is
+        shown it, who could then fetch what the agent is served."""
+        self.api_key_hash = key_hash
+        self.api_key_created_at = at
+        self.api_key_shown_at = at if shown else None
+        self.api_key_last_used = None
+
     @property
     def calculated_uptime_seconds(self) -> float:
         """Calculate agent uptime based on first_seen (alternative to reported uptime)."""

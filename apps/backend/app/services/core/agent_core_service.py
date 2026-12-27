@@ -378,9 +378,9 @@ class AgentCoreService:
                     "Agent must be active to recover key. "
                     f"Current status: {agent.approval_status}"
                 )
-            _, new_key = await AgentCoreService.regenerate_agent_key(db, agent_id)
-            # Fetched by the install itself: no person has seen it.
-            agent.api_key_shown_at = None
+            _, new_key = await AgentCoreService.regenerate_agent_key(
+                db, agent_id, shown=False
+            )
         finally:
             attempt.settle(refused=refused)
         logger.warning(
@@ -971,7 +971,7 @@ class AgentCoreService:
 
     @staticmethod
     async def regenerate_agent_key(
-        db: AsyncSession, agent_id: UUID
+        db: AsyncSession, agent_id: UUID, *, shown: bool = True
     ) -> tuple[AgentOption, str]:
         """
         Regenerate API key for agent (revokes old key).
@@ -979,6 +979,7 @@ class AgentCoreService:
         Args:
             db: Database session
             agent_id: Agent UUID
+            shown: Whether a person is shown it; False when the agent fetches it
 
         Returns:
             Tuple of (agent, plaintext_key)
@@ -999,10 +1000,7 @@ class AgentCoreService:
         key_hash = await bcrypt_hash_threaded(new_key)
 
         # Revoke old key and set new one
-        agent.api_key_hash = key_hash
-        agent.api_key_created_at = utc_now()
-        agent.api_key_shown_at = agent.api_key_created_at
-        agent.api_key_last_used = None  # Reset last used
+        agent.take_key(key_hash, utc_now(), shown=shown)
 
         await JobCoreService.fail_jobs_of_held_agent(db, agent_id)
         await AgentCRUD.save_agent(db, agent)
@@ -1140,10 +1138,8 @@ class AgentCoreService:
 
         agent.approval_status = AgentApprovalStatus.ACTIVE
         agent.status_reason = None
-        agent.api_key_hash = key_hash
-        agent.api_key_created_at = utc_now()
         # Answered to no one: the agent recovers a key of its own.
-        agent.api_key_shown_at = None
+        agent.take_key(key_hash, utc_now(), shown=False)
         agent.approved_at = utc_now()
         agent.status_changed_at = utc_now()
 

@@ -51,12 +51,12 @@ async def test_a_revoke_during_a_key_recovery_leaves_no_working_key(
             await AgentCoreService.revoke_agent_key(operator, agent_id)
             await operator.commit()
 
-    async def operator_revokes_meanwhile(db, aid):
+    async def operator_revokes_meanwhile(db, aid, *, shown):
         # The secret has been checked; the operator revokes now, in a session
         # of their own. Give the revoke time to commit if nothing holds it.
         revoke.append(asyncio.create_task(revoke_on_the_side()))
         await asyncio.wait([revoke[0]], timeout=1.0)
-        return await issue_key(db, aid)
+        return await issue_key(db, aid, shown=shown)
 
     monkeypatch.setattr(
         AgentCoreService,
