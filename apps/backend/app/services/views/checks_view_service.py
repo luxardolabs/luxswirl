@@ -58,11 +58,6 @@ from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.settings_core_service import SettingsCoreService
-from app.services.views._check_form_data import (
-    build_bulk_requests,
-    created_check,
-    form_changes,
-)
 from app.services.views._check_form_urls import (
     build_alerts_page_url,
     build_check_create_urls,
@@ -70,6 +65,11 @@ from app.services.views._check_form_urls import (
 )
 from app.services.views._job_status import build_job_status_context
 from app.shared.logger import get_logger
+from app.web.check_form_data import (
+    build_bulk_requests,
+    created_check,
+    form_changes,
+)
 from app.web.hx_responses import hx_close_panel_and_refresh, hx_empty_with_toast
 from app.web.templates import templates
 

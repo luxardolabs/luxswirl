@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from app.services.views._check_form_data import transform_form_data_for_update
+from app.web.check_form_data import transform_form_data_for_update
 
 
 def test_nothing_provided_sets_nothing() -> None:

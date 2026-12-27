@@ -11,7 +11,7 @@ import pytest
 from app.models.check_model import Check
 from app.schemas.check_schema import BulkCheckCreateRequest
 from app.services.core.check_core_service import CheckCoreService
-from app.services.views._check_form_data import build_bulk_requests
+from app.web.check_form_data import build_bulk_requests
 from fixtures.factories import make_agent
 from sqlalchemy.ext.asyncio import AsyncSession
 

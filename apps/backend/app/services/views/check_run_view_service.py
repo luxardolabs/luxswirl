@@ -16,8 +16,8 @@ from app.schemas.auth_schema import AuthedUser
 from app.schemas.check_run_schema import CheckRunResponse
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_run_core_service import CheckRunCoreService
-from app.services.views._check_form_data import as_shown, created_check
 from app.services.views._check_run import asked_response, choice_response, run_response
+from app.web.check_form_data import as_shown, created_check
 
 
 class CheckRunViewService:
