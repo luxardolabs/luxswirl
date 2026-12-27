@@ -1926,8 +1926,8 @@
             "compose.yml",
             "compose.yml",
             "compose.yml",
-            "compose.yml:119",
-            "compose.yml:122"
+            "compose.yml:122",
+            "compose.yml:125"
           ],
           "fix": "",
           "example": ""
@@ -2540,8 +2540,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:361",
-            "apps/backend/app/main.py:395"
+            "apps/backend/app/main.py:365",
+            "apps/backend/app/main.py:399"
           ],
           "fix": "",
           "example": ""
@@ -4176,6 +4176,6 @@
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "9bc5907a61ed26ae83da9000030ca50d6688cddc",
-  "generated_at": "2026-12-27T16:13:27Z"
+  "commit": "8035953b6bbc4d7323828372ecea17493e4d59e9",
+  "generated_at": "2026-12-27T22:22:17Z"
 }
