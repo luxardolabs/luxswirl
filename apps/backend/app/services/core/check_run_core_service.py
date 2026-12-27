@@ -652,7 +652,9 @@ class CheckRunCoreService:
             )
             run = await CheckRunCRUD.get(db, run_id)
             result["response_data"] = kept_answer(
-                read.success, read.response_data, keeps=run and run.keeps_answer
+                read.success,
+                read.response_data,
+                keeps=run is not None and run.keeps_answer,
             )
         return await CheckRunCRUD.finish(
             db,
