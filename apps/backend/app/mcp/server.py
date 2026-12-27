@@ -71,6 +71,7 @@ from app.mcp.context import (
 from app.mcp.tools import ALL_TOOLS, HANDLERS, ToolAnswer, ToolError, ToolHandler
 from app.mcp.validators import MCPValidationError
 from app.models.enum_model import MCPDenialCode
+from app.schemas.api_token_schema import ApiPrincipal
 from app.services.core.api_token_core_service import TOKEN_PREFIX, ApiTokenCoreService
 from app.services.core.mcp_audit_core_service import MCPAuditCoreService
 from app.shared.logger import get_logger
@@ -424,48 +425,21 @@ class MCPAuthMiddleware:
             await _unauthorized(request)(scope, receive, send)
             return
 
-        # A client that has presented too many refused tokens this minute is refused
-        # before its token is looked up; only a refused token counts against it, so
-        # valid tokens from a shared address never do (FLEET-RATE-LIMIT-STANDARD §3).
-        # The lookup holds room in the limit until it is answered, so wrong tokens
-        # sent at once are held to it as those sent in turn are. A token let through
-        # before is no guess: it neither waits for room nor stops at a spent limit.
         client_ip = client_ip_from_request(request)
-        known = rate_limit.mcp_known_tokens
-        attempt = (
-            None
-            if token in known
-            else await rate_limit.credential_attempts.reserve(
-                _MCP_AUTH_SURFACE, client_ip
-            )
-        )
-        if isinstance(attempt, int):
+        principal = await self._authenticated(token, client_ip)
+        if isinstance(principal, int):
             response = JSONResponse(
                 {"error": "Too many authentication attempts"},
                 status_code=429,
-                headers={"Retry-After": str(attempt)},
+                headers={"Retry-After": str(principal)},
             )
             await response(scope, receive, send)
             return
-
-        # Its own short transaction: the last_used_at stamp is committed now, so no
-        # row lock on the token outlives authentication.
-        refused = False
-        try:
-            async with worker_session() as db:
-                principal = await ApiTokenCoreService.authenticate(db, token)
-            refused = principal is None
-        finally:
-            if attempt is not None:
-                attempt.settle(refused=refused)
         if principal is None:
-            if attempt is None:
-                self._refuse_known(token, client_ip)
             # Deliberately indistinguishable across unknown/revoked/expired/inactive
             # user — don't help an attacker enumerate valid tokens.
             await _unauthorized(request)(scope, receive, send)
             return
-        known.add(token)
 
         # The token's own call budget: caps what a leaked token can pull.
         retry_after = rate_limit.mcp_token_calls.retry_after(
@@ -508,8 +482,7 @@ class MCPAuthMiddleware:
         # long as it likes, and the token may have been revoked, or its user
         # demoted or disabled, meanwhile. Before the in-flight check, never
         # between it and its count.
-        async with worker_session() as db:
-            principal = await ApiTokenCoreService.authenticate(db, token)
+        principal = await self._looked_up(token)
         if principal is None:
             self._refuse_known(token, client_ip)
             await _unauthorized(request)(scope, receive, send)
@@ -541,6 +514,48 @@ class MCPAuthMiddleware:
             _in_flight[token_id] -= 1
             if _in_flight[token_id] <= 0:
                 del _in_flight[token_id]
+
+    @staticmethod
+    async def _authenticated(token: str, client_ip: str) -> ApiPrincipal | int | None:
+        """Who the token acts as, None when it is refused, or the seconds to wait.
+
+        A client that has presented too many refused tokens this minute is refused
+        before its token is looked up; only a refused token counts against it, so
+        valid tokens from a shared address never do (FLEET-RATE-LIMIT-STANDARD §3).
+        The lookup holds room in the limit until it is answered, so wrong tokens sent
+        at once are held to it as those sent in turn are. A token let through before
+        is no guess: it neither waits for room nor stops at a spent limit.
+        """
+        known_tokens = rate_limit.mcp_known_tokens
+        async with known_tokens.use(token) as known:
+            if known:
+                principal = await MCPAuthMiddleware._looked_up(token)
+                if principal is None:
+                    MCPAuthMiddleware._refuse_known(token, client_ip)
+                else:
+                    known_tokens.add(token, principal.user.id)
+                return principal
+        attempt = await rate_limit.credential_attempts.reserve(
+            _MCP_AUTH_SURFACE, client_ip
+        )
+        if isinstance(attempt, int):
+            return attempt
+        refused = False
+        try:
+            principal = await MCPAuthMiddleware._looked_up(token)
+            refused = principal is None
+        finally:
+            attempt.settle(refused=refused)
+        if principal is not None:
+            known_tokens.add(token, principal.user.id)
+        return principal
+
+    @staticmethod
+    async def _looked_up(token: str) -> ApiPrincipal | None:
+        """Who the token acts as now, in a short transaction of its own: the
+        last_used_at stamp is committed, so no row lock on the token outlives it."""
+        async with worker_session() as db:
+            return await ApiTokenCoreService.authenticate(db, token)
 
     @staticmethod
     def _refuse_known(token: str, client_ip: str) -> None:

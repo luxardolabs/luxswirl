@@ -12,6 +12,8 @@ import hashlib
 import itertools
 import time
 from collections import OrderedDict, deque
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from uuid import UUID
 
@@ -417,34 +419,64 @@ class KeyedLimiter:
 class KnownCredentials:
     """The credentials a surface has let through, so that one of them is told from a
     guess before it is looked up: a client at its limit on wrong ones is not kept from
-    using a right one. Known is not accepted: each is looked up at every use, and
-    forgotten once refused. Only a digest is kept, of at most `limit`, those used last.
+    using a right one. Known is not accepted: each is looked up at every use, one use
+    at a time, and forgotten once refused, so however many uses of a revoked one come
+    at once, one alone is looked up as known. Only digests are kept, of each holder's
+    `each` used last: nobody's push out another's.
     """
 
-    def __init__(self, limit: int = 10_000) -> None:
-        self._limit = limit
-        self._digests: OrderedDict[bytes, None] = OrderedDict()
+    def __init__(self, each: int) -> None:
+        self._each = each
+        self._uses: dict[bytes, asyncio.Lock] = {}
+        self._of: dict[UUID, OrderedDict[bytes, None]] = {}
 
     @staticmethod
     def _digest(credential: str) -> bytes:
         return hashlib.sha256(b"known:" + credential.encode("utf-8")).digest()
 
     def __contains__(self, credential: str) -> bool:
-        return self._digest(credential) in self._digests
+        return self._digest(credential) in self._uses
 
-    def add(self, credential: str) -> None:
+    @asynccontextmanager
+    async def use(self, credential: str) -> AsyncIterator[bool]:
+        """Whether `credential` is known, once the uses of it before this one are
+        judged; those after wait until this one is."""
         digest = self._digest(credential)
-        self._digests[digest] = None
-        self._digests.move_to_end(digest)
-        if len(self._digests) > self._limit:
-            self._digests.popitem(last=False)
+        turn = self._uses.get(digest)
+        if turn is None:
+            yield False
+            return
+        async with turn:
+            if self._uses.get(digest) is turn:
+                yield True
+                return
+        yield False
+
+    def add(self, credential: str, holder: UUID) -> None:
+        digest = self._digest(credential)
+        self._uses.setdefault(digest, asyncio.Lock())
+        held = self._of.setdefault(holder, OrderedDict())
+        held[digest] = None
+        held.move_to_end(digest)
+        if len(held) > self._each:
+            oldest, _ = held.popitem(last=False)
+            self._uses.pop(oldest, None)
 
     def forget(self, credential: str) -> None:
-        self._digests.pop(self._digest(credential), None)
+        digest = self._digest(credential)
+        if self._uses.pop(digest, None) is None:
+            return
+        for holder, held in self._of.items():
+            if digest in held:
+                del held[digest]
+                if not held:
+                    del self._of[holder]
+                return
 
     def reset(self) -> None:
         """Forget every one (the test suite's reset)."""
-        self._digests.clear()
+        self._uses.clear()
+        self._of.clear()
 
 
 # Failed credentials one client may present per minute on a credential surface that is
@@ -452,8 +484,9 @@ class KnownCredentials:
 # middleware). Only a refused token counts; a client at the limit is refused before
 # its token is looked up, and each lookup holds room until it is known (`reserve`).
 credential_attempts = KeyedLimiter("10/minute")
-# The API tokens /mcp has let through since this process started.
-mcp_known_tokens = KnownCredentials()
+# The API tokens /mcp has let through since this process started: of each user, more
+# than the live ones they may hold.
+mcp_known_tokens = KnownCredentials(each=50)
 # Requests one API token may make over the whole admin API, whatever route each names
 # and whatever it is answered. The routes' own decorators count only a request that
 # passed its dependencies, each route apart; they stay for the stricter ones.

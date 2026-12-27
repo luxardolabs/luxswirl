@@ -270,15 +270,66 @@ async def test_a_revoked_token_is_refused_past_a_spent_limit_and_then_limited(
         assert [await _send(http, token) for _ in range(2)] == [401, 429]
 
 
-def test_only_so_many_let_through_are_remembered() -> None:
-    known = KnownCredentials(limit=2)
+async def test_a_revoked_token_sent_many_times_at_once_is_held_to_the_limit(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with AsyncSessionLocal() as session:
+        user = make_user(role="viewer")
+        session.add(user)
+        await session.flush()
+        row, token = await ApiTokenCoreService.create_token(
+            session, user.id, ApiTokenCreate(name="revoked", scopes=["*"])
+        )
+        await session.commit()
+        user_id, token_id = user.id, row.id
+    async with mcp_http() as http:
+        assert await _send(http, token) == 200
+        async with AsyncSessionLocal() as session:
+            await ApiTokenCoreService.revoke_token(
+                session, token_id, user_id, UserRole.VIEWER
+            )
+            await session.commit()
+        lookups = _Lookups(monkeypatch)
+        codes = await asyncio.gather(*(_send(http, token) for _ in range(50)))
+
+    assert (codes.count(401), codes.count(429)) == (ALLOWED, 50 - ALLOWED), codes
+    assert lookups.refused == ALLOWED
+
+
+def test_each_holders_longest_unused_make_room_and_nobody_elses() -> None:
+    known = KnownCredentials(each=2)
+    one, other = uuid4(), uuid4()
+    known.add("theirs", other)
     for name in ("a", "b", "a", "c"):
-        known.add(name)
-    # The one used longest ago makes room.
-    assert [n in known for n in ("a", "b", "c")] == [True, False, True]
+        known.add(name, one)
+    names = ("a", "b", "c", "theirs")
+    assert [n in known for n in names] == [True, False, True, True]
     known.forget("a")
     known.forget("never-seen")
     assert "a" not in known
+
+
+async def test_uses_of_a_known_credential_are_judged_one_at_a_time() -> None:
+    """One that waited for a use that was refused, or left, is told how it stands."""
+    known = KnownCredentials(each=2)
+    known.add("a", uuid4())
+    told: list[bool] = []
+
+    async def use() -> None:
+        async with known.use("a") as is_known:
+            told.append(is_known)
+
+    async with known.use("a") as first:
+        assert first
+        gone, kept = asyncio.create_task(use()), asyncio.create_task(use())
+        await asyncio.sleep(0)
+        assert told == []
+        gone.cancel()
+        known.forget("a")
+    await asyncio.wait_for(kept, 1)
+
+    assert gone.cancelled()
+    assert told == [False]
 
 
 async def test_a_lookup_that_fails_counts_nothing_and_frees_its_room(
