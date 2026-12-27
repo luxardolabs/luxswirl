@@ -14,8 +14,13 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from opentelemetry import propagate
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.routing import Route
+from starlette.types import ASGIApp
 
 from app.api import api_router
 from app.api.audit_middleware import AdminApiAuditMiddleware
@@ -40,11 +45,16 @@ from app.background.maintenance_worker import (
     start_maintenance_worker,
     stop_maintenance_worker,
 )
+from app.background.metrics_export_worker import (
+    start_metrics_export,
+    stop_metrics_export,
+)
 from app.background.notification_delivery_worker import (
     start_notification_delivery_worker,
     stop_notification_delivery_worker,
 )
 from app.cli import bootstrap_on_startup
+from app.core import telemetry
 from app.core.agent_refusals import AgentRefusalMarkMiddleware
 from app.core.config import settings
 from app.core.default_settings import MIN_RETENTION_DAYS
@@ -58,9 +68,16 @@ from app.core.rate_limit import limiter
 from app.core.route_urls import bind_route_urls
 from app.core.same_origin import SameOriginMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware, apply_security_headers
+from app.core.telemetry import configure_tracing, shutdown_tracing
+from app.core.tracing import (
+    UNTRACED_URLS,
+    EachRequestItsOwnTrace,
+    IncomingTraceContext,
+    StatementsInATrace,
+)
 from app.core.trusted_host import AllowedHostsMiddleware
 from app.db import worker_session
-from app.db.database import AsyncSessionLocal, close_db, init_db
+from app.db.database import AsyncSessionLocal, close_db, engine, init_db
 from app.db.db_wait import database_ready, wait_for_database
 from app.db.scheduler_init import init_scheduler_defaults
 from app.mcp.server import create_mcp_app, mcp_session_manager
@@ -81,6 +98,8 @@ from app.services.core.schema_revision_core_service import SchemaRevisionCoreSer
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.shared_script_core_service import SharedScriptCoreService
 from app.shared.logger import get_logger
+from app.shared.otlp import bound_exporter
+from app.shared.tracing import exported_attributes
 from app.web.exception_handlers import (
     general_exception_handler,
     http_exception_handler,
@@ -123,11 +142,33 @@ from app.web.templates import templates
 # time, so the uvicorn --reload worker (which re-imports this module) gets it too.
 configure_logging(**logging_options())
 
+# Traces, while OTEL_EXPORTER_OTLP_ENDPOINT names a collector; nothing otherwise, and no
+# instrumentation is installed (docs/user-guide/opentelemetry.md). What they may carry:
+# app/shared/tracing.py.
+bound_exporter(telemetry)
+tracer_provider = configure_tracing(
+    "luxswirl-server",
+    version=settings.app_version,
+    environment=settings.server.environment,
+    namespace="luxswirl",
+    redact=exported_attributes,
+    exception_text="withhold",
+)
+if tracer_provider is not None:
+    propagate.set_global_textmap(IncomingTraceContext())
+    # Every request the server makes (a webhook, Home Assistant) is a span.
+    HTTPXClientInstrumentor().instrument()
+    SQLAlchemyInstrumentor().instrument(
+        engine=engine.sync_engine, tracer_provider=StatementsInATrace(tracer_provider)
+    )
+
 # How long a stop waits for the requests in flight before it cancels them. Docker
 # kills the server ten seconds after it asks it to stop, and the lifespan's own
 # shutdown needs what is left: the scheduler's jobs (STOP_JOBS_SECONDS) and leases,
 # then the workers (STOP_WORKER_SECONDS).
 STOP_REQUESTS_SECONDS = 4
+# What is left of it for the last spans, once everything else has stopped.
+STOP_TRACING_MILLIS = 800
 
 # Create module-level logger for middleware (before lifespan)
 logger = get_logger("luxswirl.server")
@@ -251,6 +292,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # and delivers the notifications it decides (notification_logs).
     start_alert_decision_worker()
     start_notification_delivery_worker()
+    start_metrics_export()
 
     # Start async scheduler
     await scheduler_service.start()
@@ -277,10 +319,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         stop_session_cleanup_task(),
         stop_trusted_proxy_refresh_task(),
         stop_hourly_rebuild_task(),
+        stop_metrics_export(),
     )
 
     await close_db()
     logger.info("Database connections closed")
+    shutdown_tracing(STOP_TRACING_MILLIS)
 
 
 # Create FastAPI application
@@ -301,6 +345,20 @@ app = FastAPI(
     # Every 4XX/5XX answer of the JSON API is the one error model (ErrorResponse).
     responses=ERROR_RESPONSES,
 )
+
+
+# Tracing: a span for each request, and outside it a layer in which each begins outside
+# the trace of the one before on its connection.
+if tracer_provider is not None:
+    FastAPIInstrumentor.instrument_app(
+        app, excluded_urls=UNTRACED_URLS, exclude_spans=["receive", "send"]
+    )
+    _traced_stack = app.build_middleware_stack
+
+    def _each_request_its_own_trace() -> ASGIApp:
+        return EachRequestItsOwnTrace(_traced_stack())
+
+    vars(app)["build_middleware_stack"] = _each_request_its_own_trace
 
 
 # Rate Limiting

@@ -36,6 +36,7 @@ from app.agent.http_client import (
 )
 from app.checks._process_limit import processes
 from app.checks._ssrf_policy import apply_server_policy
+from app.core.telemetry import spanned
 from app.shared.agent_protocol import response_data as protocol_response_data
 from app.shared.logger import get_logger
 
@@ -342,12 +343,7 @@ class HeartbeatSender:
 
                     # Send heartbeat
                     headers = self._auth_headers()
-                    response = await server_client().post(
-                        heartbeat_url,
-                        json=heartbeat,
-                        headers=headers,
-                        timeout=10.0,
-                    )
+                    response = await self._send(heartbeat_url, heartbeat, headers, 10.0)
 
                     if response.status_code == 200:
                         self.metrics["heartbeats"] += 1
@@ -470,6 +466,16 @@ class HeartbeatSender:
             self.logger.exception("Unhandled exception in heartbeat sender")
 
         self.logger.info("Heartbeat sender stopped")
+
+    @staticmethod
+    @spanned(operation="heartbeat")
+    async def _send(
+        url: str, heartbeat: dict[str, Any], headers: dict[str, str], timeout: float
+    ) -> httpx.Response:
+        """Send one heartbeat."""
+        return await server_client().post(
+            url, json=heartbeat, headers=headers, timeout=timeout
+        )
 
     async def _wait_for_next(self, *, alive: bool) -> None:
         """Wait out heartbeat_interval, or less if stop() is called, keeping the
@@ -909,11 +915,11 @@ class HeartbeatSender:
                     "heartbeats_total": self.metrics["heartbeats"],
                 },
             )
-            response = await server_client().post(
+            response = await self._send(
                 heartbeat_url,
-                json=heartbeat,
-                headers=self._auth_headers(),
-                timeout=min(seconds, SHUTDOWN_HEARTBEAT_SECONDS),
+                heartbeat,
+                self._auth_headers(),
+                min(seconds, SHUTDOWN_HEARTBEAT_SECONDS),
             )
 
             if response.status_code == 200:

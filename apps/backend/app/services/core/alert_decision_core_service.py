@@ -21,7 +21,7 @@ behind it: the end of an outage told before the cut is told, and one still going
 """
 
 import zlib
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
@@ -32,6 +32,8 @@ from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.liveness import GRACE_SECONDS
 from app.core.maintenance_schedule import MAX_ONCE
+from app.core.telemetry import spanned
+from app.core.tracing import exporting, following, taken_over
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alert_decision_crud import AgentResult, AlertDecisionCRUD
 from app.crud.check_crud import CheckCRUD
@@ -107,6 +109,7 @@ class AlertDecisionCoreService:
         *,
         delivery: ReportDelivery | None = None,
         agent: Agent | None = None,
+        traces: Mapping[tuple[UUID, datetime], str] | None = None,
     ) -> int:
         """Queue the stored results an enabled alert evaluates, in the
         report's transaction; how many were queued.
@@ -122,13 +125,17 @@ class AlertDecisionCoreService:
         (one is sent each report interval). While the agent says that more is to
         follow, all its results wait, up to `_LONGEST_WAIT`, so that a backlog is
         whole when it is judged; the report that says no more frees them.
+
+        `traces` holds the trace each result was measured in, by its key, and the
+        decision goes on with it.
         """
         alerted = await AlertCoverageCoreService.checks_with_result_alerts(
             db, {check_id for check_id, _ in result_keys}
         )
         keys = [key for key in result_keys if key[0] in alerted]
+        follow = taken_over(keys, traces or {})
         if delivery is None or agent is None:
-            await AlertDecisionCRUD.enqueue(db, keys)
+            await AlertDecisionCRUD.enqueue(db, keys, follow)
             return len(keys)
         late: dict[UUID, list[datetime]] = {}
         in_time: list[tuple[UUID, datetime]] = []
@@ -158,13 +165,14 @@ class AlertDecisionCoreService:
             await AlertDecisionCRUD.enqueue_of_agent(
                 db,
                 [(check_id, AgentResult(at, agent.id)) for check_id, at in in_time],
+                follow,
             )
         else:
             if late or delivery.stored_left is False:
                 await AlertDecisionCRUD.all_sent(
                     db, agent.id, now, wait, late=bool(late)
                 )
-            await AlertDecisionCRUD.enqueue(db, in_time)
+            await AlertDecisionCRUD.enqueue(db, in_time, follow)
         if late:
             sent = await AlertDecisionCRUD.take_late(db, agent.id, late)
             newest = []
@@ -175,7 +183,7 @@ class AlertDecisionCoreService:
                 newest.append(
                     (check_id, AgentResult(max(stamps), agent.id, min(stamps)))
                 )
-            await AlertDecisionCRUD.enqueue_of_agent(db, newest)
+            await AlertDecisionCRUD.enqueue_of_agent(db, newest, follow)
         return len(in_time) + len(late)
 
     @staticmethod
@@ -233,11 +241,24 @@ class AlertDecisionCoreService:
         )
         cover = await AlertDecisionCoreService._cover(db, check_id, fresh)
         holds, resting = await MaintenanceHoldCoreService.of_check(db, check_id)
+        traces = (
+            await AlertDecisionCRUD.traces_of(db, check_id, queued)
+            if exporting()
+            else {}
+        )
         evaluated = 0
         for check_result in fresh:
             # swallowed-exceptions: one result's failed evaluation is logged with its id and rolled back to its savepoint; the check's later results must still be decided, and the queue must move past it
             try:
-                async with db.begin_nested():
+                async with (
+                    following(
+                        traces.get(check_result.timestamp),
+                        "AlertDecisionCoreService",
+                        "decide",
+                        **AlertDecisionCoreService._about(check, check_result),
+                    ),
+                    db.begin_nested(),
+                ):
                     await AlertEvaluationCoreService.evaluate_check_result(
                         db,
                         check_result,
@@ -281,6 +302,17 @@ class AlertDecisionCoreService:
                 extra={"check_id": str(check_id), "alerts_evaluated": evaluated},
             )
         return len(queued) + len(of_agents.history)
+
+    @staticmethod
+    def _about(check: Check, result: CheckResult) -> dict[str, object]:
+        """What a decision's span says of it."""
+        return {
+            "check.id": check.id,
+            "check.name": check.display_name,
+            "check.type": check.check_type,
+            "check.success": result.success,
+            "agent.id": result.agent_id,
+        }
 
     @staticmethod
     async def judge_again(db: AsyncSession, check_id: UUID) -> bool:
@@ -338,6 +370,7 @@ class AlertDecisionCoreService:
         return await MaintenanceHoldCoreService.checks_released(db, utc_now())
 
     @staticmethod
+    @spanned()
     async def judge_released(db: AsyncSession, check_id: UUID) -> bool:
         """Judge a check's alerts on its newest result once no maintenance window
         holds them any longer, in the caller's transaction; whether they were judged.
@@ -547,7 +580,15 @@ class AlertDecisionCoreService:
                 continue
             # swallowed-exceptions: a failed evaluation is logged with its id and rolled back to its savepoint; the queue must move past the history
             try:
-                async with db.begin_nested():
+                async with (
+                    following(
+                        None,
+                        "AlertDecisionCoreService",
+                        "judge_after",
+                        **AlertDecisionCoreService._about(check, result),
+                    ),
+                    db.begin_nested(),
+                ):
                     await AlertEvaluationCoreService.evaluate_check_result(
                         db,
                         result,

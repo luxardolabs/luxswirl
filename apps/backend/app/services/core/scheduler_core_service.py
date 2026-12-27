@@ -24,6 +24,7 @@ from app.core.exceptions import (
     SchedulerJobNotFoundException,
 )
 from app.core.storable_text import storable_text
+from app.core.telemetry import create_service_span
 from app.crud.scheduler_crud import JobConfigurationCRUD, JobExecutionCRUD
 from app.db import worker_session
 from app.models.enum_model import SchedulerExecutionStatus
@@ -421,7 +422,9 @@ class SchedulerCoreService:
             if func is None:
                 raise LookupError(f"Function '{started.function_name}' not found")
             async with deadline:
-                result = await func(**started.parameters)
+                with create_service_span("Jobs", "run", root=True) as span:
+                    span.set_attribute("job.key", job_key)
+                    result = await func(**started.parameters)
             _require_storable(result)
             return _Outcome(_finished_status(result), datetime.now(UTC), result)
         except Exception as e:

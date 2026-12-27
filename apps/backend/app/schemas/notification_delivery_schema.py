@@ -38,6 +38,8 @@ class ClaimedDelivery:
     provider_type: NotificationProviderType
     provider_config: dict[str, Any]
     context: NotificationContext
+    # The trace it was decided in, which its delivery goes on with.
+    traceparent: str | None = None
 
 
 @dataclass(frozen=True)

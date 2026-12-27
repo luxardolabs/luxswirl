@@ -21,10 +21,11 @@ over when it arrived is not told.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, Uuid, text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base_model import Base
+from app.shared.tracing import TRACEPARENT_LENGTH
 
 
 class AlertDecisionQueue(Base):
@@ -55,6 +56,12 @@ class AlertDecisionQueue(Base):
         Uuid,
         nullable=True,
         comment="The agent whose other results it waits for; NULL for one decided at once",
+    )
+
+    traceparent: Mapped[str | None] = mapped_column(
+        String(TRACEPARENT_LENGTH),
+        nullable=True,
+        comment="The trace its decision goes on with (W3C traceparent); NULL while nothing is traced",
     )
 
     __table_args__ = (

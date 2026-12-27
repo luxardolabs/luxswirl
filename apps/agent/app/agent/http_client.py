@@ -26,6 +26,7 @@ import httpx
 
 from app.checks._request import RequestSettings
 from app.checks._ssrf_http import VettedTransport
+from app.core.tracing import traced
 from app.shared.agent_protocol import (
     AGENT_KEY_REFUSED,
     AGENT_UNKNOWN,
@@ -44,7 +45,7 @@ def server_client() -> httpx.AsyncClient:
     """Return the shared client for server-facing calls (created on first use)."""
     global _server_client
     if _server_client is None:
-        _server_client = httpx.AsyncClient(timeout=30.0)
+        _server_client = traced(httpx.AsyncClient(timeout=30.0))
     return _server_client
 
 

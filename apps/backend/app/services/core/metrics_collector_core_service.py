@@ -19,6 +19,7 @@ from uuid import UUID
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, generate_latest
 from prometheus_client.core import CounterMetricFamily
+from prometheus_client.metrics_core import Metric
 from prometheus_client.registry import Collector
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -950,6 +951,12 @@ class MetricsCollectorCoreService:
             Prometheus metrics in text format (bytes)
         """
         return generate_latest(registry)
+
+    @staticmethod
+    def families() -> list[Metric]:
+        """What `generate` writes, as figures: for the OpenTelemetry export
+        (`app/background/metrics_export_worker.py`), which computes none itself."""
+        return list(registry.collect())
 
     @staticmethod
     async def rebuild_from_database(

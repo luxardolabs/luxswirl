@@ -48,6 +48,13 @@ pyyaml = "^6.0"
 # Self-monitoring metrics
 psutil = "^7.1.2"
 
+# OpenTelemetry: app/core/telemetry.py (luxarch --emit telemetry) sends traces as OTLP
+# over HTTP, once an operator names a collector.
+opentelemetry-api = "^1.46.2"
+opentelemetry-sdk = "^1.46.2"
+opentelemetry-exporter-otlp-proto-http = "^1.46.2"
+opentelemetry-instrumentation-httpx = "^0.67b2"
+
 # UUID v7 (time-ordered UUIDs)
 uuid7 = "^0.1.0"
 

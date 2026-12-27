@@ -41,6 +41,7 @@ from app.agent.result_processor import ResultProcessor
 from app.agent.schedule import CheckSchedule
 from app.agent.server_api import server_origin
 from app.checks.base import BaseCheck
+from app.core.tracing import traced
 from app.shared.jobs.base import BaseJob
 from app.shared.logger import get_logger
 
@@ -350,13 +351,15 @@ class LuxSwirlAgent:
             self.reporter.auth_key = new_auth_key
             if self.reporter.client:
                 await self.reporter.client.aclose()
-                self.reporter.client = httpx.AsyncClient(
-                    timeout=30.0,
-                    headers={
-                        "User-Agent": "LuxSwirl-Agent/1.0",
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {new_auth_key}",
-                    },
+                self.reporter.client = traced(
+                    httpx.AsyncClient(
+                        timeout=30.0,
+                        headers={
+                            "User-Agent": "LuxSwirl-Agent/1.0",
+                            "Content-Type": "application/json",
+                            "Authorization": f"Bearer {new_auth_key}",
+                        },
+                    )
                 )
                 self.logger.info("Updated reporter client with agent-specific key")
 
@@ -364,13 +367,15 @@ class LuxSwirlAgent:
         if self.job_processor and self.job_processor.client:
             await self.job_processor.client.aclose()
             job_timeout = self.config.get("job_timeout", 30.0)
-            self.job_processor.client = httpx.AsyncClient(
-                timeout=job_timeout,
-                headers={
-                    "User-Agent": "LuxSwirl-Agent/1.0",
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {new_auth_key}",
-                },
+            self.job_processor.client = traced(
+                httpx.AsyncClient(
+                    timeout=job_timeout,
+                    headers={
+                        "User-Agent": "LuxSwirl-Agent/1.0",
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {new_auth_key}",
+                    },
+                )
             )
             self.logger.info("Updated job processor client with the agent's key")
 

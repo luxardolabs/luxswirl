@@ -14,6 +14,7 @@ from pydantic import BeforeValidator, Field, field_validator
 from app.models.enum_model import CheckErrorType, CheckFailureKind
 from app.schemas.base_schema import BaseSchema, StorableMetrics, StorableText
 from app.schemas.check_type_schema import AgentCheckType
+from app.shared.tracing import span_context, traceparent_of
 
 # A result's metrics, measured as the JSON text that is stored (`metrics_json`).
 # The agent fits what it sends to this (`apps/agent/app/agent/result_limits.py`).
@@ -71,6 +72,13 @@ def _known_kind(value: object) -> object:
     return None
 
 
+def _known_trace(value: object) -> str | None:
+    """The place in a trace `value` names, or None for anything else: a trace is a help
+    to whoever reads it, and never costs a result."""
+    context = span_context(value)
+    return traceparent_of(context) if context is not None else None
+
+
 @dataclass(frozen=True)
 class KeptAnswer:
     """The start of a failed answer a check kept, and when it came."""
@@ -121,6 +129,9 @@ class CheckResultCreate(CheckResultBase):
     # as no kind, never a refused result.
     error_kind: Annotated[CheckFailureKind | None, BeforeValidator(_known_kind)] = (
         Field(None, description="The failure's kind (CheckFailureKind); the set grows")
+    )
+    traceparent: Annotated[str | None, BeforeValidator(_known_trace)] = Field(
+        None, description="The trace the check ran in (W3C traceparent)"
     )
     http_status_code: int | None = Field(
         None, ge=100, le=599, description="HTTP status code"

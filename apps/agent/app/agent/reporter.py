@@ -35,6 +35,8 @@ from app.agent.dead_letter import (
 )
 from app.agent.report_storage import ReportStorage, StorageUnavailableError
 from app.agent.result_limits import fit_result, json_body
+from app.core.telemetry import set_span_attribute, spanned
+from app.core.tracing import finish_report, link_runs, traced
 from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
@@ -293,13 +295,15 @@ class Reporter:
         if self.client is not None:
             return
 
-        self.client = httpx.AsyncClient(
-            timeout=30.0,
-            headers={
-                "User-Agent": "LuxSwirl-Agent/1.0",
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.auth_key}",
-            },
+        self.client = traced(
+            httpx.AsyncClient(
+                timeout=30.0,
+                headers={
+                    "User-Agent": "LuxSwirl-Agent/1.0",
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.auth_key}",
+                },
+            )
         )
 
     async def close(self) -> None:
@@ -739,6 +743,7 @@ class Reporter:
         if self._cut_off:
             self._cut_through = datetime.now(UTC)
 
+    @spanned(operation="report")
     async def _post_batch(
         self, batch: list[dict[str, Any]], *, stored: frozenset[int] | None = None
     ) -> tuple[Delivery, int | None, str]:
@@ -756,6 +761,10 @@ class Reporter:
             "Attempting to send batch",
             extra={"batch_size": len(batch), "reports_url": self.reports_url},
         )
+
+        set_span_attribute("report.results", len(batch))
+        set_span_attribute("report.stored", stored is not None)
+        link_runs(batch)
 
         status_code: int | None = None
         detail = ""
@@ -790,6 +799,7 @@ class Reporter:
             else:
                 status_code = resp.status_code
                 outcome = classify_response(status_code, resp.text)
+                finish_report(outcome.value, taken=outcome is Delivery.SENT)
                 if outcome is Delivery.SENT:
                     if stored is None and self._cut_off:
                         self._cut_off = self._replay_stuck = False
@@ -829,6 +839,7 @@ class Reporter:
 
         if stored is None:
             self._note_unreached(given_up=True)
+        finish_report(Delivery.TRANSIENT.value, taken=False)
         return Delivery.TRANSIENT, status_code, detail
 
     def _tell_answer(self, response: httpx.Response) -> None:

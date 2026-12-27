@@ -3,7 +3,7 @@ Alert decision CRUD - the queue of results awaiting their alert decisions,
 and each check's decision cursor.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID
@@ -45,9 +45,14 @@ class AlertDecisionCRUD:
     """Database queries for the alert decision queue and cursors."""
 
     @staticmethod
-    async def enqueue(db: AsyncSession, keys: Sequence[tuple[UUID, datetime]]) -> None:
+    async def enqueue(
+        db: AsyncSession,
+        keys: Sequence[tuple[UUID, datetime]],
+        traces: Mapping[tuple[UUID, datetime], str] | None = None,
+    ) -> None:
         """Queue these results' `(check_id, timestamp)` keys for their alert
-        decisions; a key already queued is left as it is.
+        decisions, each with the trace it goes on with (`traces`, by key); a key
+        already queued is left as it is.
 
         Inserted in key order, so two reports queueing the same results never
         wait on each other in a cycle.
@@ -55,7 +60,11 @@ class AlertDecisionCRUD:
         if not keys:
             return
         rows = [
-            {"check_id": check_id, "result_timestamp": timestamp}
+            {
+                "check_id": check_id,
+                "result_timestamp": timestamp,
+                "traceparent": (traces or {}).get((check_id, timestamp)),
+            }
             for check_id, timestamp in sorted(set(keys))
         ]
         await db.execute(
@@ -64,7 +73,9 @@ class AlertDecisionCRUD:
 
     @staticmethod
     async def enqueue_of_agent(
-        db: AsyncSession, results: Collection[tuple[UUID, AgentResult]]
+        db: AsyncSession,
+        results: Collection[tuple[UUID, AgentResult]],
+        traces: Mapping[tuple[UUID, datetime], str] | None = None,
     ) -> None:
         """Queue each check's result that waits for its agent's others, in key order
         as `enqueue`."""
@@ -76,6 +87,7 @@ class AlertDecisionCRUD:
                 "result_timestamp": each.timestamp,
                 "agent_id": each.agent_id,
                 "late_from": each.late_from,
+                "traceparent": (traces or {}).get((check_id, each.timestamp)),
             }
             for check_id, each in sorted(results, key=lambda row: (row[0], row[1][0]))
         ]
@@ -295,6 +307,22 @@ class AlertDecisionCRUD:
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    @staticmethod
+    async def traces_of(
+        db: AsyncSession, check_id: UUID, timestamps: Collection[datetime]
+    ) -> dict[datetime, str]:
+        """The traces these queued results of a check go on with, by timestamp."""
+        result = await db.execute(
+            select(
+                AlertDecisionQueue.result_timestamp, AlertDecisionQueue.traceparent
+            ).where(
+                AlertDecisionQueue.check_id == check_id,
+                AlertDecisionQueue.result_timestamp.in_(list(timestamps)),
+                AlertDecisionQueue.traceparent.is_not(None),
+            )
+        )
+        return {at: trace for at, trace in result.all() if trace is not None}
 
     @staticmethod
     async def newest_queued_of(

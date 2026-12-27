@@ -11,6 +11,7 @@ import os
 import resource
 import signal
 import sys
+import time
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -29,12 +30,21 @@ from app.checks.ping import PingCheck
 from app.checks.postgres import PostgreSQLCheck
 from app.checks.synthetic import SyntheticCheck
 from app.checks.tcp import TCPCheck
+from app.core import telemetry
 from app.core.logging_config import configure_logging
+from app.core.telemetry import (
+    configure_tracing,
+    current_trace_ids,
+    shutdown_tracing,
+)
+from app.core.tracing import name_traces_to_the_server
 from app.shared.config import get_config, load_config_file, validate_config
 from app.shared.jobs.network_discover import NetworkDiscoverJob
 from app.shared.jobs.network_scan import NetworkScanJob
 from app.shared.log_redaction import scrub
 from app.shared.logger import THIRD_PARTY_LEVELS, get_logger
+from app.shared.otlp import bound_exporter
+from app.shared.tracing import exported_attributes
 
 
 def _resolve_version() -> str:
@@ -67,7 +77,27 @@ configure_logging(
     level=os.environ.get("LOG__LEVEL"),
     levels=THIRD_PARTY_LEVELS,
     redact=scrub,
+    trace_ids=current_trace_ids,
 )
+# Traces, while OTEL_EXPORTER_OTLP_ENDPOINT names a collector; nothing otherwise
+# (docs/user-guide/opentelemetry.md). What they may carry: app/shared/tracing.py.
+bound_exporter(telemetry)
+if (
+    configure_tracing(
+        "luxswirl-agent",
+        version=__version__,
+        namespace="luxswirl",
+        redact=exported_attributes,
+        exception_text="withhold",
+    )
+    is not None
+):
+    name_traces_to_the_server()
+
+# How long the last spans may take to go: a stop has Docker's 10 s in all, and the
+# results come first (`SEND_WITHIN_SECONDS`).
+_LAST_SPANS_SECONDS = 3.0
+_STOP_ENDS_AFTER_SENDING = 1.0
 
 
 async def main() -> int:
@@ -133,7 +163,11 @@ async def main() -> int:
             },
         )
         _install_signal_handlers(agent, logger)
-        if not await agent.run():
+        try:
+            ran = await agent.run()
+        finally:
+            shutdown_tracing(_time_for_last_spans(agent))
+        if not ran:
             # It could not register: exit non-zero, so a supervisor sees the
             # failure rather than a clean stop.
             return 1
@@ -156,6 +190,16 @@ async def main() -> int:
         return 1
 
     return 0
+
+
+def _time_for_last_spans(agent: LuxSwirlAgent) -> int:
+    """The milliseconds the stop has left for the spans still held, once the results
+    are sent or stored."""
+    seconds = _LAST_SPANS_SECONDS
+    if agent.reporter.stop_by is not None:
+        left = agent.reporter.stop_by + _STOP_ENDS_AFTER_SENDING - time.monotonic()
+        seconds = min(seconds, max(0.1, left))
+    return int(seconds * 1000)
 
 
 def _effective_config(config_file: str | None, logger: Any) -> dict[str, Any] | None:

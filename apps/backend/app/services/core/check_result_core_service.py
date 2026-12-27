@@ -313,6 +313,8 @@ class CheckResultCoreService:
         # Batch process: collect all check definitions and results
 
         rows_to_insert: list[dict[str, Any]] = []
+        # The trace each result was measured in, by its id.
+        traces: dict[UUID, str] = {}
         # Each row's display name, in the same order.
         row_display_names: list[str] = []
 
@@ -450,6 +452,8 @@ class CheckResultCoreService:
                 )
 
                 row_display_names.append(display_name)
+                if check_data.traceparent is not None:
+                    traces[result_id] = check_data.traceparent
 
             except Exception:
                 logger.exception("Error processing check result")
@@ -542,6 +546,11 @@ class CheckResultCoreService:
             [(result.check_id, result.timestamp) for result in inserted_results],
             delivery=report.delivery,
             agent=agent,
+            traces={
+                (result.check_id, result.timestamp): traces[result.id]
+                for result in inserted_results
+                if result.id in traces
+            },
         )
 
         # The agent row is written last, so a report holds no write lock on

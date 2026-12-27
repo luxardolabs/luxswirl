@@ -31,6 +31,7 @@ from app.models.base_model import (
     str_enum,
 )
 from app.models.enum_model import NotificationStatus
+from app.shared.tracing import TRACEPARENT_LENGTH, current_traceparent
 
 # Numbers the rows in the order they are decided (`decision_seq`).
 DECISION_SEQUENCE = Sequence("notification_decision_order")
@@ -208,6 +209,15 @@ class NotificationLog(Base, TimestampMixin, TableNameMixin, SerializerMixin):
         Text,
         nullable=True,
         comment="Error message if notification failed",
+    )
+
+    # Of the decision that writes the row, whichever code path that is: its delivery, by
+    # another task and later, goes on with the same trace.
+    traceparent: Mapped[str | None] = mapped_column(
+        String(TRACEPARENT_LENGTH),
+        nullable=True,
+        default=current_traceparent,
+        comment="The trace it was decided in (W3C traceparent); NULL while nothing is traced",
     )
 
     held_by: Mapped[str | None] = mapped_column(

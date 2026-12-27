@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.config import settings
+from app.core.telemetry import current_trace_ids
 from app.shared.log_redaction import scrub
 from app.shared.logger import THIRD_PARTY_LEVELS
 
@@ -27,4 +28,6 @@ def logging_options() -> dict[str, Any]:
         # production guard reads.
         "environment": settings.server.environment,
         "redact": scrub,
+        # A line written inside a span carries its trace_id and span_id.
+        "trace_ids": current_trace_ids,
     }

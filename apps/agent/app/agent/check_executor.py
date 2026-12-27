@@ -22,6 +22,8 @@ from app.checks._lookups import LookupTimeoutError
 from app.checks._process_limit import NoProcessError
 from app.checks._secrets import given_secrets, without_secrets
 from app.checks.base import BaseCheck, CheckConfigError
+from app.core.telemetry import spanned
+from app.core.tracing import finish_run, name_run
 from app.shared.check_error import CheckFailureKind, result_error_fields
 from app.shared.logger import get_logger
 from app.shared.secret_mask import SecretMask
@@ -121,6 +123,7 @@ class CheckExecutor:
             self._config_errors.pop(str(check.check_id), None)
         return result
 
+    @spanned()
     async def run_check(
         self,
         check: BaseCheck,
@@ -147,6 +150,7 @@ class CheckExecutor:
                 for; the checks' own by default, as every retry's is
             on_first: Told the first attempt's result, and whether it is tried again
         """
+        name_run(check.check_id, check.name, check.config.get("check_type"))
         timeout = _number(check, "timeout", 10)
         retries = int(_number(check, "retry_attempts", 0))
         retry_interval = _number(check, "retry_interval", 30)
@@ -221,6 +225,7 @@ class CheckExecutor:
                 return None, longest
             return await self._run(check, timeout, longest)
 
+    @spanned(operation="attempt")
     async def _run(
         self, check: BaseCheck, timeout: float, longest: float
     ) -> tuple[dict[str, Any], float]:
@@ -438,6 +443,8 @@ class CheckExecutor:
         result["agent_id"] = str(agent_id) if agent_id != "unknown" else "unknown"
         result["agent_run_id"] = self.run_id
         result["timestamp"] = started_at
+
+        finish_run(result, result["agent_id"])
 
         self.last_state[check.name] = result
         await self.result_queue.put(result)

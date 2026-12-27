@@ -21,6 +21,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import RECOVERY_NOT_ANNOUNCED, news_in
+from app.core.telemetry import set_span_attribute, user_chosen_host
+from app.core.tracing import fail_span, following
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
@@ -252,6 +254,7 @@ class NotificationDeliveryCoreService:
             provider_type=provider.provider_type,
             provider_config=provider_config,
             context=NotificationDeliveryCoreService._with_news(row, context),
+            traceparent=row.traceparent,
         )
 
     @staticmethod
@@ -354,15 +357,33 @@ class NotificationDeliveryCoreService:
     async def deliver(
         claimed: ClaimedDelivery, network: NetworkProtection
     ) -> DeliveryOutcome:
-        """One attempt at a claimed row, with no database work."""
-        return await NotificationCoreService.deliver(
-            claimed.provider_type,
-            claimed.provider_id,
-            claimed.provider_config,
-            replace(claimed.context, notification_id=claimed.log_id),
-            network,
-            timeout_seconds=ATTEMPT_TIMEOUT_SECONDS,
-        )
+        """One attempt at a claimed row, with no database work: a span of the trace it
+        was decided in, however much later. Where it is sent is the operator's own
+        business, and no trace names the host."""
+        async with following(
+            claimed.traceparent,
+            "NotificationDeliveryCoreService",
+            "deliver",
+            **{
+                "notification.id": claimed.log_id,
+                "notification.provider_type": claimed.provider_type,
+                "notification.attempt": claimed.attempt,
+            },
+        ) as span:
+            with user_chosen_host():
+                outcome = await NotificationCoreService.deliver(
+                    claimed.provider_type,
+                    claimed.provider_id,
+                    claimed.provider_config,
+                    replace(claimed.context, notification_id=claimed.log_id),
+                    network,
+                    timeout_seconds=ATTEMPT_TIMEOUT_SECONDS,
+                )
+            set_span_attribute("notification.status", outcome.status)
+            set_span_attribute("notification.reached", outcome.reached)
+            if outcome.status != NotificationStatus.SENT:
+                fail_span(span, "NotificationNotDelivered")
+            return outcome
 
     @staticmethod
     async def record(

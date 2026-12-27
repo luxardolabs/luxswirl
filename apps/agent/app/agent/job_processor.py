@@ -17,6 +17,7 @@ from app.agent import server_api
 from app.agent.admission import Admission
 from app.agent.http_client import is_servers_error, server_refused
 from app.agent.result_limits import json_body, sendable
+from app.core.tracing import traced
 from app.shared.agent_protocol import REFUSAL_STATUSES, response_data
 from app.shared.jobs.base import BaseJob
 from app.shared.logger import get_logger
@@ -139,13 +140,15 @@ class JobProcessor:
         # Create HTTP client
         auth_key = self.config.get("auth_key")
         job_timeout = self.config.get("job_timeout", 30.0)
-        self.client = httpx.AsyncClient(
-            timeout=job_timeout,
-            headers={
-                "User-Agent": "LuxSwirl-Agent/1.0",
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {auth_key}" if auth_key else "",
-            },
+        self.client = traced(
+            httpx.AsyncClient(
+                timeout=job_timeout,
+                headers={
+                    "User-Agent": "LuxSwirl-Agent/1.0",
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {auth_key}" if auth_key else "",
+                },
+            )
         )
 
         # Start background worker
