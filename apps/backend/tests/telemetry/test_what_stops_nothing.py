@@ -156,9 +156,7 @@ def _endless(status: bytes, location: bytes) -> tuple[socket.socket, list[int]]:
     def one(connection: socket.socket) -> None:
         try:
             connection.recv(65536)
-            connection.sendall(
-                b"HTTP/1.1 " + status + b"\r\n" + location + b"\r\n"
-            )
+            connection.sendall(b"HTTP/1.1 " + status + b"\r\n" + location + b"\r\n")
             block = b"x" * 1_048_576
             while True:
                 connection.sendall(block)
@@ -220,9 +218,7 @@ async def test_a_redirect_at_length_costs_the_server_no_memory(
 
     url, done = _answering(_redirects_at_length)(hook)
     try:
-        async with running(
-            **_sending_to(url, OTEL_METRICS_EXPORTER="none")
-        ) as server:
+        async with running(**_sending_to(url, OTEL_METRICS_EXPORTER="none")) as server:
             before = peak(server.process.pid)
             async with httpx.AsyncClient(base_url=server.url) as client:
                 await client.get("/api")
@@ -256,13 +252,13 @@ def _drips(handler: Any) -> None:
         time.sleep(0.2)
 
 
-async def test_a_stop_while_a_try_hangs(
-    worker_db: Maker, hook: Hook
-) -> None:
+async def test_a_stop_while_a_try_hangs(worker_db: Maker, hook: Hook) -> None:
     seeded = await _seed(worker_db, hook.port)
     url, done = _answering(_drips)(hook)
     try:
-        async with running(**_sending_to(url, OTEL_EXPORTER_OTLP_TIMEOUT="60")) as server:
+        async with running(
+            **_sending_to(url, OTEL_EXPORTER_OTLP_TIMEOUT="60")
+        ) as server:
             async with httpx.AsyncClient(
                 base_url=server.url, headers={"Authorization": f"Bearer {seeded.key}"}
             ) as agent:
@@ -304,9 +300,7 @@ async def test_the_metrics_come_back_with_the_database(
     front = await asyncio.start_server(link, "127.0.0.1", 0)
     port = front.sockets[0].getsockname()[1]
     through = real.set(host="127.0.0.1", port=port).render_as_string(False)
-    async with running(
-        **_sending_to(collector.url, DATABASE__URL=through)
-    ) as server:
+    async with running(**_sending_to(collector.url, DATABASE__URL=through)) as server:
         await _until(lambda: collector.metric_requests)
         front.close()
         for each in links:
