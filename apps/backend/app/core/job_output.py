@@ -53,6 +53,11 @@ class LastBytes:
             if self._read >= MOST_READ_BYTES:
                 return
 
+    @property
+    def anything(self) -> bool:
+        """Whether anything was sent."""
+        return bool(self._end)
+
     def text(self) -> str | None:
         """What was read, as it is stored; None when it says nothing."""
         return _storable(self._end, cut=self._read > len(self._end))
@@ -96,15 +101,16 @@ def output_to_send(output: str | None) -> str | None:
     keeps it: each web address cut to its host, which is where a token sits."""
     if not output:
         return None
-    return "\n".join(mask_url_paths(line) for line in output.split("\n"))
+    return "\n".join(mask_url_paths(line, log=True) for line in output.split("\n"))
 
 
 # What a mail reader makes a link of: a scheme, a `www.` name, a mail address, and a name
-# with a path after it. A name alone is left, since it reads as a file's does.
+# or an IP address with a path or a query after it, or a port and one. A name alone is
+# left, since it reads as a file's does.
 _SCHEME = re.compile(r"(?i)\b(https?|ftp|mailto|tel|sms):|:(?=//)")
 _WWW = re.compile(r"(?i)(?<![a-z0-9])(www\d*)\.")
 _MAIL_AT = re.compile(r"(?<=[^\s@])@(?=[^\s@])")
-_NAME_AND_PATH = re.compile(r"(?i)(?<![\w./-])(?:[\w-]++\.)++[a-z]{2,24}(?=/)")
+_NAME_AND_PATH = re.compile(r"(?<![\w./-])\.?(?:[\w-]++\.)++[\w-]++(?=(?::\d++)?[/?#])")
 
 
 def without_links(output: str) -> str:

@@ -100,8 +100,7 @@ async def ping_fail(
             await said.read(request.stream())
     except TimeoutError, ClientDisconnect:
         logger.info("A failed job's call ended before all it sent was read")
-    output = said.text()
-    if output and not may_keep_ping_output(heartbeat_digest(token)):
-        # The failure counts and is told of; its text is not stored.
-        output = None
+    # Past what is stored, the failure counts and is told of without its text.
+    kept = said.anything and may_keep_ping_output(heartbeat_digest(token))
+    output = said.text() if kept else None
     return await _record(db, token, response, failed=True, output=output)

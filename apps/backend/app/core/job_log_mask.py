@@ -33,8 +33,8 @@ _KEY_CHECKSUM = re.compile(r"\s*(?:=[A-Za-z0-9+/]{4})?\s*")
 
 # Tokens told by how their issuer writes them, whatever stands beside them.
 _ISSUED = re.compile(
-    r"\b(?:(?:gh[pousr]_|github_pat_|glpat-|glsa_|xox[abeoprs]-|[sr]k_live_|sk-ant-"
-    r"|npm_|hvs\.|AIza|AGE-SECRET-KEY-)[\w-]{10,}+|eyJ[\w-]{5,}+\.[\w-]++\.[\w-]*+)"
+    r"\b(?:(?:gh[pousr]_|github_pat_|gl(?:pat|rt|dt)-|glsa_|xox[abeoprs]-|[sr]k_live_"
+    r"|shpat_|dop_v1_|whsec_|xapp-|dckr_pat_|pypi-|npm_|hv[bs]\.|AIza|AGE-SECRET-KEY-)[\w-]{10,}+|sk-[\w-]{20,}+|ya29\.[\w-]{10,}+|SG\.[\w-]{10,}+\.[\w-]++|eyJ[\w-]{5,}+\.[\w-]++\.[\w-]*+)"
 )
 
 # `name: value`, the name quoted (JSON, a quote in a JSON string escaped) or bare (YAML,
@@ -44,24 +44,48 @@ _NAMED = re.compile(
     r"(?P<quote>\\?[\"'])(?P<quoted>[^\"'\\\n]{1,256}+)(?P=quote)\s*+:\s*+"
     r"|(?<![\w.%/\\-])(?P<bare>[\w.%\[\]-]{1,256}+)\s?:(?=[\s\"']|\Z)\s*+"
 )
-# `name => value` (Ruby, PHP), read as the above once its arrow is a `:`.
-_ARROW = re.compile(r"(?<![\w.%\[\]-])([\w.%\[\]-]{1,256}+)([\"']?)\s*+=>\s*+")
+# `name:value`, whose value is one word: a host's port and a path's are none.
+_TIGHT = re.compile(
+    r"(?<![\w.%/\\-])([\w%\[\]-]{1,256}+):(?!//|\d{1,5}(?:[\s,;:)/]|\Z))[^\s\"']++"
+)
+# `name => value` (Ruby, PHP), `name := value` (Go), read as the above once its arrow is a `:`.
+_ARROW = re.compile(r"(?<![\w.%\[\]-])([\w.%\[\]-]{1,256}+)([\"']?)\s*+(?:=>|:=)\s*+")
 _QUOTED_VALUE = re.compile(
-    r"\\\"(?:(?!\\\").)*+(?:\\\")?" r'|"(?:\\.|[^"\\])*+"?' r"|'(?:\\.|[^'\\])*+'?"
+    r"\\\"(?:(?!\\\").)*+(?:\\\")?" r'|"(?:\\.|[^"\\])*+"?' r"|'(?:\\.|''|[^'\\])*+'?"
 )
 _JSON_FIGURE = re.compile(r"[^\s,}\]\[{]++")
 _WORD = re.compile(r"\S++")
 # Bare, these name a part of a system, or count something, more often than a secret.
 _PARTS = frozenset({"auth", "session", "keys"})
-# Headers, whose value is always the whole of the line.
+# Headers, whose value is the whole of the line, unless that reads as a sentence.
 _HEADER = re.compile(r"(?i)(?:proxy-)?authorization|(?:set-)?cookie")
+_SCHEME = r"(?:basic|bearer|digest|token|negotiate|ntlm|apikey|hawk)"
+_HEADER_VALUE = re.compile(rf"(?i){_SCHEME}\b|[^\s=]++=|\S++\s*\Z")
+# `authorization=Basic value`, as a line of `key=value` has it.
+_SCHEMED = re.compile(
+    rf"(?i)\b(authorization(?:\s*+=\s*+|:(?=\S)))(?:{_SCHEME}\s++)?[^\s,;\"']++"
+)
+# A file whose name ends as a secret's does, before what is wrong with it.
+_KEY_FILE = re.compile(r"(?i).+\.keys?")
 # A line of `env`, or of `set -x`: its value is not quoted, and may hold any character.
-_ENV_LINE = re.compile(r"(\s*\+*\s*(?:export |declare -x )?)([A-Za-z_]\w*)=(\S+)\s*")
-# `--password value`, and curl's `-u name:value`.
+_ENV_LINE = re.compile(
+    r"(\s*+(?:\++\s*+)?(?:export |declare -x )?)([A-Za-z_]\w*+)=(\S++)\s*+"
+)
+# `--password value`, as a list of arguments has it too, and curl's `-u name:value`.
 _FLAG = re.compile(r"(?<!\S)(--?)([A-Za-z][\w-]*+)(\s++)(?!-)(\S++)")
-_USER_FLAG = re.compile(r"(?<!\S)(-u|--user)([\s=]\s*+[^\s:]++:)\S++")
+_LISTED_FLAG = re.compile(
+    r"([\"'])--?([A-Za-z][\w-]*+)\1,\s*+(?:'[^'\n]*+'?|\"[^\"\n]*+\"?)"
+)
+_USER_FLAG = re.compile(r"(?<!\S)(-u|--user)((?:(?<=-u)|[\s=]\s*+)[^\s:]++:)\S++")
+# Go's `name:value@tcp(host)/base`.
+_GO_DSN = re.compile(
+    r"(?<![^\s\"'])((?:\w++=)?+[^\s:@\"']++:)[^\s@\"']++(?=@(?:tcp|unix)\()"
+)
 # SQL that sets a password, which a failed restore prints.
-_SQL = re.compile(r"(?i)\b(identified by|password)(\s++)'[^']*+'?")
+_SQL = re.compile(
+    r"(?i)\b(identified(?:\s++with\s++\S++)?\s++by|password)(\s++)"
+    r"(?:'[^']*+'?|\"[^\"]*+\"?)"
+)
 # A value that is the lines after it: YAML's block, a list or an object left open.
 _ON_THE_NEXT_LINES = re.compile(r"(?:[|>][+-]?|[\[{])?\s*\Z")
 
@@ -138,9 +162,40 @@ def _value_end(line: str, name: re.Match[str]) -> int:
     value = _QUOTED_VALUE.match(line, name.end())
     if value is None and name["quoted"]:
         value = _JSON_FIGURE.match(line, name.end())
-    elif value is None and not (_HEADER.fullmatch(name["bare"]) or _begins(line, name)):
+    elif value is None and not (
+        _begins(line, name)
+        or (_HEADER.fullmatch(name["bare"]) and _HEADER_VALUE.match(line, name.end()))
+    ):
         value = _WORD.match(line, name.end())
     return value.end() if value else len(line)
+
+
+def _is_of_a_file(line: str, name: re.Match[str]) -> bool:
+    """Whether a name is a file's, and what follows is what is wrong with it:
+    `server.key: Permission denied`, `cannot stat 'secrets': Permission denied`."""
+    if line[name.end() : name.end() + 1] in ("'", '"', "\\"):
+        return False
+    if name["quoted"]:
+        return not _begins(line, name)
+    return (
+        _KEY_FILE.fullmatch(name["bare"]) is not None
+        and len(line[name.end() :].split(None, 1)) > 1
+    )
+
+
+def _quoted_masked(line: str) -> str:
+    """`line` with each quoted value after a quoted name of a secret masked: first,
+    since a mask that knows no escaped quote would end the value at one."""
+    kept: list[str] = []
+    at = 0
+    while name := _NAMED.search(line, at):
+        kept.append(line[at : name.end()])
+        at = name.end()
+        value = _QUOTED_VALUE.match(line, at) if name["quoted"] else None
+        if value and names_a_secret(name["quoted"]):
+            kept.append(_MASK)
+            at = value.end()
+    return "".join(kept) + line[at:]
 
 
 def _named_masked(line: str) -> str:
@@ -150,7 +205,7 @@ def _named_masked(line: str) -> str:
     while name := _NAMED.search(line, at):
         kept.append(line[at : name.end()])
         at = name.end()
-        if line[at:].strip() and _is_secret(name):
+        if line[at:].strip() and _is_secret(name) and not _is_of_a_file(line, name):
             kept.append(_MASK)
             at = _value_end(line, name)
     return "".join(kept) + line[at:]
@@ -180,11 +235,27 @@ def _flag_masked(flag: re.Match[str]) -> str:
     return f"{dashes}{name}{space}{_MASK}" if names_a_secret(name) else flag[0]
 
 
+def _listed_masked(flag: re.Match[str]) -> str:
+    quote, name = flag.groups()
+    if not names_a_secret(name):
+        return flag[0]
+    return f"{flag[0].partition(',')[0]}, {quote}{_MASK}{quote}"
+
+
+def _tight_masked(pair: re.Match[str]) -> str:
+    name = pair[1]
+    secret = name.lower() not in _PARTS and names_a_secret(name)
+    return f"{name}:{_MASK}" if secret else pair[0]
+
+
 def _line_masked(line: str) -> str:
     env = _ENV_LINE.fullmatch(line)
     if env and names_a_secret(env[2]):
         return f"{env[1]}{env[2]}={_MASK}"
-    shown = _ISSUED.sub(_MASK, mask_credentials(scrub_text(line)))
+    line = _SCHEMED.sub(rf"\1{_MASK}", _quoted_masked(line))
+    line = _GO_DSN.sub(rf"\1{_MASK}", _LISTED_FLAG.sub(_listed_masked, line))
+    shown = _ISSUED.sub(_MASK, mask_credentials(scrub_text(line), log=True))
+    shown = _TIGHT.sub(_tight_masked, shown)
     shown = _USER_FLAG.sub(rf"\1\2{_MASK}", _FLAG.sub(_flag_masked, shown))
     return _named_masked(_SQL.sub(rf"\1\2{_MASK}", shown))
 

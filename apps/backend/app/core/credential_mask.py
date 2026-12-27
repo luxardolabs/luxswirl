@@ -132,6 +132,10 @@ _PAIR = re.compile(
 _ODBC_PAIR = re.compile(
     rf"{_KEY_AND_SEPARATOR}({_BRACED}|(?:{_QUOTED})(?=\s*+(?:;|\Z))|[^;]*+)"
 )
+# What an ODBC string in a log is told by: any line of one can hold a `;`.
+_CONNECTION_KEY = re.compile(
+    r"(?i)(?<!\w)(?:driver|provider|server|data source|dsn|uid|user id)\s*+="
+)
 # The narrow keys go first, so a value under a wider key cannot swallow one's name.
 _NAMED = r"(?i)(?<![\w.-])((?:ssl)?password|passwd|pwd|secret|token|access_token|api_?key)(\s*=\s*)"
 _NAMED_PAIR = re.compile(rf"{_NAMED}({_LIBPQ_BRACED}|{_QUOTED}|{_BARE})")
@@ -176,40 +180,47 @@ def _without_userinfo(value: str) -> str:
     return _TEXT_USERINFO.sub(f"{_MASK}@", value)
 
 
-def _named(value: str) -> tuple[str, bool]:
+def _named(value: str, *, log: bool = False) -> tuple[str, bool]:
     """`value` with its userinfo and the values of the narrow keys masked, and whether
     it is an ODBC string, read before they are, since a value can hold its only `;`."""
     masked = _without_userinfo(value)
-    odbc = ";" in masked and "://" not in masked
+    odbc = (
+        ";" in masked
+        and "://" not in masked
+        and (not log or _CONNECTION_KEY.search(masked) is not None)
+    )
     return (_NAMED_ODBC_PAIR if odbc else _NAMED_PAIR).sub(
         rf"\1\2{_MASK}", masked
     ), odbc
 
 
 @overload
-def mask_url_paths(text: str) -> str: ...
+def mask_url_paths(text: str, *, log: bool = False) -> str: ...
 @overload
-def mask_url_paths(text: None) -> None: ...
-def mask_url_paths(text: str | None) -> str | None:
+def mask_url_paths(text: None, *, log: bool = False) -> None: ...
+def mask_url_paths(text: str | None, *, log: bool = False) -> str | None:
     """`text` with each URL in it cut to its scheme and host (`https://ha.lan/...`),
     and any credential masked.
 
     A notification endpoint's path or query can be its credential (a Home
     Assistant webhook id, a chat-hook token), and an HTTP library's error text
-    repeats the whole URL; this is how such text is shown and stored.
+    repeats the whole URL; this is how such text is shown and stored. `log` as in
+    `mask_credentials`.
     """
     if not text:
         return text
-    first = _URL.sub(r"\1/...", _named(text)[0])
-    return _URL.sub(r"\1/...", mask_credentials(first))
+    first = _URL.sub(r"\1/...", _named(text, log=log)[0])
+    return _URL.sub(r"\1/...", mask_credentials(first, log=log))
 
 
 @overload
-def mask_credentials(value: str) -> str: ...
+def mask_credentials(value: str, *, log: bool = False) -> str: ...
 @overload
-def mask_credentials(value: None) -> None: ...
-def mask_credentials(value: str | None) -> str | None:
-    """`value` with every credential it carries replaced by `***`."""
+def mask_credentials(value: None, *, log: bool = False) -> None: ...
+def mask_credentials(value: str | None, *, log: bool = False) -> str | None:
+    """`value` with every credential it carries replaced by `***`. A line of a `log`
+    holds a `;` as any sentence does, so there one makes no ODBC string by itself,
+    whose value would run to it over the reason between."""
     if not value:
         return value
     value = mask_own_credentials(value)
@@ -217,7 +228,7 @@ def mask_credentials(value: str | None) -> str | None:
         value = _REFUSED_PORT.sub(rf"\1'{_MASK}'", value)
     if not _MAY_HOLD_A_CREDENTIAL.search(value):
         return value
-    masked, odbc = _named(value)
+    masked, odbc = _named(value, log=log)
     masked = (_ODBC_PAIR if odbc else _PAIR).sub(rf"\1\2{_MASK}", masked)
     masked = _QUERY_CODE.sub(rf"\1{_MASK}", masked)
     masked = _WEBHOOK_PATH.sub(rf"\1/{_MASK}", masked)

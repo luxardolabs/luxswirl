@@ -336,6 +336,18 @@ async def test_a_flood_of_failures_stores_few_of_their_texts(
     assert await _kept(db, other_id) == [(False, "why")]
 
 
+async def test_a_flood_costs_no_masking(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is not to be stored is not masked, on the event loop, first."""
+    check_id, token = await make_heartbeat(db)
+    monkeypatch.setattr(ping_router, "may_keep_ping_output", lambda _: False)
+    monkeypatch.setattr(LastBytes, "text", lambda _: pytest.fail("masked"))
+    async with web_client_as(db, "viewer") as client:
+        await _fail(client, token, b"why")
+    assert await _kept(db, check_id) == [(False, None)]
+
+
 async def test_the_panel_shows_it_once_and_as_the_jobs_own(db: AsyncSession) -> None:
     """The card of a failed answer kept (an http check's) reads the same column."""
     check_id, token = await make_heartbeat(db)
