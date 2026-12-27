@@ -89,6 +89,7 @@ from app.shared.agent_protocol import (
     FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
     FEATURE_REQUEST,
+    FEATURE_SCRIPT_PARAMS,
     FEATURE_SECRETS,
     FEATURE_TCP_TLS,
 )
@@ -122,6 +123,7 @@ DEFAULT_TIMEOUT_SECONDS = 5
 # later feature has the earlier ones, but for the secrets, which its address decides.
 _LACKS = {
     FEATURE_SECRETS: "takes no secrets: update it, and give it its server's address as https",
+    FEATURE_SCRIPT_PARAMS: "cannot hand a script its target or parameters: update it",
     FEATURE_REQUEST: "cannot send headers or a body, nor connect elsewhere: update it",
     FEATURE_TCP_TLS: "cannot do TLS on a TCP check: update it",
     FEATURE_ASSERTIONS: "cannot judge assertions: update it",

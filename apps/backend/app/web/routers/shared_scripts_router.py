@@ -21,7 +21,7 @@ from app.web.templates import templates
 
 router = APIRouter(tags=["Web UI - Scripts"], include_in_schema=False)
 
-_FORM = "partials/settings/scripts/secret_form_panel.html"
+_FORM = "partials/settings/scripts/script_form_panel.html"
 _SAVED: dict[str, Any] = {"closeSidePanel": {}, "refreshPage": {}}
 
 

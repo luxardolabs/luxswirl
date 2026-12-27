@@ -215,11 +215,12 @@ class SharedScriptCoreService:
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(script, field, value)
         script.updated_by = username
-        await SharedScriptCRUD.save(db, script)
         if data.script_code is not None:
             now = utc_now()
             for agent in await AgentCRUD.hold_many(db, agent_ids):
                 agent.checks_updated_at = now
+        # Written now, agents too: a later read of their rows would drop the change.
+        await SharedScriptCRUD.save(db, script)
         logger.warning(
             "SECURITY AUDIT: Shared script changed",
             extra={

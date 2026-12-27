@@ -1358,6 +1358,32 @@
             ],
             "title": "Retry Attempts"
           },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a synthetic check's script is given as `params`: `async def run_check(page, target, params)` reads `params[\"path\"]`. Not for credentials, which are `script_secrets`",
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared script a synthetic check runs, by name, in place of `script_code`",
+            "title": "Script Ref"
+          },
           "tags": {
             "anyOf": [
               {
@@ -1871,6 +1897,49 @@
               }
             ],
             "title": "Script Code"
+          },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a synthetic check's script is given as `params`: `async def run_check(page, target, params)` reads `params[\"path\"]`. Not for credentials, which are `script_secrets`",
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared script a synthetic check runs, by name, in place of `script_code`",
+            "title": "Script Ref"
+          },
+          "script_secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored secrets a synthetic check's script is given, by name: it reads `params.secrets[\"name\"]`. Such a run keeps no screenshot and no trace",
+            "title": "Script Secrets"
           },
           "tags": {
             "anyOf": [
@@ -2414,6 +2483,49 @@
             ],
             "description": "Python script code for synthetic checks (Playwright async)",
             "title": "Script Code"
+          },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a synthetic check's script is given as `params`: `async def run_check(page, target, params)` reads `params[\"path\"]`. Not for credentials, which are `script_secrets`",
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared script a synthetic check runs, by name, in place of `script_code`",
+            "title": "Script Ref"
+          },
+          "script_secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored secrets a synthetic check's script is given, by name: it reads `params.secrets[\"name\"]`. Such a run keeps no screenshot and no trace",
+            "title": "Script Secrets"
           },
           "tags": {
             "anyOf": [
@@ -3409,6 +3521,49 @@
               }
             ],
             "title": "Script Code"
+          },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a synthetic check's script is given as `params`: `async def run_check(page, target, params)` reads `params[\"path\"]`. Not for credentials, which are `script_secrets`",
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared script a synthetic check runs, by name, in place of `script_code`",
+            "title": "Script Ref"
+          },
+          "script_secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored secrets a synthetic check's script is given, by name: it reads `params.secrets[\"name\"]`. Such a run keeps no screenshot and no trace",
+            "title": "Script Secrets"
           },
           "tags": {
             "anyOf": [
@@ -5084,6 +5239,43 @@
               }
             ],
             "title": "Script Code"
+          },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Ref"
+          },
+          "script_secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Secrets"
           },
           "secrets": {
             "description": "The stored secrets the check refers to",
@@ -7949,6 +8141,49 @@
             "description": "Synthetic script",
             "title": "Script Code"
           },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a synthetic check's script is given as `params`: `async def run_check(page, target, params)` reads `params[\"path\"]`. Not for credentials, which are `script_secrets`",
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared script a synthetic check runs, by name, in place of `script_code`",
+            "title": "Script Ref"
+          },
+          "script_secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored secrets a synthetic check's script is given, by name: it reads `params.secrets[\"name\"]`. Such a run keeps no screenshot and no trace",
+            "title": "Script Secrets"
+          },
           "tags": {
             "anyOf": [
               {
@@ -8505,6 +8740,46 @@
             "description": "Synthetic script",
             "title": "Script Code"
           },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What its script is given",
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shared script it runs, by name",
+            "title": "Script Ref"
+          },
+          "script_secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stored secrets its script is given, by name",
+            "title": "Script Secrets"
+          },
           "tags": {
             "anyOf": [
               {
@@ -8593,6 +8868,9 @@
           "connection_string",
           "query",
           "script_code",
+          "script_ref",
+          "script_params",
+          "script_secrets",
           "assignment_mode",
           "agent_selector",
           "depends_on",
@@ -9265,6 +9543,43 @@
               }
             ],
             "title": "Script Code"
+          },
+          "script_params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Params"
+          },
+          "script_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Ref"
+          },
+          "script_secrets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Secrets"
           },
           "success_rate_24h": {
             "anyOf": [
@@ -10476,6 +10791,30 @@
           "data"
         ],
         "title": "DataResponse[SchedulerRunResult]",
+        "type": "object"
+      },
+      "DataResponse_SharedScriptPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SharedScriptPage"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[SharedScriptPage]",
+        "type": "object"
+      },
+      "DataResponse_SharedScriptView_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SharedScriptView"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[SharedScriptView]",
         "type": "object"
       },
       "DataResponse_StatusPagePage_": {
@@ -14095,6 +14434,205 @@
         ],
         "title": "SettingValueType",
         "type": "string"
+      },
+      "SharedScriptCreate": {
+        "additionalProperties": false,
+        "description": "A new shared script.",
+        "example": {},
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it checks, and the parameters it takes",
+            "title": "Description"
+          },
+          "name": {
+            "description": "What checks refer to it by, as script_ref. It cannot change",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "script_code": {
+            "description": "Python (Playwright async): `async def run_check(page, target, params)`, where `target` is the check's own and `params` its script_params",
+            "minLength": 1,
+            "title": "Script Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "script_code"
+        ],
+        "title": "SharedScriptCreate",
+        "type": "object"
+      },
+      "SharedScriptPage": {
+        "description": "One page of shared scripts, by name.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SharedScriptView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "SharedScriptPage",
+        "type": "object"
+      },
+      "SharedScriptUpdate": {
+        "additionalProperties": false,
+        "description": "A change of a shared script. New code runs in every check that names it.",
+        "example": {},
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it checks, and the parameters it takes",
+            "title": "Description"
+          },
+          "script_code": {
+            "anyOf": [
+              {
+                "description": "Python (Playwright async): `async def run_check(page, target, params)`, where `target` is the check's own and `params` its script_params",
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Code"
+          }
+        },
+        "title": "SharedScriptUpdate",
+        "type": "object"
+      },
+      "SharedScriptView": {
+        "description": "A shared script, and what a change of it reaches.",
+        "example": {},
+        "properties": {
+          "agent_count": {
+            "description": "How many agents those checks may run on: where its code goes",
+            "title": "Agent Count",
+            "type": "integer"
+          },
+          "check_count": {
+            "description": "How many checks run it, enabled or not",
+            "title": "Check Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Checks refer to it as script_ref",
+            "title": "Name",
+            "type": "string"
+          },
+          "script_code": {
+            "title": "Script Code",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "script_code",
+          "check_count",
+          "agent_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SharedScriptView",
+        "type": "object"
       },
       "ShownStatus": {
         "description": "The status a person reads in a notification. Not stored on its own: read from\nwhat the notification says (`NotificationContext.status_label`).",
@@ -22693,6 +23231,367 @@
         "summary": "Admin Run Job",
         "tags": [
           "Admin API: Scheduler"
+        ]
+      }
+    },
+    "/api/v1/admin/scripts": {
+      "get": {
+        "description": "One page of shared scripts, by name, each with how many checks and agents run it.",
+        "operationId": "admin_list_scripts_api_v1_admin_scripts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SharedScriptPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Scripts",
+        "tags": [
+          "Admin API: Shared scripts"
+        ]
+      },
+      "post": {
+        "description": "Keep a new shared script, for checks to name as `script_ref`.",
+        "operationId": "admin_create_script_api_v1_admin_scripts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedScriptCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SharedScriptView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Create Script",
+        "tags": [
+          "Admin API: Shared scripts"
+        ]
+      }
+    },
+    "/api/v1/admin/scripts/{script_id}": {
+      "delete": {
+        "description": "Delete a shared script no check runs; one in use is refused (409).",
+        "operationId": "admin_delete_script_api_v1_admin_scripts__script_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "script_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Script Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Delete Script",
+        "tags": [
+          "Admin API: Shared scripts"
+        ]
+      },
+      "get": {
+        "description": "One shared script, with how many checks and agents run it.",
+        "operationId": "admin_get_script_api_v1_admin_scripts__script_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "script_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Script Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SharedScriptView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Script",
+        "tags": [
+          "Admin API: Shared scripts"
+        ]
+      },
+      "patch": {
+        "description": "Change a shared script. New code runs in every check that names it, on every\nagent that runs one, from its next heartbeat; the answer counts both.",
+        "operationId": "admin_update_script_api_v1_admin_scripts__script_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "script_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Script Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedScriptUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SharedScriptView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Update Script",
+        "tags": [
+          "Admin API: Shared scripts"
         ]
       }
     },
