@@ -37,7 +37,11 @@ from app.models.enum_model import (
 )
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.auth_schema import AuthedUser
-from app.schemas.check_assertion_schema import AssertionRow, require_patterns_bounded
+from app.schemas.check_assertion_schema import (
+    AssertionRow,
+    as_stored,
+    require_assertions_bounded,
+)
 from app.schemas.check_bulk_form_schema import (
     BulkActionForm,
     BulkModifyForm,
@@ -682,10 +686,17 @@ class ChecksViewService:
         *,
         display_name: str | None,
         check_type: str | None,
+        shown: CheckView,
     ) -> CheckUpdate:
-        """What the edit or the clone form asks for: every field it shows, and the
-        settings it was sent blank. `check_type` is None when the type stays."""
+        """What the edit or the clone form of the check `shown` asks for: every field
+        it shows, and the settings it was sent blank. `check_type` is None when the
+        type stays."""
         shown_type = form_kwargs["check_type"]
+        asserted = form_kwargs.get("assertions")
+        form_kwargs = {
+            **form_kwargs,
+            "assertions": asserted and as_stored(asserted, shown.assertions),
+        }
         return ChecksViewService.transform_form_data_for_update(
             display_name=display_name,
             check_type=check_type,
@@ -727,6 +738,7 @@ class ChecksViewService:
                 form_kwargs,
                 display_name=None if sent_name == check.display_name else sent_name,
                 check_type=None if check_type == check.check_type else check_type,
+                shown=check,
             )
             update_data = left_unset(update_data, check)
             await CheckCoreService.update_check_with_alerts(
@@ -798,6 +810,7 @@ class ChecksViewService:
                 form_kwargs,
                 display_name=display_name.strip(),
                 check_type=form_kwargs["check_type"],
+                shown=source_check,
             )
             if (
                 "timeout_seconds" in overrides.model_fields_set
@@ -1443,7 +1456,7 @@ class ChecksViewService:
         http_method_enum = HttpMethod(method) if method else None
 
         # Each check reads the assertions they share again.
-        require_patterns_bounded([{"assertions": assertions}] * len(bulk_item_urls))
+        require_assertions_bounded([{"assertions": assertions}] * len(bulk_item_urls))
 
         # Build requests
         bulk_requests = []

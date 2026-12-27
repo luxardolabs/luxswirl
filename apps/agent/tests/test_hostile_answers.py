@@ -298,3 +298,18 @@ async def test_every_failed_assertion_is_named(
     assert result["success"] is False
     assert "Assertion 2" in result["error"]
     assert "Assertion 1" in result["error"], result["error"]
+
+
+async def test_a_quote_in_a_title_is_quoted_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The server masks a quoted password whole only where it sees its quotes."""
+    body = b'<title>password="correct horse"</title>'
+    result = await _run(
+        monkeypatch, "http", body, {"on": "title", "op": "contains", "value": "a\nb"}
+    )
+
+    assert result["error"] == (
+        'Assertion 1: the title does not contain "a\\nb": '
+        'it is "password="correct horse""'
+    )

@@ -30,7 +30,7 @@ from app.core.synthetic_guard import SYNTHETIC
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.models.enum_model import AssignmentMode, ImportMode, MaintenanceJobKind
-from app.schemas.check_assertion_schema import require_patterns_bounded
+from app.schemas.check_assertion_schema import require_assertions_bounded
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckInDB,
@@ -205,7 +205,7 @@ class CheckTransferCoreService:
                 f"An import takes at most {TRANSFER_MAX:,} checks; this has {len(checks):,}"
             )
         try:
-            require_patterns_bounded(checks)
+            require_assertions_bounded(checks)
         except ValueError as e:
             raise ValidationException(str(e)) from e
         await CheckCoreService.get_admitted_agent(db, agent_id)

@@ -115,8 +115,7 @@ def _duration(value: object) -> str:
     return text
 
 
-# As many as one request may ask for (`check_assertion_schema`): it reads each several
-# times, and an agent reads its checks' at every run.
+# A request reads each several times, and an agent reads its checks' at every run.
 @lru_cache(maxsize=20_000)
 def _require_readable(pattern: str) -> None:
     """Refuse a regular expression Python cannot read.

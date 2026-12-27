@@ -4,6 +4,7 @@ The rules are `app.shared.check_assertion`'s, which the agent judges by; the JSO
 here documents them.
 """
 
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Self
@@ -90,49 +91,75 @@ _DESCRIPTION = Field(
     "check fails and names each that does not hold"
 )
 
-# The most patterns one request asks for, over all its checks, and the most they hold
-# together. Reading them holds up every other request: this many take about a second.
-MAX_PATTERNS_AT_ONCE = 20_000
-MAX_PATTERN_CHARS_AT_ONCE = 1_000_000
+# The most assertions one request asks for, over all its checks, and the most their
+# regular expressions hold together. Reading them holds up every other request: this
+# many take a second or two.
+MAX_ASSERTIONS_AT_ONCE = 50_000
+MAX_PATTERN_CHARS_AT_ONCE = 500_000
 
 
-def require_patterns_bounded(checks: Iterable[object]) -> None:
-    """Refuse `checks`, each as its input sent it and in any shape, whose patterns take
-    too long to read in one go. It reads none of them.
+def require_assertions_bounded(checks: Iterable[object]) -> None:
+    """Refuse `checks`, each as its input sent it and in any shape, whose assertions
+    take too long to read in one go. It reads none of them.
 
     Raises:
-        ValueError: It says how many patterns one request takes.
+        ValueError: It says how many one request takes.
     """
     count = chars = 0
     for check in checks:
         assertions = check.get("assertions") if isinstance(check, Mapping) else None
-        for entry in assertions if isinstance(assertions, list) else ():
+        entries = assertions if isinstance(assertions, list) else ()
+        count += len(entries)
+        for entry in entries:
             if isinstance(entry, Mapping) and entry.get("op") == "matches":
                 value = entry.get("value")
-                count += 1
                 chars += len(value) if isinstance(value, str) else 0
-    if count > MAX_PATTERNS_AT_ONCE or chars > MAX_PATTERN_CHARS_AT_ONCE:
+    if count > MAX_ASSERTIONS_AT_ONCE or chars > MAX_PATTERN_CHARS_AT_ONCE:
         raise ValueError(
-            f"One request takes at most {MAX_PATTERNS_AT_ONCE:,} `matches` assertions, "
-            f"of {MAX_PATTERN_CHARS_AT_ONCE:,} characters together; send the checks in "
-            "several"
+            f"One request takes at most {MAX_ASSERTIONS_AT_ONCE:,} assertions, whose "
+            f"regular expressions hold at most {MAX_PATTERN_CHARS_AT_ONCE:,} characters "
+            "together; send the checks in several"
         )
 
 
 def _bounded(checks: object) -> object:
     if isinstance(checks, list):
         try:
-            require_patterns_bounded(checks)
+            require_assertions_bounded(checks)
         except ValueError as e:
             # A refusal names its rule and field, not the rule's words.
             raise PydanticCustomError(
-                "too_many_patterns", "{why}", {"why": str(e)}
+                "too_many_assertions", "{why}", {"why": str(e)}
             ) from e
     return checks
 
 
 # On a request's list of checks: judged before any check of it is read.
-BoundedPatterns = BeforeValidator(_bounded)
+BoundedAssertions = BeforeValidator(_bounded)
+
+
+def _one_break(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _without_breaks(entry: dict[str, Any]) -> str:
+    """`entry` with each line break as a browser posts it, to compare it by."""
+    return json.dumps(
+        {
+            field: _one_break(text) if isinstance(text, str) else text
+            for field, text in entry.items()
+        },
+        sort_keys=True,
+    )
+
+
+def as_stored(
+    sent: list[dict[str, Any]], stored: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """The assertions a form `sent`, each one nobody changed as it is `stored`: a
+    browser posts every line break one way, whichever the check has."""
+    kept = {_without_breaks(entry): entry for entry in stored or ()}
+    return [kept.get(_without_breaks(entry), entry) for entry in sent]
 
 
 def _parsed(value: object) -> object:

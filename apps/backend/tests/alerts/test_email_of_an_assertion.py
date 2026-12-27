@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = pytest.mark.integration
 
 ANSWER = "<title>Sign in</title> Signed in as jane@example.test, session 8c1f77"
-TITLE = "https://fw.example.net/login?token=tok3n-of-the-page"
+TITLE = 'password="correct horse battery" https://fw.example.net/login?token=tok3n-of-the-page'
+# As the agent quotes a title (`_assertions.shown`).
 FOUND = f'Assertion 1: the title does not contain "Welcome": it is "{TITLE}"'
 
 
@@ -46,5 +47,6 @@ async def test_a_failed_assertion_is_named_and_its_kept_answer_is_not_sent(
     sent += [str(log.payload), str(log.error_message)]
     for text in sent:
         assert "tok3n-of-the-page" not in text
+        assert "horse" not in text
         assert "jane@example.test" not in text
         assert "8c1f77" not in text

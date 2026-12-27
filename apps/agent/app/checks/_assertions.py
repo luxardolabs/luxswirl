@@ -20,6 +20,8 @@ _QUICK_PATTERN_CHARS = 500
 _REPEATS = frozenset("*+?{")
 _WIDE_ESCAPE = re.compile(r"\\[uUN]")
 
+# What would end or hide a line of text, written as JSON writes it.
+_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 # The most of a value a failure quotes.
 _SHOWN_CHARS = 200
 # The most of a title that is read.
@@ -70,9 +72,12 @@ def finds(number: int, pattern: str, text: str) -> bool:
 
 
 def shown(value: str) -> str:
-    """`value` as a failure quotes it: on one line, and never much of it."""
+    """`value` as a failure quotes it: on one line, and never much of it. A quote in it
+    stays as it is: written as `\\"`, the server would not see where a quoted password
+    starts and ends, and would mask its first word alone."""
     cut = value[:_SHOWN_CHARS]
-    return json.dumps(cut, ensure_ascii=False) + ("..." if cut != value else "")
+    line = _BREAKS.sub(lambda found: json.dumps(found[0])[1:-1], cut)
+    return f'"{line}"' + ("..." if cut != value else "")
 
 
 def shortened(message: str) -> str:

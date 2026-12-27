@@ -278,6 +278,29 @@ async def test_the_form_changes_adds_and_removes_rows(
     assert check.assertions is None
 
 
+@pytest.mark.parametrize("action", ["update", "clone"])
+async def test_a_form_keeps_the_line_breaks_of_each_assertion_left_alone(
+    db: AsyncSession, new: Agent, action: str
+) -> None:
+    """A browser posts each as one LF, whichever the check has."""
+    kept = [{**WELCOME, "value": "a\r\nb"}, {**WELCOME, "value": "c\r\nd"}]
+    check = await _stored(db, new, assertions=kept)
+    async with await _signed_in(db, "editor") as web:
+        form = "edit-form" if action == "update" else "clone-form"
+        page = await web.get(f"/checks/{check.id}/{form}")
+        fields = [
+            (name, value.replace("\r\n", "\n"))
+            for name, value in _posted(page.text, None, description="x")
+        ]
+        typed = [(n, "a\nb!" if v == "a\nb" else v) for n, v in fields]
+        assert await _save(web, check, action, typed) == 200
+    checks = await CheckCoreService.list_checks_for_agent(db, new.id)
+    (saved,) = [c for c in checks if (c.id == check.id) is (action == "update")]
+    await db.refresh(saved)
+    assert saved.description == "x"
+    assert saved.assertions == [{**WELCOME, "value": "a\nb!"}, kept[1]]
+
+
 async def test_the_forms_bulk_import_gives_each_check_them(
     db: AsyncSession, new: Agent
 ) -> None:

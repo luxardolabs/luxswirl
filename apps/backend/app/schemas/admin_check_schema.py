@@ -26,7 +26,7 @@ from app.schemas.base_schema import (
     TagList,
     refuse_search_controls,
 )
-from app.schemas.check_assertion_schema import BoundedPatterns
+from app.schemas.check_assertion_schema import BoundedAssertions
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckCreate,
@@ -283,7 +283,7 @@ class AdminBulkCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_id: UUID = Field(..., description="The agent the new checks run on")
-    items: Annotated[list[AdminBulkCreateItem], BoundedPatterns] = Field(
+    items: Annotated[list[AdminBulkCreateItem], BoundedAssertions] = Field(
         ..., min_length=1, max_length=BULK_MAX
     )
     alert_ids: list[UUID] = Field(default_factory=list, max_length=100)
@@ -303,6 +303,6 @@ class AdminCheckImport(BaseModel):
         ImportMode.MERGE,
         description="`merge` skips a check whose name the agent has; `replace` overwrites it",
     )
-    checks: Annotated[list[CheckExport], BoundedPatterns] = Field(
+    checks: Annotated[list[CheckExport], BoundedAssertions] = Field(
         ..., min_length=1, max_length=BULK_MAX
     )

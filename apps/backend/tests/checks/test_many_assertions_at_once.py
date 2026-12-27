@@ -1,4 +1,4 @@
-"""One request is held to as many patterns as the server reads in about a second:
+"""One request is held to as many assertions as the server reads in a second or two:
 reading them holds up every other request."""
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ import pytest
 from app.models.agent_model import Agent
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.check_assertion_schema import (
+    MAX_ASSERTIONS_AT_ONCE,
     MAX_PATTERN_CHARS_AT_ONCE,
-    MAX_PATTERNS_AT_ONCE,
-    require_patterns_bounded,
+    require_assertions_bounded,
 )
 from app.shared import check_assertion
 from checks import test_accepted_statuses as base
@@ -40,22 +40,23 @@ def _asserting(op: str, value: str, count: int) -> list[object]:
     [
         ([{"assertions": FULL}] * (TOO_MANY - 1), True),
         ([{"assertions": FULL}] * TOO_MANY, False),
-        (_asserting("matches", "a", MAX_PATTERNS_AT_ONCE), True),
-        (_asserting("matches", "a", MAX_PATTERNS_AT_ONCE + 1), False),
-        # Nothing is read of any other operator's value.
-        (_asserting("contains", LONGEST, MAX_PATTERNS_AT_ONCE + 1), True),
+        (_asserting("matches", "a", MAX_ASSERTIONS_AT_ONCE), True),
+        (_asserting("matches", "a", MAX_ASSERTIONS_AT_ONCE + 1), False),
+        # Every one is counted, and the length of a pattern alone.
+        (_asserting("contains", LONGEST, MAX_ASSERTIONS_AT_ONCE), True),
+        (_asserting("contains", "a", MAX_ASSERTIONS_AT_ONCE + 1), False),
         # Any shape: each is refused later, by its own entry.
         ([None, {}, {"assertions": "x"}, {"assertions": [1, {"op": "matches"}]}], True),
     ],
 )
-def test_the_patterns_of_a_request_are_counted_together(
+def test_the_assertions_of_a_request_are_counted_together(
     checks: list[object], taken: bool
 ) -> None:
     if taken:
-        require_patterns_bounded(checks)
+        require_assertions_bounded(checks)
         return
     with pytest.raises(ValueError, match="send the checks in several"):
-        require_patterns_bounded(checks)
+        require_assertions_bounded(checks)
 
 
 async def test_too_many_are_refused_before_any_is_read(
@@ -93,7 +94,7 @@ async def test_too_many_are_refused_before_any_is_read(
 
     assert [a.status_code for a in answers] == [422, 422, 400, 400]
     for refused in answers[:2]:
-        assert [e["type"] for e in refused.json()["errors"]] == ["too_many_patterns"]
+        assert [e["type"] for e in refused.json()["errors"]] == ["too_many_assertions"]
     # The page shows it as a message; the panel's is a toast.
     said = [answers[2].text, answers[3].headers["HX-Trigger"]]
     assert all("send the checks in several" in text for text in said), said
