@@ -87,6 +87,8 @@ class OutageDelivery(NamedTuple):
     awaiting: bool
     # How each provider's newest ended, and when.
     ended: dict[UUID, tuple[NotificationStatus, datetime]]
+    # Whether all that awaits is put off by a maintenance window.
+    put_off: bool = False
 
 
 class NotificationLogCRUD:
@@ -389,6 +391,15 @@ class NotificationLogCRUD:
                 func.coalesce(NotificationLog.delivered_at, NotificationLog.sent_at),
                 func.bool_or(_REACHED).over(),
                 func.bool_or(NotificationLog.status.in_(_AWAITING)).over(),
+                func.bool_and(
+                    or_(
+                        NotificationLog.status.not_in(_AWAITING),
+                        and_(
+                            NotificationLog.held_by.is_not(None),
+                            NotificationLog.status != NotificationStatus.SENDING,
+                        ),
+                    )
+                ).over(),
             )
             .where(in_state, seq <= last, seq > before_it)
             .ext(distinct_on(NotificationLog.notification_provider_id))
@@ -396,30 +407,50 @@ class NotificationLogCRUD:
         )
         rows = result.all()
         return OutageDelivery(
-            reached=any(reached for *_, reached, _ in rows),
-            awaiting=any(awaiting for *_, awaiting in rows),
+            reached=any(row[3] for row in rows),
+            awaiting=any(row[4] for row in rows),
             ended={
                 provider_id: (NotificationStatus(status), ended_at)
-                for provider_id, status, ended_at, _, _ in rows
+                for provider_id, status, ended_at, *_ in rows
                 if status not in _AWAITING
             },
+            put_off=any(row[4] and row[5] for row in rows),
         )
 
     @staticmethod
-    async def followed_by_other_news(db: AsyncSession, row: NotificationLog) -> bool:
-        """Whether the alert has since recorded another state of `row`'s check with
-        the same provider, a parent's outage over it aside."""
+    async def ask_put_off_again(
+        db: AsyncSession, alert_id: UUID, check_id: UUID | None, agent_id: UUID | None
+    ) -> None:
+        """Have what a maintenance window put off about this subject claimed at once:
+        it goes before the notification decided now, or gives way to it."""
+        await db.execute(
+            update(NotificationLog)
+            .where(
+                NotificationLog.alert_id == alert_id,
+                NotificationLog.check_id.is_not_distinct_from(check_id),
+                NotificationLog.agent_id.is_not_distinct_from(agent_id),
+                NotificationLog.held_by.is_not(None),
+                NotificationLog.status.in_(
+                    [NotificationStatus.PENDING, NotificationStatus.RETRYING]
+                ),
+            )
+            .values(next_attempt_at=func.now())
+        )
+
+    @staticmethod
+    async def followed(db: AsyncSession, row: NotificationLog) -> bool:
+        """Whether the alert has decided anything since of `row`'s subject for the same
+        provider, a parent's outage over it aside."""
         later = await db.scalar(
             select(NotificationLog.id)
             .where(
                 NotificationLog.alert_id == row.alert_id,
-                NotificationLog.check_id == row.check_id,
+                NotificationLog.check_id.is_not_distinct_from(row.check_id),
+                NotificationLog.agent_id.is_not_distinct_from(row.agent_id),
                 NotificationLog.notification_provider_id
                 == row.notification_provider_id,
                 NotificationLog.decision_seq > row.decision_seq,
-                NotificationLog.notification_hash.not_in(
-                    [row.notification_hash or "", PARENT_DOWN]
-                ),
+                NotificationLog.notification_hash.is_distinct_from(PARENT_DOWN),
             )
             .limit(1)
         )

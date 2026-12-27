@@ -970,6 +970,7 @@ class AlertEvaluationCoreService:
         provider_ids = [mapping.notification_provider.id for mapping in mappings]
         if not provider_ids:
             return 0
+        await NotificationLogCRUD.ask_put_off_again(db, alert_id, check_id, agent_id)
         rows = await NotificationCoreService.queue_notifications(
             db,
             provider_ids,

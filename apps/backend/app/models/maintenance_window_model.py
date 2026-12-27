@@ -232,6 +232,11 @@ class MaintenanceHold(UUIDBaseModel):
         comment="When what it held was measured",
     )
 
+    uncovered_at: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When it was first seen that no window holds it any longer (NULL while one does)",
+    )
+
     released_at: Mapped[datetime | None] = mapped_column(
         nullable=True,
         comment="When it ended: the alert was judged again, or there was nothing left to tell",

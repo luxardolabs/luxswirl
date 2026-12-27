@@ -67,7 +67,11 @@ from app.schemas.insight_schema import (
     SlowCheck,
     WhatHappened,
 )
-from app.schemas.maintenance_cover_schema import HeldByWindow, maintenance_reason
+from app.schemas.maintenance_cover_schema import (
+    Cover,
+    HeldByWindow,
+    maintenance_reason,
+)
 from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
 from app.services.core.admin_notification_core_service import shown_log_entry
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
@@ -743,9 +747,11 @@ class InsightCoreService:
         asked = [check_id, *(each.id for each in above)]
         current = await CheckResultCoreService.get_current_results_batch(db, asked)
         result = current.get(check_id)
+        cover = await MaintenanceCoverCoreService.cover(db, [utc_now()], [check_id])
         held_for_all = await InsightCoreService._held_for_every_alert(
-            db, check, above, current
+            db, check, above, current, cover
         )
+        held_in_part = InsightCoreService._held_in_part(check_id, cover)
         mappings = {
             mapping.alert_id: mapping
             for mapping in await AlertCRUD.list_check_mappings(db, check_id)
@@ -766,7 +772,7 @@ class InsightCoreService:
             else:
                 explained.append(
                     await InsightCoreService._explain(
-                        db, role, alert, check_id, mapping, held_for_all
+                        db, role, alert, check_id, mapping, held_for_all, held_in_part
                     )
                 )
         if result is None:
@@ -783,18 +789,37 @@ class InsightCoreService:
         )
 
     @staticmethod
+    def _held_in_part(check_id: UUID, cover: Cover) -> list[str]:
+        """The windows that cover some of the agents that run the check: what those
+        find is held, and what the others find is told."""
+        now = utc_now()
+        away = cover.away(check_id, now)
+        if cover.holds_check(check_id, now) is not None or not away:
+            return []
+        names = {
+            held.told()
+            for agent_id in away
+            if (held := cover.holds_agent(agent_id, now)) is not None
+        }
+        running = len(cover.runners.get(check_id, ()))
+        return [
+            f"{name} (on {len(away)} of the {running} agents that run it)"
+            for name in sorted(names)
+        ]
+
+    @staticmethod
     async def _held_for_every_alert(
         db: AsyncSession,
         check: Check,
         above: Sequence[Check],
         current: dict[UUID, AggregateRow],
+        cover: Cover,
     ) -> list[str]:
         """What of the check itself keeps every alert from telling of it."""
         held = []
         if not check.enabled:
             held.append("The check is disabled")
         now = utc_now()
-        cover = await MaintenanceCoverCoreService.cover(db, [now], [check.id])
         if (by_window := cover.holds_check(check.id, now)) is not None:
             held.append(by_window.told())
         if check.check_type == CheckType.HEARTBEAT:
@@ -838,6 +863,7 @@ class InsightCoreService:
         check_id: UUID,
         mapping: AlertCheckMapping | None,
         held_for_all: Sequence[str],
+        held_in_part: Sequence[str],
     ) -> ExplainedAlert:
         now = utc_now()
         held = list(held_for_all)
@@ -875,7 +901,7 @@ class InsightCoreService:
             trigger_type=alert.trigger_type,
             is_global=alert.is_global,
             would_tell=not held and any(p.held_by is None for p in providers),
-            held_by=held,
+            held_by=[*held, *held_in_part],
             providers=providers,
             last_notice=InsightCoreService._notice(entry, role) if entry else None,
         )

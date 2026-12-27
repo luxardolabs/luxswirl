@@ -64,17 +64,22 @@ class AlertTellingCoreService:
         A provider that was not tried (disabled then, or the pair snoozed) can
         be once it is enabled. One whose delivery failed for good can be after
         `FAILED_AGAIN_AFTER`. One whose rate limit dropped it can be once its
-        window has room for what already awaits it and this.
+        window has room for what already awaits it and this. One that a maintenance
+        window puts off is announced by whoever may tell of it now, and gives way to
+        that (`MaintenanceHoldCoreService.over`).
         """
+        waits = (NotificationStatus.PENDING, NotificationStatus.RETRYING)
         if outage.status not in (
             NotificationStatus.SUPPRESSED,
             NotificationStatus.FAILED,
             NotificationStatus.RATE_LIMITED,
-        ):
+        ) and not (outage.held_by is not None and outage.status in waits):
             return False
         delivery = await AlertTellingCoreService._delivery(db, alert, outage)
-        if delivery is None or delivery.reached or delivery.awaiting:
+        if delivery is None or delivery.reached:
             return False
+        if delivery.awaiting:
+            return delivery.put_off
         now = utc_now()
         for mapping in await AlertCRUD.list_active_notif_mappings_for_alert(
             db, alert.id

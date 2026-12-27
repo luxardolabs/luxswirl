@@ -46,10 +46,14 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.maintenance_hold")
 
-# How long after a window closes what it held is judged: the results measured in it
-# are in by then (an agent reports every 10 s), so an outage it saw the end of is not
-# told. A result measured after the end is judged at once, as any.
-SETTLE = timedelta(seconds=30)
+# How long after a window stops holding something it is judged, beside the report interval
+# of the agents that measure it: the results measured inside are in by then, so an outage
+# whose end they saw is not told. A result measured after is judged at once, as any.
+SETTLE = timedelta(seconds=20)
+REPORT_INTERVAL_SECONDS = 10
+# How long one waits for an agent not heard since: it was cut off, and may come back with
+# results from inside the window. Then it is judged as it was last seen.
+UNHEARD = timedelta(minutes=5)
 # The most holds one answer is made from.
 _MAX_HOLDS = 5_000
 
@@ -104,21 +108,74 @@ class MaintenanceHoldCoreService:
         await MaintenanceHoldCRUD.release(db, [hold.id for hold in holds], utc_now())
 
     @staticmethod
-    def released(
-        holds: Sequence[MaintenanceHold], cover: Cover, now: datetime
+    async def due(
+        db: AsyncSession, holds: Sequence[MaintenanceHold], now: datetime
     ) -> list[MaintenanceHold]:
-        """Those of `holds`, each about a check, that no window has held since
-        `SETTLE` before `now`. `cover` is of both moments."""
-        return [
-            hold
-            for hold in holds
-            if hold.check_id is not None
-            and not any(
-                cover.holds_check(hold.check_id, at)
-                or (hold.agent_id and cover.holds_agent(hold.agent_id, at))
-                for at in (now, now - SETTLE)
+        """Those of `holds`, each about a check, that are to be judged again now: no
+        window has held them for long enough that the results measured inside it are in.
+
+        When a window stopped holding each is noted as it is first seen, so a window
+        that closed, one changed and one deleted are the same. An agent is given its
+        own report interval and `SETTLE`; one not heard since is waited for as long as
+        `UNHEARD`, since it may have seen the end of what was held.
+        """
+        about = [hold for hold in holds if hold.check_id is not None]
+        if not about:
+            return []
+        check_ids = {hold.check_id for hold in about if hold.check_id}
+        cover = await MaintenanceCoverCoreService.cover(
+            db, [now], check_ids, {hold.agent_id for hold in about if hold.agent_id}
+        )
+        covered: list[MaintenanceHold] = []
+        free: list[MaintenanceHold] = []
+        for hold in about:
+            held = hold.check_id and (
+                cover.holds_check(hold.check_id, now)
+                or (hold.agent_id and cover.holds_agent(hold.agent_id, now))
             )
+            (covered if held else free).append(hold)
+        await MaintenanceHoldCRUD.set_uncovered(
+            db, [hold.id for hold in covered if hold.uncovered_at], None
+        )
+        await MaintenanceHoldCRUD.set_uncovered(
+            db, [hold.id for hold in free if hold.uncovered_at is None], now
+        )
+        waited = [
+            hold for hold in free if hold.uncovered_at and hold.uncovered_at < now
         ]
+        if not waited:
+            return []
+        runners = await MaintenanceCoverCoreService.runners(
+            db, {hold.check_id for hold in waited if hold.check_id}
+        )
+        agents = await MaintenanceWindowCRUD.reporting_agents(
+            db,
+            {agent_id for running in runners.values() for agent_id in running}
+            | {hold.agent_id for hold in waited if hold.agent_id},
+        )
+
+        def ready(hold: MaintenanceHold) -> bool:
+            since = hold.uncovered_at or now
+            if now >= since + UNHEARD:
+                return True
+            speaking = (
+                [hold.agent_id]
+                if hold.agent_id
+                else runners.get(hold.check_id or hold.id, [])
+            )
+            for last_seen, report_interval in (
+                agents[agent_id] for agent_id in speaking if agent_id in agents
+            ):
+                batch = timedelta(seconds=report_interval or REPORT_INTERVAL_SECONDS)
+                if (
+                    last_seen is None
+                    or last_seen < since
+                    or now < since + batch + SETTLE
+                ):
+                    return False
+            return now >= since + SETTLE
+
+        return [hold for hold in waited if ready(hold)]
 
     @staticmethod
     async def of_check(db: AsyncSession, check_id: UUID) -> Sequence[MaintenanceHold]:
@@ -138,14 +195,8 @@ class MaintenanceHoldCoreService:
         holds = await MaintenanceHoldCRUD.open_holds(db, SILENCE_TRIGGERS, others=True)
         if not holds:
             return []
-        cover = await MaintenanceCoverCoreService.cover(
-            db,
-            (now, now - SETTLE),
-            {hold.check_id for hold in holds if hold.check_id},
-            {hold.agent_id for hold in holds if hold.agent_id},
-        )
-        freed = MaintenanceHoldCoreService.released(holds, cover, now)
-        return list(dict.fromkeys(hold.check_id for hold in freed if hold.check_id))
+        due = await MaintenanceHoldCoreService.due(db, holds, now)
+        return list(dict.fromkeys(hold.check_id for hold in due if hold.check_id))
 
     @staticmethod
     def found_by(row: NotificationLog) -> UUID | None:
@@ -166,12 +217,17 @@ class MaintenanceHoldCoreService:
         One held once waits, too, until its check is judged again: whether what it
         tells of ended meanwhile is known then (`over`)."""
         by_result = row.alert.trigger_type not in SILENCE_TRIGGERS
+        # What was decided since on a result no window holds: the check speaks from
+        # elsewhere, so this row's news is sent before it, or gives way to it.
+        followed = bool(cover or row.held_by) and (
+            await NotificationLogCRUD.followed(db, row)
+        )
         if row.check_id is None:
             held = cover.holds_agent(row.agent_id, now) if row.agent_id else None
         else:
             held = cover.holds_check(row.check_id, now)
             teller = MaintenanceHoldCoreService.found_by(row)
-            if held is None and teller is not None:
+            if held is None and teller is not None and not followed:
                 held = cover.holds_agent(teller, now)
             if held is not None and by_result:
                 await MaintenanceHoldCoreService.note(
@@ -183,7 +239,7 @@ class MaintenanceHoldCoreService:
                 )
         if held is not None:
             return held.name
-        if row.held_by is not None and row.check_id is not None and by_result:
+        if row.held_by is not None and row.check_id and by_result and not followed:
             waits = await MaintenanceHoldCRUD.open_of_pair(
                 db, row.alert_id, row.check_id, None
             )
@@ -196,8 +252,10 @@ class MaintenanceHoldCoreService:
         the row could be delivered. A recovery stays true."""
         if (row.payload or {}).get("is_recovery"):
             return False
+        if await NotificationLogCRUD.followed(db, row):
+            return True
         if row.alert.trigger_type not in SILENCE_TRIGGERS:
-            return await NotificationLogCRUD.followed_by_other_news(db, row)
+            return False
         if row.check_id is not None:
             newest = await CheckResultCRUD.newest_result_after(
                 db, row.check_id, row.sent_at

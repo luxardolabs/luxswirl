@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from app.background.alert_decision_worker import judge_released_alerts
 from app.core.datetime_utils import utc_now
 from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
+from app.models.agent_model import Agent
 from app.models.enum_model import MaintenanceWindowKind
 from app.models.maintenance_window_model import MaintenanceHold, MaintenanceWindow
 from sqlalchemy import select
@@ -59,9 +60,9 @@ async def close_window(
     await db.flush()
 
 
-async def release_in(db: AsyncSession) -> int:
-    """Judge again what windows held and no longer do, then decide and deliver what is
-    due, on the test's own session. How many checks were judged again."""
+async def look_in(db: AsyncSession) -> int:
+    """One look of the worker at what windows held, then decide and deliver what is due,
+    on the test's own session. How many checks were judged again."""
 
     @asynccontextmanager
     async def same_session() -> AsyncIterator[AsyncSession]:
@@ -71,6 +72,21 @@ async def release_in(db: AsyncSession) -> int:
     # A row that was held is asked for again within the minute.
     await deliver_in(db, now=utc_now() + timedelta(minutes=1))
     return judged
+
+
+async def release_in(db: AsyncSession, *, heard: bool = True, waited: float = 2) -> int:
+    """`look_in`, and again `waited` minutes later: long enough for the results measured
+    in the window to be in, from agents `heard` since. How many checks were judged."""
+    judged = await look_in(db)
+    fresh = {"populate_existing": True}
+    for hold in await db.scalars(select(MaintenanceHold).execution_options(**fresh)):
+        if hold.uncovered_at is not None:
+            hold.uncovered_at -= timedelta(minutes=waited)
+    for agent in await db.scalars(select(Agent).execution_options(**fresh)):
+        if heard and agent.last_seen is not None:
+            agent.last_seen = utc_now()
+    await db.flush()
+    return judged + await look_in(db)
 
 
 async def holds(db: AsyncSession, *, still: bool | None = None) -> list[str]:

@@ -24,7 +24,7 @@ from fixtures.alert_scene import (
     second_provider,
 )
 from fixtures.factories import make_agent, make_alert_check_mapping, make_check
-from fixtures.maintenance import close_window, holds, open_window, release_in
+from fixtures.maintenance import close_window, holds, look_in, open_window, release_in
 from fixtures.outbox import deliver_in
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -122,7 +122,7 @@ async def test_the_results_measured_at_the_end_are_waited_for(
     window = await _covering(scene, "check")
     await _runs(scene, (5, False))
     await close_window(db, window, ago=0.1)
-    assert await release_in(db) == 0
+    assert await look_in(db) == 0
     assert wire.told() == []
     # Measured before the end, decided after it.
     await _runs(scene, (0.4, False), (0.2, True))

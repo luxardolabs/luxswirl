@@ -183,7 +183,11 @@ class MaintenanceWindowsViewService:
         """A moment as the form shows it, in the window's time zone."""
         if at is None:
             return ""
-        local = at.astimezone(read_time_zone(zone)).replace(tzinfo=None)
+        try:
+            known = read_time_zone(zone)
+        except ValueError:
+            known = read_time_zone("UTC")
+        local = at.astimezone(known).replace(tzinfo=None)
         return local.isoformat(timespec="minutes")
 
     @staticmethod
@@ -200,10 +204,18 @@ class MaintenanceWindowsViewService:
 
     @staticmethod
     async def _choices(
-        db: AsyncSession, tags: Iterable[str], agents: Collection[UUID]
+        db: AsyncSession,
+        tags: Iterable[str],
+        agents: Collection[UUID],
+        checks: Collection[UUID],
     ) -> dict[str, Any]:
-        """What a window may cover: the tags in use, and its own, each agent that may
-        run a check, and its own, and every check."""
+        """What a window may cover: the tags in use, each agent that may run a check
+        and each enabled check, with the window's own of each whatever became of it."""
+        enabled = await CheckApiCoreService.list_all_check_views(db)
+        listed = {check.id for check in enabled}
+        named = await CheckCoreService.get_checks_by_ids(
+            db, [check_id for check_id in checks if check_id not in listed]
+        )
         known = await AgentCoreService.get_admitted_agents(db)
         offered = {agent.id: agent.agent_name or agent.hostname for agent in known}
         in_use = {*tags, *await CheckCoreService.get_all_tags_combined(db)}
@@ -218,8 +230,8 @@ class MaintenanceWindowsViewService:
                 ),
             ],
             "checks": [
-                (check.id, check.display_name)
-                for check in await CheckApiCoreService.list_all_check_views(db)
+                *((check.id, f"{check.display_name} (disabled)") for check in named),
+                *((check.id, check.display_name) for check in enabled),
             ],
             "days": [day.value for day in Weekday],
             "time_zones": _zone_names(),
@@ -235,7 +247,7 @@ class MaintenanceWindowsViewService:
         now = utc_now()
         return {
             "current_user": current_user,
-            "choices": await MaintenanceWindowsViewService._choices(db, (), ()),
+            "choices": await MaintenanceWindowsViewService._choices(db, (), (), ()),
             "form": {
                 "action": request.url_for("maintenance_windows.create").path,
                 "is_edit": False,
@@ -271,7 +283,7 @@ class MaintenanceWindowsViewService:
         return {
             "current_user": current_user,
             "choices": await MaintenanceWindowsViewService._choices(
-                db, window.tags, window.agent_ids
+                db, window.tags, window.agent_ids, window.check_ids
             ),
             "form": {
                 "action": request.url_for(

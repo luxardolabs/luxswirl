@@ -22,7 +22,7 @@ behind it: the end of an outage told before the cut is told, and one still going
 
 import zlib
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.liveness import GRACE_SECONDS
+from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alert_decision_crud import AgentResult, AlertDecisionCRUD
 from app.crud.check_crud import CheckCRUD
@@ -39,7 +40,8 @@ from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import AssignmentMode
+from app.models.enum_model import AssignmentMode, CheckType
+from app.models.maintenance_window_model import MaintenanceHold
 from app.schemas.check_outage_schema import CutOff
 from app.schemas.check_result_schema import ReportDelivery
 from app.schemas.maintenance_cover_schema import Cover
@@ -49,10 +51,7 @@ from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreS
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
-from app.services.core.maintenance_hold_core_service import (
-    SETTLE,
-    MaintenanceHoldCoreService,
-)
+from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.alert_decision")
@@ -231,6 +230,7 @@ class AlertDecisionCoreService:
             db, check, results, running
         )
         cover = await AlertDecisionCoreService._cover(db, check_id, fresh)
+        holds = await MaintenanceHoldCoreService.of_check(db, check_id)
         evaluated = 0
         for check_result in fresh:
             # swallowed-exceptions: one result's failed evaluation is logged with its id and rolled back to its savepoint; the check's later results must still be decided, and the queue must move past it
@@ -241,9 +241,13 @@ class AlertDecisionCoreService:
                         check_result,
                         decided=decided,
                         waiting=of_agents.waiting,
-                        cut_off=of_agents.before(check_result),
+                        cut_off=AlertDecisionCoreService._with_held(
+                            of_agents.before(check_result), holds
+                        ),
                         cover=cover,
                     )
+                if cover:
+                    holds = await MaintenanceHoldCoreService.of_check(db, check_id)
                 evaluated += 1
             except Exception:
                 logger.exception(
@@ -348,32 +352,57 @@ class AlertDecisionCoreService:
             or await AlertDecisionCRUD.of_agents(db, check_id, now)
         ):
             return False
-        holds = await MaintenanceHoldCoreService.of_check(db, check_id)
-        results = await AlertDecisionCoreService._newest_of_each(db, check, now)
-        cover = await AlertDecisionCoreService._cover(
-            db, check_id, results, [hold.agent_id for hold in holds if hold.agent_id]
+        due = await MaintenanceHoldCoreService.due(
+            db, await MaintenanceHoldCoreService.of_check(db, check_id), now
         )
-        due = MaintenanceHoldCoreService.released(holds, cover, now)
         if not due:
             return False
         await MaintenanceHoldCoreService.release(db, due, now)
-        if not check.enabled or not (
-            await AlertCoverageCoreService.checks_with_result_alerts(db, {check_id})
+        if (
+            not check.enabled
+            or not await AlertDecisionCoreService._still_run(db, check)
+            or not await AlertCoverageCoreService.checks_with_result_alerts(
+                db, {check_id}
+            )
         ):
             return False
-        since = min(hold.since for hold in due)
+        results = await AlertDecisionCoreService._newest_of_each(db, check, now)
+        cover = await AlertDecisionCoreService._cover(db, check_id, results)
         known = {result.agent_id: result.timestamp for result in results}
         for result in results:
             await AlertEvaluationCoreService.evaluate_check_result(
                 db,
                 result,
                 decided=known,
-                cut_off=CutOff(since, since, None),
+                cut_off=AlertDecisionCoreService._with_held(None, due),
                 again=True,
                 cover=cover,
                 as_measured=False,
             )
         return bool(results)
+
+    @staticmethod
+    def _with_held(
+        cut_off: CutOff | None, holds: Sequence[MaintenanceHold]
+    ) -> CutOff | None:
+        """The history a result is judged with: what a cut-off agent sent late, and
+        what maintenance windows held of the check until now."""
+        if not holds:
+            return cut_off
+        since = min(hold.since for hold in holds)
+        if cut_off is None:
+            return CutOff(since, since, None)
+        return replace(cut_off, since=min(since, cut_off.since))
+
+    @staticmethod
+    async def _still_run(db: AsyncSession, check: Check) -> bool:
+        """Whether anything can say how the check is now: an active agent runs it, or
+        its job calls the server."""
+        if check.check_type == CheckType.HEARTBEAT:
+            return True
+        running = await AgentAssignmentCoreService.agents_running(db, check)
+        active = {agent.id for agent in await AgentCRUD.list_active_unloaded(db)}
+        return not active.isdisjoint(running)
 
     @staticmethod
     async def _newest_of_each(
@@ -403,16 +432,15 @@ class AlertDecisionCoreService:
         db: AsyncSession,
         check_id: UUID,
         results: Sequence[CheckResult],
-        agent_ids: Collection[UUID] = (),
     ) -> Cover:
         """What maintenance windows cover of a check from the first of `results` to
-        now, by the agents that run it, sent them, or are in `agent_ids`."""
+        now, by the agents that run it or sent them."""
         now = utc_now()
         return await MaintenanceCoverCoreService.cover(
             db,
-            [now, now - SETTLE, *(min(result.timestamp, now) for result in results)],
+            [now, *(min(result.timestamp, now) for result in results)],
             [check_id],
-            {*agent_ids, *(result.agent_id for result in results)},
+            {result.agent_id for result in results},
         )
 
     @staticmethod

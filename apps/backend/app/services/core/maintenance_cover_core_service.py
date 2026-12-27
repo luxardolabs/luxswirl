@@ -74,6 +74,15 @@ class MaintenanceCoverCoreService:
         return Cover({window.id: window for window in windows}, reach, runners)
 
     @staticmethod
+    async def runners(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> dict[UUID, list[UUID]]:
+        """The agents that run each of these checks now."""
+        return await MaintenanceCoverCoreService._runners(
+            db, await MaintenanceWindowCRUD.cover_rows(db, check_ids)
+        )
+
+    @staticmethod
     async def window_rows(
         db: AsyncSession, windows: Sequence[MaintenanceWindow]
     ) -> list[WindowRow]:

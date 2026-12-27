@@ -319,7 +319,6 @@ class MaintenanceWindowCoreService:
                 raise ValidationException(
                     "ends_at is in the past: to close the window, end it"
                 )
-            window.ended_at = None
             if was_over:
                 await MaintenanceWindowCoreService._require_room(db, now)
         await MaintenanceWindowCoreService._require_named(

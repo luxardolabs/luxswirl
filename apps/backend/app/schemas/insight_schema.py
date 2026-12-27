@@ -199,7 +199,10 @@ class ExplainedAlert(BaseModel):
     would_tell: bool = Field(
         description="A new outage that meets the alert's trigger would reach a provider"
     )
-    held_by: list[str] = Field(description="What holds its notifications back now")
+    held_by: list[str] = Field(
+        description="What holds its notifications back now; a maintenance window on some "
+        "of the agents that run the check holds only what those find"
+    )
     providers: list[NotifiedProvider]
     last_notice: SentNotice | None = Field(
         None, description="The newest it decided about this check"

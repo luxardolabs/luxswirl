@@ -73,11 +73,12 @@ async def decide_queued_alerts(open_session: SessionOpener = worker_session) -> 
 
 async def judge_released_alerts(open_session: SessionOpener = worker_session) -> int:
     """One pass: judge again each check whose notification a maintenance window held
-    and no longer does, each in a transaction of its own; how many were judged."""
+    and no longer does, each in a transaction of its own, `CHECKS_PER_PASS` at most so
+    that the results of others are decided between; how many were judged."""
     async with open_session() as db:
         check_ids = await AlertDecisionCoreService.checks_released(db)
     judged = 0
-    for check_id in check_ids:
+    for check_id in check_ids[:CHECKS_PER_PASS]:
         # swallowed-exceptions: one check whose judgement fails (rolled back, still held) is logged with its id; the pass goes on to the others, and the next pass tries it again
         try:
             async with open_session() as db:
@@ -98,8 +99,9 @@ async def _alert_decision_loop() -> None:
         try:
             taken = await decide_queued_alerts()
             if monotonic() - asked_at >= _RELEASED_EVERY_SECONDS:
-                asked_at = monotonic()
-                await judge_released_alerts()
+                judged = await judge_released_alerts()
+                if judged < CHECKS_PER_PASS:
+                    asked_at = monotonic()
             if not taken:
                 await asyncio.sleep(_POLL_IDLE_SECONDS)
         except asyncio.CancelledError:

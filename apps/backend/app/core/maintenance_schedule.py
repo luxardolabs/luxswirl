@@ -96,7 +96,12 @@ class WindowSchedule:
             yield Opening(self.starts_at, self.ends_at)
 
     def _weekly(self, since: datetime, until: datetime) -> Iterable[Opening]:
-        zone = read_time_zone(self.time_zone)
+        try:
+            zone = read_time_zone(self.time_zone)
+        except ValueError:
+            # One this server no longer knows: the window opens at no time, and the
+            # Maintenance page says why. Read on every alert's way, it stops none.
+            return
         day = (since - self.duration).astimezone(zone).date() - _DAY
         last = until.astimezone(zone).date() + _DAY
         while day <= last:

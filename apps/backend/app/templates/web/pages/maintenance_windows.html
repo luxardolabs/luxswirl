@@ -50,6 +50,8 @@
             <td class="text-sm text-dark-text-secondary">
                 {% if window.is_open %}
                 <p>Until {{ window.closes_at | format_datetime(include_date=true) }}</p>
+                {% elif not window.opens_at %}
+                <p class="text-yellow-300">Never: this server does not know its time zone</p>
                 {% else %}
                 <p>{{ window.opens_at | format_datetime(include_date=true) }} to {{ window.closes_at | format_datetime(include_date=true) }}</p>
                 {% endif %}

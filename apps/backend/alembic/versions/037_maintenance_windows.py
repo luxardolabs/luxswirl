@@ -208,6 +208,12 @@ def upgrade() -> None:
             comment="When what it held was measured",
         ),
         sa.Column(
+            "uncovered_at",
+            sa.DateTime(timezone=True),
+            nullable=True,
+            comment="When it was first seen that no window holds it any longer (NULL while one does)",
+        ),
+        sa.Column(
             "released_at",
             sa.DateTime(timezone=True),
             nullable=True,

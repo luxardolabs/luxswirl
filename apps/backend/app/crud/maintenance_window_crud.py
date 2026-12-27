@@ -15,6 +15,7 @@ from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.enum_model import (
+    AgentApprovalStatus,
     AlertTriggerType,
     AssignmentMode,
     MaintenanceWindowKind,
@@ -264,6 +265,23 @@ class MaintenanceWindowCRUD:
         return {agent_id: _tags(tags) for agent_id, tags in rows.all()}
 
     @staticmethod
+    async def reporting_agents(
+        db: AsyncSession, agent_ids: Collection[UUID]
+    ) -> dict[UUID, tuple[datetime | None, int | None]]:
+        """Of these agents, those that may report: when each was last heard, and how
+        often it reports. The server's own row, which runs no check, is not one."""
+        if not agent_ids:
+            return {}
+        rows = await db.execute(
+            select(Agent.id, Agent.last_seen, Agent.report_interval).where(
+                Agent.id.in_(list(agent_ids)),
+                Agent.is_server.is_(False),
+                Agent.approval_status == AgentApprovalStatus.ACTIVE,
+            )
+        )
+        return {row[0]: (row[1], row[2]) for row in rows.all()}
+
+    @staticmethod
     async def agent_names(
         db: AsyncSession, agent_ids: Collection[UUID]
     ) -> dict[UUID, str]:
@@ -333,6 +351,18 @@ class MaintenanceHoldCRUD:
             query = query.where(MaintenanceHold.check_id.in_(list(check_ids)))
         # unbounded-reads: each one is to be judged again once its window closes
         return (await db.scalars(query)).all()
+
+    @staticmethod
+    async def set_uncovered(
+        db: AsyncSession, hold_ids: Collection[UUID], at: datetime | None
+    ) -> None:
+        """Note when it was first seen that no window holds these; none: one does."""
+        if hold_ids:
+            await db.execute(
+                update(MaintenanceHold)
+                .where(MaintenanceHold.id.in_(list(hold_ids)))
+                .values(uncovered_at=at)
+            )
 
     @staticmethod
     async def release(

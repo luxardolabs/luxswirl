@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
 from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -119,10 +120,11 @@ async def test_a_window_is_made_from_the_form(db: AsyncSession) -> None:
 
 
 @pytest.mark.parametrize("weekly", [False, True])
+@pytest.mark.parametrize("enabled", [False, True])
 async def test_an_edit_saved_untouched_changes_nothing(
-    db: AsyncSession, weekly: bool
+    db: AsyncSession, weekly: bool, enabled: bool
 ) -> None:
-    check = await _check(db)
+    check = await _check(db, enabled=enabled)
     over: dict[str, Any] = {"time_zone": "Asia/Tokyo", "public_text": "Soon"}
     if weekly:
         over |= {
@@ -148,11 +150,14 @@ async def test_an_edit_saved_untouched_changes_nothing(
         for column in MaintenanceWindow.__table__.columns
         if column.key != "updated_at"
     }
+    check_id = check.id
     async with web_client_as(db, "editor") as client:
         form = _fields((await client.get(f"{PAGE}/{window.id}/edit")).text)
         saved = await client.post(f"{PAGE}/{window.id}", data=form)
         assert saved.status_code == 200, saved.text
     db.expire_all()
+    named = await MaintenanceWindowCRUD.named_checks(db, [kept["id"]])
+    assert named == {kept["id"]: {check_id}}
     stored = await db.get(MaintenanceWindow, kept["id"])
     assert {name: getattr(stored, name) for name in kept} == kept
 
@@ -294,3 +299,25 @@ async def test_planned_work_is_announced_a_week_before_where_it_matters(
     )
     page = await _read(path)
     assert ("Planned maintenance" in page) is said
+
+
+async def test_a_window_in_a_time_zone_gone_from_the_server_is_shown(
+    db: AsyncSession,
+) -> None:
+    window = await open_window(
+        db,
+        tags=["web"],
+        kind="weekly",
+        starts_at=None,
+        ends_at=None,
+        days=["monday"],
+        start_time="22:00",
+        duration_minutes=60,
+        time_zone="US/Gone",
+    )
+    async with web_client_as(db, "editor") as client:
+        assert "does not know its time zone" in (await client.get(PAGE)).text
+        form = await client.get(f"{PAGE}/{window.id}/edit")
+        assert form.status_code == 200
+        refused = await client.post(f"{PAGE}/{window.id}", data=_fields(form.text))
+        assert "time zone" in refused.headers["HX-Trigger"]
