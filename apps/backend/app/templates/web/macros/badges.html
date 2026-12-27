@@ -115,6 +115,7 @@
 {% macro status_pip(status) %}
 {% set pip_config = {
     'up': {'color': 'bg-green-500', 'label': 'Up'},
+    'degraded': {'color': 'bg-amber-500', 'label': 'Degraded'},
     'down': {'color': 'bg-red-500', 'label': 'Down'}
 } %}
 {% set config = pip_config.get(status, {'color': 'bg-dark-surface-muted', 'label': 'No data'}) %}

@@ -146,6 +146,15 @@ class SlowCheck(BaseModel):
     usual_ms: float = Field(description="Its mean over the week before")
 
 
+class DegradedCheck(BaseModel):
+    """A check that is up and slower than its own limit."""
+
+    check_id: UUID
+    check_name: str
+    latency_ms: float = Field(description="The slowest of its agents' latest results")
+    latency_warn_ms: int = Field(description="The limit it is over")
+
+
 class SilentCheck(BaseModel):
     """An enabled check with no current result."""
 
@@ -172,6 +181,9 @@ class FleetHealth(BaseModel):
     down: list[DownCheck]
     flapping: list[FlappingCheck]
     slow: list[SlowCheck]
+    degraded: list[DegradedCheck] = Field(
+        default_factory=list, description="Up, and over their own latency_warn_ms"
+    )
     silent: list[SilentCheck]
     agents: list[AgentInTrouble]
 

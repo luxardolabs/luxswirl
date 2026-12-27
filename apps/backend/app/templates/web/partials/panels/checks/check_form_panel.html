@@ -251,6 +251,23 @@
                     </div>
                 </div>
 
+                <!-- Latency limits -->
+                <div class="space-y-4">
+                    <p class="text-sm font-medium text-dark-text-primary">Latency Limits</p>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="label" for="check-latency-warn-ms">Degraded Over (ms)</label>
+                            {{ input(id="check-latency-warn-ms", name="latency_warn_ms", type="number", value=check.latency_warn_ms if check and check.latency_warn_ms else '', placeholder="No limit", min="1", max="300000", class="input") }}
+                            <p class="text-xs text-dark-text-muted mt-1">Slower than this, the check stays up and is shown as degraded</p>
+                        </div>
+                        <div>
+                            <label class="label" for="check-latency-fail-ms">Down Over (ms)</label>
+                            {{ input(id="check-latency-fail-ms", name="latency_fail_ms", type="number", value=check.latency_fail_ms if check and check.latency_fail_ms else '', placeholder="No limit", min="1", max="300000", class="input") }}
+                            <p class="text-xs text-dark-text-muted mt-1">Slower than this, the run fails</p>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Notification Resend Configuration -->
                 <div>
                     <label class="label" for="check-resend-notification-after">Resend Notification After</label>

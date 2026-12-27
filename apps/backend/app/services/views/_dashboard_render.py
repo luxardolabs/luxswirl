@@ -4,7 +4,7 @@ Dashboard rendering — view-model assembly for status-page dashboards.
 
 import hashlib
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.display_settings import current_display_settings
+from app.core.latency_limits import minute_degraded, over_limit
 from app.core.percent import shown_percent
 from app.core.sparkline import sparkline_path
 from app.models.enum_model import CheckHealthStatus
@@ -28,7 +29,11 @@ from app.schemas.check_result_schema import (
     StatusBarResult,
 )
 from app.schemas.check_schema import DashboardCheck, SearchText
-from app.schemas.status_page_schema import FilterGroupMatch, StatusPageInDB
+from app.schemas.status_page_schema import (
+    FilterGroupMatch,
+    JudgedHealth,
+    StatusPageInDB,
+)
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -76,20 +81,35 @@ def named_check(
         return None
 
 
-def health_counts(checks: list[DashboardCheck]) -> Counter[CheckHealthStatus]:
-    """How many of `checks` are up, down and unknown, by their latest status."""
-    return Counter(check.latest_status for check in checks)
+def judged_health(check: DashboardCheck) -> JudgedHealth:
+    """A row's health, and whether it is degraded."""
+    return JudgedHealth(check.latest_status, slow=check.slow_ms is not None)
 
 
-def overall_health(up: int, down: int, *, left_out: bool = False) -> str:
+def health_counts(judged: Iterable[JudgedHealth]) -> dict[str, int]:
+    """How many are up, down and unknown, and how many of those up are slow."""
+    judged = list(judged)
+    counts = Counter(health.status for health in judged)
+    return {
+        "up": counts[CheckHealthStatus.UP],
+        "down": counts[CheckHealthStatus.DOWN],
+        "unknown": counts[CheckHealthStatus.UNKNOWN],
+        "slow": sum(health.slow for health in judged),
+    }
+
+
+def overall_health(up: int, down: int, *, slow: int = 0, left_out: bool = False) -> str:
     """A page's or group's verdict from its checks with a current result.
 
     `unknown` when none has one, `operational` when none of them is down,
-    `outage` when all of them are down, `degraded` in between. One that leaves
-    checks out (`left_out`) is `no_known_issues`, never `operational`.
+    `outage` when all of them are down, `degraded` in between. With none down and
+    some of those up slower than their own limit (`slow`) it is `slow`. One that
+    leaves checks out (`left_out`) is `no_known_issues`, never `operational`.
     """
     if up + down == 0:
         return "unknown"
+    if down == 0 and slow:
+        return "slow"
     if down == 0:
         return "no_known_issues" if left_out else "operational"
     if up == 0:
@@ -111,14 +131,18 @@ def group_dom_id(name: str, nth: int) -> str:
 
 
 def minute_bars(
-    results: Iterable[StatusBarResult | RecentCheckResult], now: datetime, minutes: int
+    results: Iterable[StatusBarResult | RecentCheckResult],
+    now: datetime,
+    minutes: int,
+    latency_warn_ms: int | None = None,
 ) -> list[dict[str, Any]]:
     """One check's bars, one a minute for `minutes` back from `now`, newest first.
 
     A result belongs to the nearest minute, one stamped ahead of `now` to the
     current one. A bar fails when any of its results
     failed, one agent's among several included, and shows the HTTP status of a
-    failed one; a minute with no result is unknown.
+    failed one; a minute with no result is unknown. One whose results all passed is
+    degraded when any was slower than `latency_warn_ms`.
     """
     by_minute: dict[int, list[StatusBarResult | RecentCheckResult]] = {}
     for result in results:
@@ -132,6 +156,9 @@ def minute_bars(
         bars.append(
             {
                 "success": not failed if ran else None,
+                "degraded": minute_degraded(
+                    ((r.success, r.latency_ms) for r in ran), latency_warn_ms
+                ),
                 "count": len(ran),
                 "avg_latency": (
                     round(sum(latencies) / len(latencies), 1) if latencies else 0
@@ -355,12 +382,13 @@ class DashboardRender:
         db: AsyncSession,
         filter: dict[str, Any],
         searched: SearchText | None = None,
-        judged: dict[UUID, CheckHealthStatus] | None = None,
+        judged: dict[UUID, JudgedHealth] | None = None,
     ) -> FilterGroupMatch:
         """
         The checks a filter group shows: at most MAX_GROUP_CHECKS, cut by the
         query's LIMIT, and how many more match. A group cut there shows the checks
-        that are down first, so none is left out while one that is not is shown.
+        that are down first, then the degraded ones, so none is left out while one
+        that is well is shown.
         Its search matches a target's scheme, host and port alone, whoever asks: the
         page shows everyone the same checks, and anyone may read a public one.
 
@@ -409,17 +437,23 @@ class DashboardRender:
         )
         for check_id in unread:
             result = current.get(check_id)
-            judged[check_id] = (
-                CheckHealthStatus.UNKNOWN
-                if result is None
-                else CheckHealthStatus.UP
-                if result.success
-                else CheckHealthStatus.DOWN
-            )
-        known = judged | {check.id: check.latest_status for check in rows.values()}
-        down_first = sorted(
-            matching, key=lambda i: known.get(i) != CheckHealthStatus.DOWN
-        )[:MAX_GROUP_CHECKS]
+            if result is None:
+                judged[check_id] = JudgedHealth(CheckHealthStatus.UNKNOWN)
+            else:
+                judged[check_id] = JudgedHealth(
+                    CheckHealthStatus.UP if result.success else CheckHealthStatus.DOWN,
+                    slow=result.slow_ms is not None,
+                )
+        known = judged | {check.id: judged_health(check) for check in rows.values()}
+
+        def least_well(check_id: UUID) -> int:
+            """Down first, then degraded, then the rest."""
+            health = known.get(check_id)
+            if health is None:
+                return 2
+            return 0 if health.status == CheckHealthStatus.DOWN else 2 - health.slow
+
+        down_first = sorted(matching, key=least_well)[:MAX_GROUP_CHECKS]
         rows |= await DashboardRender.get_check_details_map(
             db, [check_id for check_id in down_first if check_id not in rows]
         )
@@ -446,7 +480,7 @@ class DashboardRender:
         all the groups that search them.
         """
         matches: dict[int, FilterGroupMatch] = {}
-        judged: dict[UUID, CheckHealthStatus] = {}
+        judged: dict[UUID, JudgedHealth] = {}
         searches = sum(
             1 for i in items if i.get("type") == "group" and _filter_of(i).get("search")
         )
@@ -538,12 +572,15 @@ class DashboardRender:
         db: AsyncSession,
         check_ids: list[UUID],
         minutes: int = 30,
+        *,
+        limits: Mapping[UUID, int | None],
     ) -> dict[UUID, list[dict[str, Any]]]:
         """
         Generate status bars for multiple checks using adaptive bucketing.
         For short ranges (<=30m): 1-minute bars.
         For longer ranges: aggregated buckets (5m/10m/30m) via SQL.
-        A bar fails when any result in it failed, whatever its size.
+        A bar fails when any result in it failed, whatever its size, and is degraded
+        when none did and one was over the check's `latency_warn_ms` (`limits`).
 
         Args:
             db: Database session
@@ -568,7 +605,12 @@ class DashboardRender:
                 results_by_check.setdefault(result.check_id, []).append(result)
             now = utc_now()
             return {
-                check_id: minute_bars(results_by_check.get(check_id, []), now, minutes)
+                check_id: minute_bars(
+                    results_by_check.get(check_id, []),
+                    now,
+                    minutes,
+                    limits.get(check_id),
+                )
                 for check_id in check_ids
             }
 
@@ -608,6 +650,8 @@ class DashboardRender:
                     bars.append(
                         {
                             "success": not has_failure if total > 0 else None,
+                            "degraded": not has_failure
+                            and over_limit(bucket.max_latency, limits.get(check_id)),
                             "count": total,
                             "avg_latency": float(bucket.avg_latency or 0),
                             "http_status_code": bucket.http_status_code,
@@ -618,6 +662,7 @@ class DashboardRender:
                     bars.append(
                         {
                             "success": None,
+                            "degraded": False,
                             "count": 0,
                             "avg_latency": 0,
                             "http_status_code": None,
@@ -807,7 +852,12 @@ class DashboardRender:
 
             # Bulk status bars (1 query)
             bars_map = await DashboardRender.generate_status_bars_bulk(
-                db, all_check_ids_uuid, minutes=time_range_minutes
+                db,
+                all_check_ids_uuid,
+                minutes=time_range_minutes,
+                limits={
+                    check.id: check.latency_warn_ms for check in check_map.values()
+                },
             )
 
             # Attach stats to check objects
@@ -864,8 +914,8 @@ class DashboardRender:
                 # The group header shows its counts; the card renders them
                 # rather than filtering the list itself.
                 # Those it leaves out count too, as far as their health was read.
-                group_counts = health_counts(group_checks) + Counter(
-                    match.hidden.values()
+                group_counts = health_counts(
+                    [*map(judged_health, group_checks), *match.hidden.values()]
                 )
                 rendered_items.append(
                     {
@@ -877,12 +927,11 @@ class DashboardRender:
                         "collapsed": item.get("collapsed") is True,
                         "checks": group_checks,
                         "total": len(group_checks) + match.more,
-                        "up": group_counts[CheckHealthStatus.UP],
-                        "down": group_counts[CheckHealthStatus.DOWN],
-                        "unknown": group_counts[CheckHealthStatus.UNKNOWN],
+                        **group_counts,
                         "status": overall_health(
-                            group_counts[CheckHealthStatus.UP],
-                            group_counts[CheckHealthStatus.DOWN],
+                            group_counts["up"],
+                            group_counts["down"],
+                            slow=group_counts["slow"],
                             left_out=match.left_out,
                         ),
                         "sort_by": sort_by,
@@ -902,18 +951,18 @@ class DashboardRender:
         # up/down ratio, since nothing says it is failing. A check a cut group
         # leaves out counts as its health was read.
         health = {
-            check_id: status
+            check_id: judged
             for _, _, match in items_with_checks
-            for check_id, status in match.hidden.items()
-        } | {check.id: check.latest_status for check in check_map.values()}
+            for check_id, judged in match.hidden.items()
+        } | {check.id: judged_health(check) for check in check_map.values()}
         left_out = any(match.left_out for _, _, match in items_with_checks)
         total_checks = len(health)
-        counts = Counter(health.values())
-        checks_up = counts[CheckHealthStatus.UP]
-        checks_down = counts[CheckHealthStatus.DOWN]
-        checks_unknown = counts[CheckHealthStatus.UNKNOWN]
+        counts = health_counts(health.values())
+        checks_up, checks_down = counts["up"], counts["down"]
         known = checks_up + checks_down
-        overall_status = overall_health(checks_up, checks_down, left_out=left_out)
+        overall_status = overall_health(
+            checks_up, checks_down, slow=counts["slow"], left_out=left_out
+        )
         overall_uptime = shown_percent(checks_up / known * 100, 1) if known else None
 
         bucket_size = DashboardRender._get_bucket_size(time_range_minutes)
@@ -929,7 +978,8 @@ class DashboardRender:
             "total_checks": total_checks,
             "checks_up": checks_up,
             "checks_down": checks_down,
-            "checks_unknown": checks_unknown,
+            "checks_unknown": counts["unknown"],
+            "checks_slow": counts["slow"],
             "left_out": left_out,
             "rendered_items": rendered_items,
             "time_range_minutes": time_range_minutes,

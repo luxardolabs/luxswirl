@@ -159,6 +159,7 @@ class CheckFailureKind(StrEnum):
     INVALID_CONFIG = "invalid_config"
     HTTP_STATUS = "http_status"
     SLOW_RESPONSE = "slow_response"
+    LATENCY_LIMIT = "latency_limit"
     CONTENT_MISMATCH = "content_mismatch"
     INVALID_RESPONSE = "invalid_response"
     HOST_UNREACHABLE = "host_unreachable"

@@ -15,7 +15,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.latency_threshold import latency_breaches
+from app.core.latency_threshold import latency_breaches, threshold_for
 from app.core.liveness import silent_after
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
@@ -49,7 +49,7 @@ class AlertHoldCoreService:
         found to be part of it, and is deleted when it is over: the check up (or
         its latency on the safe side) across its agents, or a result that begins
         another outage."""
-        config = alert.trigger_config
+        config = threshold_for(alert.trigger_config, check.latency_warn_ms)
         by_latency = alert.trigger_type == AlertTriggerType.THRESHOLD
         if by_latency:
             if result.latency_ms is None:

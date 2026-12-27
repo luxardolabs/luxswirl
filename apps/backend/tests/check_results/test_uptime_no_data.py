@@ -153,6 +153,7 @@ async def test_the_summary_success_rate_with_no_results_is_none(
             "enabled_checks": 1,
             "up_count": 0,
             "down_count": 0,
+            "degraded_count": 0,
             "active_agents": 1,
             "overall_total": 0,
             "overall_successful": 0,

@@ -4,6 +4,10 @@
 <span class="px-2 py-1 text-xs font-medium rounded-md bg-green-600/20 text-green-400 border border-green-600/30">
     Up
 </span>
+{% elif status == 'degraded' %}
+<span class="px-2 py-1 text-xs font-medium rounded-md bg-amber-600/20 text-amber-300 border border-amber-600/30">
+    Degraded
+</span>
 {% elif status == 'error' %}
 <span class="px-2 py-1 text-xs font-medium rounded-md bg-red-600/20 text-red-400 border border-red-600/30">
     Down
@@ -68,12 +72,14 @@
                         class="flex-1 rounded-md transform transition-all duration-200 hover:scale-105 hover:shadow-lg cursor-pointer
                         {% if bar['success'] is none %}
                             bg-gradient-to-t from-dark-bg-tertiary to-slate-700
+                        {% elif bar['degraded'] %}
+                            bg-gradient-to-t from-amber-600 to-yellow-400 shadow-sm shadow-amber-500/50
                         {% elif bar['success'] %}
                             bg-gradient-to-t from-green-600 to-emerald-400 shadow-sm shadow-green-500/50
                         {% else %}
                             bg-gradient-to-t from-red-600 to-rose-400 shadow-sm shadow-red-500/50
                         {% endif %}"
-                        title="{% if bar['success'] is not none %}{{ bar['minutes_ago'] }}m ago - {% if bar['success'] %}✓ Up{% else %}✗ Down{% endif %} ({{ bar['count'] }} checks, {{ bar['avg_latency'] }}ms avg){% else %}{{ bar['minutes_ago'] }}m ago - No data{% endif %}"
+                        title="{% if bar['success'] is not none %}{{ bar['minutes_ago'] }}m ago - {% if bar['degraded'] %}⚠ Degraded{% elif bar['success'] %}✓ Up{% else %}✗ Down{% endif %} ({{ bar['count'] }} checks, {{ bar['avg_latency'] }}ms avg){% else %}{{ bar['minutes_ago'] }}m ago - No data{% endif %}"
                     ></div>
                     {% endfor %}
                 {% else %}
@@ -129,6 +135,10 @@
             {% if row.status_class == 'success' %}
             <span class="px-2 py-1 text-xs font-medium rounded-md bg-green-600/20 text-green-400 border border-green-600/30">
                 Up
+            </span>
+            {% elif row.status_class == 'degraded' %}
+            <span class="px-2 py-1 text-xs font-medium rounded-md bg-amber-600/20 text-amber-300 border border-amber-600/30" title="{{ row.slow_display }}, over its {{ row.latency_warn_ms }} ms limit">
+                Degraded
             </span>
             {% elif row.status_class == 'error' %}
             <span class="px-2 py-1 text-xs font-medium rounded-md bg-red-600/20 text-red-400 border border-red-600/30">

@@ -188,7 +188,7 @@ class TestListPaginated:
             db, placement={}, search="redis"
         )
 
-        assert [check.target for check, _, _ in rows] == ["redis-host"]
+        assert [check.target for check, _, _, _ in rows] == ["redis-host"]
         assert total == 1
 
     async def test_the_status_dashboard_searches_targets(self, db: AsyncSession):

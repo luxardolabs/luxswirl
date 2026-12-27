@@ -385,6 +385,7 @@ class SettingsViewService:
                 "minute_bars": [
                     {
                         "success": minute != 6,
+                        "degraded": minute == 9,
                         "minutes_ago": 15 - minute,
                         "count": 1,
                         "avg_latency": 140,

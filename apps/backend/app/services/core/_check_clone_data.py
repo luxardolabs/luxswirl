@@ -104,6 +104,12 @@ def clone_data(
             resend_notification_after=override_fields.get(
                 "resend_notification_after", source.resend_notification_after
             ),
+            latency_warn_ms=override_fields.get(
+                "latency_warn_ms", source.latency_warn_ms
+            ),
+            latency_fail_ms=override_fields.get(
+                "latency_fail_ms", source.latency_fail_ms
+            ),
             tags=override_fields.get("tags", source.tags),
             assignment_mode=mode,
             agent_selector=override_fields.get("agent_selector", kept_selector),

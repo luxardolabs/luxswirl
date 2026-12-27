@@ -162,6 +162,19 @@ class Check(UUIDBaseModel):
         comment="Resend notification if down X times consecutively (NULL = disabled)",
     )
 
+    # Latency limits (app.core.latency_limits)
+    latency_warn_ms: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="Latency past which the check, though up, is degraded (NULL = none)",
+    )
+
+    latency_fail_ms: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="Latency past which the agent reports a run as failed (NULL = none)",
+    )
+
     # Organization
     tags: Mapped[list[str] | None] = mapped_column(
         ARRAY(String),
@@ -404,9 +417,12 @@ class Check(UUIDBaseModel):
     @property
     def needed_features(self) -> frozenset[str]:
         """What an agent needs to run this check."""
-        if self.check_type not in FEATURED_CHECK_TYPES:
-            return frozenset()
-        return needed_features(self.check_type, self.check_config)
+        featured = self.check_type in FEATURED_CHECK_TYPES
+        return needed_features(
+            self.check_type,
+            self.check_config if featured else None,
+            self.latency_fail_ms,
+        )
 
     @property
     def json_path(self) -> str | None:

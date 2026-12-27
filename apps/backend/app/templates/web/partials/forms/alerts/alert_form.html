@@ -67,7 +67,12 @@
                     {% elif alert.trigger_type == 'threshold' %}
                     <div>
                         <input type="hidden" name="trigger_threshold_metric" value="latency_ms">
-                        <label class="label mb-3">Alert when response time is: <span class="text-red-400">*</span></label>
+                        <label class="label" for="trigger_threshold_limit">Alert when a check is <span class="text-red-400">*</span></label>
+                        {% call select(name="trigger_threshold_limit", id="trigger_threshold_limit", required=true, class="input mb-3") %}
+                            <option value="value">Past the latency below</option>
+                            <option value="check"{% if alert.trigger_config.get("check_limit") %} selected{% endif %}>Degraded: up, and over its own limit</option>
+                        {% endcall %}
+                        <fieldset id="threshold-value-fields" class="min-w-0{% if alert.trigger_config.get("check_limit") %} hidden{% endif %}"{% if alert.trigger_config.get("check_limit") %} disabled{% endif %}>
                         <div class="grid grid-cols-2 gap-4">
                             <div>
                                 <label class="text-xs text-dark-text-muted block mb-1" for="trigger_threshold_operator">Operator</label>
@@ -86,6 +91,8 @@
                             </div>
                         </div>
                         <p class="text-xs text-dark-text-muted mt-2">Example: "&gt; 1000" alerts when response time exceeds 1 second</p>
+                        </fieldset>
+                        <p class="text-xs text-dark-text-muted mt-2">A check's own limit is its <strong>Degraded Over</strong> setting; one with none is never told of. A failing check is not degraded: a status alert tells of that</p>
                     </div>
                     {% elif alert.trigger_type in ('no_data', 'agent_offline') %}
                     <div>

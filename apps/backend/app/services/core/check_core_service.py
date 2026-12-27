@@ -31,6 +31,7 @@ from app.core.exceptions import (
     CheckNotFoundException,
     ValidationException,
 )
+from app.core.latency_limits import require_limits
 from app.core.synthetic_guard import (
     SYNTHETIC,
     require_admin_actor,
@@ -350,12 +351,13 @@ class CheckCoreService:
             raise ValidationException(f"Parent check {parent_id} not found")
 
         require_selector(data.assignment_mode, data.agent_selector)
+        require_limits(data.latency_warn_ms, data.latency_fail_ms)
         script_id, check_config = await scripted_config(
             db, data.check_type, pack_config(data, data.check_type), data.script_code
         )
         judged = Judging(
-            rules=judging_rules(check_config),
-            needed=needed_features(data.check_type, check_config),
+            rules=judging_rules(check_config, data.latency_fail_ms),
+            needed=needed_features(data.check_type, check_config, data.latency_fail_ms),
             agent=agent,
             mode=data.assignment_mode,
             selector=data.agent_selector,
@@ -398,6 +400,8 @@ class CheckCoreService:
             retry_attempts=retry_attempts,
             retry_interval_seconds=data.retry_interval_seconds,
             resend_notification_after=data.resend_notification_after,
+            latency_warn_ms=data.latency_warn_ms,
+            latency_fail_ms=data.latency_fail_ms,
             tags=data.tags,
             check_config=check_config if check_config else None,
             assignment_mode=(
@@ -740,6 +744,11 @@ class CheckCoreService:
             # written takes its place, and no type change takes it up unjudged.
             check.connection_string_encrypted = None
 
+        if {"latency_warn_ms", "latency_fail_ms"} & update_data.keys():
+            require_limits(
+                update_data.get("latency_warn_ms", check.latency_warn_ms),
+                update_data.get("latency_fail_ms", check.latency_fail_ms),
+            )
         judged_after = judging(check, update_data)
         if (judged_after.mode, judged_after.selector) != (
             judged_before.mode,
@@ -855,13 +864,15 @@ class CheckCoreService:
         search: str | None = None,
         search_full_target: bool = False,
         status: CheckHealthStatus | None = None,
+        degraded: bool = False,
         with_heartbeats: bool = False,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[tuple[Check, bool | None, float | None]], int]:
-        """`list_checks`' page, each check with its current result's success and
-        latency, read in the statement that filters on `status` (that health);
-        `with_heartbeats` lists those among the others."""
+    ) -> tuple[list[tuple[Check, bool | None, float | None, float | None]], int]:
+        """`list_checks`' page, each check with its current result's success, latency
+        and the latency that degrades it, read in the statement that filters on
+        `status` (that health) and `degraded`; `with_heartbeats` lists those among the
+        others."""
         return await CheckCRUD.list_page_with_health(
             db,
             placement=await AgentAssignmentCoreService.placement(db),
@@ -872,6 +883,7 @@ class CheckCoreService:
             search=search,
             search_full_target=search_full_target,
             status=status,
+            degraded=degraded,
             with_heartbeats=with_heartbeats,
             skip=offset,
             limit=limit,

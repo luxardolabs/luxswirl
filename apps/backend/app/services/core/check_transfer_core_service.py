@@ -130,6 +130,8 @@ def _entry(
         tags=check.tags,
         retry_interval_seconds=check.retry_interval_seconds,
         resend_notification_after=check.resend_notification_after,
+        latency_warn_ms=check.latency_warn_ms,
+        latency_fail_ms=check.latency_fail_ms,
         verify_ssl=check.verify_ssl,
         record_type=check.record_type,
         nameserver=check.nameserver,

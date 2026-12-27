@@ -167,7 +167,7 @@
                                     {% if check.latency_ms %}
                                     <span class="text-xs text-dark-text-muted">{{ check.latency_ms|int }}ms</span>
                                     {% endif %}
-                                    {{ status_pip(check.latest_status) }}
+                                    {{ status_pip(check.shown_status) }}
                                 </div>
                             </div>
                             {% endfor %}
@@ -213,7 +213,7 @@
                                     {% if check.latency_ms %}
                                     <span class="text-xs text-dark-text-muted">{{ check.latency_ms|int }}ms</span>
                                     {% endif %}
-                                    {{ status_pip(check.latest_status) }}
+                                    {{ status_pip(check.shown_status) }}
                                 </div>
                             </div>
                             {% else %}
@@ -272,7 +272,7 @@
                     {% if check.latency_ms %}
                     <span class="text-xs text-dark-text-muted">{{ check.latency_ms|int }}ms</span>
                     {% endif %}
-                    {{ status_pip(check.latest_status) }}
+                    {{ status_pip(check.shown_status) }}
                 </div>
                 {% endif %}
                 {% if current_user.role in ('admin', 'editor') %}

@@ -32,6 +32,7 @@ class CheckFailureKind(StrEnum):
     INVALID_CONFIG = "invalid_config"
     HTTP_STATUS = "http_status"
     SLOW_RESPONSE = "slow_response"
+    LATENCY_LIMIT = "latency_limit"
     CONTENT_MISMATCH = "content_mismatch"
     INVALID_RESPONSE = "invalid_response"
     HOST_UNREACHABLE = "host_unreachable"
@@ -61,6 +62,7 @@ class CheckErrorType(StrEnum):
 _CATEGORY: dict[CheckFailureKind, CheckErrorType] = {
     CheckFailureKind.TIMEOUT_ERROR: CheckErrorType.TIMEOUT_ERROR,
     CheckFailureKind.SLOW_RESPONSE: CheckErrorType.TIMEOUT_ERROR,
+    CheckFailureKind.LATENCY_LIMIT: CheckErrorType.TIMEOUT_ERROR,
     CheckFailureKind.CONNECTION_ERROR: CheckErrorType.CONNECTION_ERROR,
     CheckFailureKind.CONNECTION_REFUSED: CheckErrorType.CONNECTION_ERROR,
     CheckFailureKind.NAME_UNRESOLVED: CheckErrorType.CONNECTION_ERROR,

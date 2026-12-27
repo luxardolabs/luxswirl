@@ -4,7 +4,7 @@ Pydantic schemas for StatusPage domain.
 
 import re
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal, NamedTuple, get_args
 from uuid import UUID
 
 from pydantic import AfterValidator, Field, field_validator
@@ -176,6 +176,13 @@ class StatusPageUrls:
     items: str
 
 
+class JudgedHealth(NamedTuple):
+    """A check's health, and whether it is up and slower than its own limit."""
+
+    status: CheckHealthStatus
+    slow: bool = False
+
+
 @dataclass(frozen=True)
 class FilterGroupMatch:
     """What a filter group resolves to when its page renders.
@@ -189,7 +196,7 @@ class FilterGroupMatch:
 
     checks: list[DashboardCheck] = field(default_factory=list)
     more: int = 0
-    hidden: dict[UUID, CheckHealthStatus] = field(default_factory=dict)
+    hidden: dict[UUID, JudgedHealth] = field(default_factory=dict)
     resolved: bool = True
 
     @property

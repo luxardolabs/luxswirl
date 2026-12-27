@@ -25,6 +25,8 @@ from app.schemas.check_schema import (
     HeadersField,
     HttpMethodField,
     KeepFailedAnswer,
+    LatencyFailMs,
+    LatencyWarnMs,
     ScriptParamsField,
     ScriptRefField,
     ScriptSecretsField,
@@ -56,6 +58,8 @@ OPTIONAL_SETTINGS = (
     "expected_value",
     "retry_interval_seconds",
     "resend_notification_after",
+    "latency_warn_ms",
+    "latency_fail_ms",
     "verify_ssl",
     "record_type",
     "nameserver",
@@ -151,6 +155,8 @@ class CheckExport(BaseModel):
     resend_notification_after: int | None = Field(
         default=None, description="Failures before a notification is sent again"
     )
+    latency_warn_ms: LatencyWarnMs = None
+    latency_fail_ms: LatencyFailMs = None
     verify_ssl: bool | None = Field(
         default=None, description="Verify SSL certificates (http, json)"
     )
@@ -391,6 +397,12 @@ class CheckExportEntry(BaseModel):
     retry_interval_seconds: int | None = Field(description="Seconds between retries")
     resend_notification_after: int | None = Field(
         description="Failures before a notification is sent again"
+    )
+    latency_warn_ms: int | None = Field(
+        description="Milliseconds past which the check, though up, is degraded"
+    )
+    latency_fail_ms: int | None = Field(
+        description="Milliseconds past which a run is reported as failed"
     )
     verify_ssl: bool | None = Field(description="Verify SSL certificates (http, json)")
     record_type: DnsRecordType | None

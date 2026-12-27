@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
+from app.core.latency_limits import minute_degraded, over_limit
 from app.core.percent import shown_percent
 from app.core.ssl_expiry import ssl_expiry_fields
 from app.core.synthetic_timings import build_synthetic_view
@@ -631,6 +632,8 @@ class CheckDetailViewService:
             {
                 "timestamp": result.timestamp.isoformat(),  # ISO string for template
                 "success": result.success,
+                "degraded": result.success
+                and over_limit(result.latency_ms, check.latency_warn_ms),
                 "latency_ms": result.latency_ms,
                 "error": shown_error(result.error, result.metrics, result.error_kind),
             }
@@ -656,6 +659,10 @@ class CheckDetailViewService:
                 )
                 bar: dict[str, bool | int | float | None] = {
                     "success": all_success,
+                    "degraded": minute_degraded(
+                        ((r.success, r.latency_ms) for r in results_in_minute),
+                        check.latency_warn_ms,
+                    ),
                     "count": len(results_in_minute),
                     "avg_latency": round(avg_latency, 1),
                     "minutes_ago": minute_offset,
@@ -674,6 +681,7 @@ class CheckDetailViewService:
                 # No data for this minute - show as unknown
                 bar = {
                     "success": None,
+                    "degraded": False,
                     "count": 0,
                     "avg_latency": 0,
                     "minutes_ago": minute_offset,
@@ -703,6 +711,8 @@ class CheckDetailViewService:
                 "false_count": len(false_bars),
             },
         )
+
+        current = await CheckResultCoreService.get_current_results_batch(db, [check_id])
 
         # Get statistics
         stats = await CheckResultCoreService.get_check_detail_stats(db, check_id, hours)
@@ -818,6 +828,7 @@ class CheckDetailViewService:
             ).get(check_id),
             "heartbeat": heartbeat,
             "check": check,
+            "slow_ms": current[check_id].slow_ms if check_id in current else None,
             "agent": agent,
             "history": history,
             "latest": latest,

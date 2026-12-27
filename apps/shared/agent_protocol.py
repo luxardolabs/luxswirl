@@ -67,6 +67,8 @@ FEATURE_REQUEST = "request-settings"
 # Hands a synthetic script its check's target and parameters
 # (app.shared.script_params).
 FEATURE_SCRIPT_PARAMS = "script-params"
+# Fails a run slower than the check's `latency_fail_ms`.
+FEATURE_LATENCY_LIMIT = "latency-limit"
 # What an agent of this release can do.
 AGENT_FEATURES = (
     FEATURE_ACCEPTED_STATUSES,
@@ -76,6 +78,7 @@ AGENT_FEATURES = (
     FEATURE_SECRETS,
     FEATURE_REQUEST,
     FEATURE_SCRIPT_PARAMS,
+    FEATURE_LATENCY_LIMIT,
 )
 
 

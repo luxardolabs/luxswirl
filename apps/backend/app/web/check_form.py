@@ -134,6 +134,8 @@ class CheckFormFields:
     retry_attempts: Annotated[str, Form()] = ""
     retry_interval_seconds: Annotated[str, Form()] = ""
     resend_notification_after: Annotated[str, Form()] = ""
+    latency_warn_ms: Annotated[str, Form()] = ""
+    latency_fail_ms: Annotated[str, Form()] = ""
     depends_on_check_id: OptionalIdForm = None
 
     def as_dict(self) -> dict[str, Any]:

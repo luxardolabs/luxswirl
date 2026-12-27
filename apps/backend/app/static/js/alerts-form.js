@@ -25,6 +25,18 @@ function toggleCheckSelection(show) {
 }
 
 /**
+ * An alert set to each check's own limit takes no latency: its fields are hidden, and
+ * disabled so that they neither hold the form back nor are sent.
+ */
+function toggleThresholdValue(limit) {
+    const fields = document.getElementById('threshold-value-fields');
+    if (fields) {
+        fields.classList.toggle('hidden', limit === 'check');
+        fields.disabled = limit === 'check';
+    }
+}
+
+/**
  * Update trigger config fields based on trigger type selection
  */
 function updateTriggerConfig() {
@@ -58,7 +70,12 @@ function updateTriggerConfig() {
         configFields.innerHTML = `
             <div>
                 <input type="hidden" name="trigger_threshold_metric" value="latency_ms">
-                <label class="label mb-3">Alert when response time is: <span class="text-red-400">*</span></label>
+                <label class="label" for="trigger_threshold_limit">Alert when a check is <span class="text-red-400">*</span></label>
+                <select name="trigger_threshold_limit" id="trigger_threshold_limit" class="input mb-3" required>
+                    <option value="value" selected>Past the latency below</option>
+                    <option value="check">Degraded: up, and over its own limit</option>
+                </select>
+                <fieldset id="threshold-value-fields" class="min-w-0">
                 <div class="grid grid-cols-2 gap-4">
                     <div>
                         <label class="text-xs text-dark-text-muted block mb-1">Operator</label>
@@ -84,6 +101,8 @@ function updateTriggerConfig() {
                     </div>
                 </div>
                 <p class="text-xs text-dark-text-muted mt-2">Example: "&gt; 1000" alerts when response time exceeds 1 second</p>
+                </fieldset>
+                <p class="text-xs text-dark-text-muted mt-2">A check's own limit is its <strong>Degraded Over</strong> setting; one with none is never told of. A failing check is not degraded: a status alert tells of that</p>
             </div>
         `;
     } else if (triggerType === 'no_data' || triggerType === 'agent_offline') {
@@ -158,6 +177,11 @@ export function init() {
         const target = e.target;
 
         // Handle trigger type dropdown
+        if (target.matches('#trigger_threshold_limit')) {
+            toggleThresholdValue(target.value);
+            return;
+        }
+
         if (target.matches('#trigger-type-select')) {
             updateTriggerConfig();
         }

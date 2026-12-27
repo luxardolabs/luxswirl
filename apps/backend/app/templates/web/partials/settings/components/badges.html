@@ -180,6 +180,10 @@
                 <span class="text-xs text-dark-text-muted">up</span>
             </div>
             <div class="flex items-center gap-2">
+                {{ status_pip("degraded") }}
+                <span class="text-xs text-dark-text-muted">degraded</span>
+            </div>
+            <div class="flex items-center gap-2">
                 {{ status_pip("down") }}
                 <span class="text-xs text-dark-text-muted">down</span>
             </div>
@@ -203,6 +207,7 @@
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">check status_badge(status) <span class="text-dark-text-muted font-normal">— macros/status.html</span></h3>
             <div class="flex items-center gap-2">
                 {{ check_status_badge("success") }}
+                {{ check_status_badge("degraded") }}
                 {{ check_status_badge("error") }}
                 {{ check_status_badge("unknown") }}
             </div>

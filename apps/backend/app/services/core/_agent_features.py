@@ -3,7 +3,8 @@
 An agent names its features with each heartbeat (`app.shared.agent_protocol`). One
 that does not know `accepted_statuses` would ignore it, judge the site by 200 and
 report a healthy one down; one that does not know `assertions` would report a site up
-whatever its page says. So such a check is refused while an agent that would run
+whatever its page says, and one that does not know `latency_fail_ms` however slow it
+is. So such a check is refused while an agent that would run
 it cannot judge it, and is never served to one: an agent can come to run a check
 after it is saved (a move, a tag, an older version put back).
 """
@@ -25,6 +26,7 @@ from app.schemas.check_judging_schema import Judging, judging_rules
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.agent_protocol import (
     FEATURE_ASSERTIONS,
+    FEATURE_LATENCY_LIMIT,
     FEATURE_REQUEST,
     FEATURE_SCRIPT_PARAMS,
     FEATURE_SECRETS,
@@ -49,9 +51,10 @@ def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
         if check_type in FEATURED_CHECK_TYPES
         else None
     )
-    needed = needed_features(check_type, config)
+    fail_ms = changes.get("latency_fail_ms", check.latency_fail_ms)
+    needed = needed_features(check_type, config, fail_ms)
     return Judging(
-        rules=judging_rules(config)
+        rules=judging_rules(config, fail_ms)
         | (needed & {FEATURE_SECRETS, FEATURE_SCRIPT_PARAMS}),
         needed=needed,
         agent=check.agent,
@@ -96,8 +99,8 @@ def _any_able(agents: Sequence[Agent], judged: Judging) -> bool:
 async def require_judged(
     db: AsyncSession, after: Judging, before: Judging | None = None
 ) -> None:
-    """Refuse several statuses, or assertions, on a check that an agent too old for
-    them would run.
+    """Refuse several statuses, assertions, or a limit its latency fails at, on a
+    check that an agent too old for them would run.
 
     A change is judged by what it adds: one that leaves them as they are
     (in any order) asks only the agents it brings to the check, so one that brings
@@ -121,6 +124,13 @@ async def require_judged(
         return
     names = ", ".join(a.agent_name or a.hostname or str(a.id) for a in old[:_NAMED])
     more = f" and {len(old) - _NAMED} more" if len(old) > _NAMED else ""
+    if FEATURE_LATENCY_LIMIT in after.needed and any(
+        not can_judge(agent.features, {FEATURE_LATENCY_LIMIT}) for agent in old
+    ):
+        raise ValidationException(
+            "A latency that fails the check needs an agent that can judge it. Update "
+            f"these agents, or leave latency_fail_ms out: {names}{more}"
+        )
     if FEATURE_TCP_TLS in after.needed:
         raise ValidationException(
             "TLS on a TCP check needs an agent that can do it. Update these agents: "

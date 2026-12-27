@@ -23,6 +23,7 @@ from prometheus_client.registry import Collector
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.latency_limits import over_limit
 from app.core.liveness import agent_live, seen_live
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
@@ -69,6 +70,14 @@ check_up = Gauge(
 check_latency_seconds = Gauge(
     "luxswirl_check_latency_seconds",
     "The check latency in seconds",
+    ["agent", "check", "type", "target"],
+    registry=registry,
+)
+
+check_degraded = Gauge(
+    "luxswirl_check_degraded",
+    "Whether the check passed slower than its own latency_warn_ms (1) or not (0); "
+    "no series for a check with no such limit",
     ["agent", "check", "type", "target"],
     registry=registry,
 )
@@ -375,6 +384,12 @@ class _CheckSeries:
             writers = _series_writers.get((gauge, values), 0)
             _series_writers[gauge, values] = writers + 1
 
+    def drop(self, gauge: Gauge) -> None:
+        """Stop exporting its series of `gauge`, when it has any."""
+        for written in {each for each in self.written if each[0] is gauge}:
+            self.written.discard(written)
+            _release(written)
+
 
 # By the agent and the check that wrote them, so the series of either go with it.
 _check_series: dict[tuple[UUID, UUID], _CheckSeries] = {}
@@ -532,6 +547,7 @@ class MetricsCollectorCoreService:
             success=result.success,
             latency_ms=result.latency_ms,
             at=result.timestamp,
+            warn_ms=check.latency_warn_ms,
         )
         written, export = series.written, series.export
 
@@ -583,6 +599,7 @@ class MetricsCollectorCoreService:
         success: bool,
         latency_ms: float | None,
         at: datetime,
+        warn_ms: int | None = None,
     ) -> _CheckSeries:
         """Show what every check's result has, for the agent and check of `key`,
         whose series start again when it was renamed, retyped or retargeted."""
@@ -601,6 +618,11 @@ class MetricsCollectorCoreService:
         series.export(check_success, labels, 1 if success else 0)
         series.export(check_up, labels, 1)  # Just received result, so it's up
         series.export(check_latency_seconds, labels, latency_ms, scale=1000)
+        if warn_ms is not None:
+            slow = success and over_limit(latency_ms, warn_ms)
+            series.export(check_degraded, labels, 1 if slow else 0)
+        else:
+            series.drop(check_degraded)
         series.export(check_last_execution_time, labels, at.timestamp())
         return series
 
@@ -822,8 +844,13 @@ class MetricsCollectorCoreService:
             )
 
         for key, series in written.items():
-            if _check_series.get(key) is series and is_gone(key, series):
+            if _check_series.get(key) is not series:
+                continue
+            if is_gone(key, series):
                 _drop_check_series(key)
+            elif not stored[key[1]].has_limit:
+                # Its limit was taken off: nothing is over it, or within it.
+                series.drop(check_degraded)
         for row in stored.values():
             if row.type == CheckType.HEARTBEAT:
                 MetricsCollectorCoreService._show_heartbeat(row, written)

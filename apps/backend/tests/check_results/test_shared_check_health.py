@@ -83,7 +83,7 @@ async def _everywhere(db: AsyncSession, check_id: UUID) -> set[CheckHealthStatus
     current = batch.get(check_id)
     seen = {row.health, read(current.success if current else None)}
     listed, _ = await CheckCoreService.list_checks_with_health(db, limit=1000)
-    seen |= {read(ok) for check, ok, _ in listed if check.id == check_id}
+    seen |= {read(ok) for check, ok, _, _ in listed if check.id == check_id}
     for health in (UP, DOWN, UNKNOWN):
         rows, _ = await StatusViewService.get_all_checks_status(db, status=health)
         listed, _ = await CheckCoreService.list_checks_with_health(
@@ -91,7 +91,7 @@ async def _everywhere(db: AsyncSession, check_id: UUID) -> set[CheckHealthStatus
         )
         if check_id in {r.check_id for r in rows}:
             seen.add(health)
-        if check_id in {check.id for check, _, _ in listed}:
+        if check_id in {check.id for check, _, _, _ in listed}:
             seen.add(health)
     return seen
 

@@ -43,47 +43,48 @@ Open the panel and click **Download JSON** — a one-click operation that includ
 
 ### Check fields
 
-| Field                       | Type   | Required for import       | Default | Notes                                                                           |
-| --------------------------- | ------ | ------------------------- | ------- | ------------------------------------------------------------------------------- |
-| `name`                      | string | **Yes**                   | —       | Unique within the agent                                                         |
-| `check_type`                | string | **Yes**                   | —       | `http`, `ping`, `tcp`, `json`, `dns`, `mysql`, `postgres`, `synthetic`          |
-| `target`                    | string | **Yes**                   | —       | URL / host / connection string, per type (below)                                |
-| `interval`                  | int    | No                        | 60      | Seconds between runs                                                            |
-| `uses_agent_interval`       | bool   | No                        | false   | `true`: the check runs at its agent's interval, and `interval` is ignored       |
-| `timeout`                   | int    | No                        | 5       | Seconds per run                                                                 |
-| `retry_attempts`            | int    | No                        | 2       | Retries before marking down                                                     |
-| `enabled`                   | bool   | No                        | true    | —                                                                               |
-| `description`               | string | No                        | —       | —                                                                               |
-| `http_method`               | string | No (HTTP only)            | —       | GET, POST, …                                                                    |
-| `expected_status`           | int    | No (HTTP, JSON)           | —       | Expected HTTP status                                                            |
-| `accepted_statuses`         | list   | No (HTTP, JSON)           | —       | Several statuses in its place: `["200", "401", "2xx"]`                          |
-| `headers`                   | object | No (HTTP, JSON)           | —       | Header names and values. An export leaves the values out unless asked (below)   |
-| `body`                      | string | No (HTTP, JSON)           | —       | The request's body, left out likewise                                           |
-| `connect_to`                | string | No (HTTP, JSON)           | —       | Address and port to connect to: `10.0.0.5:443`                                  |
-| `left_out`                  | list   | No                        | —       | What an export left out: `headers.<name>`, `body`                               |
-| `assertions`                | list   | No (HTTP, JSON)           | —       | `[{"on": "body", "op": "contains", "value": "OK"}]`; JSON: `query` for `on`     |
-| `keep_failed_answer`        | bool   | No (HTTP, JSON)           | —       | `true` stores the first 4 KB of the answer when the check fails                 |
-| `tls`                       | bool   | No (TCP only)             | —       | `true` finishes a TLS handshake and reports the certificate                     |
-| `json_path`                 | string | No (JSON only)            | —       | JSONata query                                                                   |
-| `expected_value`            | string | No (JSON only)            | —       | Expected value for comparison                                                   |
-| `tags`                      | list   | No                        | —       | Up to 100 strings, each one line of at most 100 characters                      |
-| `retry_interval_seconds`    | int    | No                        | 30      | Seconds between retries                                                         |
-| `resend_notification_after` | int    | No                        | —       | Failures before a notification is sent again                                    |
-| `verify_ssl`                | bool   | No (HTTP, JSON)           | —       | `false` skips certificate verification                                          |
-| `record_type`               | string | No (DNS only)             | —       | A, AAAA, MX, TXT, …                                                             |
-| `nameserver`                | string | No (DNS only)             | —       | The IP address of the resolver to ask                                           |
-| `port`                      | int    | No (DNS and TCP only)     | —       | DNS: the resolver's port. TCP: the port, when `target` does not hold it         |
-| `expect_value`              | string | No (DNS only)             | —       | An answer the record must contain                                               |
-| `connection_string`         | string | No (MySQL, PostgreSQL)    | —       | `mysql://user:pass@host:3306/db` or `postgresql://…`                            |
-| `query`                     | string | No (MySQL, PostgreSQL)    | —       | The SQL to run                                                                  |
-| `script_code`               | string | No (synthetic only)       | —       | The Playwright script                                                           |
-| `script_ref`                | string | No (synthetic)            | —       | Shared script it runs, by name, in place of `script_code`                       |
-| `script_params`             | object | No (synthetic)            | —       | What its script is given as `params`                                            |
-| `script_secrets`            | list   | No (synthetic)            | —       | Names of the secrets its script is given                                        |
-| `assignment_mode`           | string | No                        | manual  | `manual`, `replicate` or `distribute`; Replace leaves it as it is when left out |
-| `agent_selector`            | object | With replicate/distribute | —       | The agents the check reaches, e.g. `{"tags": ["prod"]}`; none for manual        |
-| `depends_on`                | string | No                        | —       | Name of the check, on the agent you import onto, this one depends on            |
-| `depends_on_check_id`       | UUID   | No                        | —       | Id of another agent's check this one depends on (not with `depends_on`)         |
+| Field                                | Type   | Required for import       | Default | Notes                                                                           |
+| ------------------------------------ | ------ | ------------------------- | ------- | ------------------------------------------------------------------------------- |
+| `name`                               | string | **Yes**                   | —       | Unique within the agent                                                         |
+| `check_type`                         | string | **Yes**                   | —       | `http`, `ping`, `tcp`, `json`, `dns`, `mysql`, `postgres`, `synthetic`          |
+| `target`                             | string | **Yes**                   | —       | URL / host / connection string, per type (below)                                |
+| `interval`                           | int    | No                        | 60      | Seconds between runs                                                            |
+| `uses_agent_interval`                | bool   | No                        | false   | `true`: the check runs at its agent's interval, and `interval` is ignored       |
+| `timeout`                            | int    | No                        | 5       | Seconds per run                                                                 |
+| `retry_attempts`                     | int    | No                        | 2       | Retries before marking down                                                     |
+| `enabled`                            | bool   | No                        | true    | —                                                                               |
+| `description`                        | string | No                        | —       | —                                                                               |
+| `http_method`                        | string | No (HTTP only)            | —       | GET, POST, …                                                                    |
+| `expected_status`                    | int    | No (HTTP, JSON)           | —       | Expected HTTP status                                                            |
+| `accepted_statuses`                  | list   | No (HTTP, JSON)           | —       | Several statuses in its place: `["200", "401", "2xx"]`                          |
+| `headers`                            | object | No (HTTP, JSON)           | —       | Header names and values. An export leaves the values out unless asked (below)   |
+| `body`                               | string | No (HTTP, JSON)           | —       | The request's body, left out likewise                                           |
+| `connect_to`                         | string | No (HTTP, JSON)           | —       | Address and port to connect to: `10.0.0.5:443`                                  |
+| `left_out`                           | list   | No                        | —       | What an export left out: `headers.<name>`, `body`                               |
+| `assertions`                         | list   | No (HTTP, JSON)           | —       | `[{"on": "body", "op": "contains", "value": "OK"}]`; JSON: `query` for `on`     |
+| `keep_failed_answer`                 | bool   | No (HTTP, JSON)           | —       | `true` stores the first 4 KB of the answer when the check fails                 |
+| `tls`                                | bool   | No (TCP only)             | —       | `true` finishes a TLS handshake and reports the certificate                     |
+| `json_path`                          | string | No (JSON only)            | —       | JSONata query                                                                   |
+| `expected_value`                     | string | No (JSON only)            | —       | Expected value for comparison                                                   |
+| `tags`                               | list   | No                        | —       | Up to 100 strings, each one line of at most 100 characters                      |
+| `retry_interval_seconds`             | int    | No                        | 30      | Seconds between retries                                                         |
+| `resend_notification_after`          | int    | No                        | —       | Failures before a notification is sent again                                    |
+| `verify_ssl`                         | bool   | No (HTTP, JSON)           | —       | `false` skips certificate verification                                          |
+| `record_type`                        | string | No (DNS only)             | —       | A, AAAA, MX, TXT, …                                                             |
+| `nameserver`                         | string | No (DNS only)             | —       | The IP address of the resolver to ask                                           |
+| `port`                               | int    | No (DNS and TCP only)     | —       | DNS: the resolver's port. TCP: the port, when `target` does not hold it         |
+| `expect_value`                       | string | No (DNS only)             | —       | An answer the record must contain                                               |
+| `connection_string`                  | string | No (MySQL, PostgreSQL)    | —       | `mysql://user:pass@host:3306/db` or `postgresql://…`                            |
+| `query`                              | string | No (MySQL, PostgreSQL)    | —       | The SQL to run                                                                  |
+| `script_code`                        | string | No (synthetic only)       | —       | The Playwright script                                                           |
+| `script_ref`                         | string | No (synthetic)            | —       | Shared script it runs, by name, in place of `script_code`                       |
+| `script_params`                      | object | No (synthetic)            | —       | What its script is given as `params`                                            |
+| `script_secrets`                     | list   | No (synthetic)            | —       | Names of the secrets its script is given                                        |
+| `assignment_mode`                    | string | No                        | manual  | `manual`, `replicate` or `distribute`; Replace leaves it as it is when left out |
+| `agent_selector`                     | object | With replicate/distribute | —       | The agents the check reaches, e.g. `{"tags": ["prod"]}`; none for manual        |
+| `depends_on`                         | string | No                        | —       | Name of the check, on the agent you import onto, this one depends on            |
+| `depends_on_check_id`                | UUID   | No                        | —       | Id of another agent's check this one depends on (not with `depends_on`)         |
+| `latency_warn_ms`, `latency_fail_ms` | int    | No                        | —       | Milliseconds past which the check is degraded, and past which a run fails       |
 
 The minimal valid check is `name` + `check_type` + `target`; everything else takes the defaults:
 

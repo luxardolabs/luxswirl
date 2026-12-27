@@ -605,6 +605,8 @@ class ChecksViewService:
             form_kwargs.get("retry_attempts", ""),
             form_kwargs.get("retry_interval_seconds", ""),
             form_kwargs.get("resend_notification_after", ""),
+            latency_warn_ms=form_kwargs.get("latency_warn_ms"),
+            latency_fail_ms=form_kwargs.get("latency_fail_ms"),
             accepted_statuses=form_kwargs.get("accepted_statuses"),
             assertions=form_kwargs.get("assertions"),
             keep_failed_answer=form_kwargs.get("keep_failed_answer"),

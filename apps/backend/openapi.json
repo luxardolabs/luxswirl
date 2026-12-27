@@ -1132,6 +1132,34 @@
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
           },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which a run is reported as failed",
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which the check, though up, is degraded. Judged by the slowest of the latest results of the agents that run it",
+            "title": "Latency Warn Ms"
+          },
           "resend_notification_after": {
             "anyOf": [
               {
@@ -1799,6 +1827,34 @@
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
           },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which a run is reported as failed",
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which the check, though up, is degraded. Judged by the slowest of the latest results of the agents that run it",
+            "title": "Latency Warn Ms"
+          },
           "nameserver": {
             "anyOf": [
               {
@@ -2382,6 +2438,34 @@
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
           },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which a run is reported as failed",
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which the check, though up, is degraded. Judged by the slowest of the latest results of the agents that run it",
+            "title": "Latency Warn Ms"
+          },
           "nameserver": {
             "anyOf": [
               {
@@ -2757,6 +2841,7 @@
                   "invalid_config",
                   "http_status",
                   "slow_response",
+                  "latency_limit",
                   "content_mismatch",
                   "invalid_response",
                   "host_unreachable",
@@ -2903,6 +2988,7 @@
                   "invalid_config",
                   "http_status",
                   "slow_response",
+                  "latency_limit",
                   "content_mismatch",
                   "invalid_response",
                   "host_unreachable",
@@ -3401,6 +3487,34 @@
             ],
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
+          },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which a run is reported as failed",
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which the check, though up, is degraded. Judged by the slowest of the latest results of the agents that run it",
+            "title": "Latency Warn Ms"
           },
           "nameserver": {
             "anyOf": [
@@ -5072,6 +5186,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "degraded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the check, though up, is slower than its latency_warn_ms",
+            "title": "Degraded"
+          },
           "depends_on_check_id": {
             "anyOf": [
               {
@@ -5210,6 +5336,28 @@
             ],
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
+          },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Warn Ms"
           },
           "latest_latency_ms": {
             "anyOf": [
@@ -5365,6 +5513,18 @@
             },
             "title": "Secrets",
             "type": "array"
+          },
+          "slowest_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latency that degrades it, the slowest of the agents that run it; null while it is not degraded",
+            "title": "Slowest Latency Ms"
           },
           "success_rate_24h": {
             "anyOf": [
@@ -8125,6 +8285,34 @@
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
           },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which a run is reported as failed",
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "maximum": 300000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which the check, though up, is degraded. Judged by the slowest of the latest results of the agents that run it",
+            "title": "Latency Warn Ms"
+          },
           "left_out": {
             "anyOf": [
               {
@@ -8723,6 +8911,30 @@
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
           },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which a run is reported as failed",
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds past which the check, though up, is degraded",
+            "title": "Latency Warn Ms"
+          },
           "left_out": {
             "anyOf": [
               {
@@ -8951,6 +9163,8 @@
           "tags",
           "retry_interval_seconds",
           "resend_notification_after",
+          "latency_warn_ms",
+          "latency_fail_ms",
           "verify_ssl",
           "record_type",
           "nameserver",
@@ -8982,6 +9196,7 @@
           "invalid_config",
           "http_status",
           "slow_response",
+          "latency_limit",
           "content_mismatch",
           "invalid_response",
           "host_unreachable",
@@ -9386,6 +9601,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "degraded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the check, though up, is slower than its latency_warn_ms",
+            "title": "Degraded"
+          },
           "depends_on_check_id": {
             "anyOf": [
               {
@@ -9524,6 +9751,28 @@
             ],
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
+          },
+          "latency_fail_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Fail Ms"
+          },
+          "latency_warn_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Warn Ms"
           },
           "latest_latency_ms": {
             "anyOf": [
@@ -9671,6 +9920,18 @@
               }
             ],
             "title": "Script Secrets"
+          },
+          "slowest_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latency that degrades it, the slowest of the agents that run it; null while it is not degraded",
+            "title": "Slowest Latency Ms"
           },
           "success_rate_24h": {
             "anyOf": [
@@ -10024,6 +10285,7 @@
                   "invalid_config",
                   "http_status",
                   "slow_response",
+                  "latency_limit",
                   "content_mismatch",
                   "invalid_response",
                   "host_unreachable",
@@ -11076,6 +11338,38 @@
         "title": "DataResponse[list[SchedulerJobResponse]]",
         "type": "object"
       },
+      "DegradedCheck": {
+        "description": "A check that is up and slower than its own limit.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "latency_ms": {
+            "description": "The slowest of its agents' latest results",
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "latency_warn_ms": {
+            "description": "The limit it is over",
+            "title": "Latency Warn Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "latency_ms",
+          "latency_warn_ms"
+        ],
+        "title": "DegradedCheck",
+        "type": "object"
+      },
       "DependentsChange": {
         "description": "How many dependents a replacement attached and detached.",
         "properties": {
@@ -11360,6 +11654,14 @@
             },
             "title": "Counts",
             "type": "object"
+          },
+          "degraded": {
+            "description": "Up, and over their own latency_warn_ms",
+            "items": {
+              "$ref": "#/components/schemas/DegradedCheck"
+            },
+            "title": "Degraded",
+            "type": "array"
           },
           "down": {
             "items": {

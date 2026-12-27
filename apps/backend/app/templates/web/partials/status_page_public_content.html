@@ -16,7 +16,7 @@
 {% endcall %}
 {% endfor %}
 <!-- Overall Status Hero -->
-{% set card_classes %}mb-8 {% if overall_status == 'operational' %}bg-gradient-to-br from-green-900/20 to-emerald-900/10 border-green-600/30{% elif overall_status == 'degraded' %}bg-gradient-to-br from-yellow-900/20 to-amber-900/10 border-yellow-600/30{% elif overall_status in ('unknown', 'no_known_issues') %}bg-gradient-to-br from-slate-800/30 to-slate-900/10 border-slate-600/30{% else %}bg-gradient-to-br from-red-900/20 to-rose-900/10 border-red-600/30{% endif %}{% endset %}{% call card(extra_classes=card_classes) %}
+{% set card_classes %}mb-8 {% if overall_status == 'operational' %}bg-gradient-to-br from-green-900/20 to-emerald-900/10 border-green-600/30{% elif overall_status in ('degraded', 'slow') %}bg-gradient-to-br from-yellow-900/20 to-amber-900/10 border-yellow-600/30{% elif overall_status in ('unknown', 'no_known_issues') %}bg-gradient-to-br from-slate-800/30 to-slate-900/10 border-slate-600/30{% else %}bg-gradient-to-br from-red-900/20 to-rose-900/10 border-red-600/30{% endif %}{% endset %}{% call card(extra_classes=card_classes) %}
     <div class="flex items-center justify-between">
         <div class="flex items-center gap-4">
             <!-- Status Indicator -->
@@ -45,7 +45,16 @@
                 </div>
                 <div>
                     <div class="text-2xl font-bold text-yellow-400">Partial Service Disruption</div>
-                    <div class="text-sm text-dark-text-muted">{{ checks_down }} of {{ total_checks }} services experiencing issues{% if left_out %}; some checks are not shown{% endif %}</div>
+                    <div class="text-sm text-dark-text-muted">{{ checks_down }} of {{ total_checks }} services experiencing issues{% if checks_slow %}, {{ checks_slow }} slower than expected{% endif %}{% if left_out %}; some checks are not shown{% endif %}</div>
+                </div>
+                {% elif overall_status == 'slow' %}
+                <div class="relative">
+                    <div class="w-4 h-4 bg-amber-500 rounded-full"></div>
+                    <div class="absolute inset-0 w-4 h-4 bg-amber-500 rounded-full animate-pulse"></div>
+                </div>
+                <div>
+                    <div class="text-2xl font-bold text-amber-300">Degraded Performance</div>
+                    <div class="text-sm text-dark-text-muted">{{ checks_slow }} of {{ total_checks }} services slower than expected, none down{% if left_out %}; some checks are not shown{% endif %}</div>
                 </div>
                 {% elif overall_status == 'unknown' %}
                 <div class="relative">

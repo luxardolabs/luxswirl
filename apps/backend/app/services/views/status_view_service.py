@@ -14,6 +14,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.latency_limits import minute_degraded
 from app.core.percent import shown_percent
 from app.core.query_params import split_csv
 from app.core.security import ROLE_REFUSALS
@@ -69,6 +70,8 @@ class StatusRow:
         depends_on_check_id: UUID | None = None,
         dependent_count: int = 0,
         maintenance: CheckMaintenance | None = None,
+        slow_ms: float | None = None,
+        latency_warn_ms: int | None = None,
     ):
         self.check_id = check_id
         # Carried so the dashboard can name the agent without a second
@@ -93,6 +96,9 @@ class StatusRow:
         self.dependent_count = dependent_count
         # The maintenance window that covers the check now.
         self.maintenance = maintenance
+        # The latency that degrades a check that is up, and the limit it is over.
+        self.slow_ms = slow_ms
+        self.latency_warn_ms = latency_warn_ms
         # Set by attach_row_urls() when these rows are headed for a template.
         # Rows built purely for status lookup (DashboardRender) never render, so
         # they legitimately have no URL — hence the loud property below rather
@@ -119,6 +125,8 @@ class StatusRow:
         """Get CSS class for status badge."""
         if self.success is None:
             return "unknown"
+        if self.slow_ms is not None:
+            return "degraded"
         return "success" if self.success else "error"
 
     @property
@@ -134,19 +142,29 @@ class StatusRow:
         """Get human-readable status text."""
         if self.success is None:
             return "No data"
+        if self.slow_ms is not None:
+            return "Degraded"
         return "Up" if self.success else "Down"
 
     @property
     def latency_display(self) -> str:
         """Format latency for display."""
-        if self.latency_ms is None:
+        return StatusRow._shown_latency(self.latency_ms)
+
+    @property
+    def slow_display(self) -> str:
+        """The latency that degrades it, for display."""
+        return StatusRow._shown_latency(self.slow_ms)
+
+    @staticmethod
+    def _shown_latency(latency_ms: float | None) -> str:
+        if latency_ms is None:
             return "-"
-        if self.latency_ms < 1:
-            return f"{self.latency_ms:.2f}ms"
-        elif self.latency_ms < 1000:
-            return f"{int(self.latency_ms)}ms"
-        else:
-            return f"{self.latency_ms / 1000:.2f}s"
+        if latency_ms < 1:
+            return f"{latency_ms:.2f}ms"
+        if latency_ms < 1000:
+            return f"{int(latency_ms)}ms"
+        return f"{latency_ms / 1000:.2f}s"
 
     @property
     def uptime_display(self) -> str:
@@ -180,6 +198,8 @@ class StatusRow:
             latest_status=self.health,
             latest_success=self.success,
             latency_ms=self.latency_ms,
+            slow_ms=self.slow_ms,
+            latency_warn_ms=self.latency_warn_ms,
             uptime_24h=self.uptime_24h,
         )
 
@@ -298,6 +318,7 @@ class StatusViewService:
                     )
 
             # Build minute bars for each check
+            limits = {check.id: check.latency_warn_ms for check, _ in checks_and_agents}
             for cid in filtered_check_ids:
                 minute_buckets = check_minute_buckets.get(cid, {})
                 bars: list[dict[str, bool | int | float | None]] = []
@@ -317,6 +338,7 @@ class StatusViewService:
 
                         bar: dict[str, bool | int | float | None] = {
                             "success": all_success,
+                            "degraded": minute_degraded(results_in_minute, limits[cid]),
                             "count": len(results_in_minute),
                             "avg_latency": round(avg_latency, 1),
                             "minutes_ago": minute_offset,
@@ -325,6 +347,7 @@ class StatusViewService:
                         # No data for this minute
                         bar = {
                             "success": None,
+                            "degraded": False,
                             "count": 0,
                             "avg_latency": None,
                             "minutes_ago": minute_offset,
@@ -384,6 +407,8 @@ class StatusViewService:
                 depends_on_check_id=check.depends_on_check_id,
                 dependent_count=dependent_counts.get(check.id, 0),
                 maintenance=maintenance.get(check.id),
+                slow_ms=current.slow_ms if current else None,
+                latency_warn_ms=check.latency_warn_ms,
             )
 
             status_rows.append(status_row)
@@ -452,6 +477,8 @@ class StatusViewService:
             "enabled_checks": enabled,
             "up_count": data["up_count"],
             "down_count": data["down_count"],
+            # Of those that are up.
+            "degraded_count": data["degraded_count"],
             "unknown_count": unknown_count,
             # The card shows each count as a share of the enabled checks; the
             # percentage is computed here so the template only renders it.

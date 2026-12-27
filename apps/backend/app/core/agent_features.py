@@ -8,6 +8,7 @@ from app.shared.agent_protocol import (
     FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
     FEATURE_CHECK_RUNS,
+    FEATURE_LATENCY_LIMIT,
     FEATURE_REQUEST,
     FEATURE_SCRIPT_PARAMS,
     FEATURE_SECRETS,
@@ -34,6 +35,7 @@ _ANSWERED = frozenset({"http", "json"})
 _CONNECTED = frozenset({"tcp"})
 # Every feature a check can need.
 CHECK_FEATURES = frozenset(FEATURE_OF.values()) | {
+    FEATURE_LATENCY_LIMIT,
     FEATURE_SECRETS,
     FEATURE_SCRIPT_PARAMS,
 }
@@ -58,12 +60,15 @@ def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
 
 
 def needed_features(
-    check_type: str | None, config: Mapping[str, Any] | None
+    check_type: str | None,
+    config: Mapping[str, Any] | None,
+    latency_fail_ms: int | None,
 ) -> frozenset[str]:
-    """The features an agent must name to run a check of this type and `check_config`.
-    A setting of another type, which a release that did not know it kept through a
-    change of type, asks for nothing: `tls` is a tcp check's, and the rest are of the
-    types judged by an answer."""
+    """The features an agent must name to run a check of this type and `check_config`
+    that fails past `latency_fail_ms`: an agent that does not know the limit would
+    report a slow run as a good one. A setting of another type, which a release that
+    did not know it kept through a change of type, asks for nothing: `tls` is a tcp
+    check's, and the rest are of the types judged by an answer."""
     needed = {
         feature
         for field, feature in FEATURE_OF.items()
@@ -78,6 +83,8 @@ def needed_features(
     if check_type and refers_to_secrets(check_type, config):
         # One that knows of none would send the reference as it is written.
         needed.add(FEATURE_SECRETS)
+    if latency_fail_ms is not None:
+        needed.add(FEATURE_LATENCY_LIMIT)
     return frozenset(needed)
 
 

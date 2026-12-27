@@ -36,6 +36,25 @@ class AlertFormViewService:
         return int(value) if value.is_integer() else value
 
     @staticmethod
+    def parse_threshold_config(form: Mapping[str, object]) -> dict[str, Any]:
+        """The trigger config of a latency alert as its form asks for it: over each
+        check's own limit, or past the number typed.
+
+        Raises:
+            ValueError: What was typed is no number.
+        """
+        metric = form.get("trigger_threshold_metric", "latency_ms")
+        if form.get("trigger_threshold_limit") == "check":
+            return {"metric": metric, "operator": ">", "check_limit": True}
+        return {
+            "metric": metric,
+            "operator": form.get("trigger_threshold_operator", ">"),
+            "value": AlertFormViewService.parse_threshold(
+                form.get("trigger_threshold_value", "1000")
+            ),
+        }
+
+    @staticmethod
     def parse_days(form: Mapping[str, object]) -> list[int]:
         """The days before expiry ticked, lowest first.
 

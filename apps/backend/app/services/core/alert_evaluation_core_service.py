@@ -41,6 +41,7 @@ from app.core.certificate import (
 )
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
+from app.core.latency_threshold import threshold_for
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -299,9 +300,12 @@ class AlertEvaluationCoreService:
         when `check_result` finds the check down: that is a new outage, told as one.
         With the check up `check_result` tells of the end itself, and an outage that
         began and ended among them is told by nobody."""
-        config = alert.trigger_config
+        config = threshold_for(alert.trigger_config, check.latency_warn_ms)
         by_latency = alert.trigger_type == AlertTriggerType.THRESHOLD
-        if not (view.breached(config) if by_latency else view.down):
+        # One set to the check's own limit says nothing while the check is down, so
+        # an end before that is told here or never.
+        went_down = bool(config.get("passed_only")) and view.down
+        if not (view.breached(config) or went_down if by_latency else view.down):
             return
         told = await AlertEvaluationCoreService._breach_row(db, alert, check)
         if told is None:

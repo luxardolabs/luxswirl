@@ -53,6 +53,8 @@ _RULES: dict[str, tuple[type[BaseModel], str]] = {
             "retry_attempts",
             "retry_interval_seconds",
             "resend_notification_after",
+            "latency_warn_ms",
+            "latency_fail_ms",
             "port",
             "expected_status",
         )

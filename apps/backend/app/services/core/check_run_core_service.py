@@ -42,6 +42,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.kept_answer import kept_answer
+from app.core.latency_limits import require_limits
 from app.core.liveness import handed_off, heartbeat_interval
 from app.core.rate_limit import count_check_run
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor, validate_script
@@ -89,6 +90,7 @@ from app.services.core.user_core_service import UserCoreService
 from app.shared.agent_protocol import (
     FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
+    FEATURE_LATENCY_LIMIT,
     FEATURE_REQUEST,
     FEATURE_SCRIPT_PARAMS,
     FEATURE_SECRETS,
@@ -125,6 +127,9 @@ DEFAULT_TIMEOUT_SECONDS = 5
 _LACKS = {
     FEATURE_SECRETS: "takes no secrets",
     FEATURE_SCRIPT_PARAMS: "cannot hand a script its target or parameters: update it",
+    FEATURE_LATENCY_LIMIT: (
+        "cannot fail a check by its latency: update it, or leave latency_fail_ms out"
+    ),
     FEATURE_REQUEST: "cannot send headers or a body, nor connect elsewhere: update it",
     FEATURE_TCP_TLS: "cannot do TLS on a TCP check: update it",
     FEATURE_ASSERTIONS: "cannot judge assertions: update it",
@@ -161,6 +166,7 @@ def _agents_form(run_id: UUID, source: CheckCreate | Check) -> dict[str, Any]:
         "timeout_seconds": source.timeout_seconds,
         "retry_attempts": source.retry_attempts,
         "retry_interval_seconds": source.retry_interval_seconds,
+        "latency_fail_ms": source.latency_fail_ms,
     }
     if isinstance(source, Check):
         settings = {
@@ -249,16 +255,23 @@ class CheckRunCoreService:
         CheckRunCoreService._count(asker_id)
         data = await vetted_create(db, data)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
+        require_limits(data.latency_warn_ms, data.latency_fail_ms)
         _, config = await scripted_config(
             db, data.check_type, pack_config(data, data.check_type), data.script_code
         )
-        needed = needed_features(data.check_type, config)
+        needed = needed_features(data.check_type, config, data.latency_fail_ms)
         await CheckRunCoreService._require_ready(db, agent, needed, asker_id)
         await judge_new(
             db,
             data,
             config,
-            Judging(judging_rules(config), needed, agent, AssignmentMode.MANUAL, None),
+            Judging(
+                judging_rules(config, data.latency_fail_ms),
+                needed,
+                agent,
+                AssignmentMode.MANUAL,
+                None,
+            ),
             actor_is_admin=actor_is_admin,
         )
         if data.check_type == SYNTHETIC:

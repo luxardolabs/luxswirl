@@ -308,6 +308,8 @@ def _without_nulls(document: CheckExportDocument) -> dict[str, Any]:
             "tags",
             "description",
             "resend_notification_after",
+            "latency_warn_ms",
+            "latency_fail_ms",
             *TYPE_FIELDS.get(check.check_type, ()),
         }
         if check.depends_on_check_id is None:

@@ -169,6 +169,11 @@
         </div>
         {% endif %}
 
+        {% if slow_ms is not none %}
+        <!-- Up, and slower than its own limit -->
+        <p class="card p-3 text-sm text-amber-300 border-amber-600/30" role="status">Degraded: up, but {{ '{:,}'.format(slow_ms|round(0, 'ceil')|int) }} ms is over its {{ '{:,}'.format(check.latency_warn_ms) }} ms limit</p>
+        {% endif %}
+
         <!-- Status Bar - Visual up/down timeline -->
         <div class="card p-5">
             <!-- Status bar visualization - 30 bars for last 30 minutes -->
@@ -179,12 +184,14 @@
                         class="flex-1 rounded-md transform transition-all duration-200 hover:scale-105 hover:shadow-lg cursor-pointer
                         {% if bar['success'] is none %}
                             bg-gradient-to-t from-dark-bg-tertiary to-slate-700
+                        {% elif bar['degraded'] %}
+                            bg-gradient-to-t from-amber-600 to-yellow-400 shadow-sm shadow-amber-500/50
                         {% elif bar['success'] %}
                             bg-gradient-to-t from-green-600 to-emerald-400 shadow-sm shadow-green-500/50
                         {% else %}
                             bg-gradient-to-t from-red-600 to-rose-400 shadow-sm shadow-red-500/50
                         {% endif %}"
-                        title="{% if bar['success'] is not none %}{{ bar['minutes_ago'] }}m ago - {% if bar['success'] %}✓ Up{% else %}✗ Down{% endif %} ({{ bar['count'] }} checks, {{ bar['avg_latency'] }}ms avg){% else %}{{ bar['minutes_ago'] }}m ago - No data{% endif %}"
+                        title="{% if bar['success'] is not none %}{{ bar['minutes_ago'] }}m ago - {% if bar['degraded'] %}⚠ Degraded{% elif bar['success'] %}✓ Up{% else %}✗ Down{% endif %} ({{ bar['count'] }} checks, {{ bar['avg_latency'] }}ms avg){% else %}{{ bar['minutes_ago'] }}m ago - No data{% endif %}"
                     ></div>
                     {% endfor %}
                 </div>
@@ -302,7 +309,9 @@
                     {% for result in recent_results %}
                     <tr>
                         <td>
-                            {% if result.success %}
+                            {% if result.degraded %}
+                            {{ status_badge('degraded') }}
+                            {% elif result.success %}
                             {{ status_badge('success') }}
                             {% else %}
                             {{ status_badge('error') }}

@@ -19,6 +19,7 @@ from pydantic import (
 )
 
 from app.core.check_placement import stored_selector, writable_selector
+from app.core.latency_limits import MAX_LATENCY_LIMIT_MS
 from app.models.enum_model import (
     AssignmentMode,
     BulkCheckOutcome,
@@ -71,6 +72,19 @@ AcceptedStatusesField = Annotated[
         description="Every HTTP status an http or json check passes on: codes "
         '(`"200"`, `"401"`) and classes (`"2xx"`). In place of `expected_status`',
     ),
+]
+
+
+LatencyWarnMs = Annotated[
+    Annotated[int, Field(ge=1, le=MAX_LATENCY_LIMIT_MS)] | None,
+    Field(
+        description="Milliseconds past which the check, though up, is degraded. Judged by "
+        "the slowest of the latest results of the agents that run it"
+    ),
+]
+LatencyFailMs = Annotated[
+    Annotated[int, Field(ge=1, le=MAX_LATENCY_LIMIT_MS)] | None,
+    Field(description="Milliseconds past which a run is reported as failed"),
 ]
 
 
@@ -292,6 +306,8 @@ class CheckCreate(CheckBase, OneStatusRule, OneScript):
         le=100,
         description="Resend notification if down X times consecutively (NULL = disabled)",
     )
+    latency_warn_ms: LatencyWarnMs = None
+    latency_fail_ms: LatencyFailMs = None
     tags: CheckTagList | None = Field(
         None, description="Tags for organizing/filtering checks"
     )
@@ -396,6 +412,8 @@ class CheckUpdate(OneStatusRule, OneScript):
     retry_attempts: int | None = Field(None, ge=0, le=10)
     retry_interval_seconds: int | None = Field(None, ge=1, le=300)
     resend_notification_after: int | None = Field(None, ge=1, le=100)
+    latency_warn_ms: LatencyWarnMs = None
+    latency_fail_ms: LatencyFailMs = None
     tags: CheckTagList | None = None
 
     # Agent assignment (Phase 2)
@@ -466,6 +484,8 @@ class CheckInDB(CheckBase, TimestampSchema):
     retry_attempts: int | None = None
     retry_interval_seconds: int | None = None
     resend_notification_after: int | None = None
+    latency_warn_ms: int | None = None
+    latency_fail_ms: int | None = None
     tags: list[str] | None = None
     script_code: str | None = None
     script_ref: str | None = None
@@ -491,6 +511,7 @@ class CheckStatusInfo(BaseSchema):
     tags: list[str] | None = None
     depends_on_check_id: UUID | None = None
     interval_seconds: int | None = None
+    latency_warn_ms: int | None = None
 
 
 class AgentCheckCounts(BaseSchema):
@@ -526,6 +547,15 @@ class CheckResponse(CheckInDB):
     )
     success_rate_24h: float | None = Field(
         None, description="24-hour success rate percentage"
+    )
+    degraded: bool | None = Field(
+        None,
+        description="Whether the check, though up, is slower than its latency_warn_ms",
+    )
+    slowest_latency_ms: float | None = Field(
+        None,
+        description="The latency that degrades it, the slowest of the agents that run "
+        "it; null while it is not degraded",
     )
 
     model_config = {
@@ -650,6 +680,8 @@ class BulkCheckCreateRequest(OneStatusRule):
     retry_interval_seconds: int | None = Field(
         None, ge=1, le=300, description="Seconds between retries (unset: the default)"
     )
+    latency_warn_ms: LatencyWarnMs = None
+    latency_fail_ms: LatencyFailMs = None
     expected_status: int | None = Field(
         None, ge=100, le=599, description="Expected HTTP status code"
     )
@@ -781,6 +813,9 @@ class DashboardCheck:
     latest_status: CheckHealthStatus
     latest_success: bool | None
     latency_ms: float | None
+    # The latency that degrades a check that is up, else None (app.core.latency_limits).
+    slow_ms: float | None
+    latency_warn_ms: int | None
     # Each uptime is None when the check has no results in that window.
     uptime_24h: float | None
 
@@ -794,6 +829,11 @@ class DashboardCheck:
     last_failure_at: datetime | None = None
     minute_bars: list[dict[str, Any]] = field(default_factory=list)
     sparkline_path: str = ""
+
+    @property
+    def shown_status(self) -> str:
+        """The word its status pip says: its health, or that it is up and degraded."""
+        return "degraded" if self.slow_ms is not None else self.latest_status
 
 
 @dataclass(frozen=True)

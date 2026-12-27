@@ -809,6 +809,8 @@ async def test_an_export_without_nulls_imports_as_the_whole_one(
         "tags",
         "description",
         "resend_notification_after",
+        "latency_warn_ms",
+        "latency_fail_ms",
         "expected_status",
         "accepted_statuses",
         "assertions",

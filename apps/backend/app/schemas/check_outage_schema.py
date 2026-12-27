@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from app.core.latency_threshold import latency_breaches, threshold_value
+from app.core.latency_threshold import latency_breaches, threshold_for, threshold_value
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 
@@ -55,6 +55,11 @@ class CheckView:
     # The agents a maintenance window covers, of a check others run too: a failure of
     # theirs is held, so it neither starts an outage nor lets one be called over.
     away: frozenset[UUID] = frozenset()
+    # The check's own limit, for an alert set to it (`threshold_for`).
+    latency_warn_ms: int | None = None
+    # The agents not silent now, which that alert goes by, as the pages do; None when
+    # one agent speaks for the check.
+    heard: frozenset[UUID] | None = None
 
     @staticmethod
     def of(result: CheckResult) -> CheckView:
@@ -87,12 +92,35 @@ class CheckView:
             and not self.waiting
         )
 
+    def _heard(
+        self, results: Sequence[CheckResult], config: dict[str, Any]
+    ) -> Sequence[CheckResult]:
+        """Of `results`, those an alert with this comparison goes by."""
+        if self.heard is None or not config.get("passed_only"):
+            return results
+        return [result for result in results if result.agent_id in self.heard]
+
+    def _latencies_for(self, config: dict[str, Any]) -> Sequence[CheckResult]:
+        return self._heard(self.latencies, config)
+
+    def _down_for(self, config: dict[str, Any], *, held_too: bool = True) -> bool:
+        """Whether the check is down, for an alert that says nothing while it is; by
+        the failures a maintenance window holds, too, unless not `held_too`."""
+        return bool(config.get("passed_only")) and any(
+            not result.success and (held_too or result.agent_id not in self.away)
+            for result in self._heard(self.results, config)
+        )
+
     def breached(self, config: dict[str, Any] | None) -> bool:
-        """Whether any running agent's latest latency meets the threshold."""
+        """Whether any running agent's latest latency meets the threshold; with each
+        check's own limit, only while the check is up."""
+        config = threshold_for(config, self.latency_warn_ms)
+        if self._down_for(config, held_too=False):
+            return False
         return any(
             latency_breaches(result.latency_ms, config)
             and result.agent_id not in self.away
-            for result in self.latencies
+            for result in self._latencies_for(config)
         )
 
     def held_back(
@@ -102,24 +130,31 @@ class CheckView:
         holds, when it alone keeps the check from being up (or clear)."""
         if self.waiting or (self.breached(config) if by_latency else self.down):
             return None
-        bad = (
+        config = threshold_for(config, self.latency_warn_ms) if by_latency else {}
+        bad = [
             result.agent_id
-            for result in (self.latencies if by_latency else self.results)
-            if result.agent_id in self.away
-            and (
+            for result in (self._latencies_for(config) if by_latency else self.results)
+            if (
                 latency_breaches(result.latency_ms, config)
                 if by_latency
                 else not result.success
             )
-        )
-        return next(bad, None)
+        ]
+        if config.get("passed_only"):
+            bad += [
+                result.agent_id
+                for result in self._heard(self.results, config)
+                if not result.success
+            ]
+        return next((agent_id for agent_id in bad if agent_id in self.away), None)
 
     def worst(self, config: dict[str, Any] | None) -> CheckResult | None:
         """The latest result whose latency breaches the threshold most, or
         None while none does: what a breach notification tells of."""
+        config = threshold_for(config, self.latency_warn_ms)
         breaching = [
             result
-            for result in self.latencies
+            for result in self._latencies_for(config)
             if latency_breaches(result.latency_ms, config)
             and result.agent_id not in self.away
         ]
@@ -133,20 +168,24 @@ class CheckView:
     def newest_clear(self, config: dict[str, Any] | None) -> CheckResult | None:
         """The newest latest result whose latency is on the safe side: what a
         latency recovery tells of."""
+        config = threshold_for(config, self.latency_warn_ms)
         safe = [
             result
-            for result in self.latencies
+            for result in self._latencies_for(config)
             if not latency_breaches(result.latency_ms, config)
         ]
         return max(safe, key=lambda r: r.timestamp) if safe else None
 
     def clear(self, config: dict[str, Any] | None) -> bool:
         """Whether every running agent's latest latency is on the safe side."""
+        config = threshold_for(config, self.latency_warn_ms)
         return (
             threshold_value(config) is not None
-            and bool(self.latencies)
+            and not self._down_for(config)
+            and bool(self._latencies_for(config))
             and not self.waiting
             and not any(
-                latency_breaches(result.latency_ms, config) for result in self.latencies
+                latency_breaches(result.latency_ms, config)
+                for result in self._latencies_for(config)
             )
         )

@@ -75,6 +75,8 @@ class CheckApiCoreService:
             retry_attempts=check.retry_attempts,
             retry_interval_seconds=check.retry_interval_seconds,
             resend_notification_after=check.resend_notification_after,
+            latency_warn_ms=check.latency_warn_ms,
+            latency_fail_ms=check.latency_fail_ms,
             tags=check.tags,
             script_code=check.script_code,
             script_ref=check.script_ref,

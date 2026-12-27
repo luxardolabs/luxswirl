@@ -70,7 +70,7 @@ from app.services.core.shared_script_core_service import SharedScriptCoreService
 from app.shared.secret_mask import MASK
 
 # A check with its current result's success and latency: None, None with none.
-type CheckWithCurrent = tuple[Check, bool | None, float | None]
+type CheckWithCurrent = tuple[Check, bool | None, float | None, float | None]
 
 
 def _masked_assertions(
@@ -113,13 +113,13 @@ class AdminCheckCoreService:
         db: AsyncSession, rows: Sequence[CheckWithCurrent], role: UserRole
     ) -> list[CheckResponse]:
         """Each check as served with its health as the status dashboard reads
-        it: `rows` carry its current result's success and latency (None, None
-        when it has none); the 24 h rates take one query, however many checks."""
+        it: `rows` carry its current result's success, latency and the latency that
+        degrades it (all None when it has none); the 24 h rates take one query, however many checks."""
         day = await CheckResultCoreService.get_24h_stats_batch(
-            db, [check.id for check, _, _ in rows]
+            db, [check.id for check, _, _, _ in rows]
         )
         responses = []
-        for check, success, latency_ms in rows:
+        for check, success, latency_ms, slow_ms in rows:
             stats = day.get(check.id)
             if success is None:
                 health = CheckHealthStatus.UNKNOWN
@@ -132,6 +132,8 @@ class AdminCheckCoreService:
                     update={
                         "latest_status": health,
                         "latest_latency_ms": latency_ms,
+                        "degraded": slow_ms is not None,
+                        "slowest_latency_ms": slow_ms,
                         "success_rate_24h": (
                             stats.successful / stats.total * 100
                             if stats and stats.total
@@ -146,7 +148,7 @@ class AdminCheckCoreService:
     async def _with_current(
         db: AsyncSession, checks: Sequence[Check]
     ) -> list[CheckWithCurrent]:
-        """`checks`, each with its current result's success and latency: one query."""
+        """`checks`, each with its current result (`_responses`): one query."""
         current = await CheckResultCoreService.get_current_results_batch(
             db, [check.id for check in checks]
         )
@@ -154,9 +156,9 @@ class AdminCheckCoreService:
         for check in checks:
             result = current.get(check.id)
             if result is None:
-                rows.append((check, None, None))
+                rows.append((check, None, None, None))
             else:
-                rows.append((check, result.success, result.latency_ms))
+                rows.append((check, result.success, result.latency_ms, result.slow_ms))
         return rows
 
     @staticmethod

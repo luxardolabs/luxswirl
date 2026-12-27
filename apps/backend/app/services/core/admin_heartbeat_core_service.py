@@ -112,7 +112,7 @@ class AdminHeartbeatCoreService:
         )
         return HeartbeatPage.of(
             await AdminHeartbeatCoreService._served(
-                db, [(check, success) for check, success, _ in rows], role
+                db, [(check, success) for check, success, _, _ in rows], role
             ),
             build_pagination(page=page, per_page=per_page, total=total),
         )

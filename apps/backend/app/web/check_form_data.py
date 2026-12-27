@@ -31,6 +31,8 @@ _CLEARED_WHEN_BLANK = (
     "timeout_seconds",
     "retry_attempts",
     "retry_interval_seconds",
+    "latency_warn_ms",
+    "latency_fail_ms",
 )
 
 # What an edit or a clone reads from the form by itself; the rest it takes as is.
@@ -190,6 +192,8 @@ def transform_form_data(
     retry_attempts: str | None = None,
     retry_interval_seconds: str | None = None,
     resend_notification_after: str | None = None,
+    latency_warn_ms: str | None = None,
+    latency_fail_ms: str | None = None,
     depends_on_check_id: UUID | None = None,
     # What the check sends (`headers`, `body`, `connect_to`) and its script is given
     # (`script_ref`, `script_params`, `script_secrets`), as its schema takes it
@@ -260,6 +264,8 @@ def transform_form_data(
         "verify_ssl": verify_ssl,
         "retry_attempts": retry_attempts_int,
         "resend_notification_after": resend_notification_after_int,
+        "latency_warn_ms": _optional_int(latency_warn_ms),
+        "latency_fail_ms": _optional_int(latency_fail_ms),
         "depends_on_check_id": depends_on_check_id,
     }
 
@@ -326,6 +332,8 @@ def transform_form_data_for_update(
     retry_attempts: str | None = None,
     retry_interval_seconds: str | None = None,
     resend_notification_after: str | None = None,
+    latency_warn_ms: str | None = None,
+    latency_fail_ms: str | None = None,
     depends_on_check_id: UUID | None = None,
     check_type: str | None = None,
     cleared: Collection[str] = (),
@@ -390,6 +398,8 @@ def transform_form_data_for_update(
         "retry_attempts": retry_attempts_int,
         "retry_interval_seconds": retry_interval_seconds_int,
         "resend_notification_after": resend_notification_after_int,
+        "latency_warn_ms": _optional_int(latency_warn_ms),
+        "latency_fail_ms": _optional_int(latency_fail_ms),
         "depends_on_check_id": depends_on_check_id,
     }
     update_data = {k: v for k, v in provided.items() if v is not None}
@@ -419,6 +429,8 @@ def build_bulk_requests(
     retry_attempts: str | None = None,
     retry_interval_seconds: str | None = None,
     resend_notification_after: str | None = None,
+    latency_warn_ms: str | None = None,
+    latency_fail_ms: str | None = None,
     accepted_statuses: list[str] | None = None,
     assertions: list[dict[str, Any]] | None = None,
     keep_failed_answer: bool | None = None,
@@ -469,6 +481,8 @@ def build_bulk_requests(
             http_method=http_method_enum,
             verify_ssl=verify_ssl,
             resend_notification_after=resend_after,
+            latency_warn_ms=_optional_int(latency_warn_ms),
+            latency_fail_ms=_optional_int(latency_fail_ms),
             retry_attempts=retries,
             retry_interval_seconds=retry_interval,
         )

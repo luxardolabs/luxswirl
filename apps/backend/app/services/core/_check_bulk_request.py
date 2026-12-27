@@ -75,6 +75,8 @@ def bulk_check_create(
         http_method=req.http_method,
         verify_ssl=req.verify_ssl,
         resend_notification_after=req.resend_notification_after,
+        latency_warn_ms=req.latency_warn_ms,
+        latency_fail_ms=req.latency_fail_ms,
         retry_attempts=req.retry_attempts,
         # Unset takes CheckCreate's own default, as the single form does.
         retry_interval_seconds=(

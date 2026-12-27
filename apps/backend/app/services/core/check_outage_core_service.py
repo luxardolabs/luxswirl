@@ -12,6 +12,7 @@ the silence). A check one agent runs is judged by that agent's results.
 """
 
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -77,7 +78,13 @@ class CheckOutageCoreService:
                     with_latency=True,
                 )
             )
-            return CheckView([result], latencies, waiting=bool(unknown), away=away)
+            return CheckView(
+                [result],
+                latencies,
+                waiting=bool(unknown),
+                away=away,
+                latency_warn_ms=check.latency_warn_ms,
+            )
         results = await AlertCRUD.latest_results_by_agent(
             db,
             check.id,
@@ -93,9 +100,17 @@ class CheckOutageCoreService:
             decided=decided,
             with_latency=True,
         )
-        return CheckView(
-            results or [result], latencies, waiting=bool(unknown), away=away
+        view = CheckView(
+            results or [result],
+            latencies,
+            waiting=bool(unknown),
+            away=away,
+            latency_warn_ms=check.latency_warn_ms,
         )
+        if check.latency_warn_ms is None:
+            return view
+        heard = await CheckOutageCoreService.reporting(db, check, result, view)
+        return replace(view, heard=frozenset(each.agent_id for each in heard))
 
     @staticmethod
     async def first_up_between(
@@ -119,12 +134,12 @@ class CheckOutageCoreService:
         def good(passed: bool, latency_ms: float | None) -> bool | None:
             if threshold is None:
                 return passed
+            if threshold.get("passed_only") and not passed:
+                return False  # down, which is no end of a slowness
             # A timeout says nothing of the latency.
-            return (
-                None
-                if latency_ms is None
-                else not latency_breaches(latency_ms, dict(threshold))
-            )
+            if latency_ms is None:
+                return None
+            return not latency_breaches(latency_ms, dict(threshold))
 
         known: dict[UUID, bool] = {}
         if running is not None:

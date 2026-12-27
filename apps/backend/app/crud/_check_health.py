@@ -8,6 +8,10 @@ has a result within the threshold (it never reported, or has gone silent) or it
 is disabled: nothing runs it, so its last result says nothing of now. A distribute
 check whose agent has none is as its pool's newest result says. A heartbeat, which
 no agent runs, is as its last result says until its deadline stores the next one.
+
+A check that is up can be degraded besides (`slow_ms`): past its own `latency_warn_ms`
+by the slowest of the latest results of the agents that run it, whichever of them the
+current result is. Down or unknown, it is not.
 """
 
 from datetime import datetime
@@ -106,6 +110,8 @@ def current_result(
     A slow clock stamps its results old: its lag (`clock_behind_seconds`) widens
     the threshold for its own, and dates them among the others'.
 
+    `slow_ms` is that slowest latency when it degrades the check, else null.
+
     A heartbeat's is on its own row, dated by its last result: it stands however
     long ago that was, and after retention dropped it.
     """
@@ -160,8 +166,20 @@ def current_result(
         .correlate(Check, Agent)
         .lateral("latest_of_agent")
     )
+    # Of the agents that run it, or, where only stand-ins have a result, of the one
+    # that speaks for it.
+    slowest = func.coalesce(
+        func.max(latest.c.latency_ms).filter(~stand_in).over(), latest.c.latency_ms
+    )
     run_by_agents = (
-        select(latest.c.success, latest.c.latency_ms, latest.c.timestamp)
+        select(
+            latest.c.success,
+            latest.c.latency_ms,
+            latest.c.timestamp,
+            case(
+                (and_(latest.c.success, slowest > Check.latency_warn_ms), slowest)
+            ).label("slow_ms"),
+        )
         .select_from(run)
         .join(Agent, Agent.id == cast(run.c.agent_id, Uuid))
         .join(latest, true())
@@ -183,6 +201,7 @@ def current_result(
             Heartbeat.last_success.label("success"),
             null().cast(CheckResult.latency_ms.type).label("latency_ms"),
             Heartbeat.last_result_at.label("timestamp"),
+            null().cast(CheckResult.latency_ms.type).label("slow_ms"),
         )
         .where(
             Heartbeat.check_id == Check.id,

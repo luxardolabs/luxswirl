@@ -134,7 +134,7 @@ async def test_reminders_go_on_after_retention_drops_the_missed_call(
         placement=await AgentAssignmentCoreService.placement(db),
         with_heartbeats=True,
     )
-    assert [success for _, success, _ in down] == [False]
+    assert [success for _, success, _, _ in down] == [False]
     assert await minute_pass(db) == []
     await deliver_in(db)
     assert wire.told() == ["down", "down"]

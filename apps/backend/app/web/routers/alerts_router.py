@@ -136,14 +136,7 @@ async def create_alert(
             "consecutive_failures": int(str(consecutive_failures)),
         }
     elif trigger_type == "threshold":
-        threshold_metric = form.get("trigger_threshold_metric", "latency_ms")
-        threshold_operator = form.get("trigger_threshold_operator", ">")
-        threshold_value = form.get("trigger_threshold_value", "1000")
-        trigger_config = {
-            "metric": threshold_metric,
-            "operator": threshold_operator,
-            "value": AlertFormViewService.parse_threshold(threshold_value),
-        }
+        trigger_config = AlertFormViewService.parse_threshold_config(form)
     elif trigger_type in ("no_data", "agent_offline"):
         missed_intervals = form.get("trigger_missed_intervals", "3")
         trigger_config = {"missed_intervals": int(str(missed_intervals))}
@@ -284,15 +277,8 @@ async def update_alert(
     if "trigger_consecutive_failures" in form:
         consecutive_failures = form.get("trigger_consecutive_failures", "3")
         trigger_config = {"consecutive_failures": int(str(consecutive_failures))}
-    elif "trigger_threshold_value" in form:
-        threshold_metric = form.get("trigger_threshold_metric", "latency_ms")
-        threshold_operator = form.get("trigger_threshold_operator", ">")
-        threshold_value = form.get("trigger_threshold_value", "1000")
-        trigger_config = {
-            "metric": threshold_metric,
-            "operator": threshold_operator,
-            "value": AlertFormViewService.parse_threshold(threshold_value),
-        }
+    elif "trigger_threshold_metric" in form:
+        trigger_config = AlertFormViewService.parse_threshold_config(form)
     elif "trigger_missed_intervals" in form:
         missed_intervals = form.get("trigger_missed_intervals", "3")
         trigger_config = {"missed_intervals": int(str(missed_intervals))}

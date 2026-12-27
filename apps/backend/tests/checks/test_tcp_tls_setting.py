@@ -217,7 +217,7 @@ def test_a_setting_another_type_left_behind_asks_for_nothing(
     check_type: str, config: dict[str, Any], needs: set[str]
 ) -> None:
     """A release that does not know a setting keeps it as it changes the type."""
-    assert needed_features(check_type, config) == needs
+    assert needed_features(check_type, config, None) == needs
 
 
 @pytest.mark.parametrize(

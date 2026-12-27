@@ -19,6 +19,7 @@ ERROR_TYPE_SHOWN: dict[CheckFailureKind, str] = {
     CheckFailureKind.INVALID_CONFIG: "Invalid check configuration",
     CheckFailureKind.HTTP_STATUS: "Unexpected HTTP status",
     CheckFailureKind.SLOW_RESPONSE: "Response slower than allowed",
+    CheckFailureKind.LATENCY_LIMIT: "Slower than its latency limit",
     CheckFailureKind.CONTENT_MISMATCH: "Response did not match what the check expects",
     CheckFailureKind.INVALID_RESPONSE: "Response could not be read",
     CheckFailureKind.HOST_UNREACHABLE: "Host unreachable",

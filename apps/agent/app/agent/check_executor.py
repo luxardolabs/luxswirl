@@ -231,7 +231,7 @@ class CheckExecutor:
         begun = time.monotonic()
         key = str(check.check_id)
         try:
-            result = await self._within(check, timeout)
+            result = self._held_to_limit(check, await self._within(check, timeout))
             self._config_errors.pop(key, None)
         except CheckConfigError as e:
             # The same every interval until the check is edited: logged when
@@ -307,6 +307,23 @@ class CheckExecutor:
         # what was typed, and no mask reads one.
         none: dict[str, Any] = {"artifacts": []} if "artifacts" in result else {}
         return without_secrets(said, mask) | none
+
+    @staticmethod
+    def _held_to_limit(check: BaseCheck, result: dict[str, Any]) -> dict[str, Any]:
+        """`result`, failed when the check passed slower than its `latency_fail_ms`:
+        a failure like any other, tried again as one, that keeps what it measured."""
+        limit = _number(check, "latency_fail_ms", 0)
+        latency = result.get("latency_ms")
+        if not limit or not result["success"] or not isinstance(latency, int | float):
+            return result
+        if latency <= limit:
+            return result
+        return {
+            **result,
+            "success": False,
+            "error": f"Answered in {latency:.1f} ms, over its limit of {limit:.0f} ms",
+            **result_error_fields(CheckFailureKind.LATENCY_LIMIT),
+        }
 
     async def _within(self, check: BaseCheck, timeout: float) -> dict[str, Any]:
         """The result of `check.run()`, whatever its target does: a run past

@@ -7,7 +7,7 @@ the check. A config the admin API stores is validated against its trigger type
 here first, and stored in this normal form.
 """
 
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -17,6 +17,7 @@ from pydantic import (
     TypeAdapter,
     ValidationError,
     field_validator,
+    model_validator,
 )
 
 from app.core.liveness import MAX_MISSED_INTERVALS
@@ -99,14 +100,28 @@ class StatusChangeConfig(BaseModel):
 
 
 class ThresholdConfig(BaseModel):
-    """`threshold`: fire when a metric crosses a value."""
+    """`threshold`: fire when a check's latency crosses `value`, or, with
+    `check_limit`, each check's own `latency_warn_ms`: when it is degraded."""
 
     model_config = _STRICT
 
     metric: Literal["latency_ms"] = "latency_ms"
     operator: Literal[">", ">=", "<", "<=", "=="] = ">"
-    value: float = Field(..., description="In milliseconds")
+    value: float | None = Field(None, description="In milliseconds")
+    check_limit: Literal[True] | None = Field(
+        None,
+        description="In place of value: tell of each check that is degraded, up and "
+        "over its own latency_warn_ms. One with no such limit is never told of",
+    )
     check_filters: CheckFilters | None = None
+
+    @model_validator(mode="after")
+    def _one_limit(self) -> Self:
+        if (self.value is None) == (self.check_limit is None):
+            raise ValueError("send value, or check_limit, one of the two")
+        if self.check_limit and self.operator != ">":
+            raise ValueError('check_limit is a limit to be over: its operator is ">"')
+        return self
 
 
 class SslCertExpiryConfig(BaseModel):

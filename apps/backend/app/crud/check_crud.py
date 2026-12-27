@@ -15,11 +15,13 @@ from sqlalchemy import (
     Uuid,
     and_,
     any_,
+    case,
     cast,
     delete,
     func,
     inspect,
     literal,
+    null,
     or_,
     select,
     text,
@@ -106,6 +108,8 @@ class SeriesName(NamedTuple):
     owner: str | None = None
     last_success: bool | None = None
     last_result_at: datetime | None = None
+    # Whether a latency degrades it.
+    has_limit: bool = False
 
 
 class CheckCRUD:
@@ -750,14 +754,25 @@ class CheckCRUD:
         (`app.core.agent_features`). Each config read is decrypted, so ask only when
         an agent lacks a feature."""
         result = await db.execute(
-            select(Check.id, Check.check_type, Check.check_config).where(
+            select(
+                Check.id,
+                Check.check_type,
+                case(
+                    (Check.check_type.in_(FEATURED_CHECK_TYPES), Check.check_config),
+                    else_=null(),
+                ).label("check_config"),
+                Check.latency_fail_ms,
+            ).where(
                 Check.id.in_(list(check_ids)),
-                Check.check_type.in_(FEATURED_CHECK_TYPES),
+                or_(
+                    Check.check_type.in_(FEATURED_CHECK_TYPES),
+                    Check.latency_fail_ms.is_not(None),
+                ),
             )
         )
         found: dict[UUID, frozenset[str]] = {}
-        for check_id, check_type, config in result.all():
-            if needed := needed_features(check_type, config):
+        for check_id, check_type, config, latency_fail_ms in result.all():
+            if needed := needed_features(check_type, config, latency_fail_ms):
                 found[check_id] = needed
         return found
 
@@ -773,13 +788,15 @@ class CheckCRUD:
         search: str | None = None,
         search_full_target: bool = False,
         status: CheckHealthStatus | None = None,
+        degraded: bool = False,
         with_heartbeats: bool = False,
         skip: int = 0,
         limit: int = 50,
-    ) -> tuple[list[tuple[Check, bool | None, float | None]], int]:
-        """`list_paginated`'s page, each check with its current result's success
-        and latency (None, None when it has none), filtered on that health;
-        `placement` is the agents that run each check placed by a selector.
+    ) -> tuple[list[tuple[Check, bool | None, float | None, float | None]], int]:
+        """`list_paginated`'s page, each check with its current result's success,
+        latency and the latency that degrades it (all None when it has none),
+        filtered on that health, or to the degraded ones; `placement` is the agents
+        that run each check placed by a selector.
 
         One statement reads both the filter and the health it serves, so a
         result landing mid-request cannot list a check under one status and
@@ -798,13 +815,15 @@ class CheckCRUD:
         )
         if status is not None:
             clauses.append(health_condition(current, status))
+        if degraded:
+            clauses.append(current.c.slow_ms.is_not(None))
         total = (
             await db.execute(
                 select(func.count(Check.id)).outerjoin(current, true()).where(*clauses)
             )
         ).scalar_one()
         result = await db.execute(
-            select(Check, current.c.success, current.c.latency_ms)
+            select(Check, current.c.success, current.c.latency_ms, current.c.slow_ms)
             .options(selectinload(Check.agent), undefer(Check.script_code))
             .outerjoin(current, true())
             .where(*clauses)
@@ -813,7 +832,8 @@ class CheckCRUD:
             .limit(limit)
         )
         return [
-            (check, success, latency_ms) for check, success, latency_ms in result.all()
+            (check, success, latency_ms, slow_ms)
+            for check, success, latency_ms, slow_ms in result.all()
         ], total
 
     @staticmethod
@@ -1155,6 +1175,7 @@ class CheckCRUD:
                 Agent.agent_name,
                 Heartbeat.last_success,
                 Heartbeat.last_result_at,
+                Check.latency_warn_ms,
             )
             .outerjoin(
                 Heartbeat,
@@ -1173,8 +1194,9 @@ class CheckCRUD:
                 owner,
                 last_success,
                 last_result_at,
+                has_limit=limit is not None,
             )
-            for check_id, name, kind, mode, agent_id, owner, last_success, last_result_at in result
+            for check_id, name, kind, mode, agent_id, owner, last_success, last_result_at, limit in result
         ]
 
     @staticmethod

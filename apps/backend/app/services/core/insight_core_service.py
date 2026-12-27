@@ -56,6 +56,7 @@ from app.schemas.insight_schema import (
     MAX_NOTICES,
     MAX_OTHER_NOTICES,
     AgentInTrouble,
+    DegradedCheck,
     DownCheck,
     ExplainedAlert,
     ExplainedAlerts,
@@ -330,7 +331,7 @@ class InsightCoreService:
             with_heartbeats=True,
             limit=_MAX_RUNS,
         )
-        checks = {check.id: check for check, _, _ in down}
+        checks = {check.id: check for check, _, _, _ in down}
         replicated = {
             check.id
             for check in checks.values()
@@ -594,8 +595,11 @@ class InsightCoreService:
             with_heartbeats=True,
             limit=1,
         )
+        degraded_rows, degraded = await CheckCoreService.list_checks_with_health(
+            db, enabled_only=True, degraded=True, limit=_LISTED
+        )
         succeeded = await OutageHistoryCRUD.last_successes(
-            db, [check.id for check, _, _ in down_rows], now - _LAST_SUCCESS_WITHIN
+            db, [check.id for check, _, _, _ in down_rows], now - _LAST_SUCCESS_WITHIN
         )
         flapping = await InsightCoreService._flapping(db, now)
         slow = await InsightCoreService._slow(db, now)
@@ -616,12 +620,13 @@ class InsightCoreService:
             "checks_silent": silent,
             "checks_flapping": len(flapping),
             "checks_slow": len(slow),
+            "checks_degraded": degraded,
             "agents": agent_total,
             "agents_in_trouble": len(troubled),
         }
         return FleetHealth(
             server_version=settings.app_version,
-            healthy=not (down or silent or flapping or slow or troubled),
+            healthy=not (down or silent or flapping or slow or degraded or troubled),
             counts=counts,
             down=[
                 DownCheck(
@@ -629,17 +634,27 @@ class InsightCoreService:
                     check_name=check.display_name,
                     last_success_at=succeeded.get(check.id),
                 )
-                for check, _, _ in down_rows
+                for check, _, _, _ in down_rows
             ],
             flapping=flapping[:_LISTED],
             slow=slow[:_LISTED],
+            degraded=[
+                DegradedCheck(
+                    check_id=check.id,
+                    check_name=check.display_name,
+                    latency_ms=slow_ms,
+                    latency_warn_ms=check.latency_warn_ms,
+                )
+                for check, _, _, slow_ms in degraded_rows
+                if slow_ms is not None and check.latency_warn_ms is not None
+            ],
             silent=[
                 SilentCheck(
                     check_id=check.id,
                     check_name=check.display_name,
                     agent_name=check.agent.agent_name or check.agent.hostname,
                 )
-                for check, _, _ in silent_rows
+                for check, _, _, _ in silent_rows
             ],
             agents=troubled[:_LISTED],
         )

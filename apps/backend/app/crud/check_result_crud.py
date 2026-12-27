@@ -693,7 +693,7 @@ class CheckResultCRUD:
         at: datetime | None = None,
     ) -> dict[UUID, AggregateRow]:
         """Each check's current result (`current_result()`), as of `at` (now by
-        default): success, latency_ms, timestamp. A check with none is left out:
+        default): success, latency_ms, timestamp, slow_ms. A check with none is left out:
         it is silent."""
         if not check_ids:
             return {}
@@ -704,6 +704,7 @@ class CheckResultCRUD:
                 current.c.success,
                 current.c.latency_ms,
                 current.c.timestamp,
+                current.c.slow_ms,
             )
             .select_from(Check)
             .join(current, true())
@@ -753,7 +754,7 @@ class CheckResultCRUD:
         counted up and down as each one's row shows it (`current_result()`).
 
         Returns:
-            Dict with total_checks, enabled_checks, up_count, down_count,
+            Dict with total_checks, enabled_checks, up_count, down_count, degraded_count,
             active_agents, overall_total, overall_successful
         """
         cutoff_24h = utc_now() - timedelta(hours=24)
@@ -776,6 +777,9 @@ class CheckResultCRUD:
                 select(
                     func.count().filter(current.c.success.is_(True)).label("up"),
                     func.count().filter(current.c.success.is_(False)).label("down"),
+                    func.count()
+                    .filter(current.c.slow_ms.is_not(None))
+                    .label("degraded"),
                 )
                 .select_from(Check)
                 .join(Agent, Check.agent_id == Agent.id)
@@ -811,6 +815,7 @@ class CheckResultCRUD:
             "enabled_checks": enabled_checks,
             "up_count": health.up,
             "down_count": health.down,
+            "degraded_count": health.degraded,
             "active_agents": active_agents,
             "overall_total": overall_stats.total,
             "overall_successful": overall_stats.successful,
@@ -1367,7 +1372,8 @@ class CheckResultCRUD:
 
         Returns:
             List of rows with (check_id, bucket_start, success_count, fail_count,
-            avg_latency, http_status_code) ordered by check_id, bucket_start desc
+            avg_latency, max_latency, http_status_code) ordered by check_id,
+            bucket_start desc
         """
         if not check_ids:
             return []
@@ -1397,6 +1403,7 @@ class CheckResultCRUD:
                 func.round(cast(func.avg(rows.c.latency_ms), Numeric), 1).label(
                     "avg_latency"
                 ),
+                func.max(rows.c.latency_ms).label("max_latency"),
                 func.array_agg(
                     aggregate_order_by(rows.c.http_status_code, desc(rows.c.timestamp)),
                     type_=ARRAY(Integer),

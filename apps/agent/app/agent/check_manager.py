@@ -563,6 +563,8 @@ class CheckManager:
             # Read by the executor: retries after a failed attempt, and the wait between.
             "retry_attempts": check_cfg.get("retry_attempts") or 0,
             "retry_interval": check_cfg.get("retry_interval_seconds") or 30,
+            # Likewise: the latency a run fails past, however it was answered.
+            "latency_fail_ms": check_cfg.get("latency_fail_ms"),
             # The stored secrets the check refers to (`app.checks._secrets`).
             "secrets": secrets,
         }
