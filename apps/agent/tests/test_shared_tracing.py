@@ -146,7 +146,9 @@ def test_a_stack_names_no_code_made_at_run_time() -> None:
 )
 def test_a_stack_names_no_type_a_script_made(line: str, kept: bool) -> None:
     left = exported_attributes({"exception.stacktrace": f"ValueError\n{line}"})
-    assert left == {"exception.stacktrace": f"ValueError\n{line}" if kept else "ValueError"}
+    assert left == {
+        "exception.stacktrace": f"ValueError\n{line}" if kept else "ValueError"
+    }
     assert (PLANT in str(exported_attributes({"exception.type": line}))) is False
 
 
