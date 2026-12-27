@@ -11,9 +11,11 @@ from uuid import UUID
 import pytest
 import pytest_asyncio
 from app.core.kept_answer import KEPT_ANSWER_CHARS
+from app.models.alert_decision_model import AlertDecisionQueue
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.check_run_model import CheckRun
+from app.models.notification_log_model import NotificationLog
 from app.models.user_model import User
 from app.shared.agent_protocol import (
     AGENT_FEATURES,
@@ -32,7 +34,7 @@ from fixtures.check_runs import (
     token_of,
 )
 from fixtures.envelope import api_body
-from fixtures.factories import make_check
+from fixtures.factories import make_alert, make_check
 from fixtures.web_client import web_client_as
 from httpx import AsyncClient
 from sqlalchemy import func, select, text, update
@@ -202,6 +204,35 @@ async def test_a_run_that_passed_keeps_no_answer(
     await answer(client, order["run_id"], {**PASSED, "response_data": SECRET})
     run = await client.get(f"{CHECKS}/runs/{order['run_id']}", headers=editor)
     assert api_body(run)["result"]["response_data"] is None
+
+
+@pytest.mark.parametrize("how", ["tried", "disabled"])
+async def test_a_failure_under_a_chain_is_no_ones_news(
+    db: AsyncSession, client: AsyncClient, how: str
+) -> None:
+    agent = await add_agent(db)
+    editor = await token_of(db, "editor")
+    db.add(make_alert(is_global=True))
+    top = await _saved(db, agent.id, display_name="top")
+    middle = await _saved(db, agent.id, display_name="middle", depends_on_check_id=top)
+    if how == "tried":
+        body = http_body(agent.id, depends_on_check_id=str(middle))
+        asked = await client.post(f"{CHECKS}/test", json=body, headers=editor)
+    else:
+        last = await _saved(
+            db,
+            agent.id,
+            display_name="last",
+            depends_on_check_id=middle,
+            enabled=False,
+        )
+        asked = await client.post(f"{CHECKS}/{last}/run", headers=editor)
+    assert asked.status_code == 202, asked.text
+    (order,) = await orders(client, agent.id)
+    assert order["report"] is False
+    await answer(client, order["run_id"], FAILED)
+    for table in (CheckResult, AlertDecisionQueue, NotificationLog):
+        assert await db.scalar(select(func.count()).select_from(table)) == 0
 
 
 def _posted(**fields: Any) -> dict[str, Any]:
