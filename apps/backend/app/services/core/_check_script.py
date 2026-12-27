@@ -11,11 +11,8 @@ from app.core.synthetic_guard import SYNTHETIC
 from app.core.synthetic_security import script_takes
 from app.crud.shared_script_crud import SharedScriptCRUD
 from app.models.check_model import Check
+from app.schemas.check_schema import CheckUpdate
 
-# What a change of a check says of its script.
-SCRIPT_SETTINGS = frozenset(
-    {"script_code", "script_ref", "script_params", "script_secrets"}
-)
 # Kept in `check_config` beside the settings a request names: how many of `run_check`'s
 # parameters the check's own script takes, when more than `page`.
 _TAKES = "script_takes"
@@ -48,7 +45,16 @@ async def scripted_config(
     return None, settled | ({_TAKES: takes} if takes > 1 else {})
 
 
-def without_a_lost_script(check: Check) -> None:
+def script_of(changes: CheckUpdate) -> CheckUpdate | None:
+    """What `changes` say of a check's script, alone; None when they say nothing."""
+    named = changes.model_dump(
+        include={"script_code", "script_ref", "script_params", "script_secrets"},
+        exclude_unset=True,
+    )
+    return CheckUpdate(**named) if named else None
+
+
+def _without_a_lost_script(check: Check) -> None:
     """Drop a shared script's name from a check that is linked to none: a rollback wrote
     the script's code into the check and took the link, and the name says nothing now."""
     if check.script_id is None and "script_ref" in (check.check_config or {}):
@@ -66,6 +72,7 @@ def take_one_script(check: Check, changes: MutableMapping[str, Any]) -> None:
     Raises:
         ValidationException: It takes the shared one away and gives none.
     """
+    _without_a_lost_script(check)
     if changes.get("script_ref"):
         changes["script_code"] = None
     elif changes.get("script_code"):

@@ -79,6 +79,7 @@ from app.services.core.metrics_collector_core_service import MetricsCollectorCor
 from app.services.core.scheduler_core_service import scheduler_service
 from app.services.core.schema_revision_core_service import SchemaRevisionCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.services.core.shared_script_core_service import SharedScriptCoreService
 from app.shared.logger import get_logger
 from app.web.exception_handlers import (
     general_exception_handler,
@@ -210,6 +211,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             extra={"timezone": general_settings.get("timezone")},
         )
         await SettingsCoreService.load_rate_limits(db)
+        await SharedScriptCoreService.settle_links(db)
 
         # Rebuild Prometheus metrics from database (in-memory collector)
         await MetricsCollectorCoreService.rebuild_from_database(db, lookback_minutes=10)

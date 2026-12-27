@@ -5,13 +5,14 @@ Shared script CRUD - database queries for shared scripts and the checks that run
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import CheckBusyException, DuplicateResourceException
 from app.crud._request_wait import within_request_wait
 from app.models.check_model import Check
+from app.models.enum_model import CheckType
 from app.models.shared_script_model import SharedScript
 
 
@@ -122,6 +123,24 @@ class SharedScriptCRUD:
             )
         )
         return {row[0]: row[1] for row in rows}
+
+    @staticmethod
+    async def unlink_replaced(db: AsyncSession) -> int:
+        """Unlink each check that has a script of its own, or runs none, from the shared
+        one it is linked to; how many there were."""
+        result = await db.execute(
+            update(Check)
+            .where(
+                Check.script_id.is_not(None),
+                or_(
+                    Check.script_code.is_not(None),
+                    Check.check_type != CheckType.SYNTHETIC,
+                ),
+            )
+            .values(script_id=None)
+            .returning(Check.id)
+        )
+        return len(result.all())
 
     @staticmethod
     async def checks_running(

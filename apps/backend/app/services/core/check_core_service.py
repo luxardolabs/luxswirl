@@ -5,7 +5,6 @@ Check service - business logic for check operations.
 # file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names) — 1590
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import replace
 from typing import Any
 from urllib.parse import ParseResult
 from uuid import UUID
@@ -74,12 +73,7 @@ from app.services.core._check_endpoints import (
     settle_changed_endpoints,
     vetted_create,
 )
-from app.services.core._check_script import (
-    SCRIPT_SETTINGS,
-    scripted_config,
-    take_one_script,
-    without_a_lost_script,
-)
+from app.services.core._check_script import script_of, scripted_config, take_one_script
 from app.services.core._check_series_names import (
     require_own_series_for_create,
     require_own_series_for_move,
@@ -718,7 +712,6 @@ class CheckCoreService:
         if type_changes:
             # What one type asserts of its answer another cannot judge.
             config_updates.setdefault("assertions", None)
-        without_a_lost_script(check)
         judged_before = judging(check)
         used_before = CheckUse.of(check)
         if config_updates or type_changes:
@@ -1286,9 +1279,6 @@ class CheckCoreService:
                     )
                     await require_own_series_for_move(db, check, new_agent.id)
                     judged = judging(check)
-                    moved = replace(judged, agent=new_agent)
-                    await require_judged(db, moved, judged)
-                    await judge_move(db, check, moved)
                     old_agent = check.agent
                     tags = tag_edit.after(check) if tag_edit else check.tags
                     # Each check is written in its own savepoint, so a name the
@@ -1299,22 +1289,20 @@ class CheckCoreService:
                             check, new_agent, update_data
                         )
                         await CheckCRUD.save_check(db, check)
-                        if script := update_data.model_dump(
-                            include=set(SCRIPT_SETTINGS), exclude_unset=True
-                        ):
-                            # Judged on the agent it is on now.
-                            attributes.set_committed_value(check, "agent", new_agent)
+                        if script := script_of(update_data):
                             await CheckCoreService.update_check(
                                 db,
                                 check.id,
-                                CheckUpdate(**script),
+                                script,
                                 actor_is_admin=actor_is_admin,
                                 guarded=False,
                                 skip_config_update=True,
                             )
+                        # On the agent it is on now, as the change leaves it.
+                        await require_judged(db, judging(check), judged)
+                        await judge_move(db, check, judging(check))
                     # Track both old and new agents for config sync
-                    affected_agents.add(old_agent)
-                    affected_agents.add(new_agent)
+                    affected_agents |= {old_agent, new_agent}
                 else:
                     # Updated in place; its agent is stamped once, after the
                     # last check, so the agent's row is not held for the run.
@@ -1371,6 +1359,8 @@ class CheckCoreService:
         of its historical results.
         """
         check.agent_id = new_agent.id
+        # What is judged of the check next is judged on the agent it is on now.
+        attributes.set_committed_value(check, "agent", new_agent)
 
         # The other fields a bulk modify changes; one left out, or null, is kept.
         for field in (

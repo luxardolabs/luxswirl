@@ -5,6 +5,7 @@
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header('Edit Script' if script else 'New Script', subtitle='One synthetic script that several checks run') }}
     <form hx-post="{{ action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
+    {% if script %}<input type="hidden" name="drawn" value="{{ drawn }}">{% endif %}
     {% call panel_content() %}
     <div class="space-y-6">
         {% if script %}

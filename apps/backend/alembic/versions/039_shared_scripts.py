@@ -77,10 +77,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # The code each check runs goes with it, so that none is left with no script.
+    # The code each check runs goes with it, so that none is left with no script. One
+    # given its own on an earlier release, whose link that release left, keeps it.
     op.execute(
         "UPDATE checks SET script_code = shared_scripts.script_code "
-        "FROM shared_scripts WHERE shared_scripts.id = checks.script_id"
+        "FROM shared_scripts WHERE shared_scripts.id = checks.script_id "
+        "AND checks.script_code IS NULL AND checks.check_type = 'synthetic'"
     )
     op.drop_index("idx_checks_script_id", table_name="checks")
     op.drop_column("checks", "script_id")

@@ -101,7 +101,7 @@ async def update_script(
     """Save the form: new code runs in every check that names it."""
     try:
         await SharedScriptsViewService.update(
-            db, current_user, script_id, fields.as_dict()
+            db, current_user, script_id, fields.as_dict(), fields.drawn
         )
     except ValueError as e:
         return error_partial(

@@ -59,9 +59,13 @@ class SharedScriptsViewService:
         db: AsyncSession, request: Request, current_user: AuthedUser, script_id: UUID
     ) -> dict[str, Any]:
         """The form of one script (raises ScriptNotFoundException)."""
+        script = await SharedScriptCoreService.get_script(db, script_id)
         return {
             "current_user": current_user,
-            "script": await SharedScriptCoreService.get_script(db, script_id),
+            "script": script,
+            "drawn": SharedScriptCoreService.shown(
+                script.script_code, script.description
+            ),
             "action": request.url_for("scripts.update", script_id=script_id).path,
         }
 
@@ -83,14 +87,17 @@ class SharedScriptsViewService:
         current_user: AuthedUser,
         script_id: UUID,
         form: dict[str, Any],
+        drawn: str,
     ) -> None:
-        """Raises ValueError for a field no script takes."""
+        """Save the form as it was drawn from the script that showed `drawn`. Raises
+        ValueError for a field no script takes, or when the script changed since."""
         await SharedScriptCoreService.update_script(
             db,
             current_user.username,
             script_id,
             SharedScriptUpdate(**form),
             actor_is_admin=current_user.role == UserRole.ADMIN,
+            drawn=drawn,
         )
 
     @staticmethod

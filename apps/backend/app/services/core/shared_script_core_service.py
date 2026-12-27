@@ -21,8 +21,10 @@ from app.core.exceptions import (
     CheckBusyException,
     ScriptInUseException,
     ScriptNotFoundException,
+    StaleFormException,
     ValidationException,
 )
+from app.core.shown_digest import shown_digest
 from app.core.synthetic_guard import require_admin_actor, validate_script
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
@@ -118,6 +120,17 @@ class SharedScriptCoreService:
         )
 
     @staticmethod
+    async def settle_links(db: AsyncSession) -> None:
+        """At a start: a check changed on an earlier release, which knows no shared
+        script and leaves the link, runs what it was given there."""
+        if changed := await SharedScriptCRUD.unlink_replaced(db):
+            logger.warning(
+                "Checks given a script of their own on an earlier release run it, not "
+                "the shared one they were linked to",
+                extra={"check_count": changed},
+            )
+
+    @staticmethod
     async def names(db: AsyncSession) -> list[str]:
         """Every shared script's name, for a check form."""
         return await SharedScriptCRUD.names(db)
@@ -130,6 +143,11 @@ class SharedScriptCoreService:
             raise ScriptNotFoundException(script_id)
         (view,) = await SharedScriptCoreService._views(db, [script])
         return view
+
+    @staticmethod
+    def shown(script_code: str, description: str | None) -> str:
+        """The digest of what a form of the script shows."""
+        return shown_digest([f"code {script_code}", f"description {description}"])
 
     @staticmethod
     async def create_script(
@@ -198,11 +216,15 @@ class SharedScriptCoreService:
         data: SharedScriptUpdate,
         *,
         actor_is_admin: bool,
+        drawn: str | None = None,
     ) -> SharedScriptView:
         """Change a shared script. New code runs in every check that names it, from each
         agent's next heartbeat; the answer says how many checks and agents that is.
+        `drawn` is what a form of it showed as it was opened (`shown`): the form sends
+        the code whole, so saved over a later change it would undo it.
 
         Raises:
+            StaleFormException: The script changed since.
             AuthorizationException: The actor is no admin.
             SyntheticSecurityError: Its code is refused.
             ScriptNotFoundException, CheckBusyException: As `_held`.
@@ -212,6 +234,13 @@ class SharedScriptCoreService:
             validate_script(data.script_code, action="UPDATE")
             _require_no_reference(data.script_code)
         script, agent_ids = await SharedScriptCoreService._held(db, script_id)
+        if drawn is not None and drawn != SharedScriptCoreService.shown(
+            script.script_code, script.description
+        ):
+            raise StaleFormException(
+                "This script changed since the form was opened, so nothing was saved: "
+                "open it again"
+            )
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(script, field, value)
         script.updated_by = username

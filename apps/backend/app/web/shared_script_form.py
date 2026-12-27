@@ -13,6 +13,8 @@ class SharedScriptFields:
     name: Annotated[str, Form()] = ""
     script_code: Annotated[str, Form()] = ""
     description: Annotated[str, Form()] = ""
+    # What the form showed as it was opened.
+    drawn: Annotated[str, Form()] = ""
 
     def as_dict(self) -> dict[str, Any]:
         """The mapping the view service takes, but for the name. A form posts each line
