@@ -134,7 +134,9 @@ async def test_a_run_given_a_secret_keeps_no_screenshot_and_no_trace(
 
 
 async def test_a_secret_withheld_is_the_runs_failure(browser: _Browser) -> None:
-    withheld = GivenSecrets([{"name": "login", "refused": "It is not given to scripts"}])
+    withheld = GivenSecrets(
+        [{"name": "login", "refused": "It is not given to scripts"}]
+    )
     with pytest.raises(CheckConfigError, match="not given to scripts"):
         await _run(
             _says("page, target, params", "1"),

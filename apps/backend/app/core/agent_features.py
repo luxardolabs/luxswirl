@@ -70,11 +70,11 @@ def needed_features(
         if check_type in (_CONNECTED if field == "tls" else _ANSWERED)
         and listed(config, field)
     }
-    if check_type == "synthetic" and config:
-        if any(config.get(field) for field in _SCRIPT_GIVEN) or (
-            config.get("script_takes") or 1
-        ) > 1:
-            needed.add(FEATURE_SCRIPT_PARAMS)
+    given = config if config and check_type == "synthetic" else {}
+    if any(given.get(field) for field in _SCRIPT_GIVEN) or (
+        (given.get("script_takes") or 1) > 1
+    ):
+        needed.add(FEATURE_SCRIPT_PARAMS)
     if check_type and refers_to_secrets(check_type, config):
         # One that knows of none would send the reference as it is written.
         needed.add(FEATURE_SECRETS)

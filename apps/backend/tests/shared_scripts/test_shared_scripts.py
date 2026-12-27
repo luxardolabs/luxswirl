@@ -89,7 +89,10 @@ async def test_checks_run_the_script_they_name_on_their_own_target(
     await db.flush()
     changed = await admin.patch(one, json={"script_code": f"{CODE}  # two"})
     assert changed.status_code == 200, changed.text
-    assert (api_body(changed)["check_count"], api_body(changed)["agent_count"]) == (1, 1)
+    assert (api_body(changed)["check_count"], api_body(changed)["agent_count"]) == (
+        1,
+        1,
+    )
     assert (await served(db, agent))["script_code"].endswith("# two")
     await db.refresh(agent)
     assert agent.checks_updated_at is not None

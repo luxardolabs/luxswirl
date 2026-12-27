@@ -143,11 +143,13 @@ ScriptRefField = Annotated[
     ),
 ]
 ScriptParamsField = Annotated[
-    Annotated[StorableJson, AfterValidator(finite_json), AfterValidator(_bounded_params)]
+    Annotated[
+        StorableJson, AfterValidator(finite_json), AfterValidator(_bounded_params)
+    ]
     | None,
     Field(
         description="What a synthetic check's script is given as `params`: "
-        "`async def run_check(page, target, params)` reads `params[\"path\"]`. Not for "
+        '`async def run_check(page, target, params)` reads `params["path"]`. Not for '
         "credentials, which are `script_secrets`"
     ),
 ]
@@ -156,7 +158,7 @@ ScriptSecretsField = Annotated[
     Field(
         max_length=MAX_SCRIPT_SECRETS,
         description="The stored secrets a synthetic check's script is given, by name: it "
-        "reads `params.secrets[\"name\"]`. Such a run keeps no screenshot and no trace",
+        'reads `params.secrets["name"]`. Such a run keeps no screenshot and no trace',
     ),
 ]
 

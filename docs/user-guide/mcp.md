@@ -60,11 +60,11 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 
 **Shared scripts** (one synthetic script that several checks run; see [Synthetic checks](../guides/synthetic-checks-guide.md#sharing-one-script))
 
-| Tool                               | Scope          | Role   | What it does                                                                     |
-| ---------------------------------- | -------------- | ------ | -------------------------------------------------------------------------------- |
-| `list_scripts`, `get_script`       | `checks:read`  | editor | Each script, and how many checks and agents run it                               |
-| `create_script`, `update_script` ⚠ | `checks:admin` | admin  | Keep one, or change it for every check that names it                             |
-| `delete_script` ⚠                  | `checks:admin` | admin  | Delete one no check runs                                                         |
+| Tool                               | Scope          | Role   | What it does                                         |
+| ---------------------------------- | -------------- | ------ | ---------------------------------------------------- |
+| `list_scripts`, `get_script`       | `checks:read`  | editor | Each script, and how many checks and agents run it   |
+| `create_script`, `update_script` ⚠ | `checks:admin` | admin  | Keep one, or change it for every check that names it |
+| `delete_script` ⚠                  | `checks:admin` | admin  | Delete one no check runs                             |
 
 `update_check` and `bulk_update_checks` take `script_ref` and `script_params`, so one call moves every check a filter finds onto a script.
 

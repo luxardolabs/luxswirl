@@ -171,7 +171,7 @@ class CheckApiCoreService:
         protection = await SettingsCoreService.get_network_protection(db)
         listed = CheckApiCoreService.build_check_list_response(checks, agent.agent_name)
         given = await given_secrets(db, agent, checks)
-        shared = {c.id: c.script_id for c in checks if c.script_id is not None}
+        shared = {check.id: check.script_id for check in checks if check.script_id}
         codes = await SharedScriptCRUD.codes(db, set(shared.values())) if shared else {}
         response = AgentCheckList(
             checks=[
@@ -179,8 +179,11 @@ class CheckApiCoreService:
                     **{
                         **dict(check),
                         # An agent runs a shared script as it does a check's own.
-                        "script_code": codes.get(shared.get(check.id))
-                        or check.script_code,
+                        "script_code": (
+                            codes.get(shared[check.id])
+                            if check.id in shared
+                            else check.script_code
+                        ),
                     },
                     secrets=given.get(check.id, []),
                 )

@@ -105,8 +105,6 @@ class SyntheticCheck(BaseCheck):
         }
 
         start_time = self.start_timer()
-        screenshot_bytes: bytes | None = None
-        trace_bytes: bytes | None = None
         refused_before = self._starting_from = refusals()
         # Why the browser had no process for the run, when that is what failed it.
         no_process: str | None = None
@@ -314,9 +312,7 @@ class SyntheticCheck(BaseCheck):
         """Add a screenshot and the trace of the run to its artifacts."""
         # Capture screenshot
         try:
-            screenshot_bytes = await page.screenshot(
-                type="png", full_page=True
-            )
+            screenshot_bytes = await page.screenshot(type="png", full_page=True)
             result_data["artifacts"].append(
                 {
                     "type": "screenshot",
@@ -333,14 +329,10 @@ class SyntheticCheck(BaseCheck):
                 "Could not capture a screenshot after synthetic run",
                 extra={"error": e},
             )
-            result_data["errors"].append(
-                f"Failed to capture screenshot: {str(e)}"
-            )
+            result_data["errors"].append(f"Failed to capture screenshot: {str(e)}")
 
         # Capture trace
-        trace_path = Path(
-            f"/tmp/trace_{self.check_id}_{int(time.time())}.zip"
-        )
+        trace_path = Path(f"/tmp/trace_{self.check_id}_{int(time.time())}.zip")
         try:
             try:
                 # Stop tracing and get bytes
@@ -373,9 +365,7 @@ class SyntheticCheck(BaseCheck):
                 "Could not capture a trace after synthetic run",
                 extra={"error": e},
             )
-            result_data["errors"].append(
-                f"Failed to capture trace: {str(e)}"
-            )
+            result_data["errors"].append(f"Failed to capture trace: {str(e)}")
 
     async def _execute_user_script(
         self, script_code: str, page: Page, target: str, params: ScriptParams

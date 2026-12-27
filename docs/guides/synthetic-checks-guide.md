@@ -137,10 +137,10 @@ async def run_check(page, target, params):
     return {"status": "success", "steps": [f"{params['heading']} is shown"]}
 ```
 
-| Parameter | What it is                                                                                                      |
-| --------- | --------------------------------------------------------------------------------------------------------------- |
-| `page`    | The Playwright page. A script that takes `page` alone keeps working as it is                                    |
-| `target`  | The check's target, as text                                                                                     |
+| Parameter | What it is                                                                                                                             |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `page`    | The Playwright page. A script that takes `page` alone keeps working as it is                                                           |
+| `target`  | The check's target, as text                                                                                                            |
 | `params`  | The check's **Parameters** (`script_params`), a JSON object of up to 16,384 characters: `params["heading"]`, `params.get("path", "/")` |
 
 They are named and ordered as above: `page`, then `target`, then `params`.

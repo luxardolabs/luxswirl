@@ -77,9 +77,9 @@ Open the panel and click **Download JSON** — a one-click operation that includ
 | `connection_string`         | string | No (MySQL, PostgreSQL)    | —       | `mysql://user:pass@host:3306/db` or `postgresql://…`                            |
 | `query`                     | string | No (MySQL, PostgreSQL)    | —       | The SQL to run                                                                  |
 | `script_code`               | string | No (synthetic only)       | —       | The Playwright script                                                           |
-| `script_ref`                | string | No (synthetic)            | —       | Shared script it runs, by name, in place of `script_code` |
-| `script_params`             | object | No (synthetic)            | —       | What its script is given as `params` |
-| `script_secrets`            | list   | No (synthetic)            | —       | Names of the secrets its script is given |
+| `script_ref`                | string | No (synthetic)            | —       | Shared script it runs, by name, in place of `script_code`                       |
+| `script_params`             | object | No (synthetic)            | —       | What its script is given as `params`                                            |
+| `script_secrets`            | list   | No (synthetic)            | —       | Names of the secrets its script is given                                        |
 | `assignment_mode`           | string | No                        | manual  | `manual`, `replicate` or `distribute`; Replace leaves it as it is when left out |
 | `agent_selector`            | object | With replicate/distribute | —       | The agents the check reaches, e.g. `{"tags": ["prod"]}`; none for manual        |
 | `depends_on`                | string | No                        | —       | Name of the check, on the agent you import onto, this one depends on            |

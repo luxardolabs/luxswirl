@@ -69,12 +69,12 @@ from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create, classify_bulk_url
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
 from app.services.core._check_clone_data import clone_data
-from app.services.core._check_script import scripted_config, take_one_script
 from app.services.core._check_endpoints import (
     endpoint_state,
     settle_changed_endpoints,
     vetted_create,
 )
+from app.services.core._check_script import scripted_config, take_one_script
 from app.services.core._check_series_names import (
     require_own_series_for_create,
     require_own_series_for_move,

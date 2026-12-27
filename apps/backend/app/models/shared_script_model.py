@@ -22,7 +22,9 @@ class SharedScript(UUIDBaseModel):
     )
 
     description: Mapped[str | None] = mapped_column(
-        String(1000), nullable=True, comment="What it checks, and the parameters it takes"
+        String(1000),
+        nullable=True,
+        comment="What it checks, and the parameters it takes",
     )
 
     script_code: Mapped[str] = mapped_column(

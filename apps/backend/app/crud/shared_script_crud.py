@@ -86,7 +86,9 @@ class SharedScriptCRUD:
     @staticmethod
     async def names(db: AsyncSession) -> list[str]:
         # unbounded-reads: a picker offers every one
-        return list(await db.scalars(select(SharedScript.name).order_by(SharedScript.name)))
+        return list(
+            await db.scalars(select(SharedScript.name).order_by(SharedScript.name))
+        )
 
     @staticmethod
     async def codes(db: AsyncSession, script_ids: Collection[UUID]) -> dict[UUID, str]:

@@ -246,13 +246,13 @@ A synthetic check's results are read differently, since what its script reports 
 
 One synthetic script that several checks run, each naming it as `script_ref`. An editor's token reads them. Making, changing and deleting one takes an admin's with `checks:admin`, as does pointing a check at one.
 
-| Method   | Path                         | Purpose                                                                         |
-| -------- | ---------------------------- | ------------------------------------------------------------------------------- |
-| `GET`    | `/api/v1/admin/scripts`      | One page, by name, each with `check_count` and `agent_count`                    |
-| `GET`    | `/api/v1/admin/scripts/{id}` | One                                                                             |
-| `POST`   | `/api/v1/admin/scripts`      | Make one (`201`): `name`, `script_code`, `description`                          |
+| Method   | Path                         | Purpose                                                                          |
+| -------- | ---------------------------- | -------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/scripts`      | One page, by name, each with `check_count` and `agent_count`                     |
+| `GET`    | `/api/v1/admin/scripts/{id}` | One                                                                              |
+| `POST`   | `/api/v1/admin/scripts`      | Make one (`201`): `name`, `script_code`, `description`                           |
 | `PATCH`  | `/api/v1/admin/scripts/{id}` | Change it, for every check that runs it; the answer counts the checks and agents |
-| `DELETE` | `/api/v1/admin/scripts/{id}` | Delete it (`204`); one a check runs is a `409`                                  |
+| `DELETE` | `/api/v1/admin/scripts/{id}` | Delete it (`204`); one a check runs is a `409`                                   |
 
 A synthetic check takes `script_code` or `script_ref`, never both, with `script_params` (an object) and `script_secrets` (names). A bulk modify takes `script_ref` and `script_params`, and is refused when any check of the selection is not synthetic. A viewer's token reads `script_ref` alone.
 

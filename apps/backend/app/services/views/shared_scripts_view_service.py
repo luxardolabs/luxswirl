@@ -79,7 +79,10 @@ class SharedScriptsViewService:
 
     @staticmethod
     async def update(
-        db: AsyncSession, current_user: AuthedUser, script_id: UUID, form: dict[str, Any]
+        db: AsyncSession,
+        current_user: AuthedUser,
+        script_id: UUID,
+        form: dict[str, Any],
     ) -> None:
         """Raises ValueError for a field no script takes."""
         await SharedScriptCoreService.update_script(

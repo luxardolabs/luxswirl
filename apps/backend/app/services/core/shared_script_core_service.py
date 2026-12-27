@@ -162,7 +162,9 @@ class SharedScriptCoreService:
         return await SharedScriptCoreService.get_script(db, script.id)
 
     @staticmethod
-    async def _held(db: AsyncSession, script_id: UUID) -> tuple[SharedScript, set[UUID]]:
+    async def _held(
+        db: AsyncSession, script_id: UUID
+    ) -> tuple[SharedScript, set[UUID]]:
         """The script and the agents owning its checks, under the locks a change of it
         takes.
 
