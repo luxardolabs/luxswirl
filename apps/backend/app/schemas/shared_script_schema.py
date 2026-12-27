@@ -31,7 +31,7 @@ class SharedScriptCreate(BaseSchema):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(
+    name: StorableText = Field(
         ...,
         pattern=rf"^{NAME_PATTERN}$",
         description="What checks refer to it by, as script_ref. It cannot change",

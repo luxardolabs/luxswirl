@@ -91,7 +91,7 @@ class StoredSecretsViewService:
         return {
             "is_edit": secret is not None,
             "action": action,
-            "drawn": StoredSecretCoreService.shown(secret) if secret else "",
+            "drawn": secret.shown() if secret else "",
             "name": secret.name if secret else "",
             "description": (secret.description if secret else None) or "",
             "origins": "\n".join(secret.origins) if secret else "",

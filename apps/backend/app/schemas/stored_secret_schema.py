@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.shown_digest import shown_digest
 from app.schemas.base_schema import BaseSchema, StorableText
 from app.schemas.paginated_response_schema import PaginatedResponse
 from app.shared.secret_reference import NAME_PATTERN
@@ -95,7 +96,7 @@ class StoredSecretCreate(BaseSchema):
     # Kept as typed: a value stripped unasked is another value.
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
 
-    name: str = Field(
+    name: StorableText = Field(
         ...,
         pattern=rf"^{NAME_PATTERN}$",
         description="What checks refer to it by, as {{secret:name}}. It cannot change",
@@ -148,6 +149,20 @@ class StoredSecretView(BaseSchema):
     updated_by: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    def shown(self) -> str:
+        """The digest of what a form of the secret shows, and of its value's age."""
+        return shown_digest(
+            [
+                f"value {self.value_set_at.isoformat()}",
+                f"description {self.description}",
+                f"tls {self.allow_unverified_tls}",
+                f"scripts {self.allow_scripts}",
+                f"editors {self.editors_may_use}",
+                *(f"origin {origin}" for origin in self.origins),
+                *(f"agent {agent_id}" for agent_id in self.agent_ids),
+            ]
+        )
 
 
 class StoredSecretPage(PaginatedResponse[StoredSecretView]):

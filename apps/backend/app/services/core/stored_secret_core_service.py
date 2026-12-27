@@ -21,7 +21,6 @@ from app.core.exceptions import (
     StaleFormException,
     ValidationException,
 )
-from app.core.shown_digest import shown_digest
 from app.crud.agent_crud import AgentCRUD
 from app.crud.stored_secret_crud import StoredSecretCRUD
 from app.models.enum_model import UNADMITTED_AGENT_STATUSES
@@ -121,21 +120,6 @@ class StoredSecretCoreService:
     async def names_for(db: AsyncSession, *, actor_is_admin: bool) -> list[str]:
         """The names a check form offers: the secrets the person may refer to."""
         return await StoredSecretCRUD.names(db, for_editors=not actor_is_admin)
-
-    @staticmethod
-    def shown(secret: StoredSecretView) -> str:
-        """The digest of what a form of the secret shows, and of its value's age."""
-        return shown_digest(
-            [
-                f"value {secret.value_set_at.isoformat()}",
-                f"description {secret.description}",
-                f"tls {secret.allow_unverified_tls}",
-                f"scripts {secret.allow_scripts}",
-                f"editors {secret.editors_may_use}",
-                *(f"origin {origin}" for origin in secret.origins),
-                *(f"agent {agent_id}" for agent_id in secret.agent_ids),
-            ]
-        )
 
     @staticmethod
     async def names_for_scripts(db: AsyncSession) -> list[str]:
@@ -255,9 +239,8 @@ class StoredSecretCoreService:
         secret = await StoredSecretCRUD.hold_to_change(db, secret_id)
         if secret is None:
             raise SecretNotFoundException(secret_id)
-        if drawn is not None and drawn != StoredSecretCoreService.shown(
-            *await StoredSecretCoreService._views(db, [secret])
-        ):
+        (now,) = await StoredSecretCoreService._views(db, [secret])
+        if drawn is not None and drawn != now.shown():
             raise StaleFormException(
                 "This secret changed since the form was opened, so nothing was saved: "
                 "open it again"

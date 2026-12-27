@@ -135,7 +135,7 @@ def _bounded_params(value: dict[str, Any]) -> dict[str, Any]:
 
 
 ScriptRefField = Annotated[
-    str | None,
+    StorableText | None,
     Field(
         pattern=rf"^{NAME_PATTERN}$",
         description="The shared script a synthetic check runs, by name, in place of "
@@ -154,7 +154,7 @@ ScriptParamsField = Annotated[
     ),
 ]
 ScriptSecretsField = Annotated[
-    list[Annotated[str, Field(pattern=rf"^{NAME_PATTERN}$")]] | None,
+    list[Annotated[StorableText, Field(pattern=rf"^{NAME_PATTERN}$")]] | None,
     Field(
         max_length=MAX_SCRIPT_SECRETS,
         description="The stored secrets a synthetic check's script is given, by name: it "
