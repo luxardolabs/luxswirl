@@ -14,6 +14,7 @@ first pass that no longer holds it; every other by the alert decision worker
 
 from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
+from typing import NamedTuple
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -30,6 +31,7 @@ from app.crud.maintenance_window_crud import (
     MaintenanceWindowCRUD,
 )
 from app.crud.notification_log_crud import NotificationLogCRUD
+from app.models.check_model import Check
 from app.models.enum_model import AgentApprovalStatus, CheckType
 from app.models.maintenance_window_model import MaintenanceHold
 from app.models.notification_log_model import NotificationLog
@@ -59,6 +61,19 @@ REPORT_INTERVAL_SECONDS = 10
 UNHEARD = timedelta(minutes=5)
 # The most holds one answer is made from.
 _MAX_HOLDS = 5_000
+
+
+class SpokenFor(NamedTuple):
+    """Whose results say how a check is now, and since when they do."""
+
+    agent_ids: frozenset[UUID]
+    since: datetime | None
+
+    def by(self, agent_id: UUID | None, measured_at: datetime) -> bool:
+        """Whether a result of `agent_id`'s, measured then, is one of them."""
+        return (agent_id is None or agent_id in self.agent_ids) and (
+            self.since is None or measured_at >= self.since
+        )
 
 
 class MaintenanceHoldCoreService:
@@ -202,25 +217,31 @@ class MaintenanceHoldCoreService:
         await MaintenanceHoldCoreService.due(
             db, await MaintenanceHoldCoreService.of_silences(db), now
         )
+        holds = await MaintenanceHoldCRUD.open_holds(db, SILENCE_TRIGGERS, others=True)
+        # An agent's silence, of an alert that was given another trigger since: neither
+        # judges it any longer.
+        await MaintenanceHoldCoreService.release(
+            db, [hold for hold in holds if hold.check_id is None], now
+        )
         due = await MaintenanceHoldCoreService.due(
-            db,
-            await MaintenanceHoldCRUD.open_holds(db, SILENCE_TRIGGERS, others=True),
-            now,
+            db, [hold for hold in holds if hold.check_id is not None], now
         )
         return list(dict.fromkeys(hold.check_id for hold in due if hold.check_id))
 
     @staticmethod
-    async def still_run(db: AsyncSession, check_id: UUID) -> bool:
-        """Whether anything can say how the check is now: it is enabled, and an active
-        agent runs it, or its job calls the server."""
-        check = await CheckCRUD.get_by_id(db, check_id)
-        if check is None or not check.enabled:
-            return False
+    async def spoken_for(db: AsyncSession, check: Check) -> SpokenFor | None:
+        """Whose results say how the check is now, and since when: those of the active
+        agents that run it, measured since it was last changed (moved, enabled, given
+        another target). None when it is disabled, or no active agent runs it."""
+        if not check.enabled:
+            return None
         if check.check_type == CheckType.HEARTBEAT:
-            return True
+            # Its job calls the server: its last word stands, whatever was edited.
+            return SpokenFor(frozenset({check.agent_id}), None)
         running = await AgentAssignmentCoreService.agents_running(db, check)
         active = {agent.id for agent in await AgentCRUD.list_active_unloaded(db)}
-        return not active.isdisjoint(running)
+        speaking = active.intersection(running)
+        return SpokenFor(frozenset(speaking), check.updated_at) if speaking else None
 
     @staticmethod
     def settling(
@@ -290,10 +311,21 @@ class MaintenanceHoldCoreService:
             return False
         if await NotificationLogCRUD.followed(db, row):
             return True
-        if row.check_id is not None and not (
-            await MaintenanceHoldCoreService.still_run(db, row.check_id)
-        ):
-            return True
+        if row.check_id is not None:
+            check = await CheckCRUD.get_by_id(db, row.check_id)
+            spoken_for = (
+                await MaintenanceHoldCoreService.spoken_for(db, check)
+                if check is not None
+                else None
+            )
+            if spoken_for is None or (
+                row.check_result_timestamp is not None
+                and not spoken_for.by(
+                    MaintenanceHoldCoreService.found_by(row),
+                    row.check_result_timestamp,
+                )
+            ):
+                return True
         if row.alert.trigger_type not in SILENCE_TRIGGERS:
             return False
         if row.check_id is not None:

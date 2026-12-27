@@ -166,6 +166,7 @@ async def test_a_weekly_window_is_kept_by_its_own_clock(
 
 BAD: list[tuple[dict[str, Any], str]] = [
     ({"tags": []}, "covers"),
+    ({"tags": [" "]}, "body.tags"),
     ({"name": " "}, "body.name"),
     ({"name": "a\nb"}, "body.name"),
     ({"duration_minutes": None}, "ends_at"),

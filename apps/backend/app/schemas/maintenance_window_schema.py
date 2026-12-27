@@ -62,7 +62,9 @@ NamedIds = Annotated[
     list[UUID], Field(max_length=MAX_NAMED), AfterValidator(_once_each)
 ]
 WindowTags = Annotated[
-    list[Tag], Field(max_length=MAX_TAGS), AfterValidator(_once_each)
+    list[Annotated[Tag, Field(min_length=1)]],
+    Field(max_length=MAX_TAGS),
+    AfterValidator(_once_each),
 ]
 WindowName = Annotated[PlainText, Field(min_length=1, max_length=255)]
 PublicText = Annotated[PlainText, Field(min_length=1, max_length=500)]

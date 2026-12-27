@@ -21,10 +21,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import (
     CERTIFICATE_SAFE,
+    CERTIFICATE_WARNED,
     ENDED_OUTAGES,
     OUTAGE_STATES,
     recorded_as,
     told_as,
+    told_before,
 )
 from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
@@ -114,6 +116,10 @@ class AlertTellingCoreService:
             states: Collection[str] = await NotificationLogCRUD.certificate_warnings(
                 db, recovery.alert_id, recovery.check_id
             )
+            if told_before(CERTIFICATE_WARNED) in states:
+                # From before the alert was switched on again: the warning's own row
+                # may be purged, and it is taken as told.
+                return False
         else:
             states = told_as(outage) if outage is not None else ()
         if not states:

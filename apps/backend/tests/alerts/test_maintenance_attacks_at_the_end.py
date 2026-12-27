@@ -1,12 +1,13 @@
-"""What a second attacker found in maintenance windows: in the first minute after one, in
+"""What two more attackers found in maintenance windows: in the first minute after one, in
 what is put off, and beside certificates, silences and rate limits."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import time
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,19 +15,24 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.core.datetime_utils import utc_now
+from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import MaintenanceWindowKind
 from app.models.maintenance_window_model import MaintenanceHold
 from app.models.notification_log_model import NotificationLog
+from app.schemas.alert_schema import AlertUpdate
+from app.schemas.check_schema import CheckUpdate
 from app.schemas.maintenance_window_schema import MaintenanceWindowUpdate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.alert_core_service import AlertCoreService
+from app.services.core.check_core_service import CheckCoreService
 from app.services.core.maintenance_cover_core_service import schedule_of
 from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
 )
 from app.services.core.silence_alert_core_service import SilenceAlertCoreService
 from fixtures.alert_scene import FIRST, Scene, Wire, make_scene, open_wire
-from fixtures.factories import make_alert_check_mapping, make_check
+from fixtures.factories import make_agent, make_alert_check_mapping, make_check
 from fixtures.heartbeats import (
     make_heartbeat,
     minute_pass,
@@ -34,7 +40,14 @@ from fixtures.heartbeats import (
     stored_result,
     watch_all,
 )
-from fixtures.maintenance import close_window, holds, look_in, open_window, release_in
+from fixtures.maintenance import (
+    close_window,
+    holds,
+    look_in,
+    open_window,
+    release_in,
+    wait_out,
+)
 from fixtures.outbox import decide_in, deliver_in
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -488,3 +501,187 @@ async def test_an_agent_that_reports_but_beats_rarely(
     await scene.store(agent, utc_now(), True, check=other)
     await look_in(db)
     assert wire.told() == ["down"]
+
+
+@pytest.mark.parametrize("ran", [True, False])
+@pytest.mark.parametrize("how", ["moved", "enabled"])
+async def test_a_stale_failure_is_told_at_the_end(
+    db: AsyncSession, wire: Wire, how: str, ran: bool
+) -> None:
+    """The host is replaced inside the window: its check failed, is moved to the new
+    host's agent (or was off during the work and is on again), and the editor ends the
+    window. The agent takes the check at its next heartbeat, up to 60 s away; the
+    worker judges 36 s after the end."""
+    scene = await make_scene(db, interval_seconds=60)
+    agent = scene.agents[0]
+    if how == "moved":
+        agent = make_agent()
+        db.add(agent)
+        await db.flush()
+    window = await open_window(db, checks=[scene.check.id])
+    await scene.report(scene.agents[0], utc_now() - timedelta(minutes=50), False)
+    if how == "moved":
+        done = await CheckCoreService.bulk_modify(
+            db, [scene.check.id], CheckUpdate(), agent.id, actor_is_admin=True
+        )
+        assert done["success_count"] == 1, done
+    else:
+        for on in (False, True):
+            await CheckCoreService.bulk_set_enabled(
+                db, [scene.check.id], enabled=on, actor_is_admin=True
+            )
+    await db.refresh(scene.check)
+    assert (scene.check.agent_id, scene.check.enabled) == (agent.id, True)
+    if ran:
+        await scene.report(agent, utc_now(), True)
+    await MaintenanceWindowCoreService.end_window(db, window.id, "ed")
+    await look_in(db)
+    await wait_out(db, waited=0.6)
+    await look_in(db)
+    at_the_end = list(wire.told())
+    await scene.report(agent, utc_now(), True)
+    assert (at_the_end, wire.told()) == ([], [])
+
+
+@pytest.mark.parametrize("ran", [True, False])
+async def test_a_distributed_check_taken_over_just_before_the_close(
+    db: AsyncSession, wire: Wire, ran: bool
+) -> None:
+    """The covered agent's last run failed and it went down 3 minutes ago; its
+    stand-in, which no window covers, has not run the check yet (interval 5 min)."""
+    scene = await make_scene(db, agents=2, mode="distribute", interval_seconds=300)
+    owner, other = scene.owner_and_other()
+    window = await open_window(db, checks=[scene.check.id])
+    await scene.report(owner, utc_now() - timedelta(minutes=4), False)
+    owner.status = "offline"
+    owner.last_seen = utc_now() - timedelta(minutes=4)
+    other.last_seen = utc_now()
+    await db.flush()
+    if ran:
+        await scene.report(other, utc_now(), True)
+    await MaintenanceWindowCoreService.end_window(db, window.id, "ed")
+    await look_in(db)
+    await wait_out(db, waited=0.6)
+    owner.last_seen = utc_now() - timedelta(minutes=4)
+    await db.flush()
+    await look_in(db)
+    first = list(wire.told())
+    await scene.report(other, utc_now(), True)
+    assert (first, wire.told()) == ([], [])
+
+
+async def test_a_notice_put_off_for_a_check_changed_inside_is_not_sent(
+    db: AsyncSession, wire: Wire
+) -> None:
+    """Its target was changed during the work: what it failed at says nothing of it now,
+    and its next result does."""
+    scene = await make_scene(db)
+    wire.dead.add(FIRST)
+    await _run(scene, 65, False)
+    wire.dead.clear()
+    window = await open_window(db, checks=[scene.check.id])
+    await deliver_in(db, now=utc_now() + timedelta(minutes=1))
+    scene.check.updated_at = utc_now()
+    await close_window(db, window)
+    await release_in(db, waited=1)
+    assert await holds(db, still=True) == ["patch night"]
+    await release_in(db, waited=6)
+    await deliver_in(db, now=utc_now() + timedelta(minutes=10))
+    assert wire.told() == []
+    await _run(scene, 0, False)
+    assert wire.told() == ["down"]
+
+
+@pytest.mark.parametrize("weekly", [0, 10])
+async def test_one_old_stamp_holds_up_the_server(
+    db: AsyncSession, wire: Wire, weekly: int
+) -> None:
+    scene = await make_scene(db, agents=2, mode="replicate")
+    day = (utc_now() + timedelta(days=3)).strftime("%A").lower()
+    for _ in range(weekly):
+        await open_window(
+            db,
+            kind=MaintenanceWindowKind.WEEKLY,
+            starts_at=None,
+            ends_at=None,
+            days=[day],
+            start_time="03:00",
+            duration_minutes=60,
+            tags=["elsewhere"],
+        )
+    took = []
+    for n in range(2):
+        await scene.store(
+            scene.agents[0], datetime(2, 1, 1, tzinfo=UTC) + timedelta(seconds=n), True
+        )
+        started = time.perf_counter()
+        await deliver_in(db)
+        took.append(round(time.perf_counter() - started, 2))
+    assert max(took) < 1.5
+
+
+async def test_an_agents_hold_after_its_alert_changed_trigger(
+    db: AsyncSession, wire: Wire
+) -> None:
+    scene = await make_scene(
+        db, alert={"trigger_type": "agent_offline", "trigger_config": {}}
+    )
+    agent = scene.agents[0]
+    agent.last_seen = utc_now() - timedelta(minutes=30)
+    await db.flush()
+    window = await open_window(db, agents=[agent.id])
+    await SilenceAlertCoreService.evaluate(db)
+    assert await holds(db, still=True) == ["patch night"]
+    await AlertCoreService.update_alert(
+        db,
+        scene.alert.id,
+        AlertUpdate.model_validate(
+            {
+                "trigger_type": "status_change",
+                "trigger_config": {"on_status": ["error"]},
+            }
+        ),
+    )
+    await close_window(db, window)
+    agent.last_seen = utc_now()
+    await db.flush()
+    await SilenceAlertCoreService.evaluate(db)
+    await release_in(db)
+    await SilenceAlertCoreService.evaluate(db)
+    await release_in(db, waited=60)
+    assert await holds(db, still=True) == []
+
+
+@pytest.mark.parametrize("purged", [False, True])
+async def test_no_window_a_renewal_after_the_purge(
+    db: AsyncSession, wire: Wire, purged: bool
+) -> None:
+    """No window. A certificate warned of 40 days ago, the alert off and on again a day
+    later, the log purged at 30 days, the certificate renewed."""
+    scene = await make_scene(
+        db,
+        alert={
+            "trigger_type": "ssl_cert_expiry",
+            "trigger_config": {"days_thresholds": [60]},
+        },
+    )
+    agent = scene.agents[0]
+    await _cert(scene, agent, 30, 50)
+    assert wire.told() == ["down"]
+    await scene.age_log(24 * 60)
+    for on in (False, True):
+        await AlertCoreService.update_alert(
+            db, scene.alert.id, AlertUpdate(is_enabled=on)
+        )
+    await scene.age_log(39 * 24 * 60 - 60 * 12)
+    if purged:
+        gone = await NotificationLogCRUD.delete_older_than(
+            db, utc_now() - timedelta(days=39)
+        )
+        assert gone == 1
+        db.expire_all()
+        await db.refresh(scene.alert)
+        await db.refresh(scene.check)
+        await db.refresh(agent)
+    await _cert(scene, agent, 0, 365)
+    assert wire.told() == ["down", "up"]

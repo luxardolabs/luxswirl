@@ -58,7 +58,7 @@ ______________________________________________________________________
 | A notification was decided before it opened, and is not delivered yet | It waits. After the window it is sent if it is still true                    |
 | Reminders of an outage                                                | None inside the window; they go on after it                                  |
 
-What still goes on is sent within about a minute of the end (a check gone silent, about two), once the results measured inside the window are in. An agent that reports less often than every 10 seconds is given that much longer, and one that is cut off when the window closes is waited for up to 5 minutes, since it may have seen the end of an outage. A check whose agent was paused, disabled or archived meanwhile sends nothing.
+What still goes on is sent within about a minute of the end (a check gone silent, about two), once the results measured inside the window are in. An agent that reports less often than every 10 seconds is given that much longer, and one that is cut off when the window closes is waited for up to 5 minutes, since it may have seen the end of an outage. A check moved to another agent or changed meanwhile is judged on its first result since. One whose agent was paused, disabled or archived sends nothing.
 
 The same goes for every kind of alert: slow answers, expiring certificates, checks that stopped reporting and agents gone offline. A [heartbeat](heartbeats.md) is covered as any check is.
 

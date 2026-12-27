@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.liveness import GRACE_SECONDS
+from app.core.maintenance_schedule import MAX_ONCE
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alert_decision_crud import AgentResult, AlertDecisionCRUD
 from app.crud.check_crud import CheckCRUD
@@ -50,7 +51,10 @@ from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreS
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
-from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
+from app.services.core.maintenance_hold_core_service import (
+    UNHEARD,
+    MaintenanceHoldCoreService,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.alert_decision")
@@ -60,6 +64,8 @@ _REPORT_INTERVAL_SECONDS = 10
 # How long a backlog is waited for in all: past it an outage going on now is told, though
 # the results before it are not all here.
 _LONGEST_WAIT = timedelta(minutes=15)
+# How far back a result's own window is looked for: an agent may stamp one in any year.
+_LONGEST_WINDOW = MAX_ONCE + timedelta(days=1)
 
 
 @dataclass
@@ -359,15 +365,32 @@ class AlertDecisionCoreService:
         )
         if not due:
             return False
+        since = min(hold.since for hold in due)
+        spoken_for = await MaintenanceHoldCoreService.spoken_for(db, check)
+        results = (
+            [
+                result
+                for result in await AlertDecisionCoreService._newest_of_each(
+                    db, check, now, since
+                )
+                if spoken_for.by(result.agent_id, result.timestamp)
+            ]
+            if spoken_for is not None
+            else []
+        )
+        if (
+            spoken_for is not None
+            and not results
+            and any(now < (hold.uncovered_at or now) + UNHEARD for hold in due)
+        ):
+            # Moved, taken over or changed since its last result: the next one says how
+            # it is, and is waited for a while.
+            return False
         await MaintenanceHoldCoreService.release(db, due, now)
-        if not await MaintenanceHoldCoreService.still_run(
-            db, check_id
-        ) or not await AlertCoverageCoreService.checks_with_result_alerts(
+        if not results or not await AlertCoverageCoreService.checks_with_result_alerts(
             db, {check_id}
         ):
             return False
-        since = min(hold.since for hold in due)
-        results = await AlertDecisionCoreService._newest_of_each(db, check, now, since)
         cover = await AlertDecisionCoreService._cover(db, check_id, results)
         # Oldest first, so each agent's newest is what is kept.
         known = {result.agent_id: result.timestamp for result in results}
@@ -445,7 +468,13 @@ class AlertDecisionCoreService:
         now = utc_now()
         return await MaintenanceCoverCoreService.cover(
             db,
-            [now, *(min(result.timestamp, now) for result in results)],
+            [
+                now,
+                *(
+                    max(now - _LONGEST_WINDOW, min(result.timestamp, now))
+                    for result in results
+                ),
+            ],
             [check_id],
             {result.agent_id for result in results},
         )

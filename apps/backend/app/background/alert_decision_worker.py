@@ -78,7 +78,9 @@ async def judge_released_alerts(open_session: SessionOpener = worker_session) ->
     async with open_session() as db:
         check_ids = await AlertDecisionCoreService.checks_released(db)
     judged = 0
-    for check_id in check_ids[:CHECKS_PER_PASS]:
+    for check_id in check_ids:
+        if judged >= CHECKS_PER_PASS:
+            break
         # swallowed-exceptions: one check whose judgement fails (rolled back, still held) is logged with its id; the pass goes on to the others, and the next pass tries it again
         try:
             async with open_session() as db:

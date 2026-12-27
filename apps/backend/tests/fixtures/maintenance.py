@@ -13,6 +13,7 @@ from app.background.alert_decision_worker import judge_released_alerts
 from app.core.datetime_utils import utc_now
 from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
 from app.models.agent_model import Agent
+from app.models.check_model import Check
 from app.models.enum_model import MaintenanceWindowKind
 from app.models.maintenance_window_model import MaintenanceHold, MaintenanceWindow
 from sqlalchemy import select
@@ -30,8 +31,11 @@ async def open_window(
     left: float = 60,
     **over: Any,
 ) -> MaintenanceWindow:
-    """A one-off window opened `since` minutes ago, with `left` to go."""
+    """A one-off window opened `since` minutes ago, with `left` to go. The checks were
+    last changed long before it."""
     now = utc_now()
+    for check in await db.scalars(select(Check)):
+        check.updated_at = now - timedelta(days=2)
     window = MaintenanceWindow(
         **{
             "id": uuid4(),
