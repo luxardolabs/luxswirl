@@ -601,7 +601,7 @@ async def test_a_bad_entry_is_named_and_queues_nothing(db: AsyncSession) -> None
 
 
 async def test_the_sizes_the_descriptions_give_are_true(db: AsyncSession) -> None:
-    """2,000 checks as exported, and 10,000 URLs or ids, fit in one body."""
+    """1,900 checks as exported, and 10,000 URLs or ids, fit in one body."""
     token = await _token(db, "admin", ["*"])
     agent_id = (await _agent(db)).id
     await _checks(
@@ -623,7 +623,7 @@ async def test_the_sizes_the_descriptions_give_are_true(db: AsyncSession) -> Non
         "display_name": "web-server-01 api",
     }
     for tool, arguments in (
-        ("import_checks", {"agent_id": str(agent_id), "checks": [entry] * 2000}),
+        ("import_checks", {"agent_id": str(agent_id), "checks": [entry] * 1900}),
         ("bulk_create_checks", {"agent_id": str(agent_id), "items": [item] * 10_000}),
         ("bulk_delete_checks", {"check_ids": [str(uuid4())] * 10_000}),
     ):
@@ -814,6 +814,9 @@ async def test_an_export_without_nulls_imports_as_the_whole_one(
         "assertions",
         "http_method",
         "verify_ssl",
+        "headers",
+        "body",
+        "connect_to",
     }
     assert len(json.dumps(exports[False])) < len(json.dumps(exports[True])) * 0.75
 

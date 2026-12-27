@@ -66,7 +66,7 @@ class ImportExportViewService:
 
     @staticmethod
     async def build_export_download(
-        db: AsyncSession, agent_id: UUID, *, with_credentials: bool
+        db: AsyncSession, agent_id: UUID, *, with_credentials: bool = False
     ) -> StreamingResponse:
         """Export an agent's checks as a timestamped JSON download.
 

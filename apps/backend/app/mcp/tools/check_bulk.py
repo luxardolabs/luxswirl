@@ -193,7 +193,7 @@ TOOLS: list[Tool] = [
             "agent or list, in any order. The job's failure_count counts entries not "
             "made; parent_not_linked names checks made without the parent they name. "
             "One bad entry refuses the call and names it. Takes up to "
-            "10,000 checks in at most 1 MiB: about 2,000 as exported. "
+            "10,000 checks in at most 1 MiB: about 1,900 as exported. "
             f"{_BODY_LIMIT} {_READ_THE_JOB}"
         ),
         inputSchema=_with_id(_AGENT_ID, body_schema(AdminCheckImport)),

@@ -19,6 +19,7 @@ import time
 import zlib
 from collections.abc import Iterator
 from contextvars import ContextVar
+from typing import Any
 
 import httpcore
 import httpx
