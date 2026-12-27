@@ -14,7 +14,6 @@ first pass that no longer holds it; every other by the alert decision worker
 
 from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
-from typing import NamedTuple
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -41,6 +40,7 @@ from app.schemas.maintenance_cover_schema import (
     Cover,
     HeldBy,
     HeldByWindow,
+    SpokenFor,
     maintenance_reason,
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
@@ -61,19 +61,6 @@ REPORT_INTERVAL_SECONDS = 10
 UNHEARD = timedelta(minutes=5)
 # The most holds one answer is made from.
 _MAX_HOLDS = 5_000
-
-
-class SpokenFor(NamedTuple):
-    """Whose results say how a check is now, and since when they do."""
-
-    agent_ids: frozenset[UUID]
-    since: datetime | None
-
-    def by(self, agent_id: UUID | None, measured_at: datetime) -> bool:
-        """Whether a result of `agent_id`'s, measured then, is one of them."""
-        return (agent_id is None or agent_id in self.agent_ids) and (
-            self.since is None or measured_at >= self.since
-        )
 
 
 class MaintenanceHoldCoreService:

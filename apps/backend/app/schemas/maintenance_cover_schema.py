@@ -78,6 +78,20 @@ class HeldByWindow:
     trigger_type: AlertTriggerType | None
 
 
+@dataclass(frozen=True)
+class SpokenFor:
+    """Whose results say how a check is now, and since when they do."""
+
+    agent_ids: frozenset[UUID]
+    since: datetime | None
+
+    def by(self, agent_id: UUID | None, measured_at: datetime) -> bool:
+        """Whether a result of `agent_id`'s, measured then, is one of them."""
+        return (agent_id is None or agent_id in self.agent_ids) and (
+            self.since is None or measured_at >= self.since
+        )
+
+
 class AgentPayload(BaseModel):
     """What a queued notification's payload says of the agent it was found by."""
 

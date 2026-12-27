@@ -11305,6 +11305,7 @@
             "description": "Covers each check and each agent with any of these",
             "items": {
               "maxLength": 100,
+              "minLength": 1,
               "type": "string"
             },
             "maxItems": 100,
@@ -11744,6 +11745,7 @@
               {
                 "items": {
                   "maxLength": 100,
+                  "minLength": 1,
                   "type": "string"
                 },
                 "maxItems": 100,
