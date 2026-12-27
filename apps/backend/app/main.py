@@ -72,6 +72,7 @@ from app.core.tracing import (
     UNTRACED_URLS,
     IncomingTraceContext,
     StatementsInATrace,
+    read_any_header,
 )
 from app.core.trusted_host import AllowedHostsMiddleware
 from app.db import worker_session
@@ -156,6 +157,7 @@ with refused_settings_said("traces"):
     )
 if tracer_provider is not None:
     propagate.set_global_textmap(IncomingTraceContext())
+    read_any_header()
     # Every request the server makes (a webhook, Home Assistant) is a span.
     HTTPXClientInstrumentor().instrument()
     SQLAlchemyInstrumentor().instrument(

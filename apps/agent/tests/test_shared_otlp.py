@@ -1,0 +1,107 @@
+"""What is said of a collector, and what of the operator's OTEL_ settings is kept."""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+from app.shared import otlp
+from app.shared.otel_settings import settle
+from app.shared.otlp import CollectorSession, refused_settings_said
+
+pytestmark = pytest.mark.unit
+
+URL = "http://u:pl4nted@collector.test:4318/pl4nted/v1/traces"
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now = [1000.0]
+    monkeypatch.setattr(otlp.time, "monotonic", lambda: now[0])
+    return now
+
+
+def _said(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        "down" if "takes nothing" in record.getMessage() else "well"
+        for record in caplog.records
+        if record.name == "luxswirl.telemetry"
+    ]
+
+
+def test_down_is_said_once_an_hour(
+    clock: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    session = CollectorSession("traces")
+    with caplog.at_level("INFO"):
+        for _ in range(3 * 360):
+            session._note(URL, "ConnectionError")
+            clock[0] += 10
+    assert _said(caplog) == ["down"] * 3
+    assert "pl4nted" not in str([vars(record) for record in caplog.records])
+
+
+def test_one_that_comes_and_goes_costs_a_few_lines_and_is_told_of_truly_in_the_end(
+    clock: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    session = CollectorSession("traces")
+    with caplog.at_level("INFO"):
+        for _ in range(100):
+            session._note(URL, "HTTP 503")
+            session._note(URL, None)
+            clock[0] += 10
+        assert _said(caplog) == ["down", "well"] * 3
+        clock[0] += 3600
+        session._note(URL, "HTTP 503")
+    assert _said(caplog)[-1] == "down"
+
+
+def test_one_that_was_always_well_is_not_spoken_of(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level("INFO"):
+        CollectorSession("traces")._note(URL, None)
+    assert _said(caplog) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("10", "10"),
+        ("60", "60"),
+        ("10000", "60.0"),
+        ("inf", "60.0"),
+        ("nan", "60.0"),
+        ("10s", "10s"),
+        ("", ""),
+    ],
+)
+def test_a_timeout_in_milliseconds_is_a_minute(
+    monkeypatch: pytest.MonkeyPatch, said: str, kept: str
+) -> None:
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_TIMEOUT", said)
+    monkeypatch.setenv("OTEL_PROPAGATORS", "b3")
+    monkeypatch.setenv("OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST", "*")
+    monkeypatch.setenv("OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT", "100")
+    settle()
+    assert os.environ["OTEL_EXPORTER_OTLP_TIMEOUT"] == kept
+    assert os.environ["OTEL_PROPAGATORS"] == "none"
+    assert os.environ["OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT"] == "100"
+    assert not [name for name in os.environ if "CAPTURE_HEADERS" in name]
+
+
+def test_a_refused_setting_is_named_without_its_value(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with refused_settings_said("traces"):
+        raise ValueError(
+            "OTEL_SPAN_LINK_COUNT_LIMIT must be a number but got pl4nted; "
+            "max_export_batch_size must be less than max_queue_size"
+        )
+    [record] = [r for r in caplog.records if r.name == "luxswirl.telemetry"]
+    assert vars(record)["settings"] == [
+        "OTEL_SPAN_LINK_COUNT_LIMIT",
+        "max_export_batch_size",
+        "max_queue_size",
+    ]
+    assert "pl4nted" not in str(vars(record))

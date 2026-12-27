@@ -26,6 +26,7 @@ from uuid import UUID
 
 from opentelemetry import trace
 from opentelemetry.context import Context, attach, detach
+from opentelemetry.instrumentation import asgi
 from opentelemetry.propagators.textmap import (
     CarrierT,
     Getter,
@@ -192,6 +193,17 @@ class StatementsInATrace(TracerProvider):
         )
 
 
+def read_any_header() -> None:
+    """Have the request instrumentation read any bytes a stranger sends as a header. It
+    reads those that are no UTF-8 as Python escapes, and raises on half of one, which
+    answers the request with a 500."""
+
+    def text(value: bytes) -> str:
+        return value.decode("utf-8", errors="replace")
+
+    vars(asgi)["_decode_header_item"] = text
+
+
 def _say(attributes: Mapping[str, object]) -> None:
     for key, value in attributes.items():
         set_span_attribute(key, value)
@@ -274,5 +286,6 @@ __all__ = [
     "fail_span",
     "following",
     "handed_over",
+    "read_any_header",
     "taken_over",
 ]

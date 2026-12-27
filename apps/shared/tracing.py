@@ -28,6 +28,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
 from .log_redaction import scrub_text
+from .otel_settings import LONGEST_TEXT
 
 # `00-<trace id>-<span id>-<flags>`: how long the text of a trace's place is.
 TRACEPARENT_LENGTH = 55
@@ -35,7 +36,6 @@ _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
 
 # The longest text an attribute keeps.
 _MAX_TEXT = 255
-MAX_STATEMENT = 4000
 
 # ------------------------------------------------------------------ what may be exported
 
@@ -66,7 +66,7 @@ def _sql_piece(piece: re.Match[str]) -> str:
 def statement_shape(statement: str) -> str:
     """`statement` with no value in it: each text and number replaced, comments gone.
     Those bound to it are not in it, so what is left is the SQL the app wrote."""
-    return _SQL_PIECE.sub(_sql_piece, statement)[:MAX_STATEMENT]
+    return _SQL_PIECE.sub(_sql_piece, statement)[:LONGEST_TEXT]
 
 
 def _statement(value: object) -> str | None:

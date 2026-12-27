@@ -19,14 +19,16 @@ A line names the collector by scheme, host and port: its address may carry a cre
 from __future__ import annotations
 
 import logging
-import os
+import re
 import socket
 import threading
 import time
+from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager, suppress
 from functools import cache, partial
+from http.cookiejar import DefaultCookiePolicy
 from types import ModuleType
 from typing import Any
 from urllib.parse import urlsplit
@@ -36,7 +38,7 @@ import requests.adapters
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
 from .logger import get_logger
-from .tracing import MAX_STATEMENT
+from .otel_settings import LONGEST_TRY_SECONDS
 
 logger = get_logger("luxswirl.telemetry")
 
@@ -46,11 +48,10 @@ _READ_AT_MOST = 65_536
 _READ_CHUNK = 8_192
 # How long a collector that still takes nothing is not spoken of again.
 _SAY_AGAIN_SECONDS = 3600.0
+# How many lines one that comes and goes may cost in that time.
+_MOST_LINES = 6
 # The exporters' own timeout, when a request comes without one.
 _TIMEOUT_SECONDS = 10.0
-# The longest one try takes, whatever the timeout says: OpenTelemetry counts it in
-# milliseconds and its Python exporter in seconds, so 10000 is easily written.
-_LONGEST_TRY_SECONDS = 60.0
 # What a try has past its timeout to say itself that it ran out.
 _GRACE_SECONDS = 0.5
 
@@ -75,6 +76,10 @@ _SAID_ONCE = (
 )
 
 
+# A setting, or OpenTelemetry's own word for one, in the text of its refusal.
+_SETTING_NAMES = re.compile(r"\b(?:OTEL_[A-Z_]+|max_[a-z_]+|[a-z_]+_millis)\b")
+
+
 def _origin(url: str) -> str:
     try:
         parts = urlsplit(url)
@@ -92,6 +97,7 @@ class _Connections(requests.adapters.HTTPAdapter):
     def __init__(self) -> None:
         super().__init__()
         self._last: Any = None
+        self._socket: Any = None
 
     def get_connection_with_tls_context(self, *args: Any, **options: Any) -> Any:
         pool: Any = super().get_connection_with_tls_context(*args, **options)
@@ -100,15 +106,28 @@ class _Connections(requests.adapters.HTTPAdapter):
             opens = pool.ConnectionCls
 
             def opened(*args: Any, **options: Any) -> Any:
-                self._last = opens(*args, **options)
-                return self._last
+                connection = opens(*args, **options)
+                connects = connection.connect
+
+                def connect() -> None:
+                    self._last, self._socket = connection, None
+                    connects()
+                    # Kept here: the connection lets go of it as the body of its last
+                    # answer begins, and goes on reading.
+                    self._socket = connection.sock
+
+                vars(connection)["connect"] = connect
+                return connection
 
             kept["ConnectionCls"] = opened
         return pool
 
     def cut(self) -> None:
         """End the connection opened last, and with it whatever waits on it."""
-        held = getattr(self._last, "sock", None)
+        # While it still connects (a TLS greeting that never ends), it has its own.
+        held = self._socket or getattr(self._last, "sock", None)
+        # A TLS connection inside another's (a proxy's) wraps the socket.
+        held = getattr(held, "socket", held)
         if held is not None:
             # swallowed-exceptions: it has ended by itself.
             with suppress(OSError):
@@ -127,10 +146,14 @@ class CollectorSession(requests.Session):
         self._signal = signal
         self._lock = threading.Lock()
         self._failed = 0
-        self._said_at: float | None = None
-        self._told = False
+        # When each line of the last hour was said, and whether the last said it is down.
+        self._said: deque[float] = deque(maxlen=_MOST_LINES)
+        self._said_down = False
         # A try that outlived its time, until it ends: one at most.
         self._left_behind: threading.Thread | None = None
+        # What a collector asks to have sent back is its own affair: kept, it would
+        # grow with each answer.
+        self.cookies.set_policy(DefaultCookiePolicy(allowed_domains=()))
         self._connections = _Connections()
         self.mount("http://", self._connections)
         self.mount("https://", self._connections)
@@ -146,7 +169,7 @@ class CollectorSession(requests.Session):
         Raises:
             requests.exceptions.ReadTimeout: No answer within the timeout.
         """
-        seconds = min(options.get("timeout") or _TIMEOUT_SECONDS, _LONGEST_TRY_SECONDS)
+        seconds = min(options.get("timeout") or _TIMEOUT_SECONDS, LONGEST_TRY_SECONDS)
         url = str(options.get("url") or "")
         answer: Future[requests.Response] = Future()
 
@@ -204,23 +227,25 @@ class CollectorSession(requests.Session):
         response.close()
 
     def _note(self, url: str, failure: str | None) -> None:
-        """Say that the collector takes nothing, or takes something again."""
+        """Say that the collector takes nothing, once an hour while it lasts, or takes
+        something again. One that comes and goes is told of each time, until it has cost
+        `_MOST_LINES` in an hour: what is said last is then behind by an hour at most."""
         now = time.monotonic()
+        down = failure is not None
         with self._lock:
-            if failure is None:
-                failed, self._failed = self._failed, 0
-                told, self._told = self._told, False
-                if not told:
-                    return
-            else:
-                self._failed += 1
-                failed = self._failed
-                if (
-                    self._said_at is not None
-                    and now - self._said_at < _SAY_AGAIN_SECONDS
-                ):
-                    return
-                self._said_at, self._told = now, True
+            self._failed += down
+            failed = self._failed
+            if not down:
+                self._failed = 0
+            hour_ago = now - _SAY_AGAIN_SECONDS
+            if down == self._said_down and not (
+                down and self._said and self._said[-1] < hour_ago
+            ):
+                return
+            if len(self._said) == _MOST_LINES and self._said[0] >= hour_ago:
+                return
+            self._said.append(now)
+            self._said_down = down
         if failure is None:
             logger.info(
                 "The OpenTelemetry collector takes what is sent",
@@ -284,14 +309,9 @@ def quiet_exporters() -> None:
 
 
 def bound_exporter(telemetry: ModuleType) -> None:
-    """Bound what `telemetry.configure_tracing` sets up; call it before that.
-
-    It sends by a `CollectorSession`: the module is the fleet's and builds its exporter
-    itself, with no way to be given a session, so the exporter it names is given one here.
-    And a waiting span holds no longer text than a sent one keeps: a report's one
-    statement inserts thousands of rows, and is as long.
-    """
-    os.environ.setdefault("OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT", str(MAX_STATEMENT))
+    """Have `telemetry.configure_tracing` send by a `CollectorSession`; call it before
+    that. The module is the fleet's and builds its exporter itself, with no way to be
+    given a session, so the exporter it names is given one here."""
     vars(telemetry)["OTLPSpanExporter"] = partial(
         OTLPSpanExporter, session=CollectorSession("traces")
     )
@@ -303,11 +323,19 @@ def refused_settings_said(signal: str) -> Iterator[None]:
     """Set up the export of `signal` inside this: OpenTelemetry raises on a setting it
     refuses (a queue smaller than a batch), and no such setting is worth a server that
     does not start, or an agent that checks nothing. It goes on without, and says so."""
-    # swallowed-exceptions: said at ERROR, with the setting named; the app runs without.
+    # swallowed-exceptions: said at ERROR, with the setting's name; the app runs without.
+    refused: ValueError | None = None
     try:
         yield
     except ValueError as error:
-        logger.exception(
+        refused = error
+    if refused is not None:
+        logger.error(
             "OpenTelemetry refuses an OTEL_ setting: nothing is sent",
-            extra={"signal": signal, "error_type": type(error).__name__},
+            extra={
+                "signal": signal,
+                "error_type": type(refused).__name__,
+                # The names alone: a value can be part of a collector's address.
+                "settings": _SETTING_NAMES.findall(str(refused)),
+            },
         )
