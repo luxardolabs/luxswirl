@@ -91,6 +91,13 @@ class SharedScriptCRUD:
         )
 
     @staticmethod
+    async def code_of(db: AsyncSession, name: str) -> str | None:
+        """The code of the script of that name; None when there is none."""
+        return await db.scalar(
+            select(SharedScript.script_code).where(SharedScript.name == name)
+        )
+
+    @staticmethod
     async def codes(db: AsyncSession, script_ids: Collection[UUID]) -> dict[UUID, str]:
         """Each script's code, by id."""
         rows = await db.execute(

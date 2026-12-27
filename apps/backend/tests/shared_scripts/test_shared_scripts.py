@@ -17,6 +17,15 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_SCRIPT_PARAMS
 from checks.test_check_forms_save_what_they_show import _posted, _save, _signed_in
+from fixtures.check_runs import (
+    PASSED,
+    add_agent,
+    answer,
+    api,
+    http_body,
+    orders,
+    token_of,
+)
 from fixtures.envelope import api_body
 from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
 from httpx import AsyncClient, Response
@@ -349,3 +358,34 @@ async def test_the_tools_do_the_same_and_the_audit_keeps_no_code(
     kept = str([call.arguments for call in await db.scalars(select(MCPToolCall))])
     assert "run_check" not in kept
     assert "dash" in kept
+
+
+async def test_one_is_tried_and_run_now_as_it_is_then(db: AsyncSession) -> None:
+    admin = await caller(db)
+    agent = await add_agent(db, recovery_secret_hash="s")
+    one = f"{SCRIPTS}/{api_body(await _script(admin))['id']}"
+    who = await token_of(db, "admin")
+    body = http_body(
+        agent.id,
+        check_type="synthetic",
+        target="https://127.0.0.1/",
+        script_ref="dash",
+        script_params=PARAMS,
+    )
+    async with api() as client:
+        saved = await client.post(CHECKS, json=body, headers=who)
+        assert saved.status_code == 201, saved.text
+        now = f"{CHECKS}/{api_body(saved)['id']}/run"
+        for asked in (
+            await client.post(f"{CHECKS}/test", json=body, headers=who),
+            await client.post(now, headers=who),
+        ):
+            assert asked.status_code == 202, asked.text
+            await admin.patch(one, json={"script_code": f"{CODE}  # later"})
+            ((run,),) = [await orders(client, agent.id)]
+            assert run["check"]["script_code"].endswith("# later")
+            assert run["check"]["script_params"] == PARAMS
+            assert (await answer(client, run["run_id"], PASSED)).is_success
+        gone = {**body, "script_ref": "nobody"}
+        refused = await client.post(f"{CHECKS}/test", json=gone, headers=who)
+        assert refused.status_code == 422, refused.text

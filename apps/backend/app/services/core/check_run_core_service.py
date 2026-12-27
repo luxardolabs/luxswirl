@@ -48,6 +48,7 @@ from app.core.synthetic_guard import SYNTHETIC, require_admin_actor, validate_sc
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_run_crud import CheckRunCRUD
+from app.crud.shared_script_crud import SharedScriptCRUD
 from app.db import worker_session
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -70,6 +71,7 @@ from app.schemas.check_run_schema import (
 from app.schemas.check_schema import AgentSecret, CheckCreate
 from app.schemas.secret_use_schema import CheckUse
 from app.services.core._check_endpoints import vetted_create
+from app.services.core._check_script import scripted_config
 from app.services.core._secret_use import (
     given_secrets,
     given_to_try,
@@ -244,7 +246,9 @@ class CheckRunCoreService:
         CheckRunCoreService._count(asker_id)
         data = await vetted_create(db, data)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
-        config = pack_config(data, data.check_type)
+        _, config = await scripted_config(
+            db, data.check_type, pack_config(data, data.check_type), data.script_code
+        )
         needed = needed_features(data.check_type, config)
         await CheckRunCoreService._require_ready(db, agent, needed, asker_id)
         await judge_new(
@@ -690,7 +694,19 @@ class CheckRunCoreService:
         run.stored = check.enabled
         run.timeout_seconds = check.timeout_seconds or DEFAULT_TIMEOUT_SECONDS
         given = await given_secrets(db, agent, [check])
-        return _with_secrets(_agents_form(run.id, check), given.get(check.id, []))
+        form = await CheckRunCoreService._with_script(db, _agents_form(run.id, check))
+        return form and _with_secrets(form, given.get(check.id, []))
+
+    @staticmethod
+    async def _with_script(
+        db: AsyncSession, form: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """A check in its agent's form with the code of the shared script it names, as
+        that is now; None when there is no such script any more."""
+        if not form.get("script_ref"):
+            return form
+        code = await SharedScriptCRUD.code_of(db, str(form["script_ref"]))
+        return None if code is None else form | {"script_code": code}
 
     @staticmethod
     async def _tried_form(db: AsyncSession, run: CheckRun) -> dict[str, Any] | None:
@@ -728,7 +744,8 @@ class CheckRunCoreService:
         if as_admin:
             as_admin = await UserCoreService.is_active_admin(db, run.requested_by)
         given = await given_to_try(db, agent, run.id, use, by_admin=as_admin)
-        return _with_secrets(body, given)
+        form = await CheckRunCoreService._with_script(db, body)
+        return form and _with_secrets(form, given)
 
     @staticmethod
     async def _still_allowed(db: AsyncSession, run: CheckRun) -> bool:
