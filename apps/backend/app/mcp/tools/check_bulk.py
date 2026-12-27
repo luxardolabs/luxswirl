@@ -160,7 +160,7 @@ TOOLS: list[Tool] = [
             "(connection strings, URLs with passwords), so it is an admin's. Header "
             "values and bodies are left out, and named in `left_out`, unless "
             "with_credentials. The "
-            "result is whole, not paged, and about 450 bytes a check: about 50 KB for "
+            "result is whole, not paged, and about 580 bytes a check: about 65 KB for "
             "110 checks. A setting the check does not have is null where the "
             "check could have it, so that replacing from the export clears it, and "
             "left out where its type has none; include_nulls returns every one, as "
@@ -193,7 +193,7 @@ TOOLS: list[Tool] = [
             "agent or list, in any order. The job's failure_count counts entries not "
             "made; parent_not_linked names checks made without the parent they name. "
             "One bad entry refuses the call and names it. Takes up to "
-            "10,000 checks in at most 1 MiB: about 1,900 as exported. "
+            "10,000 checks in at most 1 MiB: about 1,800 as exported. "
             f"{_BODY_LIMIT} {_READ_THE_JOB}"
         ),
         inputSchema=_with_id(_AGENT_ID, body_schema(AdminCheckImport)),
