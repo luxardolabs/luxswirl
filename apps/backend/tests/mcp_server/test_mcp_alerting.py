@@ -330,6 +330,7 @@ def test_a_tool_that_destroys_something_says_so() -> None:
     }
     assert marked == {
         "delete_alert",
+        "delete_platform_alert",
         "delete_notification_provider",
         # A config sent replaces the stored one, secrets included.
         "update_notification_provider",
@@ -339,6 +340,8 @@ def test_a_tool_that_destroys_something_says_so() -> None:
 # ── Who may call what ───────────────────────────────────────────────────────
 
 READS = {
+    "get_platform_alert": "alerts:read",
+    "list_platform_alerts": "alerts:read",
     "get_alert": "alerts:read",
     "list_alerts": "alerts:read",
     "get_notification_provider": "notifications:read",
@@ -347,6 +350,10 @@ READS = {
     "list_notification_providers": "notifications:read",
 }
 WRITES = {
+    "add_starter_alerts": "alerts:write",
+    "create_platform_alert": "alerts:write",
+    "delete_platform_alert": "alerts:write",
+    "update_platform_alert": "alerts:write",
     "create_alert": "alerts:write",
     "delete_alert": "alerts:write",
     "disable_alert": "alerts:write",
