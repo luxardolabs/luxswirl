@@ -49,11 +49,15 @@ from app.models.enum_model import (
     NotificationStatus,
 )
 from app.models.notification_log_model import NotificationLog
-from app.notifications.news import CERTIFICATE_DETAIL
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.check_outage_schema import CheckView, CutOff
 from app.schemas.maintenance_cover_schema import Cover, HeldBy
+from app.services.core._alert_certificate import (
+    certificate_detail,
+    certificate_of,
+    days_left,
+)
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
@@ -256,7 +260,7 @@ class AlertEvaluationCoreService:
         return all(
             AlertEvaluationCoreService._certificate_safe(alert, result)
             for result in seen.results
-            if AlertEvaluationCoreService._certificate(result)
+            if certificate_of(result)
         )
 
     @staticmethod
@@ -488,9 +492,7 @@ class AlertEvaluationCoreService:
             thresholds = sorted(
                 config.get("days_thresholds") or [config.get("days_threshold", 30)]
             )
-            days_until = AlertEvaluationCoreService._days_left(
-                AlertEvaluationCoreService._certificate(check_result)
-            )
+            days_until = days_left(certificate_of(check_result))
             if days_until is None:
                 return "ssl:unknown"
             for t in thresholds:
@@ -671,23 +673,6 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
-    def _certificate(check_result: CheckResult) -> dict[str, Any]:
-        """The certificate the result's metrics describe, empty when they describe
-        none: an agent chooses their shape, so nothing in them is taken as read."""
-        found: Any = check_result.get_metrics()
-        for key in ("response", "ssl_certificate"):
-            found = found.get(key) if isinstance(found, dict) else None
-        return found if isinstance(found, dict) else {}
-
-    @staticmethod
-    def _days_left(certificate: dict[str, Any]) -> int | float | None:
-        """The days until the certificate expires, or None when they are no number."""
-        days = certificate.get("days_until_expiration")
-        if isinstance(days, bool) or not isinstance(days, int | float):
-            return None
-        return days
-
-    @staticmethod
     def _ssl_warned(row: NotificationLog) -> bool:
         """Whether `row` warned of a certificate, in a band or unreadable, or
         records that the alert was switched on again after such a warning."""
@@ -732,12 +717,12 @@ class AlertEvaluationCoreService:
             days_thresholds = [config.get("days_threshold", 30)]
 
         # Get SSL cert info from check result metrics
-        ssl_cert = AlertEvaluationCoreService._certificate(check_result)
+        ssl_cert = certificate_of(check_result)
         if not ssl_cert:
             # No SSL cert data - not applicable
             return False
 
-        days_until_expiration = AlertEvaluationCoreService._days_left(ssl_cert)
+        days_until_expiration = days_left(ssl_cert)
         if days_until_expiration is None:
             # A certificate whose expiry cannot be read is one this alert cannot
             # watch: say so (state `ssl:unknown`, once) rather than stay silent.
@@ -900,24 +885,6 @@ class AlertEvaluationCoreService:
         return bool(check_result.success)
 
     @staticmethod
-    def _ssl_detail(check_result: CheckResult) -> str | None:
-        """What an SSL expiry alert found, in one line, or None without a cert."""
-        cert = AlertEvaluationCoreService._certificate(check_result)
-        if not cert:
-            return None
-        days = AlertEvaluationCoreService._days_left(cert)
-        if days is None:
-            return (
-                f"{CERTIFICATE_DETAIL}expiry could not be read "
-                f"(reported as {cert.get('expiration_date')!r})"
-            )
-        if days < 0:
-            return f"{CERTIFICATE_DETAIL}expired {-days} day{'s' if days != -1 else ''} ago"
-        if days == 0:
-            return f"{CERTIFICATE_DETAIL}expires today"
-        return f"{CERTIFICATE_DETAIL}expires in {days} day{'s' if days != 1 else ''}"
-
-    @staticmethod
     def _news(
         alert: Alert,
         check_result: CheckResult,
@@ -963,7 +930,7 @@ class AlertEvaluationCoreService:
             custom_subject=alert.custom_subject,
             custom_message=alert.custom_message,
             detail=(
-                mask_credentials(AlertEvaluationCoreService._ssl_detail(check_result))
+                mask_credentials(certificate_detail(check_result))
                 if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY
                 else None
             ),
@@ -1062,7 +1029,7 @@ class AlertEvaluationCoreService:
                 if not seen.waiting and all(
                     AlertEvaluationCoreService._certificate_safe(alert, result)
                     for result in seen.results
-                    if AlertEvaluationCoreService._certificate(result)
+                    if certificate_of(result)
                 ):
                     breach = last
         if breach is None:
