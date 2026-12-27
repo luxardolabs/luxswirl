@@ -100,6 +100,43 @@ async def test_the_page_offers_what_a_role_may_do(db: AsyncSession, role: str) -
         assert left is None
 
 
+async def test_the_list_says_when_and_what_each_window_covers(
+    db: AsyncSession,
+) -> None:
+    check = await _check(db)
+    db.add(make_check(agent_id=check.agent_id, depends_on_check_id=check.id))
+    await db.flush()
+    await open_window(
+        db,
+        checks=[check.id],
+        since=-60,
+        left=120,
+        name="Rack 9 swap",
+        include_dependents=True,
+        show_on_status_pages=True,
+        public_text="Work on the database",
+    )
+    async with web_client_as(db, "editor") as client:
+        planned = (await client.get(PAGE, params={"state": "upcoming"})).text
+        other = (await client.get(PAGE, params={"state": "over"})).text
+    assert re.search(r'value="upcoming"\s+selected', planned)
+    assert "2 checks" in planned and "with what depends on them" in planned
+    assert "On status pages" in planned
+    assert "Until" not in planned and "End now" not in planned
+    assert "Rack 9 swap" not in other and "No window like this" in other
+
+
+@pytest.mark.parametrize("agents", [8, 9])
+async def test_a_long_list_to_tick_can_be_searched(
+    db: AsyncSession, agents: int
+) -> None:
+    db.add_all(make_agent() for _ in range(agents))
+    await db.flush()
+    async with web_client_as(db, "editor") as client:
+        form = (await client.get(f"{PAGE}/new")).text
+    assert ("maintenance-find-agent_ids" in form) is (agents > 8)
+
+
 async def test_a_window_is_made_from_the_form(db: AsyncSession) -> None:
     check = await _check(db, tags=["web"])
     async with web_client_as(db, "editor") as client:
