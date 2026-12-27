@@ -46,12 +46,13 @@ class ErrorCounts(logging.Handler):
         if record.levelno < logging.ERROR:
             self._counted = Counted(errors, warnings + 1, last)
             return
+        text = last
         try:
             text = scrub_text(record.getMessage())[:_LONGEST]
         # swallowed-exceptions: a record whose own arguments do not fit its message is
         # still an error logged; it is counted without its text.
         except Exception:
-            text = last
+            text = None
         self._counted = Counted(errors + 1, warnings, text)
 
     def now(self) -> Counted:

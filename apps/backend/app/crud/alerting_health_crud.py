@@ -94,7 +94,11 @@ class AlertingHealthCRUD:
             .order_by(AlertCheckMapping.snoozed_until, Check.id)
             .limit(limit)
         )
-        return [Snooze(*row) for row in rows.all()]
+        return [
+            Snooze(alert_id, alert_name, check_id, check_name, until)
+            for alert_id, alert_name, check_id, check_name, until in rows.all()
+            if until is not None
+        ]
 
     @staticmethod
     async def counts_since(db: AsyncSession, since: datetime) -> dict[str, int]:

@@ -383,9 +383,7 @@ class PlatformWatchCoreService:
         untold: NotificationLog | None = None,
     ) -> _Notice:
         over = state_key != PLATFORM_PROBLEM
-        agent_id = (
-            problem.subject_id if problem.kind in AGENT_KINDS else None
-        )
+        agent_id = problem.subject_id if problem.kind in AGENT_KINDS else None
         return _Notice(
             alert_id=alert.id,
             problem_id=problem.id,

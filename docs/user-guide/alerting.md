@@ -2,14 +2,14 @@
 
 The **Alerting** page, in the sidebar, answers one question: would anybody be told? It says at the top whether alerting is in order, and names each thing that needs a look. Any signed-in user reads it.
 
-| Section                         | Shows                                                                                                                   |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Wrong with LuxSwirl itself**  | The problems that go on now, since when, and a button that snoozes one for a day                                        |
-| **Who is told**                 | Each notification provider: when somebody last received something through it, its last test, and whether its sends fail |
+| Section                          | Shows                                                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Wrong with LuxSwirl itself**   | The problems that go on now, since when, and a button that snoozes one for a day                                        |
+| **Who is told**                  | Each notification provider: when somebody last received something through it, its last test, and whether its sends fail |
 | **Alerts about LuxSwirl itself** | The alerts below, to make, change and delete                                                                            |
-| **Not covered**                 | The enabled checks whose outage no alert would tell of, and the alerts that are switched off                            |
-| **Held back now**               | The snoozes that hold, and the [maintenance windows](maintenance.md) that are open                                      |
-| **The last 7 days**             | How many notifications were sent, failed or held, and the checks most were about                                        |
+| **Not covered**                  | The enabled checks whose outage no alert would tell of, and the alerts that are switched off                            |
+| **Held back now**                | The snoozes that hold, and the [maintenance windows](maintenance.md) that are open                                      |
+| **The last 7 days**              | How many notifications were sent, failed or held, and the checks most were about                                        |
 
 An assistant reads the same with the [MCP](mcp.md) tool `alerting_health`, and a script with `GET /api/v1/admin/alerting`.
 
@@ -19,13 +19,13 @@ ______________________________________________________________________
 
 A notification provider sends nothing until an alert uses it. The form of a new provider offers the alerts there is none of yet, ticked on an install that has no alert at all; the Alerting page offers them later under **Add the missing alerts**.
 
-| Alert                    | Tells of                                                             |
-| ------------------------ | -------------------------------------------------------------------- |
-| **Check down**           | Any check that fails three times in a row, and its return            |
-| **Agent offline**        | Any agent that sends no heartbeat, and its return                    |
-| **Check silent**         | Any check whose results stop coming while its agent runs             |
-| **Certificate expiring** | Any certificate with 30, 14, 7 and 1 days left                       |
-| **LuxSwirl itself**      | What is wrong with LuxSwirl, below                                   |
+| Alert                    | Tells of                                                  |
+| ------------------------ | --------------------------------------------------------- |
+| **Check down**           | Any check that fails three times in a row, and its return |
+| **Agent offline**        | Any agent that sends no heartbeat, and its return         |
+| **Check silent**         | Any check whose results stop coming while its agent runs  |
+| **Certificate expiring** | Any certificate with 30, 14, 7 and 1 days left            |
+| **LuxSwirl itself**      | What is wrong with LuxSwirl, below                        |
 
 They are ordinary alerts, reminded once a day (the certificate one is not): edit or delete them like any other. A dead agent reports no failure, so **Check down** alone says nothing when a whole site goes dark; **Agent offline** does.
 
@@ -35,14 +35,14 @@ ______________________________________________________________________
 
 One of these sends one notification when a problem begins and one when it is over, with the reminders you choose between. It tells of what you tick:
 
-| Tick                                   | A problem begins when                                                                                                                                                                                                | It is over                                                 |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| **An agent near a limit**              | For 5 minutes its container holds 80% of the processes or open files it may, or 90% of its memory; or it has over 300 processes of its own, which no agent's checks need                                              | 10 minutes after it is well below (70%, 80% for memory)    |
-| **An agent losing results**            | The server refused some of its reports for good, or results stamped ahead of time, in the last day                                                                                                                    | A day after the last                                       |
-| **Results stuck on an agent**          | It is online, and the oldest report on its disk has not moved for 15 minutes. One that drains after an outage is no problem                                                                                            | 5 minutes after it drains                                  |
-| **A notification provider that fails** | Its last send failed for good, or one failed three times                                                                                                                                                              | When a send or a test works                                |
-| **A scheduler job that fails**         | It failed three times in a row, was switched off for that, or did not run for 20 minutes after it was due                                                                                                             | When it succeeds, or is reset on the Scheduler page        |
-| **Alerting that is stuck**             | For 10 minutes the same result waits to be judged, or the same notification to be sent                                                                                                                                | 5 minutes after it moves                                   |
+| Tick                                   | A problem begins when                                                                                                                                                    | It is over                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| **An agent near a limit**              | For 5 minutes its container holds 80% of the processes or open files it may, or 90% of its memory; or it has over 300 processes of its own, which no agent's checks need | 10 minutes after it is well below (70%, 80% for memory) |
+| **An agent losing results**            | The server refused some of its reports for good, or results stamped ahead of time, in the last day                                                                       | A day after the last                                    |
+| **Results stuck on an agent**          | It is online, and the oldest report on its disk has not moved for 15 minutes. One that drains after an outage is no problem                                              | 5 minutes after it drains                               |
+| **A notification provider that fails** | Its last send failed for good, or one failed three times                                                                                                                 | When a send or a test works                             |
+| **A scheduler job that fails**         | It failed three times in a row, was switched off for that, or did not run for 20 minutes after it was due                                                                | When it succeeds, or is reset on the Scheduler page     |
+| **Alerting that is stuck**             | For 10 minutes the same result waits to be judged, or the same notification to be sent                                                                                   | 5 minutes after it moves                                |
 
 - **A provider that fails is told of through the alert's other providers,** so name two where you can. With one, the page is where its failure shows, the outside watch below stops, and the end is told once it works, with how many sends failed.
 - **An agent's limits** are read from its container: set `AGENT_PIDS_LIMIT` and `AGENT_MEM_LIMIT` ([agent deployment](../deployment/agent.md)). An agent with none is judged by its number of processes alone. An agent older than the server says less.

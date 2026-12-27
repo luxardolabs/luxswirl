@@ -279,7 +279,7 @@ class PlatformHealthCoreService:
         )
         if failed is None:
             return ProviderSends(received)
-        return ProviderSends(received, failed.count, failed.first_at, failed.error)
+        return ProviderSends(received, failed.sends, failed.first_at, failed.error)
 
     @staticmethod
     async def failing_providers(db: AsyncSession) -> tuple[set[UUID], int]:

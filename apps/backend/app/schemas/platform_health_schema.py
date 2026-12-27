@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 
 from app.models.enum_model import PlatformProblemKind
 
-
 # The problems of an agent, which a maintenance window can cover.
 AGENT_KINDS = frozenset(
     {

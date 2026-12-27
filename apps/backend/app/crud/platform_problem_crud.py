@@ -38,7 +38,7 @@ _AWAITING = (
 class FailedSends(NamedTuple):
     """A provider's sends that failed since one last arrived."""
 
-    count: int
+    sends: int
     first_at: datetime
     error: str | None
 
@@ -157,9 +157,7 @@ class PlatformProblemCRUD:
         return rows.all()
 
     @staticmethod
-    async def last_received_at(
-        db: AsyncSession, provider_id: UUID
-    ) -> datetime | None:
+    async def last_received_at(db: AsyncSession, provider_id: UUID) -> datetime | None:
         """When somebody last received a notification of the provider's, or may have."""
         query = select(_ENDED_AT).where(
             NotificationLog.notification_provider_id == provider_id, _RECEIVED

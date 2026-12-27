@@ -138,6 +138,8 @@ async def test_nobody_is_told_while_it_is_snoozed_and_then_they_are(
     db: AsyncSession, wire: Wire
 ) -> None:
     platform = await make_platform(db, container_process_limit=1000)
+    # Long enough ago that the snooze is over by the delivery's own clock too.
+    platform.now = minutes_ago(50)
     await platform.watch(container_processes=900)
     await platform.watch(6)
     problem = await platform.problem()
