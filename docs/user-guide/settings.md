@@ -232,6 +232,11 @@ scrape_configs:
 - `luxswirl_agent_up` - Agent online status (1/0)
 - `luxswirl_agent_stored_reports` - Report batches stored on the agent, waiting to be sent, as its latest heartbeat said (kept while the agent is stopped)
 - `luxswirl_agent_dead_letters` - Report batches the server refused for good, kept on the agent; no series for an agent too old to report it
+- `luxswirl_agent_subprocesses` - Processes the agent has started that are still there, dead ones nobody cleared included
+- `luxswirl_agent_open_file_descriptors`, `luxswirl_agent_file_descriptor_limit` - Files and sockets the agent holds open, and the most it may
+- `luxswirl_agent_container_processes`, `luxswirl_agent_container_process_limit` - Processes and threads its container holds, and its `pids_limit`; alert on their ratio (over 0.8, say), since at the limit no check can start a process. No series for an agent without a limit
+
+What an agent and its container hold is as its latest heartbeat said, and has no series while the agent is stopped.
 
 ______________________________________________________________________
 

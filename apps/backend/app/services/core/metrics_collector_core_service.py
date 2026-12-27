@@ -186,6 +186,44 @@ agent_dead_letters = Gauge(
     registry=registry,
 )
 
+# What keeps an agent from starting a check when it runs out: as its latest heartbeat
+# said, and no series for an agent that did not say, one that is stopped included.
+agent_subprocesses = Gauge(
+    "luxswirl_agent_subprocesses",
+    "Processes the agent has started that are still there, dead ones nobody cleared "
+    "included",
+    ["agent"],
+    registry=registry,
+)
+
+agent_open_file_descriptors = Gauge(
+    "luxswirl_agent_open_file_descriptors",
+    "Files and sockets the agent holds open",
+    ["agent"],
+    registry=registry,
+)
+
+agent_file_descriptor_limit = Gauge(
+    "luxswirl_agent_file_descriptor_limit",
+    "The most files and sockets the agent may hold open",
+    ["agent"],
+    registry=registry,
+)
+
+agent_container_processes = Gauge(
+    "luxswirl_agent_container_processes",
+    "Processes and threads the agent's container holds, of its limit",
+    ["agent"],
+    registry=registry,
+)
+
+agent_container_process_limit = Gauge(
+    "luxswirl_agent_container_process_limit",
+    "The most processes and threads the agent's container may hold (pids_limit)",
+    ["agent"],
+    registry=registry,
+)
+
 
 class _AgentTotals(Collector):
     """A counter per agent whose value the agent keeps: its heartbeat carries the
@@ -258,6 +296,11 @@ _AGENT_METRICS: tuple[Gauge | Counter | _AgentTotals, ...] = (
     agent_queue_max_size,
     agent_stored_reports,
     agent_dead_letters,
+    agent_subprocesses,
+    agent_open_file_descriptors,
+    agent_file_descriptor_limit,
+    agent_container_processes,
+    agent_container_process_limit,
     agent_checks_executed_total,
     agent_checks_succeeded_total,
     agent_checks_failed_total,
@@ -275,17 +318,21 @@ def _drop_agent_series(label: str) -> None:
         metric.remove(label)
 
 
-def _show_stored(label: str, reports: int | None, dead_letters: int | None) -> None:
-    """Show what an agent holds on its disk. None is an agent from before it was
-    reported: no series, never a 0."""
-    for gauge, held in (
-        (agent_stored_reports, reports),
-        (agent_dead_letters, dead_letters),
-    ):
+def _show_or_drop(label: str, *figures: tuple[Gauge, int | None]) -> None:
+    """Show each figure an agent reported; one it did not has no series."""
+    for gauge, held in figures:
         if held is None:
             gauge.remove(label)
         else:
             gauge.labels(agent=label).set(held)
+
+
+def _show_stored(label: str, reports: int | None, dead_letters: int | None) -> None:
+    """Show what an agent holds on its disk. None is an agent from before it was
+    reported: no series, never a 0."""
+    _show_or_drop(
+        label, (agent_stored_reports, reports), (agent_dead_letters, dead_letters)
+    )
 
 
 def _label_of(agent: Agent) -> str:
@@ -628,6 +675,13 @@ class MetricsCollectorCoreService:
         if metric.queue_max_size is not None:
             agent_queue_max_size.labels(**labels).set(metric.queue_max_size)
 
+        _show_or_drop(
+            label,
+            (agent_subprocesses, metric.subprocess_count),
+            (agent_open_file_descriptors, metric.open_file_descriptors),
+            (agent_file_descriptor_limit, metric.fd_limit_soft),
+        )
+
         # Check throughput: the agent's own running totals
         if metric.checks_executed is not None:
             agent_checks_executed_total.set(label, metric.checks_executed)
@@ -641,6 +695,27 @@ class MetricsCollectorCoreService:
             agent_avg_check_duration_ms.labels(**labels).set(
                 metric.avg_check_duration_ms
             )
+
+    @staticmethod
+    def show_container_processes(
+        agent: Agent, held: int | None, limit: int | None
+    ) -> None:
+        """
+        Show how many processes an agent's container holds, and of how many.
+
+        Called once per heartbeat. Neither figure is stored, so after a server
+        restart they are back with the agent's next heartbeat.
+
+        Args:
+            agent: Agent that reported them
+            held: What it holds; None when it has no limit, or did not say
+            limit: The most it may hold
+        """
+        _show_or_drop(
+            _label_of(agent),
+            (agent_container_processes, held),
+            (agent_container_process_limit, limit),
+        )
 
     @staticmethod
     def count_agent_errors(metric: AgentMetric, agent: Agent) -> None:

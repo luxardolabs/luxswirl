@@ -231,6 +231,9 @@ class AgentInDB(AgentBase, TimestampSchema):
     stored_reports_count: int | None = None
     stored_reports_oldest_timestamp: ReportedFigure = None
     dead_letter_count: int | None = None
+    # The processes it has started that are still there, dead ones included, as its
+    # last heartbeat said; null while it is stopped.
+    subprocess_count: int | None = None
     # The agent's clock lead when its clock state (FAST or REFUSING,
     # app/core/clock_lead.py) last changed, and when; both null while OK.
     clock_ahead_seconds: int | None = None
@@ -465,6 +468,12 @@ class AgentHeartbeat(BaseSchema):
     )
     subprocess_count: ReportedCount | None = Field(
         None, description="Number of child subprocesses"
+    )
+    container_processes: ReportedCount | None = Field(
+        None, description="Processes and threads the agent's container holds"
+    )
+    container_process_limit: ReportedCount | None = Field(
+        None, description="The most its container may hold (pids_limit)"
     )
 
 

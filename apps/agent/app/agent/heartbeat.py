@@ -33,6 +33,7 @@ from app.agent.http_client import (
     server_client,
     server_refused,
 )
+from app.checks._process_limit import processes
 from app.checks._ssrf_policy import apply_server_policy
 from app.shared.agent_protocol import AGENT_FEATURES
 from app.shared.agent_protocol import response_data as protocol_response_data
@@ -336,6 +337,7 @@ class HeartbeatSender:
                         "fd_limit_soft": resource_metrics.get("fd_limit_soft"),
                         "fd_usage_percent": resource_metrics.get("fd_usage_percent"),
                         "subprocess_count": resource_metrics.get("subprocess_count"),
+                        **self._container_processes(),
                     }
 
                     # Send heartbeat
@@ -807,6 +809,17 @@ class HeartbeatSender:
         figures = await self._stored_figures()
         if self._said_stored is None or (figures and figures != self._said_stored):
             await self.send_shutdown_heartbeat(run_id, seconds=seconds, stored=figures)
+
+    @staticmethod
+    def _container_processes() -> dict[str, int]:
+        """What the container holds of its process limit; nothing without a limit."""
+        now = processes()
+        if now is None:
+            return {}
+        return {
+            "container_processes": now.held,
+            "container_process_limit": now.limit,
+        }
 
     async def send_shutdown_heartbeat(
         self,

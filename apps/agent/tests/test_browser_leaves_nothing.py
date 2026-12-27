@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import gc
 import logging
 import signal
@@ -167,6 +168,23 @@ async def test_a_driver_that_answers_nothing_is_killed_with_its_browser(
     assert await _none_alive(), _alive()
     assert _files(tmp_path) == []
     assert "A browser did not end with its run: killed" in caplog.text
+
+
+async def test_a_driver_that_cannot_be_launched_is_said_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """As the check's failure, and not in the log again as an error nobody read."""
+
+    async def refused(*args: object, **kwargs: object) -> None:
+        raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", refused)
+    result = await _run(DRAWS, 60)
+    assert result["error_kind"] == "agent_no_process"
+    assert _files(tmp_path) == []
+    await asyncio.sleep(0.1)
+    gc.collect()
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR], caplog.text
 
 
 async def test_the_agent_keeps_its_own_temporary_directory(

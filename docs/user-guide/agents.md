@@ -171,14 +171,14 @@ Open it by clicking an agent's name. A breadcrumb, the agent name, hostname, and
 
 ### Statistics cards
 
-| Card                 | Detail                                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Total Checks**     | Check executions in the last 24h (e.g. `1,440` for one check per minute)                                                                               |
-| **Success Rate**     | Success % over 24h, with `passed/total` (e.g. `1,425/1,440 passed`); green ≥99%, yellow ≥95%, red \<95%                                                |
-| **Average Latency**  | Mean response time across all checks (e.g. `87ms`)                                                                                                     |
-| **Uptime**           | Humanized (`5h`, `12d`), with the registration date                                                                                                    |
-| **File Descriptors** | Open FDs and "X% of limit"; **yellow at ≥80%** of the OS limit — catches FD leaks or misconfiguration                                                  |
-| **Subprocesses**     | Child processes spawned; normal 0–10, elevated 10–50 (synthetic checks spawn browser processes via Playwright), concerning >50 (possible process leak) |
+| Card                 | Detail                                                                                                                                                                                                                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Total Checks**     | Check executions in the last 24h (e.g. `1,440` for one check per minute)                                                                                                                                                                                                                                        |
+| **Success Rate**     | Success % over 24h, with `passed/total` (e.g. `1,425/1,440 passed`); green ≥99%, yellow ≥95%, red \<95%                                                                                                                                                                                                         |
+| **Average Latency**  | Mean response time across all checks (e.g. `87ms`)                                                                                                                                                                                                                                                              |
+| **Uptime**           | Humanized (`5h`, `12d`), with the registration date                                                                                                                                                                                                                                                             |
+| **File Descriptors** | Open FDs and "X% of limit"; **yellow at ≥80%** of the OS limit — catches FD leaks or misconfiguration                                                                                                                                                                                                           |
+| **Subprocesses**     | Child processes spawned; normal 0–10, elevated 10–50 (synthetic checks spawn browser processes via Playwright), concerning >50 (possible process leak). Over 300, the agent's card says **N processes held: far too many, its checks will fail**: restart it, and update an agent of release 2026.12.5 or older |
 
 ### Performance charts
 

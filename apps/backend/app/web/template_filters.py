@@ -13,6 +13,7 @@ from jinja2 import Environment, Undefined, pass_eval_context
 from jinja2.filters import do_xmlattr
 from jinja2.nodes import EvalContext
 
+from app.core.agent_processes import far_over
 from app.core.agent_tags import tags_digest
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
@@ -384,6 +385,10 @@ def register_filters(jinja_env: Environment) -> None:
     jinja_env.filters["shown_percent"] = shown_percent
     # Whether an agent's results lost to a fast stamp are still shown.
     jinja_env.filters["future_refusal_recent"] = future_refusal_recent
+
+    # Whether an agent holds far more processes than its checks can need
+    # (`app/core/agent_processes.py`): `{{ count|processes_far_over }}`.
+    jinja_env.filters["processes_far_over"] = far_over
     jinja_env.globals["static_version"] = static_version(
         settings.build_commit, Path(__file__).resolve().parents[1] / "static"
     )

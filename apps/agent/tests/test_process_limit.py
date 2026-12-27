@@ -21,6 +21,7 @@ from app.agent import health as health_module
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_slots import CheckSlots
 from app.agent.health import HealthMonitor
+from app.agent.heartbeat import HeartbeatSender
 from app.checks import _answer_process, _lookups, _process_limit, ping, synthetic
 from app.checks._answer_query import PageQuestion
 from app.checks._process_limit import Processes, processes, refusals, why_not_started
@@ -285,6 +286,46 @@ async def test_the_agent_warns_once_as_the_limit_nears(
         assert len(_said(caplog)) == 2
     monitor.stop()
     await loop
+
+
+class _Child:
+    def __init__(self, name: str, status: str) -> None:
+        self.name = lambda: name
+        self.status = lambda: status
+
+
+def test_children_that_stay_are_said_once_a_climb_by_what_they_are(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monitor = HealthMonitor({}, {}, None, asyncio.Queue(), [])  # type: ignore[arg-type]  # no reporter is asked
+    many: list[Any] = [_Child("chrome-headless", "zombie")] * 60
+    many += [_Child("node-MainThread", "sleeping")] * 3
+
+    def look(children: list[Any], times: int) -> int:
+        for _ in range(times):
+            monitor._watch_children(children)
+        return len([r for r in caplog.records if "Many child processes" in r.message])
+
+    with caplog.at_level(logging.WARNING):
+        assert look(many, 2) == 0  # the browsers of a moment
+        assert look([], 1) == 0
+        assert look(many, 20) == 1
+        assert look([], 1) == 1
+        assert look(many, 20) == 1  # the same climb, but for a moment
+        assert look([], 3) == 1
+        assert look(many, 5) == 2
+    assert caplog.records[0].subprocesses == (
+        "60 dead chrome-headless, 3 live node-MainThread"
+    )
+
+
+def test_a_heartbeat_says_what_the_container_holds(cgroup: Path) -> None:
+    assert HeartbeatSender._container_processes() == {
+        "container_processes": 4095,
+        "container_process_limit": 4096,
+    }
+    (cgroup / "pids.max").write_text("max")
+    assert HeartbeatSender._container_processes() == {}
 
 
 def test_an_agent_with_no_limit_says_nothing(

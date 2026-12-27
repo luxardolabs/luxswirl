@@ -141,6 +141,7 @@ class AgentCoreService:
             stored_reports_count=agent.stored_reports_count,
             stored_reports_oldest_timestamp=agent.stored_reports_oldest_timestamp,
             dead_letter_count=agent.dead_letter_count,
+            subprocess_count=agent.subprocess_count,
             clock_ahead_seconds=agent.clock_ahead_seconds,
             clock_ahead_at=agent.clock_ahead_at,
             future_refused_count=agent.future_refused_count,
@@ -689,6 +690,9 @@ class AgentCoreService:
         try:
             MetricsCollectorCoreService.update_agent_status(agent)
             MetricsCollectorCoreService.update_agent_metrics(metric, agent)
+            MetricsCollectorCoreService.show_container_processes(
+                agent, heartbeat.container_processes, heartbeat.container_process_limit
+            )
             MetricsCollectorCoreService.count_agent_errors(metric, agent)
         # swallowed-exceptions: metrics are downstream of ingestion — a
         # Prometheus update must not reject the agent's heartbeat.

@@ -4592,6 +4592,30 @@
             "description": "Last fetched config version",
             "title": "Config Version"
           },
+          "container_process_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most its container may hold (pids_limit)",
+            "title": "Container Process Limit"
+          },
+          "container_processes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Processes and threads the agent's container holds",
+            "title": "Container Processes"
+          },
           "cpu_percent": {
             "anyOf": [
               {
@@ -5921,6 +5945,17 @@
               }
             ],
             "title": "Stored Reports Oldest Timestamp"
+          },
+          "subprocess_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subprocess Count"
           },
           "success_rate": {
             "anyOf": [

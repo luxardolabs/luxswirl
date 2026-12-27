@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent_processes import far_over
 from app.core.alert_state import (
     AGENT_OFFLINE,
     AGENT_ONLINE,
@@ -712,6 +713,11 @@ class InsightCoreService:
             problems.append(f"{fast}: results may be lost" if lost else fast)
         if agent.clock_behind_seconds:
             problems.append(f"Clock {agent.clock_behind_seconds} s slow")
+        if far_over(agent.subprocess_count):
+            problems.append(
+                f"Holds {agent.subprocess_count} processes, far more than its checks "
+                "need: at its container's limit none can run"
+            )
         if future_refusal_recent(agent.last_future_refusal_at):
             problems.append(
                 f"{agent.future_refused_count} results lost, stamped ahead of time"

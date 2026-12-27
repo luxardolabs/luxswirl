@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import resource
 import time
+from collections import Counter
 from typing import Any
 
 import psutil
@@ -26,6 +27,9 @@ logger = get_logger("luxswirl.agent.health")
 # How far under the warning line, in percent of the limit, the processes fall before
 # reaching it again is said again.
 _SAID_AGAIN_UNDER = 10
+# How many looks in a row make a count of children a climb, or the end of one, and not
+# the browsers of a moment.
+_LOOKS = 3
 
 
 class HealthMonitor:
@@ -85,6 +89,10 @@ class HealthMonitor:
             "resource_process_warning_percent", 80
         )
         self._near_process_limit = False
+        # Looks in a row that found many children, or few; whether a climb was said.
+        self._looks_many = 0
+        self._looks_few = 0
+        self._said_many = False
         self.process = psutil.Process()
 
     async def monitor_result_processing(self) -> None:
@@ -193,6 +201,35 @@ class HealthMonitor:
         elif percent < line - _SAID_AGAIN_UNDER:
             self._near_process_limit = False
 
+    def _watch_children(self, children: list[psutil.Process]) -> None:
+        """Say once a climb that many children stay, and what they are."""
+        if len(children) < self.resource_subprocess_warning_count:
+            self._looks_many = 0
+            self._looks_few += 1
+            if self._looks_few >= _LOOKS:
+                self._said_many = False
+            return
+        self._looks_few = 0
+        self._looks_many += 1
+        if self._said_many or self._looks_many < _LOOKS:
+            return
+        self._said_many = True
+        kinds: Counter[str] = Counter()
+        for each in children:
+            # swallowed-exceptions: a process that has ended is not one that stays.
+            with contextlib.suppress(psutil.Error):
+                dead = each.status() == psutil.STATUS_ZOMBIE
+                kinds[f"{'dead' if dead else 'live'} {each.name()}"] += 1
+        self.logger.warning(
+            "Many child processes stay: possible leak",
+            extra={
+                "subprocess_count": len(children),
+                "subprocesses": ", ".join(
+                    f"{count} {kind}" for kind, count in kinds.most_common(5)
+                ),
+            },
+        )
+
     def _get_resource_metrics(self) -> dict[str, Any]:
         """
         Get resource usage metrics, to detect file descriptor leaks.
@@ -242,12 +279,7 @@ class HealthMonitor:
             children = self.process.children(recursive=True)
             metrics["subprocess_count"] = len(children)
 
-            # Warn if too many subprocesses
-            if metrics["subprocess_count"] >= self.resource_subprocess_warning_count:
-                self.logger.warning(
-                    "Subprocess count HIGH - possible leak",
-                    extra={"subprocess_count": metrics["subprocess_count"]},
-                )
+            self._watch_children(children)
 
         # swallowed-exceptions: self-monitoring is reported alongside the checks — a failed sample must not stop the agent reporting
         except Exception:

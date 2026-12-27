@@ -32,6 +32,9 @@
                     {% if item.agent.dead_letter_count and item.agent.dead_letter_count > 0 %}
                     <span title="Report batches the server refused for good (400/413/422), kept in the agent's dead-letter table">{{ badge(item.agent.dead_letter_count ~ ' dead-lettered', 'warning') }}</span>
                     {% endif %}
+                    {% if item.agent.subprocess_count|processes_far_over %}
+                    <span title="As its last heartbeat said. An agent's checks need about a hundred at most: it is not clearing the processes they leave behind, and at its container's limit no check can start one. Restart it, and update it when its release is 2026.12.5 or older">{{ badge(item.agent.subprocess_count ~ ' processes held: far too many, its checks will fail', 'danger') }}</span>
+                    {% endif %}
                     {% if item.agent.future_refused_count and item.agent.last_future_refusal_at|future_refusal_recent %}
                     <span title="{{ item.agent.future_refused_count }} results from this agent were refused and not stored, each counted once, because they were stamped more than 5 minutes ahead of the server's clock: every loss since {{ item.agent.future_refused_since|format_datetime(include_date=True) }}, the first after a day with none, the last {{ item.agent.last_future_refusal_at|timeago }}. Shown for a day after the last one">{{ badge(item.agent.future_refused_count ~ ' results lost (stamped ahead) since ' ~ (item.agent.future_refused_since|format_datetime(include_date=True)), 'danger') }}</span>
                     {% endif %}
