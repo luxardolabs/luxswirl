@@ -40,7 +40,7 @@ def read_time_zone(name: str) -> ZoneInfo:
     """
     try:
         return ZoneInfo(name)
-    except (OSError, ValueError, LookupError):
+    except OSError, ValueError, LookupError:
         raise ValueError(
             "is not a time zone: use an IANA name, such as Europe/London"
         ) from None

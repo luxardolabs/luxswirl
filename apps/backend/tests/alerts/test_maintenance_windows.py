@@ -39,13 +39,13 @@ def wire() -> Iterator[Wire]:
     yield from open_wire()
 
 
-async def _runs(scene: Scene, *runs: tuple[float, bool], who: Agent | None = None) -> None:
+async def _runs(
+    scene: Scene, *runs: tuple[float, bool], who: Agent | None = None
+) -> None:
     """Each result (how many minutes ago, whether it passed), reported and delivered."""
     now = utc_now()
     for ago, ok in runs:
-        await scene.report(
-            who or scene.agents[0], now - timedelta(minutes=ago), ok
-        )
+        await scene.report(who or scene.agents[0], now - timedelta(minutes=ago), ok)
 
 
 async def _rows(db: AsyncSession) -> int:
@@ -354,9 +354,7 @@ async def test_a_parent_outside_the_window_is_told_and_its_child_is_not(
     now = utc_now()
     await scene.report(scene.agents[0], now, False)
     await scene.report(agent, now, False, check=child)
-    assert [context.check_name for _, context in wire.got] == [
-        scene.check.display_name
-    ]
+    assert [context.check_name for _, context in wire.got] == [scene.check.display_name]
 
 
 async def test_a_parent_in_the_window_still_mutes_its_child(

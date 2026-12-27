@@ -30,9 +30,7 @@ from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
 )
 
-_WINDOW_ID = {
-    "window_id": {"type": "string", "description": "Maintenance window UUID"}
-}
+_WINDOW_ID = {"window_id": {"type": "string", "description": "Maintenance window UUID"}}
 _BY_ID = {"type": "object", "properties": _WINDOW_ID, "required": ["window_id"]}
 
 TOOLS: list[Tool] = [

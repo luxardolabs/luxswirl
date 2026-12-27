@@ -11,7 +11,6 @@ from sqlalchemy import Row, Table, and_, delete, func, insert, or_, select, upda
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
-from app.crud.alert_coverage_crud import SILENCE_TRIGGERS
 from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.check_model import Check
@@ -77,7 +76,7 @@ class MaintenanceWindowCRUD:
 
     @staticmethod
     async def list_over(
-        db: AsyncSession, now: datetime, *, limit: int, offset: int
+        db: AsyncSession, now: datetime, *, skip: int, limit: int
     ) -> tuple[Sequence[MaintenanceWindow], int]:
         """The windows that are over, the last to end first, and how many there are."""
         over = ~MaintenanceWindowCRUD._live(now)
@@ -89,7 +88,7 @@ class MaintenanceWindowCRUD:
             .where(over)
             .order_by(MaintenanceWindow.ends_at.desc(), MaintenanceWindow.id)
             .limit(limit)
-            .offset(offset)
+            .offset(skip)
         )
         return rows.all(), total or 0
 
@@ -144,9 +143,9 @@ class MaintenanceWindowCRUD:
         changed, unmarked or deleted."""
         row = (
             await db.execute(
-                select(
-                    func.count(), func.max(MaintenanceWindow.updated_at)
-                ).where(MaintenanceWindow.show_on_status_pages.is_(True))
+                select(func.count(), func.max(MaintenanceWindow.updated_at)).where(
+                    MaintenanceWindow.show_on_status_pages.is_(True)
+                )
             )
         ).one()
         return row[0], row[1]
@@ -264,7 +263,6 @@ class MaintenanceWindowCRUD:
         rows = await db.execute(query)
         return {agent_id: _tags(tags) for agent_id, tags in rows.all()}
 
-
     @staticmethod
     async def agent_names(
         db: AsyncSession, agent_ids: Collection[UUID]
@@ -277,7 +275,7 @@ class MaintenanceWindowCRUD:
                 Agent.id, func.coalesce(Agent.agent_name, Agent.hostname, "An agent")
             ).where(Agent.id.in_(list(agent_ids)))
         )
-        return {agent_id: name for agent_id, name in rows.all()}
+        return dict(rows.all())
 
 
 class MaintenanceHoldCRUD:
@@ -313,19 +311,20 @@ class MaintenanceHoldCRUD:
     @staticmethod
     async def open_holds(
         db: AsyncSession,
+        triggers: Collection[AlertTriggerType],
         *,
-        on_silence: bool,
+        others: bool = False,
         check_ids: Collection[UUID] | None = None,
     ) -> Sequence[MaintenanceHold]:
-        """What is still held, of the alerts a silence pass judges or of the others;
-        of `check_ids`, when given."""
-        by_silence = Alert.trigger_type.in_(SILENCE_TRIGGERS)
+        """What is still held of the alerts with one of `triggers`, or with any
+        other; of `check_ids`, when given."""
+        of_these = Alert.trigger_type.in_(list(triggers))
         query = (
             select(MaintenanceHold)
             .join(Alert, Alert.id == MaintenanceHold.alert_id)
             .where(
                 MaintenanceHold.released_at.is_(None),
-                by_silence if on_silence else func.coalesce(~by_silence, True),
+                func.coalesce(~of_these, True) if others else of_these,
             )
             # A deleted alert's are ended too.
             .execution_options(include_deleted=True)

@@ -343,6 +343,29 @@ Each also takes `check_filters` for a global alert: `agent_ids`, `check_types`, 
 
 A snooze, however often repeated, ends at most a day from now; each one is logged with the token's user. Snoozing a check the alert does not watch is a `404`.
 
+## Maintenance windows
+
+A window holds the notifications about what it covers while it is open. Scopes are the alerts' (`alerts:read`, `alerts:write`). See [Maintenance windows](maintenance.md) for what is sent after one.
+
+| Method   | Path                                         | Role   | Does                                                                                       |
+| -------- | -------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
+| `GET`    | `/api/v1/admin/maintenance-windows`          | any    | One page: those open, those to come, then those over; `state` (`open`, `upcoming`, `over`) |
+| `GET`    | `/api/v1/admin/maintenance-windows/{id}`     | any    | One window                                                                                 |
+| `POST`   | `/api/v1/admin/maintenance-windows`          | editor | Make one (`201`)                                                                           |
+| `PATCH`  | `/api/v1/admin/maintenance-windows/{id}`     | editor | Change the fields sent                                                                     |
+| `POST`   | `/api/v1/admin/maintenance-windows/{id}/end` | editor | Close it now; `409` (`WINDOW_NOT_OPEN`) when it is not open                                |
+| `DELETE` | `/api/v1/admin/maintenance-windows/{id}`     | editor | Delete it (`204`)                                                                          |
+
+```bash
+curl -X POST https://luxswirl.example.com/api/v1/admin/maintenance-windows \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "Hypervisor patching", "tags": ["hypervisor"], "duration_minutes": 240}'
+```
+
+A window covers checks and agents by any of `tags`, `agent_ids` and `check_ids`, with `include_dependents` for the checks below. A one-off window takes `starts_at` (now when left out) and either `ends_at` or `duration_minutes`; a time carries its UTC offset. One with `"kind": "weekly"` takes `days` (`monday` to `sunday`), `start_time` (`HH:MM`), `duration_minutes` and `time_zone`. `show_on_status_pages` needs a `public_text`.
+
+Every answer carries `state`, `opens_at` and `closes_at` (the present opening, or the next), and `covers_now`: how many enabled `checks`, `checks_in_part` (run by several agents, of which it covers some) and `agents` it covers as the fleet is now. At most 200 windows that are not over are kept.
+
 ## Notification providers
 
 Where alerts send their notifications. Reads take any token; every change takes an editor's, as in the web UI.
@@ -364,11 +387,11 @@ A provider's `config` holds its credentials: an SMTP password, a webhook URL who
 
 Answers that read across checks, agents and alerts, for any token whose scopes grant each family it reads.
 
-| Method | Path                                | Needs                                              | Returns                                                                                                                                                                                                                                                                                                                                       |
-| ------ | ----------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/v1/admin/checks/outages`      | `checks:read`, `notifications:read`                | The outages of the last `hours` (1-168, default 24), those going on first and then the newest, `limit` (1-200, default 50) of them: when each began and ended, its `state` (`over`, `ongoing`, or `unknown` when nothing has reported since), its error, whether somebody was `told`, how many notifications there were and at most 5 of them |
-| `GET`  | `/api/v1/admin/checks/fleet-health` | `checks:read`, `agents:read`                       | What needs a look now: the checks down, flapping, slower than usual or silent, and the agents in trouble, each list at most 100, with `counts` of all                                                                                                                                                                                         |
-| `GET`  | `/api/v1/admin/checks/{id}/alerts`  | `checks:read`, `alerts:read`, `notifications:read` | Each alert that covers the check, whether it would tell of an outage now (`would_tell`), what holds it back, its providers and its last notification                                                                                                                                                                                          |
+| Method | Path                                | Needs                                              | Returns                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------ | ----------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/admin/checks/outages`      | `checks:read`, `notifications:read`                | The outages of the last `hours` (1-168, default 24), those going on first and then the newest, `limit` (1-200, default 50) of them: when each began and ended, its `state` (`over`, `ongoing`, or `unknown` when nothing has reported since), its error, whether somebody was `told`, what a maintenance window held (`held_by`), how many notifications there were and at most 5 of them |
+| `GET`  | `/api/v1/admin/checks/fleet-health` | `checks:read`, `agents:read`                       | What needs a look now: the checks down, flapping, slower than usual or silent, and the agents in trouble, each list at most 100, with `counts` of all                                                                                                                                                                                                                                     |
+| `GET`  | `/api/v1/admin/checks/{id}/alerts`  | `checks:read`, `alerts:read`, `notifications:read` | Each alert that covers the check, whether it would tell of an outage now (`would_tell`), what holds it back, its providers and its last notification                                                                                                                                                                                                                                      |
 
 An outage is a check's failing results in a row. A replicate check's agents each speak for themselves, and their failures that overlap are one outage. Any other check runs in one place at a time, so an outage that goes on through a failover is one. One that began before the window is dated from its first failure, up to 7 days before it, or from its first notification when that was earlier still. `counted_all` is false when there was more than one answer holds: it is then made from the newest. A viewer reads an outage's error as they do a result's.
 

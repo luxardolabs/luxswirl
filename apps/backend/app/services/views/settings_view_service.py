@@ -6,14 +6,17 @@ Provides web-specific functionality like value parsing and template cache update
 
 import re
 from collections import defaultdict
+from datetime import timedelta
 from typing import Any
 
 from fastapi import Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.datetime_utils import utc_now
 from app.core.exceptions import ValidationException, value_error_message
 from app.schemas.alert_schema import AlertRow, AlertUrls
 from app.schemas.auth_schema import AuthedUser
+from app.schemas.maintenance_window_schema import CheckMaintenance
 from app.schemas.notification_provider_schema import (
     NotificationProviderRow,
     ProviderUrls,
@@ -376,6 +379,9 @@ class SettingsViewService:
                 "status_class": "success",
                 "latency_display": "142ms",
                 "uptime_display": "99.9%",
+                "maintenance": CheckMaintenance(
+                    name="Patch night", until=utc_now() + timedelta(hours=2)
+                ),
                 "minute_bars": [
                     {
                         "success": minute != 6,

@@ -8909,6 +8909,32 @@
         "title": "CheckType",
         "type": "string"
       },
+      "CoveredNow": {
+        "description": "How much a window covers as the fleet is now, whether it is open or not.",
+        "properties": {
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "checks": {
+            "description": "Enabled checks whose notifications it holds",
+            "title": "Checks",
+            "type": "integer"
+          },
+          "checks_in_part": {
+            "description": "Enabled checks that run on several agents, of which it covers some: the others' failures are told",
+            "title": "Checks In Part",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks",
+          "checks_in_part",
+          "agents"
+        ],
+        "title": "CoveredNow",
+        "type": "object"
+      },
       "DataResponse_AdminAlertDetail_": {
         "properties": {
           "data": {
@@ -9363,6 +9389,30 @@
           "data"
         ],
         "title": "DataResponse[MaintenanceJobResponse]",
+        "type": "object"
+      },
+      "DataResponse_MaintenanceWindowPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MaintenanceWindowPage"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[MaintenanceWindowPage]",
+        "type": "object"
+      },
+      "DataResponse_MaintenanceWindowResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MaintenanceWindowResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[MaintenanceWindowResponse]",
         "type": "object"
       },
       "DataResponse_MetricsToken_": {
@@ -10467,6 +10517,76 @@
         "title": "HeartbeatUpdate",
         "type": "object"
       },
+      "HeldNotice": {
+        "description": "A notification a maintenance window kept from being sent, or its reminders.",
+        "properties": {
+          "about": {
+            "description": "The check, or the agent, it was about",
+            "title": "About",
+            "type": "string"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "alert_name": {
+            "title": "Alert Name",
+            "type": "string"
+          },
+          "check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Id"
+          },
+          "held_by": {
+            "description": "maintenance: <the window's name>",
+            "title": "Held By",
+            "type": "string"
+          },
+          "held_since": {
+            "description": "When what it would have told was measured",
+            "format": "date-time",
+            "title": "Held Since",
+            "type": "string"
+          },
+          "held_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was over, or was judged again after the window; null while it is held",
+            "title": "Held Until"
+          }
+        },
+        "required": [
+          "held_since",
+          "alert_name",
+          "about",
+          "held_by"
+        ],
+        "title": "HeldNotice",
+        "type": "object"
+      },
       "HttpMethod": {
         "description": "Request method an HTTP or JSON check sends: the RFC 9110 methods and\nPATCH, every one the agent can send (it passes the method through).\n\nUppercase, unlike the other enums here: the value is the method on the wire\nand in stored check config.",
         "enum": [
@@ -11051,6 +11171,609 @@
         "title": "MaintenanceJobStatus",
         "type": "string"
       },
+      "MaintenanceWindowCreate": {
+        "additionalProperties": false,
+        "description": "A new maintenance window.\n\nA one-off one (`kind` once) opens at `starts_at`, now when left out, until `ends_at`\nor for `duration_minutes`. A weekly one opens on each of its `days` at `start_time`\nin `time_zone`, for `duration_minutes`. What the fields must be together is\n`require_whole`'s to say, in words the refusal of a body has no room for.",
+        "properties": {
+          "agent_ids": {
+            "description": "Covers these agents, and what each of them runs",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Agent Ids",
+            "type": "array"
+          },
+          "check_ids": {
+            "description": "Covers these checks",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Check Ids",
+            "type": "array"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Weekday"
+                },
+                "maxItems": 14,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Weekly: the days it opens on",
+            "title": "Days"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it stays open; for a one-off window, in place of ends_at",
+            "title": "Duration Minutes"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One-off: when it closes, at most 31 days after it opens",
+            "title": "Ends At"
+          },
+          "include_dependents": {
+            "default": false,
+            "description": "Covers whatever depends on a covered check too, at any distance",
+            "title": "Include Dependents",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MaintenanceWindowKind",
+            "default": "once"
+          },
+          "name": {
+            "description": "Shown wherever a notification it held is: maintenance: <name>",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "public_text": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the status pages say; anyone may read it",
+            "title": "Public Text"
+          },
+          "show_on_status_pages": {
+            "default": false,
+            "description": "Say so, by public_text and its times alone, on each status page that shows a check it covers",
+            "title": "Show On Status Pages",
+            "type": "boolean"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Weekly: when it opens on them, HH:MM in time_zone",
+            "title": "Start Time"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One-off: when it opens, with its UTC offset; now if left out",
+            "title": "Starts At"
+          },
+          "tags": {
+            "description": "Covers each check and each agent with any of these",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Tags",
+            "type": "array"
+          },
+          "time_zone": {
+            "description": "IANA time zone its times are read and shown in; the server's display time zone if left out",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "MaintenanceWindowCreate",
+        "type": "object"
+      },
+      "MaintenanceWindowKind": {
+        "description": "How often a maintenance window opens (MaintenanceWindow.kind).",
+        "enum": [
+          "once",
+          "weekly"
+        ],
+        "title": "MaintenanceWindowKind",
+        "type": "string"
+      },
+      "MaintenanceWindowPage": {
+        "description": "One page of windows: those open first, then by when each opens next, then those\nthat are over.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MaintenanceWindowResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "MaintenanceWindowPage",
+        "type": "object"
+      },
+      "MaintenanceWindowResponse": {
+        "description": "A maintenance window, where it stands, and how much it covers now.",
+        "properties": {
+          "agent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Agent Ids",
+            "type": "array"
+          },
+          "check_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Check Ids",
+            "type": "array"
+          },
+          "closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that opening ends",
+            "title": "Closes At"
+          },
+          "covers_now": {
+            "$ref": "#/components/schemas/CoveredNow"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/Weekday"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "include_dependents": {
+            "title": "Include Dependents",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MaintenanceWindowKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "opens_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it opened, if it is open; when it opens next, if it does",
+            "title": "Opens At"
+          },
+          "public_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Text"
+          },
+          "show_on_status_pages": {
+            "title": "Show On Status Pages",
+            "type": "boolean"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MaintenanceWindowState"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "state",
+          "opens_at",
+          "closes_at",
+          "starts_at",
+          "ends_at",
+          "days",
+          "start_time",
+          "duration_minutes",
+          "time_zone",
+          "tags",
+          "agent_ids",
+          "check_ids",
+          "include_dependents",
+          "covers_now",
+          "show_on_status_pages",
+          "public_text",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MaintenanceWindowResponse",
+        "type": "object"
+      },
+      "MaintenanceWindowState": {
+        "description": "Where a maintenance window stands. Not stored: read from its schedule.",
+        "enum": [
+          "open",
+          "upcoming",
+          "over"
+        ],
+        "title": "MaintenanceWindowState",
+        "type": "string"
+      },
+      "MaintenanceWindowUpdate": {
+        "additionalProperties": false,
+        "description": "A change to a maintenance window: the fields sent; a field left out is\nunchanged. `tags`, `agent_ids` and `check_ids` are each replaced whole.",
+        "properties": {
+          "agent_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Ids"
+          },
+          "check_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Ids"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Weekday"
+                },
+                "maxItems": 14,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "include_dependents": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Dependents"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaintenanceWindowKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "public_text": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Text"
+          },
+          "show_on_status_pages": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show On Status Pages"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          }
+        },
+        "title": "MaintenanceWindowUpdate",
+        "type": "object"
+      },
       "MetricsToken": {
         "description": "A new metrics bearer token, shown only now.",
         "properties": {
@@ -11362,6 +12085,14 @@
           "failed_results": {
             "title": "Failed Results",
             "type": "integer"
+          },
+          "held_by": {
+            "description": "What held back a notification about it that no notice records: maintenance: <the window's name>",
+            "items": {
+              "type": "string"
+            },
+            "title": "Held By",
+            "type": "array"
           },
           "notice_count": {
             "description": "How many alerts decided about it",
@@ -12694,6 +13425,20 @@
         "title": "UserRole",
         "type": "string"
       },
+      "Weekday": {
+        "description": "A day a weekly maintenance window opens on, from Monday.",
+        "enum": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday",
+          "saturday",
+          "sunday"
+        ],
+        "title": "Weekday",
+        "type": "string"
+      },
       "WhatHappened": {
         "description": "The outages since a moment, those going on first and then the newest, and what\nelse alerts sent.",
         "properties": {
@@ -12705,6 +13450,14 @@
             "description": "False when there were too many to read: the counts and the notices are of the newest",
             "title": "Counted All",
             "type": "boolean"
+          },
+          "held": {
+            "description": "The newest 50 notifications maintenance windows held: nobody was sent them",
+            "items": {
+              "$ref": "#/components/schemas/HeldNotice"
+            },
+            "title": "Held",
+            "type": "array"
           },
           "other_notices": {
             "description": "The newest 50 notifications about no outage here: a silent check or agent, a certificate, slow answers",
@@ -18484,6 +19237,454 @@
         "summary": "Admin Cancel Maintenance Job",
         "tags": [
           "Admin API: Maintenance jobs"
+        ]
+      }
+    },
+    "/api/v1/admin/maintenance-windows": {
+      "get": {
+        "description": "One page of windows: those open, those to come, then those over.",
+        "operationId": "admin_list_maintenance_windows_api_v1_admin_maintenance_windows_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only windows that are open, to come (upcoming) or over",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MaintenanceWindowState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only windows that are open, to come (upcoming) or over",
+              "title": "State"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_MaintenanceWindowPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Maintenance Windows",
+        "tags": [
+          "Admin API: Maintenance windows"
+        ]
+      },
+      "post": {
+        "description": "Make a window. The answer says how many checks it covers now.",
+        "operationId": "admin_create_maintenance_window_api_v1_admin_maintenance_windows_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceWindowCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_MaintenanceWindowResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Create Maintenance Window",
+        "tags": [
+          "Admin API: Maintenance windows"
+        ]
+      }
+    },
+    "/api/v1/admin/maintenance-windows/{window_id}": {
+      "delete": {
+        "description": "Delete a window. What an open one held is told of if it still goes on.",
+        "operationId": "admin_delete_maintenance_window_api_v1_admin_maintenance_windows__window_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Delete Maintenance Window",
+        "tags": [
+          "Admin API: Maintenance windows"
+        ]
+      },
+      "get": {
+        "operationId": "admin_get_maintenance_window_api_v1_admin_maintenance_windows__window_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_MaintenanceWindowResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Maintenance Window",
+        "tags": [
+          "Admin API: Maintenance windows"
+        ]
+      },
+      "patch": {
+        "description": "Change the fields sent; a field left out is unchanged.",
+        "operationId": "admin_update_maintenance_window_api_v1_admin_maintenance_windows__window_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceWindowUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_MaintenanceWindowResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Update Maintenance Window",
+        "tags": [
+          "Admin API: Maintenance windows"
+        ]
+      }
+    },
+    "/api/v1/admin/maintenance-windows/{window_id}/end": {
+      "post": {
+        "description": "Close an open window now (409 when it is not open). A weekly one opens again\non its next day.",
+        "operationId": "admin_end_maintenance_window_api_v1_admin_maintenance_windows__window_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "window_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Window Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_MaintenanceWindowResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin End Maintenance Window",
+        "tags": [
+          "Admin API: Maintenance windows"
         ]
       }
     },

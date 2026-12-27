@@ -77,6 +77,10 @@ An outage is called only when nothing on the page is serving: while any check pa
 
 ______________________________________________________________________
 
+### Planned maintenance
+
+A page says that work is planned or in progress when a [maintenance window](maintenance.md) is marked for the status pages and covers a check the page shows. It shows the window's public text and its times, from 7 days before.
+
 ## Editing and deleting
 
 **Edit** changes the metadata — name, slug, description, and public/private. (Use **Manage** for the layout.)
@@ -91,13 +95,14 @@ ______________________________________________________________________
 
 Review check and group names before making a page public.
 
-| Visible on public pages  | Never exposed                      |
-| ------------------------ | ---------------------------------- |
-| Check names              | Agent details (name, ID, location) |
-| Check types              | Check targets and configuration    |
-| Current status (up/down) | Credentials                        |
-| Latency                  | Historical event logs              |
-| 24h uptime %             | Other status pages, user accounts  |
+| Visible on public pages                                      | Never exposed                         |
+| ------------------------------------------------------------ | ------------------------------------- |
+| Check names                                                  | Agent details (name, ID, location)    |
+| Check types                                                  | Check targets and configuration       |
+| Current status (up/down)                                     | Credentials                           |
+| Latency                                                      | Historical event logs                 |
+| 24h uptime %                                                 | Other status pages, user accounts     |
+| The public text of a maintenance window marked for the pages | The window's name, and what it covers |
 
 Use generic, customer-friendly names ("Database Server", not `db-prod-01.internal.company.com`), avoid internal IPs and admin interfaces, and consider separate public and internal pages with different detail levels.
 
@@ -163,7 +168,7 @@ The public page is built for accessibility: color-coded status indicators paired
 
 ## Performance
 
-A page's checks and container groups are read together in a fixed number of queries, however many checks they name; each dynamic group adds its own few queries, which is why a page shows at most 10 of them and each at most 1,000 checks (see [Page limits](#page-limits)). A public page's overall status and cards are drawn at most once every 15 seconds per time range and server process, however many viewers ask, so what they show can be up to 15 seconds older than the data. An edit of the page shows at once, and a page made private stops being served at once; a private page is drawn for each request. For large pages, use groups, aim for **\<50 checks per page**, and split by environment or service. The 20s refresh interval is fixed.
+A page's checks and container groups are read together in a fixed number of queries, however many checks they name; each dynamic group adds its own few queries, which is why a page shows at most 10 of them and each at most 1,000 checks (see [Page limits](#page-limits)). A public page's overall status and cards are drawn at most once every 15 seconds per time range and server process, however many viewers ask, so what they show can be up to 15 seconds older than the data. An edit of the page shows at once, and a page made private stops being served at once; so does the text of a maintenance window no longer marked for the status pages; a private page is drawn for each request. For large pages, use groups, aim for **\<50 checks per page**, and split by environment or service. The 20s refresh interval is fixed.
 
 ______________________________________________________________________
 
@@ -186,3 +191,4 @@ ______________________________________________________________________
 - [Dashboard](dashboard.md) — the full internal monitoring view
 - [Checks](checks.md) — the checks shown on status pages, and their tags
 - [Alerts](alerts.md) — alerting for the services on a status page
+- [Maintenance windows](maintenance.md) — announcing planned work on a page

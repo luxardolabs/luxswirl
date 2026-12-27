@@ -130,7 +130,8 @@ class Cover:
         if held is not None:
             return held
         by_agent = [
-            self.holds_agent(agent_id, at) for agent_id in self.runners.get(check_id, ())
+            self.holds_agent(agent_id, at)
+            for agent_id in self.runners.get(check_id, ())
         ]
         covered = [each for each in by_agent if each is not None]
         if not covered or len(covered) < len(by_agent):

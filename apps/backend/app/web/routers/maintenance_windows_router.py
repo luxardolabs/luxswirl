@@ -4,18 +4,16 @@ Maintenance windows router - web UI for planned work, while which notifications 
 Any signed-in user reads the page; every change is an editor's.
 """
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
-from app.core.query_params import PerPageFilter, empty_to_none
+from app.core.query_params import MaintenanceStateFilter, PerPageFilter
 from app.db import get_db
-from app.models.enum_model import MaintenanceWindowState
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.maintenance_windows_view_service import (
     MaintenanceWindowsViewService,
@@ -28,7 +26,7 @@ from app.web.templates import templates
 router = APIRouter(tags=["Web UI - Maintenance windows"], include_in_schema=False)
 
 _FORM = "partials/panels/maintenance/window_form_panel.html"
-_SAVED = {"closeSidePanel": {}, "refreshPage": {}}
+_SAVED: dict[str, Any] = {"closeSidePanel": {}, "refreshPage": {}}
 
 
 @router.get(
@@ -42,7 +40,7 @@ async def maintenance_windows_page(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: PerPageFilter = None,
-    state: Annotated[MaintenanceWindowState | None, BeforeValidator(empty_to_none)] = None,
+    state: MaintenanceStateFilter = None,
 ) -> HTMLResponse:
     """The windows: open, to come, over."""
     context = await MaintenanceWindowsViewService.build_list_context(

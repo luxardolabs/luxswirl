@@ -162,12 +162,8 @@ def upgrade() -> None:
     op.create_index(
         "idx_maintenance_windows_ends_at", "maintenance_windows", ["ends_at"]
     )
-    _names(
-        "maintenance_window_checks", "check_id", "checks.id", "A check it names"
-    )
-    _names(
-        "maintenance_window_agents", "agent_id", "agents.id", "An agent it names"
-    )
+    _names("maintenance_window_checks", "check_id", "checks.id", "A check it names")
+    _names("maintenance_window_agents", "agent_id", "agents.id", "An agent it names")
     op.create_table(
         "maintenance_holds",
         sa.Column("id", sa.Uuid(), primary_key=True, comment="UUID primary key"),
@@ -231,9 +227,7 @@ def upgrade() -> None:
         ("window", "window_id"),
         ("released_at", "released_at"),
     ):
-        op.create_index(
-            f"idx_maintenance_holds_{name}", "maintenance_holds", [column]
-        )
+        op.create_index(f"idx_maintenance_holds_{name}", "maintenance_holds", [column])
     op.add_column(
         "notification_logs",
         sa.Column(

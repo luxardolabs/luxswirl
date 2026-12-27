@@ -99,7 +99,9 @@ async def test_a_patch_night_over_thirty_hosts(
     )
     assert length == timedelta(hours=4)
 
-    read = await client.get(f"{WINDOWS}/{window['id']}", headers=await _as(db, "viewer"))
+    read = await client.get(
+        f"{WINDOWS}/{window['id']}", headers=await _as(db, "viewer")
+    )
     assert api_body(read) == window
 
 

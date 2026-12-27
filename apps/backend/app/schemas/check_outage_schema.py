@@ -147,7 +147,6 @@ class CheckView:
             and bool(self.latencies)
             and not self.waiting
             and not any(
-                latency_breaches(result.latency_ms, config)
-                for result in self.latencies
+                latency_breaches(result.latency_ms, config) for result in self.latencies
             )
         )

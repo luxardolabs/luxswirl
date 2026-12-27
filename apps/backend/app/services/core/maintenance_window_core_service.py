@@ -153,8 +153,8 @@ class MaintenanceWindowCoreService:
             over, over_total = await MaintenanceWindowCRUD.list_over(
                 db,
                 now,
+                skip=max(0, skip - total),
                 limit=per_page - len(shown),
-                offset=max(0, skip - total),
             )
             shown += over
             total += over_total
@@ -170,9 +170,7 @@ class MaintenanceWindowCoreService:
         window = await MaintenanceWindowCRUD.get(db, window_id)
         if window is None:
             raise MaintenanceWindowNotFoundException(window_id)
-        return (
-            await MaintenanceWindowCoreService._served(db, [window], utc_now())
-        )[0]
+        return (await MaintenanceWindowCoreService._served(db, [window], utc_now()))[0]
 
     # ── Writes ───────────────────────────────────────────────────────────────
 

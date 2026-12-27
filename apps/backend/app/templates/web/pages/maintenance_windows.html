@@ -8,6 +8,7 @@
 {% block content %}
 {# Making, changing, ending and deleting a window are EditorUserWeb endpoints on a
    CurrentUserWeb page: their controls are hidden from a viewer. #}
+{% set can_edit = current_user.role in ('admin', 'editor') %}
 {% set actions_html %}
 {% if can_edit %}
 {{ btn_create(label='New Maintenance Window', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
@@ -34,12 +35,7 @@
 {{ pagination_controls(pagination, list_url) }}
 
 <div class="card overflow-hidden">
-    {% call data_table([
-        {'label': 'Window'},
-        {'label': 'When'},
-        {'label': 'Covers now'},
-        {'label': 'Actions', 'align': 'right'} if can_edit else {'label': 'Status pages'},
-    ]) %}
+    {% call data_table(columns) %}
         {% for window in windows %}
         <tr id="maintenance-window-{{ window.id }}">
             <td>
@@ -71,7 +67,7 @@
                 <div class="flex flex-wrap gap-1 mt-1">{% for tag in window.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
                 {% endif %}
             </td>
-            {% if can_edit %}
+            {% if current_user.role in ('admin', 'editor') %}
             <td class="whitespace-nowrap text-right">
                 <div class="flex items-center justify-end gap-3">
                     {% if window.is_open %}

@@ -112,13 +112,9 @@
                 <h3 class="text-sm font-semibold text-dark-text-primary">What it covers</h3>
                 <p class="text-xs text-dark-text-muted mt-1">Tick any of these. An agent brings every check it runs, and its own offline notices.</p>
             </div>
-            {% set tag_choices = [] %}
-            {% for tag in choices.tags %}{% if tag_choices.append((tag, tag)) %}{% endif %}{% endfor %}
-            {{ pick_list('Tags of checks or agents', 'tags', tag_choices, form.tags, 'No check or agent has a tag') }}
+            {{ pick_list('Tags of checks or agents', 'tags', choices.tags, form.tags, 'No check or agent has a tag') }}
             {{ pick_list('Agents', 'agent_ids', choices.agents, form.agent_ids, 'No agent yet') }}
-            {% set check_choices = [] %}
-            {% for check in choices.checks %}{% if check_choices.append((check.id, check.display_name)) %}{% endif %}{% endfor %}
-            {{ pick_list('Checks', 'check_ids', check_choices, form.check_ids, 'No check yet') }}
+            {{ pick_list('Checks', 'check_ids', choices.checks, form.check_ids, 'No check yet') }}
             <label class="flex items-start gap-3 cursor-pointer">
                 {{ checkbox(name='include_dependents', value='true', checked=form.include_dependents, class=box ~ ' mt-0.5') }}
                 <span><span class="text-sm font-medium text-dark-text-primary">Also cover the checks that depend on these</span><span class="block text-xs text-dark-text-muted">All the way down the chain. Without it, one that fails while what it depends on is up is still notified.</span></span>

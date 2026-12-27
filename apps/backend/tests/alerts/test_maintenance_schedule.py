@@ -21,7 +21,9 @@ def _at(text: str) -> datetime:
     return datetime.fromisoformat(text).replace(tzinfo=UTC)
 
 
-def _weekly(start: str, minutes: int, *days: Weekday, zone: str = CHICAGO) -> WindowSchedule:
+def _weekly(
+    start: str, minutes: int, *days: Weekday, zone: str = CHICAGO
+) -> WindowSchedule:
     return WindowSchedule(
         days=days,
         start_time=time.fromisoformat(start),
@@ -128,7 +130,9 @@ def test_the_last_to_close_is_named() -> None:
     assert last_to_close([]) is None
 
 
-@pytest.mark.parametrize("name", ["Mars/Base", "../../etc/passwd", "/etc/localtime", "", "a\0b"])
+@pytest.mark.parametrize(
+    "name", ["Mars/Base", "../../etc/passwd", "/etc/localtime", "", "a\0b"]
+)
 def test_what_is_no_time_zone_is_refused(name: str) -> None:
     with pytest.raises(ValueError, match="not a time zone"):
         read_time_zone(name)

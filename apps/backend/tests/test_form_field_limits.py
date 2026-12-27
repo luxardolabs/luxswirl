@@ -23,6 +23,7 @@ from app.schemas.alert_trigger_config_schema import (
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.check_schema import BulkCheckCreateRequest, CheckUpdate
 from app.schemas.job_schema import JobCreate
+from app.schemas.maintenance_window_schema import MaintenanceWindowCreate
 from app.schemas.status_page_schema import StatusPageUpdate
 from app.schemas.user_schema import UserCreate
 from app.shared.jobs.network_scan import NetworkScanJob
@@ -79,6 +80,7 @@ _RULES: dict[str, tuple[type[BaseModel], str]] = {
     "resend_interval_minutes": (AlertUpdate, "resend_interval_minutes"),
     "max_resends": (AlertUpdate, "max_resends"),
     "name": (ApiTokenCreate, "name"),
+    "duration": (MaintenanceWindowCreate, "duration_minutes"),
     "bulk_item_name": (BulkCheckCreateRequest, "display_name"),
 }
 _SCAN = "web/partials/job_create_form.html"

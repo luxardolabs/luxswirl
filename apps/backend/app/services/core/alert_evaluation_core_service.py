@@ -305,11 +305,10 @@ class AlertEvaluationCoreService:
         then = await CheckOutageCoreService.view(db, check, good)
         if await AlertEvaluationCoreService._should_fire_alert(
             db, alert, check, good, view=then
+        ) and await AlertEvaluationCoreService._fire_alert(
+            db, alert, check, good, view=then, held=held
         ):
-            if await AlertEvaluationCoreService._fire_alert(
-                db, alert, check, good, view=then, held=held
-            ):
-                return
+            return
         await AlertEvaluationCoreService._note_cleared(db, alert, check, good, then)
         if by_latency or not check_result.success:
             return

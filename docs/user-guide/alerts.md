@@ -196,7 +196,7 @@ ______________________________________________________________________
 
 **Deleting** an alert (confirmation required) removes the alert configuration, its alert–check mappings, and its alert–provider mappings. It does **not** delete the checks, the providers, or the historical notification logs (kept for audit).
 
-**Enable/disable** via the card toggle is instant (no confirmation): a disabled alert keeps its configuration but doesn't evaluate or send — useful during maintenance, while investigating a noisy alert, or while testing providers.
+**Enable/disable** via the card toggle is instant (no confirmation): a disabled alert keeps its configuration but doesn't evaluate or send — useful while investigating a noisy alert or testing providers. For planned work, use a [maintenance window](maintenance.md).
 
 ______________________________________________________________________
 
@@ -241,6 +241,10 @@ Alert "API Down" assigned to api-prod-01, api-prod-02, api-staging
   api-prod-02 fails → still notifies (different check)
   another alert on api-prod-01 → still notifies (different alert)
 ```
+
+### Maintenance windows
+
+A [maintenance window](maintenance.md) holds the notifications of every alert about the checks and agents it covers, once or every week. An outage inside it is never sent; one still going on when it closes is sent then, and so is the recovery of one sent before it.
 
 ### Dependency suppression
 
@@ -313,8 +317,9 @@ ______________________________________________________________________
 
 ### Maintenance-window silencing
 
-- **Disable the alert** (toggle on the card) to silence it for ALL checks; re-enable after.
-- **Or snooze specific checks** (Notifications page) to silence only those while keeping the alert active for everything else.
+- **Planned work:** open a [maintenance window](maintenance.md) for the hosts, checks or tags concerned. It holds every alert about them, closes by itself, and what is still down then is sent.
+- **One alert on one check, for a while:** snooze it (Notifications page).
+- **One alert everywhere:** disable it (toggle on the card), and enable it after.
 
 ### Team-specific alerting
 
@@ -326,14 +331,14 @@ ______________________________________________________________________
 
 ## Troubleshooting
 
-| Symptom                                                   | Causes and fixes                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Alert not firing**                                      | Alert disabled; alert–check mapping disabled / check not assigned (specific); snoozed; `consecutive_failures` not yet reached; no providers attached; provider disabled or deleted; de-duplication within the resend window; **parent check down** (log shows `suppressed`); or the check isn't actually failing (verify on the Dashboard) |
-| **Too many notifications**                                | Raise `consecutive_failures` (1→3/5); increase the resend interval (15→60/120m); set `max_resends`; disable Notify on Recovery; snooze acknowledged issues; configure **Depends On** for groups behind a shared upstream; review/narrow global alerts; delete redundant overlapping alerts                                                 |
-| **Notifications delayed**                                 | Long check interval (shorten for critical); agent batches reports (`report_interval`, ~10s); `consecutive_failures` adds `N × interval` before firing; network or provider-API latency (check the log send times)                                                                                                                          |
-| **Recovery notification not sending**                     | `notify_on_recovery` is off; alert evaluated before the check succeeded (wait a cycle); or the check is flapping and recovery was de-duplicated                                                                                                                                                                                            |
-| **Template variables literal** (`{{NAME}}` shows as text) | Use double curly braces, exact case; confirm the template was saved                                                                                                                                                                                                                                                                        |
-| **Snooze not working**                                    | Snoozed only one of several alerts on the check (snooze each); the 15-minute snooze expired (extend); a global alert is still firing; verify the check ID in the log                                                                                                                                                                       |
+| Symptom                                                   | Causes and fixes                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Alert not firing**                                      | Alert disabled; alert–check mapping disabled / check not assigned (specific); snoozed; in a [maintenance window](maintenance.md); `consecutive_failures` not yet reached; no providers attached; provider disabled or deleted; de-duplication within the resend window; **parent check down** (log shows `suppressed`); or the check isn't actually failing (verify on the Dashboard) |
+| **Too many notifications**                                | Raise `consecutive_failures` (1→3/5); increase the resend interval (15→60/120m); set `max_resends`; disable Notify on Recovery; snooze acknowledged issues; configure **Depends On** for groups behind a shared upstream; review/narrow global alerts; delete redundant overlapping alerts                                                                                            |
+| **Notifications delayed**                                 | Long check interval (shorten for critical); agent batches reports (`report_interval`, ~10s); `consecutive_failures` adds `N × interval` before firing; network or provider-API latency (check the log send times)                                                                                                                                                                     |
+| **Recovery notification not sending**                     | `notify_on_recovery` is off; alert evaluated before the check succeeded (wait a cycle); or the check is flapping and recovery was de-duplicated                                                                                                                                                                                                                                       |
+| **Template variables literal** (`{{NAME}}` shows as text) | Use double curly braces, exact case; confirm the template was saved                                                                                                                                                                                                                                                                                                                   |
+| **Snooze not working**                                    | Snoozed only one of several alerts on the check (snooze each); the 15-minute snooze expired (extend); a global alert is still firing; verify the check ID in the log                                                                                                                                                                                                                  |
 
 ______________________________________________________________________
 
@@ -352,6 +357,7 @@ ______________________________________________________________________
 ## Related
 
 - [Checks](checks.md) — the checks that trigger alerts, and the **Depends On** dependency field
+- [Maintenance windows](maintenance.md) — holding notifications during planned work
 - [Notifications](notifications.md) — managing providers, logs, templates, and snoozing
 - [Settings](settings.md) — default per-page and alert settings
 - [Dashboard](dashboard.md) — viewing check status and the conditions that trigger alerts

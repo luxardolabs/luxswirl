@@ -74,7 +74,9 @@ class Outage(BaseModel):
 class HeldNotice(BaseModel):
     """A notification a maintenance window kept from being sent, or its reminders."""
 
-    held_since: datetime = Field(description="When what it would have told was measured")
+    held_since: datetime = Field(
+        description="When what it would have told was measured"
+    )
     held_until: datetime | None = Field(
         None,
         description="When it was over, or was judged again after the window; null "

@@ -1,0 +1,296 @@
+"""The Maintenance page and its form, what the pages say of a check a window covers, and
+the status pages, which say of one only what it is marked to."""
+
+from __future__ import annotations
+
+import html
+import re
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from app.core.config import settings
+from app.core.datetime_utils import utc_now
+from app.main import app
+from app.models.agent_model import Agent
+from app.models.check_model import Check
+from app.models.maintenance_window_model import MaintenanceWindow
+from app.models.status_page_model import StatusPage
+from app.services.views.status_pages_view_service import public_renders
+from fixtures.factories import make_agent, make_check
+from fixtures.maintenance import open_window
+from fixtures.web_client import web_client_as
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+pytestmark = pytest.mark.integration
+
+PAGE = "/maintenance-windows"
+SECRETS = ("Rack 9 swap", "rack-9", "db-primary", "agent-basement")
+
+
+async def _check(db: AsyncSession, **over: Any) -> Check:
+    agent = make_agent(agent_name="agent-basement", tags=["rack-9"])
+    db.add(agent)
+    await db.flush()
+    check = make_check(agent_id=agent.id, display_name="db-primary", **over)
+    db.add(check)
+    await db.flush()
+    return check
+
+
+def _fields(page: str) -> dict[str, list[str]]:
+    """What the form would post, as a browser reads it: the fields of a disabled
+    fieldset left out."""
+    page = re.sub(r"<fieldset[^>]*\bdisabled>.*?</fieldset>", "", page, flags=re.DOTALL)
+    found: dict[str, list[str]] = {}
+    for tag in re.findall(r"<input\b[^>]*>", page):
+        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+        if "name" not in attrs:
+            continue
+        ticks = attrs["type"] in ("checkbox", "radio")
+        if ticks and not re.search(r"\schecked\b", tag):
+            continue
+        found.setdefault(attrs["name"], []).append(
+            html.unescape(attrs.get("value", ""))
+        )
+    for name, options in re.findall(
+        r'<select name="([^"]+)".*?>(.*?)</select>', page, re.DOTALL
+    ):
+        chosen = re.search(r'value="([^"]*)"\s+selected', options)
+        assert chosen is not None
+        found[name] = [chosen[1]]
+    return found
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor", "admin"])
+async def test_the_page_offers_what_a_role_may_do(db: AsyncSession, role: str) -> None:
+    window = await open_window(db, tags=["rack-9"], name="Rack 9 swap")
+    path = f"{PAGE}/{window.id}"
+    async with web_client_as(db, role) as client:
+        page = await client.get(PAGE)
+        assert page.status_code == 200, page.text[:500]
+        assert "Rack 9 swap" in page.text
+        assert "Open now" in page.text
+        offered = [
+            f"{PAGE}/new" in page.text,
+            f"{path}/edit" in page.text,
+            f"{path}/end" in page.text,
+            f"'{path}'" in page.text or f'"{path}"' in page.text,
+        ]
+        assert offered == [role != "viewer"] * 4
+        statuses = {
+            (await client.get(f"{PAGE}/new")).status_code,
+            (await client.get(f"{path}/edit")).status_code,
+            (await client.post(f"{path}/end")).status_code,
+            (await client.delete(path)).status_code,
+        }
+    left = await db.scalar(select(MaintenanceWindow.id))
+    if role == "viewer":
+        assert 200 not in statuses
+        assert left == window.id
+    else:
+        assert statuses == {200}
+        assert left is None
+
+
+async def test_a_window_is_made_from_the_form(db: AsyncSession) -> None:
+    check = await _check(db, tags=["web"])
+    async with web_client_as(db, "editor") as client:
+        form = _fields((await client.get(f"{PAGE}/new")).text)
+        assert form["kind"] == ["once"]
+        form |= {
+            "name": ["Tonight"],
+            "time_zone": ["Europe/London"],
+            "starts_at": ["2027-07-01T22:00"],
+            "ends_at": ["2027-07-02T02:00"],
+            "tags": ["web"],
+            "check_ids": [str(check.id)],
+        }
+        saved = await client.post(PAGE, data=form)
+        assert saved.status_code == 200, saved.text
+        assert "It covers 1 check" in saved.headers["HX-Trigger"]
+    window = await db.scalar(select(MaintenanceWindow))
+    assert window is not None
+    assert window.starts_at is not None
+    assert window.starts_at.isoformat() == "2027-07-01T21:00:00+00:00"
+    assert window.created_by
+
+
+@pytest.mark.parametrize("weekly", [False, True])
+async def test_an_edit_saved_untouched_changes_nothing(
+    db: AsyncSession, weekly: bool
+) -> None:
+    check = await _check(db)
+    over: dict[str, Any] = {"time_zone": "Asia/Tokyo", "public_text": "Soon"}
+    if weekly:
+        over |= {
+            "kind": "weekly",
+            "starts_at": None,
+            "ends_at": None,
+            "days": ["monday", "friday"],
+            "start_time": "23:15",
+            "duration_minutes": 95,
+            "ended_at": utc_now(),
+        }
+    window = await open_window(
+        db,
+        checks=[check.id],
+        agents=[check.agent_id],
+        tags=["a tag nobody has"],
+        include_dependents=True,
+        show_on_status_pages=True,
+        **over,
+    )
+    kept = {
+        column.key: getattr(window, column.key)
+        for column in MaintenanceWindow.__table__.columns
+        if column.key != "updated_at"
+    }
+    async with web_client_as(db, "editor") as client:
+        form = _fields((await client.get(f"{PAGE}/{window.id}/edit")).text)
+        saved = await client.post(f"{PAGE}/{window.id}", data=form)
+        assert saved.status_code == 200, saved.text
+    db.expire_all()
+    stored = await db.get(MaintenanceWindow, kept["id"])
+    assert {name: getattr(stored, name) for name in kept} == kept
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"ends_at": [""]}, "ends"),
+        ({"ends_at": ["tomorrow"]}, "date"),
+        ({"tags": []}, "covers"),
+        ({"time_zone": ["Mars/Base"]}, "time zone"),
+        ({"kind": ["weekly"]}, "how long"),
+        ({"show_on_status_pages": ["true"]}, "public_text"),
+    ],
+)
+async def test_what_the_form_cannot_take_is_said_and_the_form_stays(
+    db: AsyncSession, change: dict[str, list[str]], says: str
+) -> None:
+    async with web_client_as(db, "editor") as client:
+        form = _fields((await client.get(f"{PAGE}/new")).text)
+        form |= {"name": ["x"], "tags": ["web"], **change}
+        refused = await client.post(PAGE, data=form)
+    assert refused.status_code == 422
+    assert says in refused.headers["HX-Trigger"]
+    assert refused.headers["HX-Reswap"] == "none"
+
+
+@pytest.mark.parametrize("covered", ["check", "agent", "part", "none"])
+async def test_the_dashboard_and_the_panel_say_so(
+    db: AsyncSession, covered: str
+) -> None:
+    check = await _check(db)
+    if covered == "part":
+        other = make_agent()
+        db.add(other)
+        check.assignment_mode = "replicate"
+        agent = await db.get(Agent, check.agent_id)
+        assert agent is not None
+        check.agent_selector = {"agent_ids": [agent.agent_name, other.agent_name]}
+        await db.flush()
+    if covered == "check":
+        await open_window(db, checks=[check.id], name="Rack 9 swap")
+    elif covered in ("agent", "part"):
+        await open_window(db, agents=[check.agent_id], name="Rack 9 swap")
+    async with web_client_as(db, "viewer") as client:
+        pages = [
+            (await client.get("/dashboard")).text,
+            (await client.get(f"/check/{check.id}?hours=4")).text,
+        ]
+    says = {"check": "In maintenance\n", "part": "In maintenance on some agents"}
+    for page in pages:
+        assert ("Rack 9 swap, until" in page) is (covered != "none")
+        if covered in says:
+            assert says[covered] in page
+
+
+# ── Status pages ─────────────────────────────────────────────────────────────
+
+
+async def _status_page(db: AsyncSession, *checks: Check) -> str:
+    page = StatusPage(
+        name="Services",
+        slug="services",
+        is_public=True,
+        items=[
+            {"type": "group", "name": "Core", "order": 0, "checks": [str(c.id)]}
+            for c in checks
+        ],
+    )
+    db.add(page)
+    await db.flush()
+    return f"/status/{page.slug}"
+
+
+async def _read(path: str) -> str:
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url=f"https://{settings.allowed_hosts[0]}",
+    ) as anyone:
+        answer = await anyone.get(path)
+        assert answer.status_code == 200
+        return answer.text
+
+
+async def test_a_status_page_says_what_a_window_is_marked_to_and_no_more(
+    db: AsyncSession,
+) -> None:
+    hidden = await _check(db)
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    shown = make_check(
+        agent_id=agent.id, display_name="Website", depends_on_check_id=hidden.id
+    )
+    db.add(shown)
+    await db.flush()
+    path = await _status_page(db, shown)
+    public_renders.clear()
+    window = await open_window(
+        db, tags=["rack-9"], name="Rack 9 swap", include_dependents=True
+    )
+    page = await _read(path)
+    assert "Maintenance in progress" not in page
+
+    window.show_on_status_pages = True
+    window.public_text = "We are <b>upgrading</b> storage"
+    window.updated_at = utc_now()
+    await db.flush()
+    page = await _read(path)
+    assert "Maintenance in progress" in page
+    assert "We are &lt;b&gt;upgrading&lt;/b&gt; storage" in page
+    assert [secret for secret in SECRETS if secret in page] == []
+
+    # Unmarked, it is gone at once: no kept render says it.
+    window.show_on_status_pages = False
+    window.updated_at = utc_now()
+    await db.flush()
+    assert "storage" not in await _read(path)
+
+
+@pytest.mark.parametrize(
+    ("opens_in", "covers", "said"),
+    [(3 * 24 * 60, True, True), (9 * 24 * 60, True, False), (10, False, False)],
+)
+async def test_planned_work_is_announced_a_week_before_where_it_matters(
+    db: AsyncSession, opens_in: int, covers: bool, said: bool
+) -> None:
+    check = await _check(db)
+    path = await _status_page(db, check)
+    public_renders.clear()
+    now = utc_now()
+    await open_window(
+        db,
+        **({"checks": [check.id]} if covers else {"tags": ["elsewhere"]}),
+        starts_at=now + timedelta(minutes=opens_in),
+        ends_at=now + timedelta(minutes=opens_in + 60),
+        show_on_status_pages=True,
+        public_text="Planned work",
+    )
+    page = await _read(path)
+    assert ("Planned maintenance" in page) is said

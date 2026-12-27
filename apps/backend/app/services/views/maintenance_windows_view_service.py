@@ -39,8 +39,6 @@ from app.services.core.settings_core_service import SettingsCoreService
 
 # A length of time is typed in hours when it is whole in them.
 _UNITS = {"hours": 60, "minutes": 1}
-# As a browser's date and time field holds a moment.
-_FIELD = "%Y-%m-%dT%H:%M"
 
 _BADGES = {
     MaintenanceWindowState.OPEN: ("Open now", "purple"),
@@ -52,7 +50,9 @@ _BADGES = {
 @cache
 def _zone_names() -> list[str]:
     """The time zones the form offers."""
-    return sorted(name for name in available_timezones() if "/" in name or name == "UTC")
+    return sorted(
+        name for name in available_timezones() if "/" in name or name == "UTC"
+    )
 
 
 def _length(minutes: int) -> tuple[int, str]:
@@ -150,13 +150,22 @@ class MaintenanceWindowsViewService:
         return {
             "current_user": current_user,
             "page_title": "Maintenance",
-            "can_edit": current_user.role in (UserRole.ADMIN, UserRole.EDITOR),
             "windows": [
                 MaintenanceWindowsViewService._row(request, window)
                 for window in listed.items
             ],
             "state": state,
             "states": [(each.value, _BADGES[each][0]) for each in _BADGES],
+            "columns": [
+                {"label": "Window"},
+                {"label": "When"},
+                {"label": "Covers now"},
+                (
+                    {"label": "Status pages say"}
+                    if current_user.role == UserRole.VIEWER
+                    else {"label": "Actions", "align": "right"}
+                ),
+            ],
             "pagination": build_pagination(
                 page=page,
                 per_page=per_page,
@@ -172,7 +181,10 @@ class MaintenanceWindowsViewService:
     @staticmethod
     def _shown(at: datetime | None, zone: str) -> str:
         """A moment as the form shows it, in the window's time zone."""
-        return at.astimezone(read_time_zone(zone)).strftime(_FIELD) if at else ""
+        if at is None:
+            return ""
+        local = at.astimezone(read_time_zone(zone)).replace(tzinfo=None)
+        return local.isoformat(timespec="minutes")
 
     @staticmethod
     def _typed(text: str, zone: str, field: str) -> datetime | None:
@@ -194,10 +206,9 @@ class MaintenanceWindowsViewService:
         run a check, and its own, and every check."""
         known = await AgentCoreService.get_admitted_agents(db)
         offered = {agent.id: agent.agent_name or agent.hostname for agent in known}
+        in_use = {*tags, *await CheckCoreService.get_all_tags_combined(db)}
         return {
-            "tags": sorted(
-                {*tags, *await CheckCoreService.get_all_tags_combined(db)}
-            ),
+            "tags": [(tag, tag) for tag in sorted(in_use)],
             "agents": [
                 *offered.items(),
                 *(
@@ -206,7 +217,10 @@ class MaintenanceWindowsViewService:
                     if agent_id not in offered
                 ),
             ],
-            "checks": await CheckApiCoreService.list_all_check_views(db),
+            "checks": [
+                (check.id, check.display_name)
+                for check in await CheckApiCoreService.list_all_check_views(db)
+            ],
             "days": [day.value for day in Weekday],
             "time_zones": _zone_names(),
             "units": list(_UNITS),
@@ -338,7 +352,9 @@ class MaintenanceWindowsViewService:
         window = await MaintenanceWindowCoreService.create_window(
             db, data, current_user.username
         )
-        return f"Window saved. It covers {MaintenanceWindowsViewService._covers(window)}"
+        return (
+            f"Window saved. It covers {MaintenanceWindowsViewService._covers(window)}"
+        )
 
     @staticmethod
     async def update(
@@ -369,7 +385,9 @@ class MaintenanceWindowsViewService:
         window = await MaintenanceWindowCoreService.update_window(
             db, window_id, changes, current_user.username
         )
-        return f"Window saved. It covers {MaintenanceWindowsViewService._covers(window)}"
+        return (
+            f"Window saved. It covers {MaintenanceWindowsViewService._covers(window)}"
+        )
 
     @staticmethod
     async def end(db: AsyncSession, current_user: AuthedUser, window_id: UUID) -> str:

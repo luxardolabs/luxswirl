@@ -32,6 +32,7 @@ from app.models.enum_model import (
     CheckType,
     JobStatus,
     JobType,
+    MaintenanceWindowState,
     NotificationProviderType,
     NotificationStatus,
     SettingCategory,
@@ -154,6 +155,11 @@ AuditOutcomeFilter = Annotated[
 # ── Scalar filters: optional non-str params a dropdown/form can submit as '' ──
 # The same empty→None normalization the enum filters get — an optional int/bool
 # query param 422s on the "All" option's '' without it (fw.optional_query_empty_safe).
+MaintenanceStateFilter = Annotated[
+    MaintenanceWindowState | None,
+    BeforeValidator(empty_to_none),
+    Query(description="Only windows that are open, to come (upcoming) or over"),
+]
 PerPageFilter = Annotated[
     int | None,
     BeforeValidator(empty_to_none),

@@ -77,9 +77,7 @@ class CheckOutageCoreService:
                     with_latency=True,
                 )
             )
-            return CheckView(
-                [result], latencies, waiting=bool(unknown), away=away
-            )
+            return CheckView([result], latencies, waiting=bool(unknown), away=away)
         results = await AlertCRUD.latest_results_by_agent(
             db,
             check.id,

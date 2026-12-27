@@ -22,8 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import SILENCE_TRIGGERS
-from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
+from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.maintenance_window_crud import (
     MaintenanceHoldCRUD,
     MaintenanceWindowCRUD,
@@ -124,18 +124,18 @@ class MaintenanceHoldCoreService:
     async def of_check(db: AsyncSession, check_id: UUID) -> Sequence[MaintenanceHold]:
         """What is still held about a check, of the alerts judged on its results."""
         return await MaintenanceHoldCRUD.open_holds(
-            db, on_silence=False, check_ids=[check_id]
+            db, SILENCE_TRIGGERS, others=True, check_ids=[check_id]
         )
 
     @staticmethod
     async def of_silences(db: AsyncSession) -> Sequence[MaintenanceHold]:
         """What is still held of the alerts a silence pass judges."""
-        return await MaintenanceHoldCRUD.open_holds(db, on_silence=True)
+        return await MaintenanceHoldCRUD.open_holds(db, SILENCE_TRIGGERS)
 
     @staticmethod
     async def checks_released(db: AsyncSession, now: datetime) -> list[UUID]:
         """The checks with a notification that was held and no longer is."""
-        holds = await MaintenanceHoldCRUD.open_holds(db, on_silence=False)
+        holds = await MaintenanceHoldCRUD.open_holds(db, SILENCE_TRIGGERS, others=True)
         if not holds:
             return []
         cover = await MaintenanceCoverCoreService.cover(
