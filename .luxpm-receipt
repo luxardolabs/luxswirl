@@ -1,15 +1,14 @@
 format: luxpm-sync-receipt/1
 project: LUXSWIRL
 repository_url: https://github.com/luxardolabs/luxswirl
-issued_at: 2026-12-27T14:07:49+00:00
-last_activity_at: 2026-12-27T14:07:46+00:00
+issued_at: 2026-12-27T14:39:09+00:00
+last_activity_at: 2026-12-27T14:21:35+00:00
 stale_days: 14
-open: 71
+open: 73
 open_stale: 50
 closed_without_summary: 0
 open_escalations: 4
 open_untriaged: 0
 last_known_commit: 17102d9bd9f27a04dd87f626bdc4a9e6d90711c3
 key_id: cbb673eafd0c3932
-signature: w2z7Rlds4q733wjSzbAIfwPlRiOwuu3fyyn8B9D+A4j89/71kBPQeDR0xsER9k2ehOWozr/cM2LAjjGj1c7xDA==
-
+signature: qLT63xtkGgKq/Afa1OHV/nXcPPIyFmvKb8Je5cG8ILzjkhdye5SsJKhuqjky5YkWpY06Edo4UEqEFD0OGoA/Ag==
