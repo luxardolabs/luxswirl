@@ -10,6 +10,7 @@ from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus, AgentStatus
 from app.schemas.agent_schema import AgentHeartbeat
 from app.schemas.base_schema import storable_tags
+from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent")
@@ -161,3 +162,20 @@ def heartbeat_metric(
         fd_usage_percent=heartbeat.fd_usage_percent,
         subprocess_count=heartbeat.subprocess_count,
     )
+
+
+def show_heartbeat(
+    agent: Agent, metric: AgentMetric, heartbeat: AgentHeartbeat
+) -> None:
+    """The heartbeat on /metrics, at once."""
+    try:
+        MetricsCollectorCoreService.update_agent_status(agent)
+        MetricsCollectorCoreService.update_agent_metrics(metric, agent)
+        MetricsCollectorCoreService.show_container_processes(
+            agent, heartbeat.container_processes, heartbeat.container_process_limit
+        )
+        MetricsCollectorCoreService.count_agent_errors(metric, agent)
+    # swallowed-exceptions: metrics are downstream of ingestion: a Prometheus
+    # update must not reject the agent's heartbeat.
+    except Exception:
+        logger.exception("Error updating Prometheus metrics")

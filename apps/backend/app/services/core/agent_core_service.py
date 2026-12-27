@@ -48,11 +48,11 @@ from app.services.core._agent_heartbeat import (
     end_lost_runs,
     heartbeat_metric,
     is_from_a_stopped_run,
+    show_heartbeat,
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.job_core_service import JobCoreService
-from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 from app.shared.own_credential import RECOVERY_SECRET_PREFIX
@@ -685,19 +685,7 @@ class AgentCoreService:
         metric = heartbeat_metric(agent, heartbeat, received_at)
         await AgentCRUD.add_metric(db, metric)
 
-        # Update Prometheus metrics in-memory (instant update on ingestion)
-
-        try:
-            MetricsCollectorCoreService.update_agent_status(agent)
-            MetricsCollectorCoreService.update_agent_metrics(metric, agent)
-            MetricsCollectorCoreService.show_container_processes(
-                agent, heartbeat.container_processes, heartbeat.container_process_limit
-            )
-            MetricsCollectorCoreService.count_agent_errors(metric, agent)
-        # swallowed-exceptions: metrics are downstream of ingestion — a
-        # Prometheus update must not reject the agent's heartbeat.
-        except Exception:
-            logger.exception("Error updating Prometheus metrics")
+        show_heartbeat(agent, metric, heartbeat)
 
         logger.info(
             "Updated agent from heartbeat",
