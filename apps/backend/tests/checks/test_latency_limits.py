@@ -34,7 +34,16 @@ from app.services.core.metrics_collector_core_service import (
 )
 from app.services.views.status_pages_view_service import public_renders
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_LATENCY_LIMIT
-from fixtures.check_runs import CHECKS, add_agent, api, http_body, orders, token_of
+from fixtures.check_runs import (
+    CHECKS,
+    PASSED,
+    add_agent,
+    answer,
+    api,
+    http_body,
+    orders,
+    token_of,
+)
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.mcp_wire import user_with_token
@@ -436,6 +445,7 @@ async def test_a_check_tried_or_run_now_is_held_to_its_limit(db: AsyncSession) -
         assert (await tried(agent, **limits))[0] == 202
         (order,) = await orders(client, agent.id)
         assert order["check"]["latency_fail_ms"] == 900
+        await answer(client, order["run_id"], PASSED)
 
         code, said = await tried(old, **limits)
         assert code == 422 and "latency_fail_ms" in said
