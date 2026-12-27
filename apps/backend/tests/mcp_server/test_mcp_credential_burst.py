@@ -9,8 +9,7 @@ limit, so any number of right tokens from one address are all let through.
 from __future__ import annotations
 
 import asyncio
-import time
-from collections.abc import Coroutine, Iterator
+from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -187,48 +186,50 @@ async def test_agents_and_assistants_behind_a_guessers_address_are_heard_at_once
     worker_db: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Three agents and five assistants share one address with somebody trying wrong
-    tokens without end: none of theirs is refused, before or after the limit is
-    spent, and none waits behind the guesses."""
+    tokens without end. While the guesses hold every place, more of them waiting, and
+    again once the limit is spent, all eight are answered: none is refused, and none
+    waits for a guess to be answered."""
     monkeypatch.setattr(settings.security, "auth_enabled", True)
     agents = await _approved_agents(3)
     assistants = await _tokens(5)
-    lookups = _Lookups(monkeypatch)
-    answers: list[tuple[str, int, float]] = []
-    guesses: list[int] = []
-    over = asyncio.Event()
+    real = ApiTokenCoreService.authenticate
+    looked_up = asyncio.Semaphore(0)
+    answered = asyncio.Event()
 
-    async def guess(http: httpx.AsyncClient) -> None:
-        while not over.is_set():
-            guesses.append(await _send(http, _wrong(1)[0]))
-            await asyncio.sleep(0.01)
+    async def lookup(db: Any, token: str) -> ApiPrincipal | None:
+        if token not in assistants:
+            looked_up.release()
+            await answered.wait()
+        return await real(db, token)
 
-    async def timed(who: str, sent: Coroutine[Any, Any, int]) -> None:
-        began = time.monotonic()
-        code = await sent
-        answers.append((who, code, time.monotonic() - began))
-
+    monkeypatch.setattr(ApiTokenCoreService, "authenticate", lookup)
     async with (
         mcp_http() as http,
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as agent_http,
     ):
-        assert [await _send(http, t) for t in assistants] == [200] * 5
-        assert [await _beat(agent_http, a, k) for a, k in agents] == [200] * 3
-        guessers = [asyncio.create_task(guess(http)) for _ in range(20)]
-        for _ in range(10):
-            await asyncio.gather(
-                *(timed("assistant", _send(http, t)) for t in assistants),
-                *(timed("agent", _beat(agent_http, a, k)) for a, k in agents),
-            )
-            await asyncio.sleep(0.05)
-        over.set()
-        await asyncio.gather(*guessers)
 
-    assert guesses.count(429) > 0
-    assert lookups.refused <= ALLOWED
-    assert {code for _, code, _ in answers} == {200}, answers
-    assert max(took for *_, took in answers) < 2, answers
+        async def all_heard() -> list[int]:
+            return await asyncio.gather(
+                *(_send(http, t) for t in assistants),
+                *(_beat(agent_http, a, k) for a, k in agents),
+            )
+
+        for agent_id, key in agents:
+            assert await _beat(agent_http, agent_id, key) == 200
+        assert await all_heard() == [200] * 8
+
+        guesses = [asyncio.create_task(_send(http, t)) for t in _wrong(3 * ALLOWED)]
+        for _ in range(ALLOWED):
+            await looked_up.acquire()
+        assert await all_heard() == [200] * 8
+        assert not any(guess.done() for guess in guesses)
+
+        answered.set()
+        codes = await asyncio.gather(*guesses)
+        assert (codes.count(401), codes.count(429)) == (ALLOWED, 2 * ALLOWED), codes
+        assert await all_heard() == [200] * 8
 
 
 async def test_a_token_let_through_once_is_let_through_past_a_spent_limit(
