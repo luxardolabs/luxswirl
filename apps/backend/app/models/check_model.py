@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.core.agent_features import listed, needed_features
 from app.core.encrypted_types import EncryptedJSON, EncryptedString
+from app.core.kept_answer import kept_answer
 from app.models.base_model import UUIDBaseModel, str_enum
 from app.models.enum_model import (
     ANSWER_CHECK_TYPES,
@@ -35,10 +36,6 @@ if TYPE_CHECKING:
     from app.models.alert_check_mapping_model import AlertCheckMapping
     from app.models.check_artifact_model import CheckArtifact
     from app.models.check_result_model import CheckResult
-
-
-# The most of a failed answer a result keeps.
-KEPT_ANSWER_CHARS = 4096
 
 
 class Check(UUIDBaseModel):
@@ -332,9 +329,7 @@ class Check(UUIDBaseModel):
         """What of an `answer` an agent sent with a result is stored: the start of a
         failed one, for a check set to keep it. An agent that has not yet heard that it
         was switched off still sends it."""
-        if success or not answer or not self.keep_failed_answer:
-            return None
-        return answer[:KEPT_ANSWER_CHARS]
+        return kept_answer(success, answer, keeps=self.keep_failed_answer)
 
     @property
     def needed_features(self) -> frozenset[str]:

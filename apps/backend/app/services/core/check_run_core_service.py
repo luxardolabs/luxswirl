@@ -30,8 +30,8 @@ from uuid import UUID, uuid4
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent_features import can_judge, can_run_when_asked
-from app.core.check_config import TYPE_FIELDS
+from app.core.agent_features import can_judge, can_run_when_asked, needed_features
+from app.core.check_config import TYPE_FIELDS, pack_config
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     CheckNotFoundException,
@@ -40,6 +40,7 @@ from app.core.exceptions import (
     NotFoundException,
     ValidationException,
 )
+from app.core.kept_answer import kept_answer
 from app.core.liveness import handed_off, heartbeat_interval
 from app.core.rate_limit import count_check_run
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor, validate_script
@@ -72,6 +73,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.user_core_service import UserCoreService
+from app.shared.agent_protocol import FEATURE_ASSERTIONS
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.check_run")
@@ -114,7 +116,8 @@ UNREADABLE = "The agent's answer could not be read"
 
 def _agents_form(run_id: UUID, source: CheckCreate | Check) -> dict[str, Any]:
     """`source` as the agent's check list holds a check, under `run_id` when it is
-    not saved. It is always enabled: it runs because someone asked."""
+    not saved, and then with the settings a save would store. It is always enabled: it
+    runs because someone asked."""
     form: dict[str, Any] = {
         "id": str(source.id if isinstance(source, Check) else run_id),
         "display_name": source.display_name,
@@ -126,8 +129,13 @@ def _agents_form(run_id: UUID, source: CheckCreate | Check) -> dict[str, Any]:
         "retry_attempts": source.retry_attempts,
         "retry_interval_seconds": source.retry_interval_seconds,
     }
-    for field in TYPE_FIELDS.get(source.check_type, ()):
-        form[field] = getattr(source, field)
+    if isinstance(source, Check):
+        settings = {
+            f: getattr(source, f) for f in TYPE_FIELDS.get(form["check_type"], ())
+        }
+    else:
+        settings = pack_config(source, source.check_type)
+    form |= settings
     if source.check_type == SYNTHETIC:
         form["script_code"] = source.script_code
     return form
@@ -198,7 +206,7 @@ class CheckRunCoreService:
         data = await vetted_create(db, data)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         await CheckRunCoreService._require_ready(
-            db, agent, data.accepted_statuses, asker_id
+            db, agent, needed_features(pack_config(data, data.check_type)), asker_id
         )
         if data.check_type == SYNTHETIC and data.script_code:
             validate_script(
@@ -246,7 +254,7 @@ class CheckRunCoreService:
         CheckRunCoreService._count(asker_id)
         agent = await CheckRunCoreService._runner(db, check, agent_id)
         await CheckRunCoreService._require_ready(
-            db, agent, check.accepted_statuses, asker_id
+            db, agent, check.needed_features, asker_id
         )
         return await CheckRunCoreService._ask(
             db,
@@ -312,7 +320,7 @@ class CheckRunCoreService:
     async def _require_ready(
         db: AsyncSession,
         agent: Agent,
-        accepted_statuses: Collection[str] | None,
+        needed: Collection[str],
         asker_id: UUID,
     ) -> None:
         """Refuse at once a run the agent would not take, or could not judge, and one
@@ -329,10 +337,13 @@ class CheckRunCoreService:
                 f"Agent {name} is of a release that cannot run a check when asked: "
                 "update it"
             )
-        if not can_judge(agent.features, accepted_statuses):
+        if not can_judge(agent.features, needed):
+            # An agent that has the later feature has the earlier one.
             raise ValidationException(
-                f"Agent {name} cannot judge several accepted statuses: update it, or "
-                "use one expected status"
+                f"Agent {name} cannot judge assertions: update it"
+                if FEATURE_ASSERTIONS in needed
+                else f"Agent {name} cannot judge several accepted statuses: update it, "
+                "or use one expected status"
             )
         await CheckRunCRUD.hold_asks(db, agent.id)
         every, own = await CheckRunCRUD.count_open(db, agent.id, asker_id, now)
@@ -555,6 +566,7 @@ class CheckRunCoreService:
                 continue
             run.status, run.started_at = CheckRunStatus.RUNNING, now
             run.expires_at = now + timedelta(seconds=run.timeout_seconds) + MARGIN
+            run.keeps_answer = body.get("keep_failed_answer") is True
             orders.append(CheckRunOrder(run_id=run.id, check=body, report=run.stored))
         await CheckRunCRUD.save(db)
         protection = await SettingsCoreService.get_network_protection(db)
@@ -578,7 +590,7 @@ class CheckRunCoreService:
         ):
             return None
         agent = await AgentCoreService.get_agent_by_id(db, run.agent_id)
-        if not can_judge(agent.features, check.accepted_statuses):
+        if not can_judge(agent.features, check.needed_features):
             return None
         run.stored = check.enabled
         run.timeout_seconds = check.timeout_seconds or DEFAULT_TIMEOUT_SECONDS
@@ -637,6 +649,10 @@ class CheckRunCoreService:
                 ] = await CheckResultCoreService.compute_ssl_cert_info(db, certificate)
             result = read.model_dump(
                 mode="json", include=set(CheckRunResult.model_fields)
+            )
+            run = await CheckRunCRUD.get(db, run_id)
+            result["response_data"] = kept_answer(
+                read.success, read.response_data, keeps=run and run.keeps_answer
             )
         return await CheckRunCRUD.finish(
             db,

@@ -616,23 +616,31 @@ class ChecksViewService:
         current_user: AuthedUser,
         form_kwargs: dict[str, Any],
         *,
-        check_id: UUID | None = None,
+        shown_id: UUID | None = None,
     ) -> Response:
         """Try the check the form holds, saving nothing: on the agent it names, or
-        for an edit on that of `check_id`, which it does not. A form with no name yet
-        can be tried: nothing reads it."""
+        for an edit on that of the check it shows (`shown_id`, a clone's source too),
+        which it does not. A form with no name yet can be tried: nothing reads it."""
         name = (form_kwargs["display_name"] or "").strip() or "test"
 
         async def ask() -> CheckRunResponse:
-            agent_id = (
-                form_kwargs["agent_id"]
-                if check_id is None
-                else (await CheckApiCoreService.get_check_view(db, check_id)).agent_id
-            )
+            tried = {**form_kwargs, "display_name": name}
+            if shown_id is not None:
+                shown = await CheckApiCoreService.get_check_view(
+                    db, shown_id, include_script_code=True
+                )
+                tried = ChecksViewService._as_shown(tried, shown)
+                tried.setdefault("agent_id", shown.agent_id)
+                # The clone form shows no script: a clone takes its source's.
+                tried["script_code"] = tried["script_code"] or shown.script_code
+                # Left blank, a saved check has none, and runs at the agent's own.
+                tried["timeout_seconds"] = tried["timeout_seconds"] or str(
+                    UNSET_RUNS_AS["timeout_seconds"]
+                )
             return await CheckRunCoreService.ask_to_test(
                 db,
-                agent_id,
-                ChecksViewService._create_data({**form_kwargs, "display_name": name}),
+                tried["agent_id"],
+                ChecksViewService._create_data(tried),
                 asker_id=current_user.id,
                 actor_is_admin=current_user.role == UserRole.ADMIN,
                 token_id=None,
@@ -694,6 +702,16 @@ class ChecksViewService:
         return ChecksViewService.job_status_response(request, current_user, job)
 
     @staticmethod
+    def _as_shown(form_kwargs: dict[str, Any], shown: CheckView) -> dict[str, Any]:
+        """The form's fields, each assertion nobody changed as the check `shown` has
+        it: a browser posts every line break one way."""
+        asserted = form_kwargs.get("assertions")
+        return {
+            **form_kwargs,
+            "assertions": asserted and as_stored(asserted, shown.assertions),
+        }
+
+    @staticmethod
     async def _form_changes(
         request: Request,
         form_kwargs: dict[str, Any],
@@ -706,11 +724,7 @@ class ChecksViewService:
         it shows, and the settings it was sent blank. `check_type` is None when the
         type stays."""
         shown_type = form_kwargs["check_type"]
-        asserted = form_kwargs.get("assertions")
-        form_kwargs = {
-            **form_kwargs,
-            "assertions": asserted and as_stored(asserted, shown.assertions),
-        }
+        form_kwargs = ChecksViewService._as_shown(form_kwargs, shown)
         return ChecksViewService.transform_form_data_for_update(
             display_name=display_name,
             check_type=check_type,

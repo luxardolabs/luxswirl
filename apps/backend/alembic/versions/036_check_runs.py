@@ -87,6 +87,12 @@ def upgrade() -> None:
             comment="What the agent answered, encrypted at rest",
         ),
         sa.Column(
+            "keeps_answer",
+            sa.Boolean(),
+            nullable=False,
+            comment="Whether the check, as handed over, keeps the start of a failed answer",
+        ),
+        sa.Column(
             "will_retry",
             sa.Boolean(),
             nullable=False,

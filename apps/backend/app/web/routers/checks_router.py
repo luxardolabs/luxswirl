@@ -205,10 +205,13 @@ async def test_check(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
     fields: Annotated[CheckCreateFields, Depends()],
+    source_id: Annotated[
+        UUID | None, Query(description="The check a clone's form shows")
+    ] = None,
 ) -> Response:
     """Try the form's check on its agent, saving nothing."""
     return await ChecksViewService.handle_test_check_form(
-        db, request, current_user, fields.as_dict()
+        db, request, current_user, fields.as_dict(), shown_id=source_id
     )
 
 
@@ -228,7 +231,7 @@ async def test_check_edit(
 ) -> Response:
     """Try an edit on the check's agent, saving nothing."""
     return await ChecksViewService.handle_test_check_form(
-        db, request, current_user, fields.as_dict(), check_id=check_id
+        db, request, current_user, fields.as_dict(), shown_id=check_id
     )
 
 

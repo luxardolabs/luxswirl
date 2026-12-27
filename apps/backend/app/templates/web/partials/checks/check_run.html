@@ -26,6 +26,11 @@
     {% if run.result.error %}
     <p class="mt-1 max-h-60 overflow-y-auto scrollbar-thin text-xs font-mono whitespace-pre-wrap break-words">{{ run.result.error }}</p>
     {% endif %}
+    {% if run.result.response_data %}
+    <p class="mt-2 text-xs text-dark-text-muted">What it answered, its first 4 KB:</p>
+    {# It scrolls, so the keyboard reaches it. #}
+    <pre tabindex="0" role="region" aria-label="Failed answer" class="mt-1 text-xs font-mono bg-dark-bg-primary p-3 rounded max-h-60 overflow-auto scrollbar-thin whitespace-pre-wrap break-all text-dark-text-secondary">{{ run.result.response_data }}</pre>
+    {% endif %}
     <p class="mt-1 text-xs text-dark-text-muted">
         {% if run.will_retry %}The first attempt. The agent tries again, then stores the last one.
         {% elif run.stored %}Stored as this check's result.

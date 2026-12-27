@@ -98,6 +98,13 @@ class CheckRun(Base):
         comment="What the agent answered, encrypted at rest",
     )
 
+    keeps_answer: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        comment="Whether the check, as handed over, keeps the start of a failed answer",
+    )
+
     will_retry: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

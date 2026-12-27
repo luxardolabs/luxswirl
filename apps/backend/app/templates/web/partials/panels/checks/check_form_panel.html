@@ -411,7 +411,7 @@
         {# Runs what the form holds, once, on its agent: an edit's is the check's own. #}
         {% set test_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/beaker.svg" %}</span>{% endset %}
         {{ text_btn(test_svg, 'Test', style='secondary', type='button',
-                    hx_post=(form_urls.test if mode == 'edit' else create_urls.test),
+                    hx_post=(form_urls.test if mode == 'edit' else create_urls.test ~ ('?source_id=' ~ check.id if check else '')),
                     hx_target='#check-test-result', hx_swap='innerHTML', extra_classes='flex-1',
                     attrs={'id': 'test-check-button', 'title': 'Run this check once on its agent. Nothing is saved and nobody is notified'}) }}
         {% if mode == 'clone' %}
