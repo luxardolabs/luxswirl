@@ -49,7 +49,7 @@ TimeZoneName = Annotated[
 ]
 """An IANA time zone, such as Europe/London."""
 
-TimeOfDay = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]\Z")]
+TimeOfDay = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 """A time of day, HH:MM on a 24-hour clock."""
 
 Days = Annotated[
@@ -90,7 +90,8 @@ class MaintenanceWindowCreate(BaseModel):
 
     A one-off one (`kind` once) opens at `starts_at`, now when left out, until `ends_at`
     or for `duration_minutes`. A weekly one opens on each of its `days` at `start_time`
-    in `time_zone`, for `duration_minutes`.
+    in `time_zone`, for `duration_minutes`. What the fields must be together is
+    `require_whole`'s to say, in words the refusal of a body has no room for.
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -140,8 +141,12 @@ class MaintenanceWindowCreate(BaseModel):
         None, description="What the status pages say; anyone may read it"
     )
 
-    @model_validator(mode="after")
-    def _whole(self) -> Self:
+    def require_whole(self) -> None:
+        """Refuse fields that make no window together.
+
+        Raises:
+            ValueError: Which are missing, or are the other kind's.
+        """
         if self.kind == MaintenanceWindowKind.WEEKLY:
             self._refuse(_ONCE_ONLY, "A weekly window takes days and a start_time")
             if not (self.days and self.start_time and self.duration_minutes):
@@ -158,7 +163,6 @@ class MaintenanceWindowCreate(BaseModel):
             raise ValueError("Choose what it covers: tags, agent_ids or check_ids")
         if self.show_on_status_pages and self.public_text is None:
             raise ValueError("A window shown on status pages needs its public_text")
-        return self
 
     def _refuse(self, fields: tuple[str, ...], instead: str) -> None:
         sent = [name for name in fields if getattr(self, name) is not None]

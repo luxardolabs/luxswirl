@@ -210,6 +210,7 @@ class MaintenanceWindowCoreService:
         """Give a window what `data` says, its schedule judged whole."""
         weekly = data.kind == MaintenanceWindowKind.WEEKLY
         try:
+            data.require_whole()
             starts_at, ends_at = (None, None) if weekly else data.once(now)
         except ValueError as e:
             raise ValidationException(value_error_message(e)) from None
