@@ -57,7 +57,7 @@
         {% for name in script_secret_names %}
         <label class="flex items-center gap-3" for="script-secret-{{ name }}">
             {{ checkbox(name='script_secrets', id='script-secret-' ~ name, value=name, checked=(check and check.script_secrets and name in check.script_secrets), class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
-            <span class="text-sm text-dark-text-primary">{{ name }}</span>
+            <span class="text-sm text-dark-text-primary">{{ name }}{% if name in script_secrets_withheld %} <span class="text-yellow-400">(withheld: it no longer allows scripts)</span>{% endif %}</span>
         </label>
         {% else %}
         <p class="text-sm text-dark-text-muted">No secret is allowed for scripts yet.</p>

@@ -145,7 +145,7 @@ async def run_check(page, target, params):
 
 They are named and ordered as above: `page`, then `target`, then `params`.
 
-**Secrets.** Tick the [secrets](../user-guide/secrets.md) a script needs (`script_secrets`), and read each as `params.secrets["login"]`. Never write a password into a script or its parameters: every editor reads those, and an export carries them. The secret must allow scripts. A run that is given one keeps no screenshot and no trace, since both show what the script typed. LuxSwirl masks the value in what the script returns and logs, as it is and in common encodings, but a script can still send it anywhere: read it before trusting it with one.
+**Secrets.** Tick the [secrets](../user-guide/secrets.md) a script needs (`script_secrets`), and read each as `params.secrets["login"]`. Never write a password into a script or its parameters: every editor reads those, and an export carries them. The secret must allow scripts. A run that is given one keeps no screenshot and no trace, nor any artifact its script returns, since they show what the script typed. LuxSwirl masks the value in what the script returns and logs, as it is and in common encodings, but a script can still send it anywhere: read it before trusting it with one.
 
 ### Sharing One Script
 

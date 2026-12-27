@@ -12,6 +12,10 @@ from app.core.synthetic_security import script_takes
 from app.crud.shared_script_crud import SharedScriptCRUD
 from app.models.check_model import Check
 
+# What a change of a check says of its script.
+SCRIPT_SETTINGS = frozenset(
+    {"script_code", "script_ref", "script_params", "script_secrets"}
+)
 # Kept in `check_config` beside the settings a request names: how many of `run_check`'s
 # parameters the check's own script takes, when more than `page`.
 _TAKES = "script_takes"
@@ -42,6 +46,17 @@ async def scripted_config(
         return script.id, settled
     takes = script_takes(script_code) if script_code else 1
     return None, settled | ({_TAKES: takes} if takes > 1 else {})
+
+
+def without_a_lost_script(check: Check) -> None:
+    """Drop a shared script's name from a check that is linked to none: a rollback wrote
+    the script's code into the check and took the link, and the name says nothing now."""
+    if check.script_id is None and "script_ref" in (check.check_config or {}):
+        check.check_config = {
+            key: value
+            for key, value in (check.check_config or {}).items()
+            if key != "script_ref"
+        }
 
 
 def take_one_script(check: Check, changes: MutableMapping[str, Any]) -> None:

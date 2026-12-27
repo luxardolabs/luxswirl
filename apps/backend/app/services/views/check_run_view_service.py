@@ -55,8 +55,10 @@ class CheckRunViewService:
                 )
                 tried = as_shown(tried, shown)
                 tried.setdefault("agent_id", shown.agent_id)
-                # Left blank, a save keeps the script, and a clone takes its source's.
-                tried["script_code"] = tried["script_code"] or shown.script_code
+                # Left blank, a save keeps the script, and a clone takes its source's,
+                # unless a shared one is chosen in its place.
+                if not tried.get("script_ref"):
+                    tried["script_code"] = tried["script_code"] or shown.script_code
                 # Left blank, a saved check has none, and runs at the agent's own.
                 tried["timeout_seconds"] = tried["timeout_seconds"] or str(
                     UNSET_RUNS_AS["timeout_seconds"]

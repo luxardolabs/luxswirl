@@ -20,13 +20,16 @@ async def request_form_context(
     parameters of the check's own."""
     headers = (check.headers if check else None) or {}
     params = check.script_params if check else None
+    given = (check.script_secrets if check else None) or []
     is_admin = current_user.role == UserRole.ADMIN
+    allowed = await StoredSecretCoreService.names_for_scripts(db) if is_admin else []
     return {
         "script_names": await SharedScriptCoreService.names(db) if is_admin else [],
         "script_params_text": json.dumps(params, indent=2) if params else "",
-        "script_secret_names": (
-            await StoredSecretCoreService.names_for_scripts(db) if is_admin else []
-        ),
+        # One the script is given and may no longer be is shown too: left out, saving the
+        # form would take it away unseen.
+        "script_secret_names": sorted({*allowed, *given}) if is_admin else [],
+        "script_secrets_withheld": sorted({*given} - {*allowed}) if is_admin else [],
         "headers_text": "\n".join(f"{name}: {text}" for name, text in headers.items()),
         "secret_names": await StoredSecretCoreService.names_for(
             db, actor_is_admin=is_admin

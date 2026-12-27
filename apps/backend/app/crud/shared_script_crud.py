@@ -5,11 +5,12 @@ Shared script CRUD - database queries for shared scripts and the checks that run
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import DuplicateResourceException
+from app.core.exceptions import CheckBusyException, DuplicateResourceException
+from app.crud._request_wait import within_request_wait
 from app.models.check_model import Check
 from app.models.shared_script_model import SharedScript
 
@@ -53,23 +54,38 @@ class SharedScriptCRUD:
     @staticmethod
     async def lock(db: AsyncSession, script_id: UUID) -> SharedScript | None:
         """The script as stored now, held until the transaction ends: no check starts to
-        run it meanwhile (`hold_named`)."""
-        return await db.scalar(
-            select(SharedScript)
-            .where(SharedScript.id == script_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        run it meanwhile (`hold_named`). A request waits a bounded time for a bulk change
+        or an import that gives checks the script.
+
+        Raises:
+            CheckBusyException: The wait ran out; nothing was changed.
+        """
+        return await SharedScriptCRUD._held(
+            db,
+            select(SharedScript).where(SharedScript.id == script_id).with_for_update(),
         )
+
+    @staticmethod
+    async def _held(
+        db: AsyncSession, query: Select[SharedScript]
+    ) -> SharedScript | None:
+        async def take() -> tuple[SharedScript | None]:
+            return (await db.scalar(query.execution_options(populate_existing=True)),)
+
+        taken = await within_request_wait(db, take)
+        if taken is None:
+            raise CheckBusyException()
+        return taken[0]
 
     @staticmethod
     async def hold_named(db: AsyncSession, name: str) -> SharedScript | None:
         """The script of that name as stored now, kept from a change or a delete until
-        the transaction ends."""
-        return await db.scalar(
+        the transaction ends. Raises CheckBusyException as `lock` does."""
+        return await SharedScriptCRUD._held(
+            db,
             select(SharedScript)
             .where(SharedScript.name == name)
-            .with_for_update(read=True)
-            .execution_options(populate_existing=True)
+            .with_for_update(read=True),
         )
 
     @staticmethod

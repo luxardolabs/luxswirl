@@ -336,8 +336,9 @@ class Check(UUIDBaseModel):
 
     @property
     def script_ref(self) -> str | None:
-        """The shared script the check runs, by name."""
-        value = self._script_setting("script_ref")
+        """The shared script the check runs, by name. `script_id` is the link: a name
+        without it was left by a rollback, which wrote the code into the check."""
+        value = self._script_setting("script_ref") if self.script_id else None
         return value if isinstance(value, str) else None
 
     @property

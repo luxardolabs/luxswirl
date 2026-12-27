@@ -74,7 +74,12 @@ from app.services.core._check_endpoints import (
     settle_changed_endpoints,
     vetted_create,
 )
-from app.services.core._check_script import scripted_config, take_one_script
+from app.services.core._check_script import (
+    SCRIPT_SETTINGS,
+    scripted_config,
+    take_one_script,
+    without_a_lost_script,
+)
 from app.services.core._check_series_names import (
     require_own_series_for_create,
     require_own_series_for_move,
@@ -713,6 +718,7 @@ class CheckCoreService:
         if type_changes:
             # What one type asserts of its answer another cannot judge.
             config_updates.setdefault("assertions", None)
+        without_a_lost_script(check)
         judged_before = judging(check)
         used_before = CheckUse.of(check)
         if config_updates or type_changes:
@@ -1293,6 +1299,19 @@ class CheckCoreService:
                             check, new_agent, update_data
                         )
                         await CheckCRUD.save_check(db, check)
+                        if script := update_data.model_dump(
+                            include=set(SCRIPT_SETTINGS), exclude_unset=True
+                        ):
+                            # Judged on the agent it is on now.
+                            attributes.set_committed_value(check, "agent", new_agent)
+                            await CheckCoreService.update_check(
+                                db,
+                                check.id,
+                                CheckUpdate(**script),
+                                actor_is_admin=actor_is_admin,
+                                guarded=False,
+                                skip_config_update=True,
+                            )
                     # Track both old and new agents for config sync
                     affected_agents.add(old_agent)
                     affected_agents.add(new_agent)
