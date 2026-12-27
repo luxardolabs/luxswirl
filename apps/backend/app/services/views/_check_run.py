@@ -33,6 +33,26 @@ def run_response(
     return templates.TemplateResponse(request, _PARTIAL, context)
 
 
+def refusal_response(
+    request: Request,
+    current_user: AuthedUser,
+    refusal: str,
+    code: int = status.HTTP_200_OK,
+) -> Response:
+    """Why there is no run to show; it asks for nothing."""
+    return templates.TemplateResponse(
+        request,
+        _PARTIAL,
+        {
+            "current_user": current_user,
+            "run": None,
+            "refusal": refusal,
+            "run_url": None,
+        },
+        status_code=code,
+    )
+
+
 def choice_response(
     request: Request,
     current_user: AuthedUser,
@@ -65,15 +85,6 @@ async def asked_response(
     except ValidationError as refused:
         refusal = validation_message(refused)
         code = status.HTTP_422_UNPROCESSABLE_CONTENT
-    return templates.TemplateResponse(
-        request,
-        _PARTIAL,
-        {
-            "current_user": current_user,
-            "run": None,
-            "refusal": refusal,
-            "run_url": None,
-        },
-        status_code=code,
-        headers={"HX-Error-Swap": "true"},
-    )
+    shown = refusal_response(request, current_user, refusal, code)
+    shown.headers["HX-Error-Swap"] = "true"
+    return shown

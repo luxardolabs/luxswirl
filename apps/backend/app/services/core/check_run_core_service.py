@@ -34,6 +34,7 @@ from app.core.agent_features import can_judge, can_run_when_asked, needed_featur
 from app.core.check_config import TYPE_FIELDS, pack_config
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
+    AuthorizationException,
     CheckNotFoundException,
     CheckRunLimitException,
     DatabaseException,
@@ -445,13 +446,22 @@ class CheckRunCoreService:
 
     @staticmethod
     async def wait_for(
-        run_id: UUID, seconds: float, *, reader_id: UUID, reads_any: bool
+        run_id: UUID,
+        seconds: float,
+        *,
+        reader_id: UUID,
+        reads_any: bool,
+        token_id: UUID,
     ) -> CheckRunResponse:
         """The run once it has ended, or as it is after `seconds`. Each look is a
-        session of its own, so a caller that waits holds no database connection.
+        session of its own, so a caller that waits holds no database connection, and
+        judges the reader again: a role or a token taken away while they waited reads
+        nothing.
 
         Raises:
             NotFoundException: As `read`.
+            AuthorizationException: The reader is no editor now, or the token they
+                ask with has ended.
         """
         with _waiting(reader_id, seconds, WAITS_FOR_USER) as allowed:
             until = time.monotonic() + allowed
@@ -460,10 +470,28 @@ class CheckRunCoreService:
                     run = await CheckRunCoreService.read(
                         db, run_id, reader_id=reader_id, reads_any=reads_any
                     )
+                    await CheckRunCoreService._require_still_reads(
+                        db, reader_id, token_id, reads_any=reads_any
+                    )
                 left = until - time.monotonic()
                 if run.finished_at is not None or left <= 0:
                     return run
                 await asyncio.sleep(min(LOOK_AGAIN_SECONDS, left))
+
+    @staticmethod
+    async def _require_still_reads(
+        db: AsyncSession, reader_id: UUID, token_id: UUID, *, reads_any: bool
+    ) -> None:
+        holds_role = (
+            UserCoreService.is_active_admin
+            if reads_any
+            else UserCoreService.is_active_editor
+        )
+        if not (
+            await holds_role(db, reader_id)
+            and await ApiTokenCoreService.is_live(db, token_id)
+        ):
+            raise AuthorizationException("You may no longer read this check run")
 
     @staticmethod
     def _response(run: CheckRun, now: datetime) -> CheckRunResponse:

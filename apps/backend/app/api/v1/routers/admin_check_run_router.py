@@ -120,5 +120,6 @@ async def admin_get_check_run(
             wait,
             reader_id=principal.user.id,
             reads_any=principal.user.role == UserRole.ADMIN,
+            token_id=principal.token_id,
         )
     )

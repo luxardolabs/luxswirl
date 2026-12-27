@@ -11,12 +11,23 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_config import UNSET_RUNS_AS
+from app.core.exceptions import NotFoundException
 from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.check_run_schema import CheckRunResponse
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_run_core_service import CheckRunCoreService
-from app.services.views._check_run import asked_response, choice_response, run_response
+from app.services.views._check_run import (
+    asked_response,
+    choice_response,
+    refusal_response,
+    run_response,
+)
+
+_GONE = (
+    "This run is no longer kept: it ended over an hour ago, or its check or agent was "
+    "deleted"
+)
 from app.web.check_form_data import as_shown, created_check
 
 
@@ -34,21 +45,18 @@ class CheckRunViewService:
     ) -> Response:
         """Try the check the form holds, saving nothing: on the agent it names, or
         for an edit on that of the check it shows (`shown_id`, a clone's source too),
-        which it does not. A form with no name yet can be tried: nothing reads it."""
-        name = (form_kwargs["display_name"] or "").strip() or "test"
+        which it does not. Nothing reads its name, so any the form holds will do."""
 
         async def ask() -> CheckRunResponse:
-            tried = {**form_kwargs, "display_name": name}
+            tried = {**form_kwargs, "display_name": "test"}
             if shown_id is not None:
                 shown = await CheckApiCoreService.get_check_view(
                     db, shown_id, include_script_code=True
                 )
                 tried = as_shown(tried, shown)
-                if "agent_id" not in tried:
-                    tried["agent_id"] = shown.agent_id
-                elif not tried["script_code"]:
-                    # The clone form shows no script: a clone takes its source's.
-                    tried["script_code"] = shown.script_code
+                tried.setdefault("agent_id", shown.agent_id)
+                # Left blank, a save keeps the script, and a clone takes its source's.
+                tried["script_code"] = tried["script_code"] or shown.script_code
                 # Left blank, a saved check has none, and runs at the agent's own.
                 tried["timeout_seconds"] = tried["timeout_seconds"] or str(
                     UNSET_RUNS_AS["timeout_seconds"]
@@ -94,14 +102,15 @@ class CheckRunViewService:
     async def status(
         db: AsyncSession, request: Request, current_user: AuthedUser, run_id: UUID
     ) -> Response:
-        """The run as it stands."""
-        return run_response(
-            request,
-            current_user,
-            await CheckRunCoreService.read(
+        """The run as it stands. One that is gone says so and asks no more: an error
+        would leave the partial asking every second."""
+        try:
+            run = await CheckRunCoreService.read(
                 db,
                 run_id,
                 reader_id=current_user.id,
                 reads_any=current_user.role == UserRole.ADMIN,
-            ),
-        )
+            )
+        except NotFoundException:
+            return refusal_response(request, current_user, _GONE)
+        return run_response(request, current_user, run)

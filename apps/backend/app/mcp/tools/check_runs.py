@@ -5,6 +5,7 @@ waits for the answer. The asking is committed first, in a session of its own, or
 agent would see it; the waiting holds none.
 """
 
+import time
 from typing import Any
 from uuid import UUID
 
@@ -119,19 +120,26 @@ def _wait(arguments: dict[str, Any]) -> int:
     )
 
 
-async def _once_ended(run_id: UUID, wait: int) -> list[TextContent]:
+def _left(answer_by: float) -> float:
+    """What is left of the wait once the run is asked for: asking resolves the check's
+    addresses, and the call as a whole is to be answered within the wait."""
+    return max(0.0, answer_by - time.monotonic())
+
+
+async def _once_ended(run_id: UUID, wait: float) -> list[TextContent]:
     return json_response(
         await CheckRunCoreService.wait_for(
             run_id,
             wait,
             reader_id=principal().user.id,
             reads_any=principal().user.role == UserRole.ADMIN,
+            token_id=principal().token_id,
         )
     )
 
 
 async def handle_test_check(arguments: dict[str, Any]) -> list[TextContent]:
-    wait = _wait(arguments)
+    answer_by = time.monotonic() + _wait(arguments)
     data = parse_body(AdminCheckCreate, without(arguments, "wait_seconds"))
     async with worker_session() as db:
         run = await CheckRunCoreService.ask_to_test(
@@ -142,11 +150,11 @@ async def handle_test_check(arguments: dict[str, Any]) -> list[TextContent]:
             actor_is_admin=principal().actor_is_admin,
             token_id=principal().token_id,
         )
-    return await _once_ended(run.id, wait)
+    return await _once_ended(run.id, _left(answer_by))
 
 
 async def handle_run_check_now(arguments: dict[str, Any]) -> list[TextContent]:
-    wait = _wait(arguments)
+    answer_by = time.monotonic() + _wait(arguments)
     check_id = validate_uuid(arguments.get("check_id"), "check_id")
     agent_id = validate_optional_uuid(arguments.get("agent_id"), "agent_id")
     async with worker_session() as db:
@@ -158,7 +166,7 @@ async def handle_run_check_now(arguments: dict[str, Any]) -> list[TextContent]:
             actor_is_admin=principal().actor_is_admin,
             token_id=principal().token_id,
         )
-    return await _once_ended(run.id, wait)
+    return await _once_ended(run.id, _left(answer_by))
 
 
 async def handle_get_check_run(arguments: dict[str, Any]) -> list[TextContent]:
