@@ -1973,15 +1973,15 @@
         },
         {
           "rule": "fw.file_size",
-          "status": "FAIL",
+          "status": "PASS",
           "since": "0.235.0",
-          "violations": 1,
+          "violations": 0,
           "crashed": false,
           "deferred": false,
           "inert": false,
           "inert_reason": "",
           "unjudged": [],
-          "fix": "Follow `luxarch --playbook file-size` \u2014 it is a procedure, not a number. Run `luxarch --sweep split-plan --path <file>` for the evidence, then extract ONLY a cluster that passes the playbook's domain test (its own entity it actually touches, its own lifecycle, its own actor, its own representations, low coupling). If nothing passes, the file is one domain: decompose INSIDE its biggest methods, never split its own subject across files. Import at source, no re-export shim. A file the procedure leaves over the limit because it is one domain records that on one comment line, `# file-size: <the domain and why> \u2014 <its LOC>` (`\u2014 <its own LOC> own` beside an unedited fleet asset): green while it stays at or under that size, never above the ceiling.",
+          "fix": "",
           "example": ""
         },
         {
@@ -2769,8 +2769,8 @@
         }
       ],
       "summary": {
-        "PASS": 184,
-        "FAIL": 1,
+        "PASS": 185,
+        "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
         "INERT": 26
@@ -4170,12 +4170,12 @@
     }
   },
   "summary": {
-    "PASS": 280,
-    "FAIL": 1,
+    "PASS": 281,
+    "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 35
   },
-  "commit": "4c8ec435903014a666ed873ce1b2a4603e911826",
-  "generated_at": "2026-12-27T23:38:47Z"
+  "commit": "d275e1c3107ea3edf800260599182c23c5d16fd4",
+  "generated_at": "2026-12-27T23:49:47Z"
 }
