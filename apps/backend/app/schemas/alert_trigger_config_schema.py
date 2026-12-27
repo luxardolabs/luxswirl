@@ -7,7 +7,7 @@ the check. A config the admin API stores is validated against its trigger type
 here first, and stored in this normal form.
 """
 
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 from app.core.liveness import MAX_MISSED_INTERVALS
-from app.models.enum_model import AlertTriggerType, CheckType
+from app.models.enum_model import AlertTriggerType, CheckType, PlatformProblemKind
 from app.schemas.base_schema import StorableText
 
 _STRICT = ConfigDict(extra="forbid", strict=True)
@@ -147,6 +147,34 @@ class SilenceConfig(BaseModel):
     check_filters: CheckFilters | None = None
 
 
+class PlatformHealthConfig(BaseModel):
+    """`platform_health`: which problems of LuxSwirl's own it tells of."""
+
+    model_config = _STRICT
+
+    # Read leniently as text: JSON has no enum.
+    conditions: list[Annotated[PlatformProblemKind, Field(strict=False)]] = Field(
+        default_factory=lambda: list(PlatformProblemKind),
+        min_length=1,
+        max_length=len(PlatformProblemKind),
+        description="What it tells of; every condition when left out",
+    )
+
+    @field_validator("conditions")
+    @classmethod
+    def _each_once(cls, value: list[PlatformProblemKind]) -> list[PlatformProblemKind]:
+        return [kind for kind in PlatformProblemKind if kind in value]
+
+
+def platform_conditions(config: dict[str, Any] | None) -> frozenset[PlatformProblemKind]:
+    """The conditions a stored platform_health alert watches. One a later release
+    stored that this does not know is passed over; none at all watches nothing."""
+    stored = (config or {}).get("conditions", list(PlatformProblemKind))
+    if not isinstance(stored, list):
+        return frozenset()
+    return frozenset(kind for kind in PlatformProblemKind if kind in stored)
+
+
 _BY_TYPE: dict[AlertTriggerType, type[BaseModel]] = {
     AlertTriggerType.STATUS_CHANGE: StatusChangeConfig,
     AlertTriggerType.REPEATED_FAILURE: StatusChangeConfig,
@@ -154,6 +182,7 @@ _BY_TYPE: dict[AlertTriggerType, type[BaseModel]] = {
     AlertTriggerType.SSL_CERT_EXPIRY: SslCertExpiryConfig,
     AlertTriggerType.NO_DATA: SilenceConfig,
     AlertTriggerType.AGENT_OFFLINE: SilenceConfig,
+    AlertTriggerType.PLATFORM_HEALTH: PlatformHealthConfig,
 }
 
 

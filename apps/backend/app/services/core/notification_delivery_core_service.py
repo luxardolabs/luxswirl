@@ -26,6 +26,7 @@ from app.core.tracing import fail_span, following
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
+from app.crud.platform_problem_crud import PlatformProblemCRUD
 from app.models.alert_model import Alert
 from app.models.enum_model import AlertNews, NotificationStatus
 from app.models.notification_log_model import NotificationLog
@@ -301,6 +302,10 @@ class NotificationDeliveryCoreService:
             )
             if check_refusal is not None:
                 return NotificationStatus.SUPPRESSED, check_refusal
+        if row.platform_problem_id is not None:
+            problem = await PlatformProblemCRUD.get(db, row.platform_problem_id)
+            if problem and problem.snoozed_until and problem.snoozed_until > now:
+                return NotificationStatus.SUPPRESSED, "The problem is snoozed"
         held_by = await MaintenanceHoldCoreService.holding_row(db, row, cover, now)
         if held_by is not None:
             return held_by

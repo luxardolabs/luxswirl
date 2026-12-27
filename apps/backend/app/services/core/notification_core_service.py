@@ -527,6 +527,32 @@ class NotificationCoreService:
             is_test=True,
         )
 
+        sent, error = await NotificationCoreService._send_test(
+            provider, context, network
+        )
+        try:
+            async with worker_session() as db:
+                await NotificationProviderCRUD.note_test(
+                    db, provider_id, utc_now(), error
+                )
+        # swallowed-exceptions: the test was sent, or not, whether or not that could be
+        # kept: whoever asked is told which.
+        except Exception:
+            logger.exception(
+                "Test send not recorded", extra={"provider_id": str(provider_id)}
+            )
+        return sent, error
+
+    @staticmethod
+    async def _send_test(
+        provider: NotificationProvider,
+        context: NotificationContext,
+        network: NetworkProtection,
+    ) -> tuple[bool, str | None]:
+        """Send a test, with no session open: whether it went, and why not."""
+        provider_id = provider.id
+        if provider.provider_type is None:
+            return False, "Unknown notification provider type"
         try:
             # Create provider instance and send
             provider_instance = NotificationRegistry.create_provider(
@@ -570,6 +596,7 @@ class NotificationCoreService:
         check_result_timestamp: datetime | None,
         check_id: UUID | None = None,
         agent_id: UUID | None = None,
+        platform_problem_id: UUID | None = None,
         notification_hash: str | None = None,
         is_resend: bool = False,
         resend_count: int = 0,
@@ -592,6 +619,7 @@ class NotificationCoreService:
             check_result_timestamp: Check result timestamp (None with it)
             check_id: The check the notification is about
             agent_id: The agent an agent_offline notification is about
+            platform_problem_id: The problem of LuxSwirl's own it is about
             notification_hash: The alert's state key, stored on each row so
                 dedup can detect transitions.
             is_resend: True for a same-state resend after the alert's resend
@@ -615,6 +643,7 @@ class NotificationCoreService:
                         check_result_timestamp=check_result_timestamp,
                         check_id=check_id,
                         agent_id=agent_id,
+                        platform_problem_id=platform_problem_id,
                         check_success=context.success,
                         check_latency_ms=context.latency_ms,
                         status=NotificationStatus.PENDING,

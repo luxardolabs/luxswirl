@@ -201,6 +201,22 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
         "retry_limit": 0,  # Never auto-disable - alerting is critical
         "notify_on_failure": True,
     },
+    # LuxSwirl's own problems (platform_health) - every 60 seconds.
+    {
+        "job_key": "watch_platform",
+        "function_name": "watch_platform",
+        "display_name": "Watch LuxSwirl Itself",
+        "description": "Look for agents near their limits or losing results, providers and jobs that fail, and alerting that is stuck, and tell the Platform health alerts",
+        "category": CATEGORY_MONITORING,
+        "enabled": True,
+        "parameters": {},
+        "trigger_type": TRIGGER_INTERVAL,
+        "interval_seconds": 60,
+        "next_run_at": datetime.now(UTC) + timedelta(seconds=60),
+        "max_runtime_seconds": 50,
+        "retry_limit": 0,  # Never auto-disable - alerting is critical
+        "notify_on_failure": True,
+    },
     # ==========================================================================
     # MONITORING JOBS
     # ==========================================================================

@@ -225,6 +225,11 @@ class Agent(UUIDBaseModel):
         comment="Report batches the agent dead-lettered after a permanent refusal",
     )
 
+    dead_letters_grew_at: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When a heartbeat last said that it holds more dead letters than before",
+    )
+
     # BIGINT: a report may be stamped as late as the year 9999.
     clock_ahead_seconds: Mapped[int | None] = mapped_column(
         BigInteger,
@@ -284,6 +289,31 @@ class Agent(UUIDBaseModel):
         Integer,
         nullable=True,
         comment="Number of child subprocesses",
+    )
+
+    # Its container's limits, where it has them
+    container_processes: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="Processes and threads its container holds",
+    )
+
+    container_process_limit: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="The most its container may hold (NULL = no limit, or not said)",
+    )
+
+    container_memory_mb: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="Memory its container holds, in MiB",
+    )
+
+    container_memory_limit_mb: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="The most memory its container may hold, in MiB (NULL = no limit, or not said)",
     )
 
     # Config version tracking

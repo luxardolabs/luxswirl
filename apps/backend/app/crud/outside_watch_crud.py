@@ -1,0 +1,77 @@
+"""
+Outside watch CRUD - the one address told that the server is alive.
+"""
+
+from datetime import datetime, timedelta
+
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.outside_watch_model import OUTSIDE_WATCH_ID, OutsideWatch
+
+
+class OutsideWatchCRUD:
+    """Database queries for the outside watch."""
+
+    @staticmethod
+    async def get(db: AsyncSession, *, lock: bool = False) -> OutsideWatch | None:
+        """The watch, its row held to the end of the transaction with `lock`."""
+        query = select(OutsideWatch).where(OutsideWatch.id == OUTSIDE_WATCH_ID)
+        if lock:
+            query = query.with_for_update()
+        found: OutsideWatch | None = await db.scalar(query)
+        return found
+
+    @staticmethod
+    async def add(db: AsyncSession, watch: OutsideWatch) -> OutsideWatch:
+        db.add(watch)
+        await db.flush()
+        await db.refresh(watch)
+        return watch
+
+    @staticmethod
+    async def save(db: AsyncSession, watch: OutsideWatch) -> OutsideWatch:
+        await db.flush()
+        await db.refresh(watch)
+        return watch
+
+    @staticmethod
+    async def delete(db: AsyncSession) -> bool:
+        """Forget it; whether there was one."""
+        gone = await db.scalars(
+            delete(OutsideWatch)
+            .where(OutsideWatch.id == OUTSIDE_WATCH_ID)
+            .returning(OutsideWatch.id)
+        )
+        return gone.first() is not None
+
+    @staticmethod
+    async def take_turn(db: AsyncSession, now: datetime) -> bool:
+        """Take the call that is due at `now`: of several server processes, one makes
+        it. False when none is due, or another took it."""
+        due_every = OutsideWatch.interval_minutes * timedelta(minutes=1)
+        taken = await db.scalars(
+            update(OutsideWatch)
+            .where(
+                OutsideWatch.id == OUTSIDE_WATCH_ID,
+                OutsideWatch.is_enabled.is_(True),
+                or_(
+                    OutsideWatch.last_called_at.is_(None),
+                    OutsideWatch.last_called_at + due_every <= now,
+                ),
+            )
+            .values(last_called_at=now, held_back=None, updated_at=func.now())
+            .returning(OutsideWatch.id)
+            .execution_options(synchronize_session=False)
+        )
+        return taken.first() is not None
+
+    @staticmethod
+    async def note(db: AsyncSession, **values: datetime | str | None) -> None:
+        """Record how a call went, or why there is none."""
+        await db.execute(
+            update(OutsideWatch)
+            .where(OutsideWatch.id == OUTSIDE_WATCH_ID)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )

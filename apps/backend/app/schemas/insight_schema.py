@@ -9,13 +9,13 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.models.enum_model import (
-    AlertTriggerType,
     CheckHealthStatus,
     CheckType,
     NotificationProviderType,
     NotificationStatus,
     OutageState,
 )
+from app.schemas.alert_trigger_type_schema import CheckTriggerType
 
 # How far back an answer about outages reads, a week, and the most it lists.
 MAX_HOURS = 168
@@ -204,7 +204,7 @@ class ExplainedAlert(BaseModel):
 
     alert_id: UUID
     alert_name: str
-    trigger_type: AlertTriggerType | None = Field(
+    trigger_type: CheckTriggerType | None = Field(
         description="Null for one this release does not know, which never fires"
     )
     is_global: bool

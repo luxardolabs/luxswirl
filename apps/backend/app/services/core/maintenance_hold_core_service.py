@@ -35,6 +35,7 @@ from app.crud.maintenance_window_crud import (
     MaintenanceWindowCRUD,
 )
 from app.crud.notification_log_crud import NotificationLogCRUD
+from app.crud.platform_problem_crud import PlatformProblemCRUD
 from app.models.check_model import Check
 from app.models.enum_model import AgentApprovalStatus, CheckType
 from app.models.maintenance_window_model import MaintenanceHold
@@ -357,6 +358,9 @@ class MaintenanceHoldCoreService:
             return False
         if await NotificationLogCRUD.followed(db, row):
             return True
+        if row.platform_problem_id is not None:
+            problem = await PlatformProblemCRUD.get(db, row.platform_problem_id)
+            return problem is None or problem.ended_at is not None
         if row.check_id is not None:
             check = await CheckCRUD.get_by_id(db, row.check_id)
             spoken_for = (

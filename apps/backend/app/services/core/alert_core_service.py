@@ -85,10 +85,11 @@ class AlertCoreService:
             Alert instance
 
         Raises:
-            NotFoundException: If alert not found
+            NotFoundException: If alert not found, or about LuxSwirl itself
+                (`PlatformAlertCoreService`)
         """
         alert = await AlertCRUD.get_by_id(db, alert_id, include_deleted=include_deleted)
-        if not alert:
+        if not alert or alert.trigger_type == AlertTriggerType.PLATFORM_HEALTH:
             raise NotFoundException(f"Alert {alert_id} not found")
         return alert
 
@@ -175,7 +176,7 @@ class AlertCoreService:
             NotFoundException: If alert not found
         """
         alert = await AlertCRUD.get_by_id(db, alert_id, with_mappings=True)
-        if alert is None:
+        if alert is None or alert.trigger_type == AlertTriggerType.PLATFORM_HEALTH:
             raise NotFoundException(f"Alert {alert_id} not found")
         covered = await AlertCoverageCoreService.covered_by_global(db, [alert])
         providers = await AlertCRUD.provider_counts(db, [alert_id])
@@ -525,16 +526,19 @@ class AlertCoreService:
         alert_id: UUID,
         check_id: UUID,
     ) -> UUID:
-        """Add a check to an alert."""
+        """Add a check to an alert.
+
+        Raises:
+            NotFoundException: The alert is not there, or covers no check.
+        """
+        alert = await AlertCoreService.get_alert_by_id(db, alert_id)
         existing = await AlertCRUD.get_check_mapping(db, alert_id, check_id)
 
         if existing:
             raise ValidationException("Check already added to this alert")
 
         mapping = await AlertCRUD.add_check_mapping(db, alert_id, check_id)
-        alert = await AlertCRUD.get_by_id(db, alert_id)
-        if alert is not None:
-            await AlertEvaluationCoreService.start_afresh(db, alert, [check_id])
+        await AlertEvaluationCoreService.start_afresh(db, alert, [check_id])
         return mapping.id
 
     @staticmethod

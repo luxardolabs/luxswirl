@@ -47,9 +47,11 @@ LOOKS: dict[AlertNews, NewsLook] = {
     AlertNews.REPORTING: _GOOD,
     AlertNews.OFFLINE: NewsLook("🔌", "🔌", _RED),
     AlertNews.ONLINE: _GOOD,
+    AlertNews.PROBLEM: _WARNING,
+    AlertNews.PROBLEM_OVER: _GOOD,
 }
 
-# The news that is the status itself: an absence and its end, of which the check's
+# The news that is the status itself: a problem of LuxSwirl's own, an absence and its end, of which the check's
 # result says nothing, and a check that is down, which another agent's result, or a
 # newer one than the message tells of, can say.
 STATUS_NEWS = frozenset(
@@ -59,8 +61,13 @@ STATUS_NEWS = frozenset(
         AlertNews.REPORTING,
         AlertNews.OFFLINE,
         AlertNews.ONLINE,
+        AlertNews.PROBLEM,
+        AlertNews.PROBLEM_OVER,
     }
 )
+
+# The news of LuxSwirl itself: its message names no target, agent or response time.
+PLATFORM_NEWS = frozenset({AlertNews.PROBLEM, AlertNews.PROBLEM_OVER})
 
 # What a detail of a certificate opens with; the word says it already.
 CERTIFICATE_DETAIL = "SSL certificate "

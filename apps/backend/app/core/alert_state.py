@@ -29,6 +29,13 @@ CERTIFICATE_WARNED = "ssl:warned"
 AGENT_OFFLINE = "agent_offline:offline"
 AGENT_ONLINE = "agent_offline:online"
 
+# A platform_health alert's: a problem of LuxSwirl's own, and its end. That of a
+# provider that failed has a state of its own, since it is told whoever its start
+# reached: with one provider, that is nobody.
+PLATFORM_PROBLEM = "platform:problem"
+PLATFORM_OVER = "platform:over"
+PROVIDER_WORKS_AGAIN = "platform:provider_works_again"
+
 # Why a row recording an outage's unannounced end was not sent.
 RECOVERY_NOT_ANNOUNCED = "Recovered; recovery not announced"
 
@@ -43,6 +50,7 @@ OUTAGE_STATES = {
     AlertTriggerType.THRESHOLD: THRESHOLD_BREACHED,
     AlertTriggerType.NO_DATA: CHECK_SILENT,
     AlertTriggerType.AGENT_OFFLINE: AGENT_OFFLINE,
+    AlertTriggerType.PLATFORM_HEALTH: PLATFORM_PROBLEM,
 }
 
 # The names a check's own state, down or up, is recorded under.
@@ -59,6 +67,7 @@ ENDED_OUTAGES = {
     THRESHOLD_CLEAR: THRESHOLD_BREACHED,
     CHECK_REPORTING: CHECK_SILENT,
     AGENT_ONLINE: AGENT_OFFLINE,
+    PLATFORM_OVER: PLATFORM_PROBLEM,
 }
 
 
@@ -121,6 +130,9 @@ def news_in(state: str | None, *, success: bool) -> AlertNews | None:
         return AlertNews.REPORTING
     if state == AGENT_ONLINE:
         return AlertNews.ONLINE
+    if state.startswith("platform:"):
+        going_on = state == PLATFORM_PROBLEM
+        return AlertNews.PROBLEM if going_on else AlertNews.PROBLEM_OVER
     if not success:
         return None
     return {

@@ -126,6 +126,10 @@ def apply_heartbeat(
         heartbeat.is_shutdown and heartbeat.dead_letter_count is None
     ):
         agent.stored_reports_count = heartbeat.stored_reports_count
+        known, said = agent.dead_letter_count, heartbeat.dead_letter_count
+        # The first count it ever gives says nothing of when they were refused.
+        if known is not None and said is not None and said > known:
+            agent.dead_letters_grew_at = received_at
         agent.stored_reports_oldest_timestamp = (
             heartbeat.stored_reports_oldest_timestamp
         )
@@ -136,6 +140,10 @@ def apply_heartbeat(
     agent.fd_limit_soft = heartbeat.fd_limit_soft
     agent.fd_usage_percent = heartbeat.fd_usage_percent
     agent.subprocess_count = heartbeat.subprocess_count
+    agent.container_processes = heartbeat.container_processes
+    agent.container_process_limit = heartbeat.container_process_limit
+    agent.container_memory_mb = heartbeat.container_memory_mb
+    agent.container_memory_limit_mb = heartbeat.container_memory_limit_mb
 
 
 def heartbeat_metric(

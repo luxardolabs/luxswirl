@@ -77,6 +77,11 @@ class NotificationLog(Base, TimestampMixin, TableNameMixin, SerializerMixin):
             postgresql_where="status IN ('pending', 'sending', 'retrying')",
         ),
         Index("idx_notification_logs_alert_agent", "alert_id", "agent_id"),
+        Index(
+            "idx_notification_logs_platform_problem",
+            "platform_problem_id",
+            postgresql_where="platform_problem_id IS NOT NULL",
+        ),
         Index("idx_notification_logs_sent_at", "sent_at"),
         # Composite index for rate limiting queries
         Index(
@@ -127,6 +132,12 @@ class NotificationLog(Base, TimestampMixin, TableNameMixin, SerializerMixin):
         Uuid,
         nullable=True,
         comment="Agent an agent_offline notification is about (NULL for check notifications)",
+    )
+
+    platform_problem_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        nullable=True,
+        comment="Problem of LuxSwirl's own a platform_health notification is about (NULL for the others)",
     )
 
     # Denormalized fields (avoids LATERAL join against check_results)

@@ -45,6 +45,7 @@ from app.models.check_model import Check
 from app.models.enum_model import AlertTriggerType, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
+from app.models.platform_problem_model import PlatformProblem
 
 # The table-row select spans 15 columns; SQLAlchemy types only the first ten,
 # and cannot know the outer-joined check columns may be NULL. Rows are
@@ -62,6 +63,7 @@ EPISODE_TRIGGERS = (
     AlertTriggerType.REPEATED_FAILURE,
     AlertTriggerType.NO_DATA,
     AlertTriggerType.AGENT_OFFLINE,
+    AlertTriggerType.PLATFORM_HEALTH,
 )
 
 # A notification the delivery worker has still to end.
@@ -87,6 +89,25 @@ _PUT_OFF = and_(
         [NotificationStatus.PENDING, NotificationStatus.RETRYING]
     ),
 )
+
+
+def _same_subject(one: Any, other: Any) -> ColumnElement[bool]:
+    """Whether two rows are about the same: a check, an agent, or a problem of
+    LuxSwirl's own (whose row can name the agent it is about too)."""
+    return and_(
+        one.check_id.is_not_distinct_from(other.check_id),
+        one.agent_id.is_not_distinct_from(other.agent_id),
+        one.platform_problem_id.is_not_distinct_from(other.platform_problem_id),
+    )
+
+
+def _about(row: NotificationLog) -> ColumnElement[bool]:
+    """The rows about what `row` is about."""
+    if row.platform_problem_id is not None:
+        return NotificationLog.platform_problem_id == row.platform_problem_id
+    if row.check_id is not None:
+        return NotificationLog.check_id == row.check_id
+    return NotificationLog.agent_id == row.agent_id
 
 
 class OutageDelivery(NamedTuple):
@@ -157,8 +178,7 @@ class NotificationLogCRUD:
             earlier.alert_id == NotificationLog.alert_id,
             earlier.notification_provider_id
             == NotificationLog.notification_provider_id,
-            earlier.check_id.is_not_distinct_from(NotificationLog.check_id),
-            earlier.agent_id.is_not_distinct_from(NotificationLog.agent_id),
+            _same_subject(earlier, NotificationLog),
             earlier.status.in_(_AWAITING),
             earlier.decision_seq < NotificationLog.decision_seq,
         )
@@ -367,11 +387,7 @@ class NotificationLogCRUD:
         seq = NotificationLog.decision_seq
         own = and_(
             NotificationLog.alert_id == row.alert_id,
-            (
-                NotificationLog.check_id == row.check_id
-                if row.check_id is not None
-                else NotificationLog.agent_id == row.agent_id
-            ),
+            _about(row),
             or_(
                 NotificationLog.notification_hash.is_(None),
                 NotificationLog.notification_hash != PARENT_DOWN,
@@ -424,7 +440,11 @@ class NotificationLogCRUD:
 
     @staticmethod
     async def ask_put_off_again(
-        db: AsyncSession, alert_id: UUID, check_id: UUID | None, agent_id: UUID | None
+        db: AsyncSession,
+        alert_id: UUID,
+        check_id: UUID | None,
+        agent_id: UUID | None,
+        platform_problem_id: UUID | None = None,
     ) -> None:
         """Have what a maintenance window put off about this subject claimed at once:
         it goes before the notification decided now, or gives way to it."""
@@ -434,6 +454,9 @@ class NotificationLogCRUD:
                 NotificationLog.alert_id == alert_id,
                 NotificationLog.check_id.is_not_distinct_from(check_id),
                 NotificationLog.agent_id.is_not_distinct_from(agent_id),
+                NotificationLog.platform_problem_id.is_not_distinct_from(
+                    platform_problem_id
+                ),
                 _PUT_OFF,
             )
             .values(next_attempt_at=func.now())
@@ -503,8 +526,7 @@ class NotificationLogCRUD:
             select(NotificationLog.id)
             .where(
                 NotificationLog.alert_id == row.alert_id,
-                NotificationLog.check_id.is_not_distinct_from(row.check_id),
-                NotificationLog.agent_id.is_not_distinct_from(row.agent_id),
+                _same_subject(NotificationLog, row),
                 NotificationLog.notification_provider_id
                 == row.notification_provider_id,
                 NotificationLog.decision_seq > row.decision_seq,
@@ -658,6 +680,11 @@ class NotificationLogCRUD:
                         Alert.trigger_type.in_(EPISODE_TRIGGERS),
                     ),
                     or_(
+                        # Every word on a problem that goes on: they are few.
+                        exists().where(
+                            PlatformProblem.id == NotificationLog.platform_problem_id,
+                            PlatformProblem.ended_at.is_(None),
+                        ),
                         newest(
                             NotificationLog.check_id,
                             newer.check_id,

@@ -16,6 +16,7 @@ from app.notifications.config_fields import ConfigFieldError, read_config
 from app.notifications.news import (
     CERTIFICATE_DETAIL,
     LOOKS,
+    PLATFORM_NEWS,
     STATUS_NEWS,
     NewsLook,
     error_reason,
@@ -147,6 +148,8 @@ class NotificationContext:
                 # Without the date it could not read, which is anything at all.
                 why = (self.detail or "").removeprefix(CERTIFICATE_DETAIL)
                 why = why.partition(" (")[0]
+            case AlertNews.PROBLEM:
+                why = self.detail or ""
         return shortened(one_line(why))
 
     @property
@@ -162,6 +165,8 @@ class NotificationContext:
     def headline(self) -> str:
         """The news in one line: the check, its status, and why."""
         news = self.detail or self.error_message
+        if self.told in PLATFORM_NEWS:
+            return f"{self.told}: {self.check_name}" + (f": {news}" if news else "")
         return f"{self.check_name} is {self.status_label}" + (
             f": {news}" if news else ""
         )
@@ -382,6 +387,8 @@ class BaseNotificationProvider(ABC):
         Returns:
             Formatted message body
         """
+        if not template and context.told in PLATFORM_NEWS:
+            return f"{context.headline}\nTimestamp: {context.timestamp or 'N/A'}"
         if not template:
             template = self.get_default_message_template().replace(
                 "{{STATUS}}", context.shown_status
@@ -418,7 +425,11 @@ class BaseNotificationProvider(ABC):
         replacements = {
             "{{NAME}}": context.check_name,
             "{{HOSTNAME_OR_URL}}": context.target,
-            "{{STATUS}}": context.status_label,
+            "{{STATUS}}": (
+                context.told
+                if context.told in PLATFORM_NEWS
+                else context.status_label
+            ),
             "{{EMOJI}}": context.look.emoji,
             "{{LATENCY}}": (
                 f"{context.latency_ms:.2f}ms" if context.latency_ms else "N/A"

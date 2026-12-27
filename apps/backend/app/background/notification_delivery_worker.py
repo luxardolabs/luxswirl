@@ -28,6 +28,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.background._ending import end_worker
+from app.core import pass_beats
 from app.core.datetime_utils import utc_now
 from app.db import worker_session
 from app.schemas.notification_delivery_schema import ClaimedDelivery, DeliveryOutcome
@@ -197,6 +198,7 @@ async def deliver_due_notifications(
 async def _notification_delivery_loop() -> None:
     """Main worker loop. Runs until cancelled."""
     logger.info("Notification delivery worker started")
+    pass_beats.beat(pass_beats.DELIVERIES)
     pool = DeliveryPool(worker_session)
     try:
         while True:
@@ -208,6 +210,7 @@ async def _notification_delivery_loop() -> None:
                     await pool.settle(timeout=_POLL_IDLE_SECONDS)
                 elif not taken:
                     await asyncio.sleep(_POLL_IDLE_SECONDS)
+                pass_beats.beat(pass_beats.DELIVERIES)
             except asyncio.CancelledError:
                 logger.info("Notification delivery worker cancelled")
                 break

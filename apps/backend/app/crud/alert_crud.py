@@ -95,8 +95,11 @@ class AlertCRUD:
         is_global: bool | None = None,
         include_deleted: bool = False,
     ) -> tuple[Sequence[Alert], int]:
-        """Paginated list of alerts with their check mappings loaded."""
-        query = select(Alert)
+        """Paginated list of the alerts about checks, with their check mappings
+        loaded: those about LuxSwirl itself are `list_platform`'s."""
+        query = select(Alert).where(
+            Alert.trigger_type != AlertTriggerType.PLATFORM_HEALTH
+        )
         if include_deleted:
             query = query.execution_options(include_deleted=True)
         if is_enabled is not None:
@@ -516,6 +519,17 @@ class AlertCRUD:
             .options(selectinload(Alert.check_mappings))
         )
         return result.scalars().all()
+
+    @staticmethod
+    async def list_platform(db: AsyncSession) -> Sequence[Alert]:
+        """The alerts about LuxSwirl itself, by name."""
+        # unbounded-reads: at most MAX_PLATFORM_ALERTS are ever stored
+        rows = await db.scalars(
+            select(Alert)
+            .where(Alert.trigger_type == AlertTriggerType.PLATFORM_HEALTH)
+            .order_by(Alert.name, Alert.id)
+        )
+        return rows.all()
 
     @staticmethod
     async def last_notifications_by_subject(

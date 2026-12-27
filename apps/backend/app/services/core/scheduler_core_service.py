@@ -54,6 +54,7 @@ from app.services.core.monitoring_core_service import (
     collect_database_metrics,
     collect_operational_metrics,
 )
+from app.services.core.platform_watch_core_service import watch_platform
 from app.services.core.silence_alert_core_service import evaluate_silence_alerts
 from app.shared.logger import get_logger
 
@@ -178,6 +179,7 @@ class SchedulerCoreService:
             # Alerting jobs
             "check_heartbeats": check_heartbeats,
             "evaluate_silence_alerts": evaluate_silence_alerts,
+            "watch_platform": watch_platform,
         }
 
     async def start(self) -> None:

@@ -47,6 +47,8 @@ from app.models.maintenance_window_model import MaintenanceHold, MaintenanceWind
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
+from app.models.outside_watch_model import OutsideWatch
+from app.models.platform_problem_model import PlatformProblem
 from app.models.refused_future_result_model import RefusedFutureResult
 from app.models.registration_key_model import RegistrationKey
 from app.models.scheduler_model import JobConfiguration, JobExecution
@@ -84,6 +86,8 @@ __all__ = [
     "AlertDecisionQueue",
     "RefusedFutureResult",
     "NotificationLog",
+    "OutsideWatch",
+    "PlatformProblem",
     "Job",
     "MaintenanceHold",
     "MaintenanceJob",

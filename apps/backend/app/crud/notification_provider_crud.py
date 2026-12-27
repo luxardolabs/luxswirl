@@ -3,9 +3,10 @@ NotificationProvider CRUD - database queries for notification providers.
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification_provider_model import NotificationProvider
@@ -67,6 +68,22 @@ class NotificationProviderCRUD:
             )
         )
         return {p.id: p for p in result.scalars().all()}
+
+    @staticmethod
+    async def note_test(
+        db: AsyncSession, provider_id: UUID, at: datetime, error: str | None
+    ) -> None:
+        """Record a test send, which changes nothing else of the provider."""
+        await db.execute(
+            update(NotificationProvider)
+            .where(NotificationProvider.id == provider_id)
+            .values(
+                last_test_at=at,
+                last_test_error=error[:500] if error else None,
+                updated_at=NotificationProvider.updated_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
 
     @staticmethod
     async def list_paginated(

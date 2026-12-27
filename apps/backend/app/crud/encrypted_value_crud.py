@@ -30,6 +30,7 @@ from app.models.check_model import Check
 from app.models.check_run_model import CheckRun
 from app.models.heartbeat_model import Heartbeat
 from app.models.maintenance_job_model import MaintenanceJob
+from app.models.outside_watch_model import OutsideWatch
 from app.models.stored_secret_model import StoredSecret
 
 # The columns stored encrypted, by table, in the order a refusal names them.
@@ -38,6 +39,7 @@ MAINTENANCE_JOB_COLUMNS = ("params",)
 HEARTBEAT_COLUMNS = ("token",)
 CHECK_RUN_COLUMNS = ("body", "result")
 SECRET_COLUMNS = ("value",)
+OUTSIDE_WATCH_COLUMNS = ("url",)
 
 # Every table with encrypted columns, those columns, and the column a row is named by
 # (a heartbeat has its check's id).
@@ -47,6 +49,7 @@ ENCRYPTED_TABLES: dict[str, tuple[str, ...]] = {
     "heartbeats": HEARTBEAT_COLUMNS,
     "check_runs": CHECK_RUN_COLUMNS,
     "stored_secrets": SECRET_COLUMNS,
+    "outside_watches": OUTSIDE_WATCH_COLUMNS,
 }
 _ROW_KEY = {
     "checks": "id",
@@ -54,6 +57,7 @@ _ROW_KEY = {
     "heartbeats": "check_id",
     "check_runs": "id",
     "stored_secrets": "id",
+    "outside_watches": "id",
 }
 
 
@@ -78,6 +82,9 @@ COLUMN_LIMITS: dict[str, dict[str, int | None]] = {
     },
     "stored_secrets": {
         name: _limit(StoredSecret.__table__.c[name]) for name in SECRET_COLUMNS
+    },
+    "outside_watches": {
+        name: _limit(OutsideWatch.__table__.c[name]) for name in OUTSIDE_WATCH_COLUMNS
     },
 }
 

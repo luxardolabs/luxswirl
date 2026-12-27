@@ -2,6 +2,7 @@
 Notification Provider model - stores notification provider configurations.
 """
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import JSON, Boolean, Index, String
@@ -96,6 +97,18 @@ class NotificationProvider(
         default=60,
         server_default="60",
         comment="Time window for rate limiting in minutes",
+    )
+
+    # The last test send: a delivery's outcome is in the notification log
+    last_test_at: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When somebody last sent a test through it",
+    )
+
+    last_test_error: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+        comment="Why that test failed (NULL = it was sent)",
     )
 
     # Relationships

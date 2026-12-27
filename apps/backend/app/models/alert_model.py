@@ -64,7 +64,7 @@ class Alert(
     trigger_type: Mapped[AlertTriggerType | None] = mapped_column(
         LenientStrEnum(AlertTriggerType, 50),
         nullable=False,
-        comment="Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)",
+        comment="Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline, platform_health)",
     )
 
     trigger_config: Mapped[dict[str, Any]] = mapped_column(

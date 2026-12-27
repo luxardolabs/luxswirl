@@ -24,7 +24,7 @@ from app.core.mail_address import read_addresses
 from app.models.enum_model import AlertNews
 from app.notifications.config_fields import require_fields
 from app.notifications.email_templates import render_email
-from app.notifications.news import LOOKS
+from app.notifications.news import LOOKS, PLATFORM_NEWS
 from app.notifications.providers.base import (
     TEST_NOTE,
     BaseNotificationProvider,
@@ -306,6 +306,12 @@ class EmailNotificationProvider(BaseNotificationProvider):
             note=TEST_NOTE if context.is_test else None,
             # (label, value, colour or None)
             fields=[
+                ("About", context.check_name, None),
+                ("Status", f"{shown.mark} {context.shown_status}", shown.colour),
+                ("Timestamp", context.timestamp, None),
+            ]
+            if context.told in PLATFORM_NEWS
+            else [
                 ("Check Name", context.check_name, None),
                 ("Type", context.check_type, None),
                 ("Target", context.target, None),

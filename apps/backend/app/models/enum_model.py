@@ -113,6 +113,9 @@ class AlertNews(StrEnum):
     REPORTING = "REPORTING"
     OFFLINE = "OFFLINE"
     ONLINE = "ONLINE"
+    # Of LuxSwirl itself, not of what it watches.
+    PROBLEM = "PROBLEM"
+    PROBLEM_OVER = "PROBLEM OVER"
 
     @classmethod
     def known(cls, value: object) -> AlertNews | None:
@@ -435,6 +438,20 @@ class AlertTriggerType(StrEnum):
     # Evaluated on a schedule, not per result: they fire on the ABSENCE of data.
     NO_DATA = "no_data"
     AGENT_OFFLINE = "agent_offline"
+    # About LuxSwirl itself, no check: never in v1's list of trigger types
+    # (`schemas/alert_trigger_type_schema.py`), and served by routes of its own.
+    PLATFORM_HEALTH = "platform_health"
+
+
+class PlatformProblemKind(StrEnum):
+    """What can be wrong with LuxSwirl itself, in the order it is told."""
+
+    AGENT_NEAR_LIMIT = "agent_near_limit"
+    AGENT_LOSING_RESULTS = "agent_losing_results"
+    AGENT_BACKLOG = "agent_backlog"
+    PROVIDER_FAILING = "provider_failing"
+    JOB_FAILING = "job_failing"
+    ALERTING_STUCK = "alerting_stuck"
 
 
 # ============================================================================

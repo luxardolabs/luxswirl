@@ -22,6 +22,7 @@ from time import monotonic
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.background._ending import end_worker
+from app.core import pass_beats
 from app.db import worker_session
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.shared.logger import get_logger
@@ -96,6 +97,7 @@ async def judge_released_alerts(open_session: SessionOpener = worker_session) ->
 async def _alert_decision_loop() -> None:
     """Main worker loop. Runs until cancelled."""
     logger.info("Alert decision worker started")
+    pass_beats.beat(pass_beats.DECISIONS)
     asked_at = -_RELEASED_EVERY_SECONDS
     while True:
         try:
@@ -104,6 +106,7 @@ async def _alert_decision_loop() -> None:
                 judged = await judge_released_alerts()
                 if judged < CHECKS_PER_PASS:
                     asked_at = monotonic()
+            pass_beats.beat(pass_beats.DECISIONS)
             if not taken:
                 await asyncio.sleep(_POLL_IDLE_SECONDS)
         except asyncio.CancelledError:

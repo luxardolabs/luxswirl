@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from app.core.liveness import MAX_MISSED_INTERVALS
-from app.models.enum_model import AlertTriggerType
+from app.schemas.alert_trigger_type_schema import CheckTriggerType
 from app.schemas.base_schema import (
     BaseSchema,
     DisplayName,
@@ -47,7 +47,7 @@ class AlertBase(BaseSchema):
         ..., min_length=1, max_length=255, description="Name of the alert rule"
     )
     description: StorableText | None = Field(None, description="Detailed description")
-    trigger_type: AlertTriggerType = Field(
+    trigger_type: CheckTriggerType = Field(
         ...,
         description="Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)",
     )
@@ -150,7 +150,7 @@ class AlertUpdate(BaseSchema):
 
     name: DisplayName | None = Field(None, min_length=1, max_length=255)
     description: StorableText | None = None
-    trigger_type: AlertTriggerType | None = None
+    trigger_type: CheckTriggerType | None = None
     trigger_config: StorableJson | None = None
     is_enabled: bool | None = None
     is_global: bool | None = None
@@ -240,7 +240,7 @@ class AlertOption(BaseSchema):
     id: UUID
     name: str
     description: str | None = None
-    trigger_type: AlertTriggerType
+    trigger_type: CheckTriggerType
     is_enabled: bool
     is_global: bool
     notify_on_recovery: bool
