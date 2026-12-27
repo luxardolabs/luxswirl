@@ -12,13 +12,16 @@ from dataclasses import replace
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import OUTAGE_TRIGGERS
+from app.core.datetime_utils import utc_now
 from app.crud.alert_crud import AlertCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import AlertTriggerType
+from app.models.enum_model import AlertTriggerType, AssignmentMode
+from app.models.notification_log_model import NotificationLog
 from app.schemas.check_outage_schema import CheckView, failed_for_latency
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.check_outage_core_service import CheckOutageCoreService
 from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 
@@ -52,8 +55,7 @@ class LatencyAlertCoreService:
         view: CheckView,
     ) -> bool:
         """Whether the latency the alert would tell of is of a run that failed for it,
-        and everyone it notifies was told of that outage as one, or is about to be: by
-        a notice of an agent that still reports and has not passed since."""
+        and everyone it notifies was told of that outage as one, or is about to be."""
         if alert.trigger_type != AlertTriggerType.THRESHOLD:
             return False
         worst = view.worst(alert.trigger_config)
@@ -69,21 +71,48 @@ class LatencyAlertCoreService:
         told = await NotificationLogCRUD.outages_told(db, check.id, providers)
         if {row.notification_provider_id for row in told} != providers:
             return False
-        # A covered agent reports, too.
-        reporting = {
-            result.agent_id
-            for result in await CheckOutageCoreService.reporting(
+        return all(
+            [
+                await LatencyAlertCoreService._goes_on(
+                    db, check, check_result, view, outage
+                )
+                for outage in told
+            ]
+        )
+
+    @staticmethod
+    async def _goes_on(
+        db: AsyncSession,
+        check: Check,
+        check_result: CheckResult,
+        view: CheckView,
+        outage: NotificationLog,
+    ) -> bool:
+        """Whether the outage a notice told of is the one `check_result` finds. Not one
+        of an agent that has stopped, of a check several run: that says nothing of the
+        others. Its alert has recorded its end, or, one that is off the check or snoozed
+        now, would not have: then the check's own results say whether it was up since."""
+        if check.assignment_mode == AssignmentMode.REPLICATE:
+            # A covered agent reports, too.
+            reporting = await CheckOutageCoreService.reporting(
                 db, check, check_result, replace(view, away=frozenset())
             )
-        }
-        for row in told:
-            agent_id = MaintenanceHoldCoreService.found_by(row)
-            at = row.check_result_timestamp
-            if (
-                agent_id not in reporting
-                or agent_id is None
-                or at is None
-                or await AlertCRUD.passed_since(db, check.id, agent_id, at)
-            ):
+            teller = MaintenanceHoldCoreService.found_by(outage)
+            if teller not in {result.agent_id for result in reporting}:
                 return False
-        return True
+        if await NotificationLogCRUD.ended_since(db, outage):
+            return False
+        mapping = await AlertCRUD.get_check_mapping(db, outage.alert_id, check.id)
+        until = mapping.snoozed_until if mapping else None
+        covering = await AlertCoverageCoreService.alerts_on_check(db, check)
+        if not (until and until > utc_now()) and any(
+            alert.id == outage.alert_id for alert, _ in covering
+        ):
+            return True
+        since = outage.check_result_timestamp
+        return since is not None and (
+            await CheckOutageCoreService.first_up_between(
+                db, check, since, check_result.timestamp, None, heard_only=True
+            )
+            is None
+        )

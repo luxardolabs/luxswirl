@@ -480,6 +480,22 @@ class NotificationLogCRUD:
         return list(result.scalars())
 
     @staticmethod
+    async def ended_since(db: AsyncSession, outage: NotificationLog) -> bool:
+        """Whether the alert has recorded another state of the check than the outage
+        `outage` tells of since, a parent's outage over it aside."""
+        other = await db.scalar(
+            select(NotificationLog.id)
+            .where(
+                NotificationLog.alert_id == outage.alert_id,
+                NotificationLog.check_id == outage.check_id,
+                NotificationLog.decision_seq > outage.decision_seq,
+                NotificationLog.notification_hash.not_in({*CHECK_DOWN, PARENT_DOWN}),
+            )
+            .limit(1)
+        )
+        return other is not None
+
+    @staticmethod
     async def followed(db: AsyncSession, row: NotificationLog) -> bool:
         """Whether the alert has decided anything since of `row`'s subject for the same
         provider, a parent's outage over it aside."""

@@ -125,11 +125,13 @@ class CheckOutageCoreService:
         since: datetime,
         before: datetime,
         threshold: Mapping[str, Any] | None,
+        *,
+        heard_only: bool = False,
     ) -> CheckResult | None:
         """The result by which the check was up, from `since` and before `before`: the
         first moment every agent that runs it had last passed (with a latency
-        `threshold`, had last been on its safe side; by a check's own limit, every
-        agent not silent by then). For a check one agent at a time speaks for, the
+        `threshold`, had last been on its safe side; by a check's own limit, or
+        `heard_only`, every agent not silent by then). For a check one agent at a time speaks for, the
         first such result of any agent. None when it never was."""
         own_limit = threshold is not None and bool(threshold.get("passed_only"))
         silent = silent_after(check.interval_seconds)
@@ -173,7 +175,7 @@ class CheckOutageCoreService:
             known[who] = now_good, at
             if (
                 all(
-                    each or (own_limit and last < at - silent)
+                    each or ((own_limit or heard_only) and last < at - silent)
                     for each, last in known.values()
                 )
                 and now_good
