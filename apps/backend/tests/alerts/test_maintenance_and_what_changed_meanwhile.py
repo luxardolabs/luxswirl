@@ -4,6 +4,7 @@ tell."""
 
 from __future__ import annotations
 
+import random
 from collections.abc import Iterator
 from datetime import timedelta
 
@@ -397,3 +398,85 @@ async def test_a_check_left_off_is_not_shown_as_held_for_ever(
     (held,) = await MaintenanceHoldCoreService.held_since(db, now - timedelta(hours=1))
     assert held.hold.ended_at is not None
     assert await MaintenanceHoldCRUD.delete_released_before(db, now) == 1
+
+
+@pytest.mark.parametrize("seed", range(40))
+async def test_random_runs_with_changes_and_snoozes(
+    db: AsyncSession, wire: Wire, seed: int
+) -> None:
+    """One agent; inside the window the check is edited, switched off and on, its agent
+    paused and resumed, its alert snoozed, at random. After it, exactly what an operator
+    is owed is told: the end of an outage told before, and one that goes on."""
+    rnd = random.Random(seed)
+    scene = await make_scene(db, interval_seconds=3600)
+    agent, check_id = scene.agents[0], scene.check.id
+    said: list[str] = []
+    seen: list[bool] = []
+
+    async def run(ago: float) -> None:
+        ok = rnd.random() < 0.5
+        seen.append(ok)
+        said.append(f"{'up' if ok else 'down'}@{ago}")
+        await _run(scene, agent, ago, ok)
+
+    async def fresh() -> None:
+        db.expire_all()
+        for each in (scene.check, scene.alert, scene.provider, agent, window):
+            await db.refresh(each)
+
+    async def switch(what: str, *, on: bool) -> None:
+        said.append(f"{what} {'on' if on else 'off'}")
+        if what == "check":
+            await CheckCoreService.bulk_set_enabled(
+                db, [check_id], enabled=on, actor_is_admin=True
+            )
+        elif on:
+            await AgentCoreService.resume_agent(db, agent.id)
+        else:
+            await AgentCoreService.pause_agent(db, agent.id)
+
+    await run(65)
+    before = [] if seen[0] else ["down"]
+    assert wire.told() == before
+    window = await open_window(db, checks=[check_id])
+    off: str | None = None
+    for ago in (50, 40, 30, 20, 10):
+        if rnd.random() < 0.7:
+            await run(ago)
+        step = rnd.choice(["edit", "snooze", "check", "agent", "nothing", "nothing"])
+        if step == "edit":
+            said.append("edit")
+            await _edit(scene, ago - 1)
+        elif step == "snooze":
+            said.append("snooze")
+            await AlertCoreService.snooze_alert_check(db, scene.alert.id, check_id, 60)
+        elif step != "nothing":
+            await switch(step, on=False)
+            if ago == 10 and rnd.random() < 0.7:
+                off = step
+            else:
+                await switch(step, on=True)
+            # As if it had been done then.
+            await db.execute(
+                update(Check).values(updated_at=utc_now() - timedelta(minutes=ago - 1))
+            )
+        await fresh()
+    await close_window(db, window)
+    await release_in(db, waited=6)
+    if off is not None:
+        await switch(off, on=True)
+        await fresh()
+    await _snooze_over(db)
+    await fresh()
+    await release_in(db)
+    await run(0)
+    await release_in(db)
+    inside, now_up = seen[1:-1], seen[-1]
+    ended = bool(before) and (any(inside) or now_up)
+    goes_on = not now_up and (ended or not before)
+    possible = [["up"] * ended + ["down"] * goes_on]
+    if now_up and inside and not inside[-1] and (any(inside) or not before):
+        # Told as going on at the window's end, when its last result inside still spoke.
+        possible.append(["up"] * bool(before) + ["down", "up"])
+    assert wire.told()[len(before) :] in possible, (said, wire.told(), possible)
+    assert await holds(db, still=True) == []
