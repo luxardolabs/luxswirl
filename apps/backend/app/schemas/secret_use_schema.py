@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -11,6 +11,17 @@ from app.core.secret_use import SecretUse, secret_uses
 
 if TYPE_CHECKING:
     from app.models.check_model import Check
+
+
+def _one_line_break(value: object) -> object:
+    """`value` with each line break written one way, at any depth."""
+    if isinstance(value, str):
+        return value.replace("\r\n", "\n")
+    if isinstance(value, Mapping):
+        return {key: _one_line_break(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_one_line_break(item) for item in value]
+    return value
 
 
 @dataclass(frozen=True)
@@ -32,6 +43,11 @@ class CheckUse:
             config=dict(check.check_config or {}),
             script_code=check.script_code,
         )
+
+    def sends_as(self, other: CheckUse) -> bool:
+        """Whether both use a secret alike. A form posts each line break of a text as
+        two characters, which changes nothing of what the text says."""
+        return _one_line_break(asdict(self)) == _one_line_break(asdict(other))
 
     def uses(self) -> tuple[SecretUse, ...]:
         """Raises ValueError as `secret_uses` does."""

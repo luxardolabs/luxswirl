@@ -25,6 +25,7 @@ from app.crud.check_crud import CheckCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode
+from app.shared.agent_protocol import FEATURE_SECRETS
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent_assignment")
@@ -423,13 +424,21 @@ class AgentAssignmentCoreService:
         `updated_at`), a distributed check moving to or from it, and a reload
         asked of it (`checks_updated_at`). An empty list has a version too, so
         a check moving to an agent that had none changes it. It reads nothing
-        but the checks it lists.
+        but the checks it lists, and, when one of them refers to a stored secret, what
+        decides whether this agent may have any: a script placed on it, perhaps by
+        another agent's check, and a key a person was shown.
         """
         checks = await AgentAssignmentCoreService.get_checks_for_agent(db, agent)
         stamp = agent.checks_updated_at.isoformat() if agent.checks_updated_at else ""
         served = ",".join(
             sorted(f"{check.id}@{check.updated_at.isoformat()}" for check in checks)
         )
+        if any(FEATURE_SECRETS in check.needed_features for check in checks):
+            candidates = await CheckCRUD.list_assignment_candidates(db, agent.id)
+            scripts = AgentAssignmentCoreService.synthetic_checks_among(
+                agent, candidates
+            )
+            served += f"|{bool(scripts)}|{agent.api_key_shown_at is None}"
         return hashlib.sha256(f"{stamp}|{served}".encode()).hexdigest()[:32]
 
     @staticmethod

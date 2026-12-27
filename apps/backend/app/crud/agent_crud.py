@@ -177,6 +177,14 @@ class AgentCRUD:
         )
 
     @staticmethod
+    async def list_by_ids(db: AsyncSession, agent_ids: Collection[UUID]) -> list[Agent]:
+        """Those of `agent_ids` there are, by name, whatever their status."""
+        rows = await db.scalars(
+            select(Agent).where(Agent.id.in_(agent_ids)).order_by(Agent.agent_name)
+        )
+        return list(rows)
+
+    @staticmethod
     async def hold_many(db: AsyncSession, agent_ids: Collection[UUID]) -> list[Agent]:
         """Those of `agent_ids` there are, as stored now, held in id order until the
         transaction ends (a write of their checks is not held up)."""

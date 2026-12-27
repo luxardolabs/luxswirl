@@ -10,13 +10,13 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.enum_model import AgentApprovalStatus
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.stored_secret_schema import (
     StoredSecretCreate,
     StoredSecretUpdate,
     StoredSecretView,
 )
-from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.stored_secret_core_service import StoredSecretCoreService
 
 # More secrets than one page of the settings shows in a card each.
@@ -34,10 +34,21 @@ class StoredSecretsViewService:
             {
                 "id": str(agent.id),
                 "name": agent.agent_name or str(agent.id),
-                "detail": " · ".join(filter(None, (agent.hostname, str(agent.id)[:8]))),
+                "detail": " · ".join(
+                    filter(
+                        None,
+                        (
+                            agent.hostname,
+                            str(agent.id)[:8],
+                            None
+                            if agent.approval_status == AgentApprovalStatus.ACTIVE
+                            else agent.approval_status,
+                        ),
+                    )
+                ),
                 "checked": agent.id in chosen,
             }
-            for agent in await AgentCoreService.list_agent_options(db)
+            for agent in await StoredSecretCoreService.agents_to_choose(db, chosen)
         ]
 
     @staticmethod
@@ -48,7 +59,9 @@ class StoredSecretsViewService:
         page = await StoredSecretCoreService.list_secrets(db, page=1, per_page=_SHOWN)
         names = {
             agent["id"]: agent["name"]
-            for agent in await StoredSecretsViewService._agents(db, set())
+            for agent in await StoredSecretsViewService._agents(
+                db, {i for secret in page.items for i in secret.agent_ids}
+            )
         }
         return {
             "current_user": current_user,

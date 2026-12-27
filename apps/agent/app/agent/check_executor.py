@@ -19,7 +19,7 @@ from uuid_extensions import uuid7
 from app.agent.check_slots import CheckSlots
 from app.checks._lookups import LookupTimeoutError
 from app.checks._process_limit import NoProcessError
-from app.checks._secrets import given_secrets
+from app.checks._secrets import given_secrets, without_secrets
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind, result_error_fields
 from app.shared.logger import get_logger
@@ -287,9 +287,7 @@ class CheckExecutor:
                 extra={"check_name": check.name},
             )
             result = self._failure(check, str(e), CheckFailureKind.UNKNOWN_ERROR)
-        # Whatever a target, a driver or a script put in it, a result carries no value
-        # of a secret the check was given.
-        result = given_secrets(check.config).mask.value(result)
+        result = without_secrets(result, given_secrets(check.config).mask)
         # A cancelled check's cleanup counts: this is how long an attempt
         # really holds the check.
         return result, max(longest, timeout, time.monotonic() - begun)

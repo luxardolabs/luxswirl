@@ -24,6 +24,7 @@ from app.crud.agent_crud import AgentCRUD
 from app.crud.stored_secret_crud import StoredSecretCRUD
 from app.models.enum_model import UNADMITTED_AGENT_STATUSES
 from app.models.stored_secret_model import StoredSecret
+from app.schemas.agent_schema import AgentOption
 from app.schemas.pagination_schema import build_pagination
 from app.schemas.stored_secret_schema import (
     StoredSecretCreate,
@@ -32,6 +33,7 @@ from app.schemas.stored_secret_schema import (
     StoredSecretView,
 )
 from app.services.core._secret_use import AUTH_OFF, agent_refusal
+from app.services.core.agent_core_service import AgentCoreService
 from app.shared.logger import get_logger
 from app.shared.secret_reference import Origin
 
@@ -101,6 +103,17 @@ class StoredSecretCoreService:
             await StoredSecretCoreService._views(db, secrets),
             build_pagination(page=page, per_page=per_page, total=total),
         )
+
+    @staticmethod
+    async def agents_to_choose(
+        db: AsyncSession, named: Collection[UUID] = ()
+    ) -> list[AgentOption]:
+        """The agents a form offers: each that takes checks, and each of `named` that
+        does not now, so that saving the form never takes one away unseen."""
+        offered = await AgentCoreService.list_agent_options(db)
+        missing = set(named) - {agent.id for agent in offered}
+        kept = await AgentCRUD.list_by_ids(db, missing) if missing else []
+        return [*offered, *(AgentOption.model_validate(agent) for agent in kept)]
 
     @staticmethod
     async def names_for(db: AsyncSession, *, actor_is_admin: bool) -> list[str]:
@@ -253,7 +266,7 @@ class StoredSecretCoreService:
             what,
             extra={
                 "event": f"stored_secret_{what}",
-                "name_of_secret": secret.name,
+                "entry_name": secret.name,
                 "origins": secret.origins,
                 "username": username,
             },

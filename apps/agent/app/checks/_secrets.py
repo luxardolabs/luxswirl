@@ -101,3 +101,35 @@ def given_secrets(config: Mapping[str, Any]) -> GivenSecrets:
     """The secrets of a check's `config`; none for one built without."""
     held = config.get("secrets")
     return held if isinstance(held, GivenSecrets) else GivenSecrets(held)
+
+
+# What the agent itself says in a result, never a target: a password that happens to be
+# one of these words must not cost the result its type, or a section its name.
+_THE_AGENTS = frozenset({"check_id", "display_name", "check_type", "target"})
+# The sections of a result's metrics whose keys the check writes, not its target.
+_FIXED_KEYS = frozenset({"mysql", "postgres"})
+
+
+def without_secrets(result: dict[str, Any], mask: SecretMask) -> dict[str, Any]:
+    """`result` with no value of a secret in what a target, a driver or a script put in
+    it."""
+    if not mask:
+        return result
+    masked = {
+        field: value if field in _THE_AGENTS else mask.value(value)
+        for field, value in result.items()
+        if field != "metrics"
+    }
+    metrics = result.get("metrics")
+    if isinstance(metrics, dict):
+        masked["metrics"] = {
+            section: (
+                {key: mask.value(item) for key, item in said.items()}
+                if section in _FIXED_KEYS and isinstance(said, dict)
+                else mask.value(said)
+            )
+            for section, said in metrics.items()
+        }
+    elif "metrics" in result:
+        masked["metrics"] = mask.value(metrics)
+    return masked

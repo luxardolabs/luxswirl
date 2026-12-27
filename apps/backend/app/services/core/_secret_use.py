@@ -47,8 +47,8 @@ def _place_refusal(use: SecretUse, secret: StoredSecret) -> str | None:
     for origin in use.origins:
         if origin not in allowed:
             return (
-                f"The secret {secret.name} may not be sent to {origin}: it goes only to "
-                f"{', '.join(secret.origins) or 'no address'}"
+                f"The secret {secret.name} may not be sent to {origin}: an admin adds "
+                "the address to the secret"
             )
     if use.unverified and not secret.allow_unverified_tls:
         return (
@@ -136,10 +136,12 @@ async def _judge_use(
         ValidationException: A secret that is missing, a place or an agent it may not
             go to, or a reference where none may be.
     """
-    changes = before != after
+    changes = before is None or not after.sends_as(before)
     try:
         if changes:
-            require_references_placed(after.check_type, after.target, after.config)
+            require_references_placed(
+                after.check_type, after.target, after.config, after.script_code
+            )
         used = after.uses()
     except ValueError as e:
         if not changes:
@@ -331,7 +333,7 @@ async def given_secrets(
                     extra={
                         "agent_id": str(agent.id),
                         "check_id": str(check_id),
-                        "secret_name": use.name,
+                        "entry_name": use.name,
                         "reason": refused,
                     },
                 )

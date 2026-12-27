@@ -49,6 +49,12 @@ def mentions_secret(text: str | None) -> bool:
     return bool(text) and _MEANT.search(text or "") is not None
 
 
+def names_secret(text: str | None) -> bool:
+    """Whether `text` holds a whole reference to a secret, as a page's own `{{secret}}`
+    is not."""
+    return bool(text) and _REFERENCE.search(text or "") is not None
+
+
 def referenced(text: str | None) -> tuple[str, ...]:
     """The secrets `text` refers to, each once, in the order it names them.
 
