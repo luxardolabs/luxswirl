@@ -21,7 +21,7 @@ def _alert(trigger_type: str, config: dict | None = None):
 def _result(
     success: bool = True, metrics: dict | None = None, latency_ms: float | None = None
 ):
-    r = SimpleNamespace(success=success, latency_ms=latency_ms)
+    r = SimpleNamespace(agent_id=None, success=success, latency_ms=latency_ms)
     r.get_metrics = lambda: metrics or {}
     return r
 
