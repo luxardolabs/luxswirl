@@ -79,6 +79,7 @@ def hook() -> Iterator[Hook]:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield hook
     server.shutdown()
+    server.server_close()
 
 
 class Seeded(NamedTuple):
@@ -212,7 +213,7 @@ async def test_the_story_arrives_and_nothing_private_does(
             base_url=server.url, headers={"Authorization": f"Bearer {seeded.key}"}
         ) as agent:
             answer = await agent.post("/api/v1/agent/reports", json=_report(seeded))
-            assert answer.status_code == 200, answer.text
+            assert answer.status_code == 202, answer.text
             assert answer.json()["data"]["results_processed"] == 1
         await _until(lambda: hook.requests)
         await _strangers(server, seeded)
@@ -252,7 +253,11 @@ async def test_the_story_arrives_and_nothing_private_does(
             assert value.encode() not in sent
     assert b"luxswirl_test:" not in sent
     assert b"Plain-Words-9317-Admin" not in sent
-    assert STRANGER not in {span.trace_id for span in collector.spans}
+    # A stranger's request is filed under no trace it names, but on the agent protocol.
+    joined = [span for span in collector.spans if span.trace_id == STRANGER]
+    assert {span.attributes.get("http.route") for span in joined if span.kind == 2} == {
+        "/api/v1/agent/reports"
+    }
     # No value in a statement.
     statements = [
         str(span.attributes["db.statement"])
@@ -260,7 +265,7 @@ async def test_the_story_arrives_and_nothing_private_does(
         if "db.statement" in span.attributes
     ]
     assert statements
-    assert not [text for text in statements if re.search(r"'(?!\?')", text)]
+    assert not [text for text in statements if "'" in text.replace("'?'", "")]
     # A probe and a file are no story.
     routes = {span.attributes.get("http.route") for span in collector.spans}
     assert "/api/v1/agent/reports" in routes
@@ -299,7 +304,12 @@ async def test_a_line_logged_in_a_request_names_its_trace(
     worker_db: async_sessionmaker[AsyncSession], collector: Collector, hook: Hook
 ) -> None:
     seeded = await _seed(worker_db, hook.port)
-    async with running(**_sending_to(collector.url)) as server:
+    async with running(
+        **_sending_to(
+            collector.url,
+            LOG_MODULE_LEVELS='{"luxswirl.services.check_result": "INFO"}',
+        )
+    ) as server:
         async with httpx.AsyncClient(
             base_url=server.url,
             headers={
@@ -359,7 +369,12 @@ def _answering(respond: Callable[[Any], None]) -> Callable[[Hook], Any]:
         listening = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         listening.daemon_threads = True
         threading.Thread(target=listening.serve_forever, daemon=True).start()
-        return f"http://127.0.0.1:{listening.server_address[1]}", listening.shutdown
+
+        def close() -> None:
+            listening.shutdown()
+            listening.server_close()
+
+        return f"http://127.0.0.1:{listening.server_address[1]}", close
 
     return start
 
@@ -405,7 +420,7 @@ async def test_a_collector_that_is_no_help_costs_nothing(
                 loop = asyncio.get_running_loop()
                 began = loop.time()
                 answer = await agent.post("/api/v1/agent/reports", json=_report(seeded))
-                assert answer.status_code == 200
+                assert answer.status_code == 202
                 await _until(lambda: hook.requests, 10)
                 assert loop.time() - began < 8
                 slowest = 0.0

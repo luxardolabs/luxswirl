@@ -14,8 +14,10 @@ from app.core.otlp_metrics import MetricsExport, export_interval, off_reason
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
     agent_checks_executed_total,
+    agent_container_processes,
     agent_cpu_percent,
     agent_errors_total,
+    agent_open_file_descriptors,
     check_latency_seconds,
 )
 from fixtures.collector import Collector, attributes_of
@@ -70,6 +72,8 @@ async def test_what_arrives_is_what_the_metrics_page_shows(
     agent_checks_executed_total.set("edge-01", 12)
     agent_cpu_percent.labels(agent="edge-01").set(3.5)
     agent_errors_total.labels(agent="edge-01").inc(2)
+    agent_container_processes.labels(agent="edge-01").set(37)
+    agent_open_file_descriptors.labels(agent="edge-01").set(61)
 
     @asynccontextmanager
     async def session() -> AsyncIterator[AsyncSession]:
@@ -85,6 +89,9 @@ async def test_what_arrives_is_what_the_metrics_page_shows(
         frozenset({("agent", "edge-01")}),
     )
     assert arrived[executed] == 12
+    of_the_agent = frozenset({("agent", "edge-01")})
+    assert arrived["luxswirl_agent_container_processes", of_the_agent] == 37
+    assert arrived["luxswirl_agent_open_file_descriptors", of_the_agent] == 61
 
 
 @pytest.mark.unit

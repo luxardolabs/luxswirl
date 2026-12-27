@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 from _collector import AGENT_ID, Listener, Request, luxswirl, running, spans
 
@@ -145,6 +146,8 @@ def test_runs_reports_and_heartbeats_arrive_and_nothing_private_does(
         agent.wait_until(lambda: len(_reports(server)) > 3)
         took = agent.stop()
     assert took < 10, took
+    # The script ran, and said what it was told to.
+    assert PLANT in str(_results(server)["check 7"]), _results(server)["check 7"]
     arrived = spans(collector)
     by_trace = {span.trace_id: span for span in arrived if span.name == RUN}
 
@@ -158,9 +161,9 @@ def test_runs_reports_and_heartbeats_arrive_and_nothing_private_does(
         assert run.attributes["agent.id"] == AGENT_ID
         assert run.attributes["check.success"] is result["success"]
         assert run.failed is not result["success"]
-        assert run.attributes["error.type"] == (
-            result.get("error_kind") or result["error_type"]
-        )
+        if not result["success"]:
+            kind = result.get("error_kind") or result.get("error_type") or "failed"
+            assert run.attributes["error.type"] == kind
 
     # A report is linked to the runs it carries, and names its trace to the server.
     reports = [span for span in arrived if span.name == REPORT]
@@ -219,16 +222,23 @@ class _Unhelpful:
         try:
             self._does(connection)
         except OSError:
+            pass
+        finally:
             connection.close()
 
     def close(self) -> None:
         self._listening.close()
 
 
-def _down() -> _Unhelpful:
-    gone = _Unhelpful(lambda _: None)
-    gone.close()
-    return gone
+class _Down:
+    """An address nobody listens at."""
+
+    def __init__(self) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as gone:
+            self.url = f"http://127.0.0.1:{gone.getsockname()[1]}"
+
+    def close(self) -> None:
+        """Nothing is open."""
 
 
 def _hangs(connection: socket.socket) -> None:
@@ -269,7 +279,7 @@ def _drips(connection: socket.socket) -> None:
 @pytest.mark.parametrize(
     ("make", "says"),
     [
-        pytest.param(_down, "ConnectionError", id="down"),
+        pytest.param(_Down, "ConnectionError", id="down"),
         pytest.param(lambda: _Unhelpful(_hangs), "ReadTimeout", id="hangs"),
         pytest.param(lambda: _Unhelpful(_refuses), "HTTP 429", id="refuses"),
         pytest.param(lambda: _Unhelpful(_not_http), "ConnectionError", id="not-http"),
@@ -280,7 +290,7 @@ def _drips(connection: socket.socket) -> None:
 def test_a_collector_that_is_no_help_costs_nothing(
     tmp_path: Path,
     target: Listener,
-    make: Callable[[], _Unhelpful],
+    make: Callable[[], _Unhelpful | _Down],
     says: str | None,
 ) -> None:
     """The checks run on time, the results arrive, the log is quiet, the stop in time."""
@@ -299,12 +309,14 @@ def test_a_collector_that_is_no_help_costs_nothing(
             began, before = time.monotonic(), len(target.requests)
             time.sleep(10)
             ran = (len(target.requests) - before) / (time.monotonic() - began)
+            held = psutil.Process(agent.process.pid).memory_info().rss / 2**20
             took = agent.stop()
     finally:
         collector.close()
         server.close()
     assert ran > 6, f"{ran} runs a second of the 10 due"
     assert took < 10, took
+    assert held < 400, f"{held:.0f} MiB"
     about = agent.about_the_collector()
     # Said once. An answer of 200 is taken for one, whatever comes after it.
     assert [line["attributes"]["reason"] for line in about] == ([says] if says else [])

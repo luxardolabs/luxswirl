@@ -166,6 +166,11 @@ class Agent:
         for line in self.process.stdout:
             self.output.append(line.decode(errors="replace"))
 
+    def close(self) -> None:
+        self._reader.join(5)
+        if self.process.stdout is not None:
+            self.process.stdout.close()
+
     @property
     def lines(self) -> list[dict[str, Any]]:
         return [json.loads(line) for line in self.output if line.startswith("{")]
@@ -237,3 +242,4 @@ def running(tmp_path: Path, server: Listener, **environment: str) -> Iterator[Ag
         if process.poll() is None:
             process.kill()
             process.wait()
+        agent.close()

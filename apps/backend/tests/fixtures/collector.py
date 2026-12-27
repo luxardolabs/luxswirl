@@ -136,6 +136,7 @@ def _collector() -> Iterator[Collector]:
     assert provider is not None
     yield collector
     server.shutdown()
+    server.server_close()
 
 
 @pytest.fixture

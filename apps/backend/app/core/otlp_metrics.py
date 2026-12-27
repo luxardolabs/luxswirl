@@ -213,6 +213,7 @@ class MetricsExport:
         self._sending.start()
         try:
             await asyncio.wait_for(done.wait(), _SEND_WITHIN_SECONDS)
+            self._sending = None
         except TimeoutError:
             logger.debug("Metrics are still being sent")
         return True
