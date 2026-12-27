@@ -105,6 +105,17 @@
                 <span class="text-sm font-medium">Enable this notification provider</span>
             </label>
 
+            {% if not provider and starters %}
+            <!-- The alerts there is none of: a provider alone tells nobody anything -->
+            <fieldset class="card p-3">
+                <legend class="text-sm font-medium px-1">Tell me through this when something is wrong</legend>
+                <p class="text-xs text-dark-text-muted mb-2">A provider sends nothing until an alert uses it. These there is none of yet; edit them afterwards in Alerts.</p>
+                {% with field = 'starter_alerts' %}
+                {% include 'partials/panels/alerting/starter_ticks.html' %}
+                {% endwith %}
+            </fieldset>
+            {% endif %}
+
             <!-- Rate limit -->
             <div>
                 <div class="grid grid-cols-2 gap-4">

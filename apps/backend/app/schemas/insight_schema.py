@@ -16,6 +16,7 @@ from app.models.enum_model import (
     OutageState,
 )
 from app.schemas.alert_trigger_type_schema import CheckTriggerType
+from app.schemas.platform_health_schema import PlatformProblemShown
 
 # How far back an answer about outages reads, a week, and the most it lists.
 MAX_HOURS = 168
@@ -110,6 +111,11 @@ class WhatHappened(BaseModel):
         description="The newest 50 notifications maintenance windows held: nobody was "
         "sent them",
     )
+    platform_problems: list[PlatformProblemShown] = Field(
+        default_factory=list,
+        description="What was wrong with LuxSwirl itself: an agent near its limits, a "
+        "provider that failed",
+    )
 
 
 # How far back a check's last success is looked for: past the longest period and
@@ -186,6 +192,11 @@ class FleetHealth(BaseModel):
     )
     silent: list[SilentCheck]
     agents: list[AgentInTrouble]
+    platform_problems: list[PlatformProblemShown] = Field(
+        default_factory=list,
+        description="What is wrong with LuxSwirl itself now; alerting_health says whether "
+        "anybody would be told of an outage",
+    )
 
 
 class NotifiedProvider(BaseModel):

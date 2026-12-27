@@ -32,14 +32,15 @@ router = APIRouter(tags=["Web UI - Notification Providers"], include_in_schema=F
 async def create_provider_form(
     request: Request,
     current_user: EditorUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     provider_type: ProviderTypeFilter = None,
 ) -> HTMLResponse:
     """HTMX partial — empty 'new provider' form (or type selector)."""
     return templates.TemplateResponse(
         request,
         "partials/panels/notifications/notification_provider_form.html",
-        NotificationProvidersViewService.build_create_form_context(
-            request, current_user, provider_type
+        await NotificationProvidersViewService.build_create_form_context(
+            db, request, current_user, provider_type
         ),
     )
 
@@ -79,7 +80,9 @@ async def create_provider(
 ) -> HTMLResponse:
     """Create a new notification provider."""
     form = await request.form()
-    await NotificationProvidersViewService.create_provider(db, dict(form))
+    await NotificationProvidersViewService.create_provider(
+        db, dict(form), [str(kind) for kind in form.getlist("starter_alerts")]
+    )
     return hx_close_panel_and_refresh()
 
 

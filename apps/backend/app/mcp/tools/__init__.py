@@ -12,6 +12,7 @@ from mcp.types import ImageContent, TextContent, Tool
 
 from app.mcp.tools import (
     agents,
+    alerting,
     alerts,
     check_bulk,
     check_runs,
@@ -40,6 +41,7 @@ _MODULES = [
     check_bulk,
     heartbeats,
     agents,
+    alerting,
     alerts,
     maintenance_windows,
     notifications,

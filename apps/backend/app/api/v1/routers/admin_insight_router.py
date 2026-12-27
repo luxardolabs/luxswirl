@@ -72,8 +72,12 @@ async def admin_fleet_health(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[FleetHealth]:
     """What needs a look now: the checks down, flapping, slower than usual or silent,
-    and the agents in trouble."""
-    return DataResponse(data=await InsightCoreService.fleet_health(db))
+    the agents in trouble, and what is wrong with LuxSwirl itself."""
+    return DataResponse(
+        data=await InsightCoreService.fleet_health(
+            db, reads_notifications=principal.may_read_notifications
+        )
+    )
 
 
 @router.get(

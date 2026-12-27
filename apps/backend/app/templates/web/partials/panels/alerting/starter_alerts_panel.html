@@ -1,0 +1,27 @@
+{% from 'macros/buttons.html' import btn_create, btn_cancel_text %}
+{% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
+
+{% call panel_wrapper() %}
+    {{ panel_header('Add the Missing Alerts', subtitle='Ordinary alerts: edit or delete them afterwards like any other') }}
+    <form id="starter-alerts-form" hx-post="{{ action }}" hx-target="#panel-container" hx-swap="none" class="contents">
+    {% call panel_content() %}
+    <div class="space-y-6">
+        {% if starters %}
+        <fieldset>
+            <legend class="label">Alerts there is none of</legend>
+            {% with field = 'alerts', starters_ticked = true %}
+            {% include 'partials/panels/alerting/starter_ticks.html' %}
+            {% endwith %}
+        </fieldset>
+        {% include 'partials/panels/alerting/provider_ticks.html' %}
+        {% else %}
+        <p class="text-sm text-dark-text-muted">None is missing: there is an alert of every kind.</p>
+        {% endif %}
+    </div>
+    {% endcall %}
+    {% call panel_footer() %}
+        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='type="button" data-close-panel') }}
+        {% if starters %}{{ btn_create(label='Add Alerts', extra_classes='flex-1') }}{% endif %}
+    {% endcall %}
+    </form>
+{% endcall %}

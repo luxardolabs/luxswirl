@@ -111,6 +111,7 @@ from app.web.exception_handlers import (
 from app.web.render import render_error_response, render_web_error
 from app.web.routers.admin_bootstrap_router import router as admin_bootstrap_router
 from app.web.routers.agents_router import router as agents_router
+from app.web.routers.alerting_router import router as alerting_router
 from app.web.routers.alerts_router import router as alerts_router
 from app.web.routers.api_activity_router import router as api_activity_router
 from app.web.routers.artifacts_router import router as artifacts_router
@@ -507,6 +508,7 @@ app.include_router(notification_providers_router)  # Web UI - notification provi
 app.include_router(registration_keys_router)  # Web UI - registration keys
 app.include_router(stored_secrets_router)  # Web UI - stored secrets
 app.include_router(shared_scripts_router)  # Web UI - shared scripts
+app.include_router(alerting_router)
 app.include_router(alerts_router)  # Web UI - alerts
 app.include_router(maintenance_windows_router)  # Web UI - maintenance windows
 app.include_router(notification_logs_router)  # Web UI - notification logs

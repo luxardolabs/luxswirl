@@ -92,6 +92,12 @@ class ApiPrincipal:
         `alerts:write`."""
         return scope_grants(self.scopes, "alerts:write")
 
+    @property
+    def may_read_notifications(self) -> bool:
+        """Whether this request may read of the notification providers: its token
+        grants `notifications:read`."""
+        return scope_grants(self.scopes, "notifications:read")
+
 
 class ApiWhoAmIResponse(BaseSchema):
     """The user and token behind the calling credential."""

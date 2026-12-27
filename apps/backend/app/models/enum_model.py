@@ -454,6 +454,16 @@ class PlatformProblemKind(StrEnum):
     ALERTING_STUCK = "alerting_stuck"
 
 
+class StarterAlert(StrEnum):
+    """An alert an install should have (`core/starter_alerts.py`). Not stored."""
+
+    CHECK_DOWN = "check_down"
+    AGENT_OFFLINE = "agent_offline"
+    NO_DATA = "no_data"
+    CERTIFICATE = "certificate"
+    PLATFORM_HEALTH = "platform_health"
+
+
 # ============================================================================
 # Scheduler (background-job framework)
 # ============================================================================

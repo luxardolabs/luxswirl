@@ -16,6 +16,7 @@ from fastapi import APIRouter
 from app.api.v1.routers import (
     admin_agent_router,
     admin_alert_router,
+    admin_alerting_router,
     admin_check_result_router,
     admin_check_router,
     admin_check_run_router,
@@ -28,6 +29,7 @@ from app.api.v1.routers import (
     admin_maintenance_window_router,
     admin_notification_log_router,
     admin_notification_provider_router,
+    admin_platform_alert_router,
     admin_registration_key_router,
     admin_scheduler_router,
     admin_script_router,
@@ -62,6 +64,12 @@ admin_api_router = APIRouter(prefix="/admin")
 admin_api_router.include_router(admin_identity_router.router)  # Who am I, OpenAPI
 admin_api_router.include_router(admin_agent_router.router)  # Agents
 admin_api_router.include_router(admin_alert_router.router)  # Alert rules
+admin_api_router.include_router(
+    admin_platform_alert_router.router
+)  # Alerts about LuxSwirl itself
+admin_api_router.include_router(
+    admin_alerting_router.router
+)  # Whether anybody would be told
 admin_api_router.include_router(
     admin_maintenance_window_router.router
 )  # When alerts are held for planned work

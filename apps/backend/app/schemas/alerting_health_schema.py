@@ -1,0 +1,142 @@
+"""Whether alerting works, in one answer: who would be told, what would not be, and
+what is wrong. The Alerting page and the API show the same."""
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.enum_model import StarterAlert
+from app.schemas.admin_alert_schema import MAX_PROVIDERS
+from app.schemas.outside_watch_schema import OutsideWatchState
+from app.schemas.platform_health_schema import PlatformProblemShown
+
+# The most of anything an answer names; its count beside it counts them all.
+MAX_NAMED = 100
+# How far back the counts and the noisiest checks are read.
+COUNTED_DAYS = 7
+MAX_NOISIEST = 5
+
+
+class ProviderHealth(BaseModel):
+    """How a provider's sends went last."""
+
+    provider_id: UUID
+    provider_name: str
+    is_enabled: bool
+    last_received_at: datetime | None = Field(
+        None, description="When somebody last received something through it"
+    )
+    last_test_at: datetime | None = None
+    last_test_error: str | None = Field(None, description="Null when it was sent")
+    failing: str | None = Field(
+        None, description="That its last sends failed, and why; null when they did not"
+    )
+    failing_since: datetime | None = None
+
+
+class NamedCheck(BaseModel):
+    check_id: UUID
+    check_name: str
+
+
+class NoisyCheck(NamedCheck):
+    """A check many notifications were about."""
+
+    notifications: int
+
+
+class NamedAlert(BaseModel):
+    alert_id: UUID
+    alert_name: str
+    is_platform: bool = Field(False, description="About LuxSwirl itself, no check")
+
+
+class ActiveSnooze(BaseModel):
+    """An alert held back for one check."""
+
+    alert_id: UUID
+    alert_name: str
+    check_id: UUID
+    check_name: str
+    snoozed_until: datetime
+
+
+class OpenWindow(BaseModel):
+    """A maintenance window open now."""
+
+    window_id: UUID
+    name: str
+    closes_at: datetime | None
+    checks: int
+
+
+class AlertingHealth(BaseModel):
+    """Whether alerting works. A list names at most 100."""
+
+    in_order: bool = Field(
+        description="Nothing needs a look: nothing in `needs_a_look`"
+    )
+    needs_a_look: list[str] = Field(
+        description="What keeps somebody from being told, or is wrong with LuxSwirl "
+        "itself, in words"
+    )
+    providers: list[ProviderHealth]
+    problems: list[PlatformProblemShown] = Field(
+        description="What is wrong with LuxSwirl itself now"
+    )
+    uncovered_count: int = Field(
+        description="Enabled checks whose outage no enabled alert would tell"
+    )
+    uncovered: list[NamedCheck]
+    missing_alerts: list[StarterAlert] = Field(
+        description="Kinds of alert there is none of; add_starter_alerts makes them"
+    )
+    alerts_off: list[NamedAlert]
+    alerts_without_provider: list[NamedAlert] = Field(
+        description="Enabled alerts whose providers are all off or deleted, or that "
+        "have none: they tell nobody"
+    )
+    snoozes: list[ActiveSnooze]
+    windows: list[OpenWindow]
+    last_days: dict[str, int] = Field(
+        description="The notifications decided in the last 7 days, by what became of them"
+    )
+    noisiest: list[NoisyCheck] = Field(
+        description="The checks most of those were sent about"
+    )
+    outside_watch: OutsideWatchState
+    agents: int
+    agents_live: int
+    database_size_bytes: int | None = None
+
+
+class StarterAlertsCreate(BaseModel):
+    """Make the alerts an install should have and lacks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notification_provider_ids: list[UUID] = Field(
+        ..., min_length=1, max_length=MAX_PROVIDERS, description="Who they tell"
+    )
+    alerts: list[StarterAlert] | None = Field(
+        None,
+        min_length=1,
+        max_length=len(StarterAlert),
+        description="Which to make; every one there is none of when left out",
+    )
+
+
+class StarterAlertsMade(BaseModel):
+    """What was made. One there is an alert of already is passed over."""
+
+    made: list[NamedAlert]
+    had: list[StarterAlert]
+
+
+class SnoozeProblem(BaseModel):
+    """How long to tell nobody of a problem of LuxSwirl's own."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    minutes: int = Field(60, ge=1, le=1440)

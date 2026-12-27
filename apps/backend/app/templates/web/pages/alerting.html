@@ -1,0 +1,172 @@
+{% extends "layouts/base.html" %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/page.html' import page_header %}
+{% from 'macros/buttons.html' import btn_create, confirm_action_btn, delete_icon_button, icon_edit, link_btn %}
+
+{% block content %}
+{# Alerts, snoozes and tests are EditorUserWeb endpoints on a CurrentUserWeb page, and the
+   outside address an AdminUserWeb one: a page offers what its reader may use. #}
+{% set can_edit = current_user.role in ('admin', 'editor') %}
+{% set is_admin = current_user.role == 'admin' %}
+{{ page_header(title='Alerting', description='Would anybody be told? What stands in the way, and what is held back on purpose.') }}
+
+<div class="card p-4 mb-6 flex items-start gap-3" id="alerting-verdict">
+    {% if health.in_order %}
+    <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
+    <div>
+        <h2 class="font-semibold text-dark-text-primary">In order</h2>
+        <p class="text-sm text-dark-text-muted">Every enabled check has an alert that would tell somebody, and nothing is wrong with LuxSwirl itself.</p>
+    </div>
+    {% else %}
+    <span class="w-6 h-6 text-yellow-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
+    <div>
+        <h2 class="font-semibold text-dark-text-primary">{{ health.needs_a_look|length }} {{ 'thing needs' if health.needs_a_look|length == 1 else 'things need' }} a look</h2>
+        <ul class="text-sm text-dark-text-secondary list-disc ml-5">
+            {% for need in health.needs_a_look %}<li>{{ need }}</li>{% endfor %}
+        </ul>
+        {% if missing and can_edit %}
+        <div class="mt-3">{{ btn_create(label='Add the missing alerts', hx_get=urls.starters, hx_target='#panel-container', hx_swap='innerHTML') }}</div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    {% if problems %}
+    <section class="card p-4 lg:col-span-2" aria-labelledby="alerting-problems">
+        <h2 id="alerting-problems" class="font-semibold mb-3">Wrong with LuxSwirl itself</h2>
+        <ul class="space-y-3">
+            {% for problem in problems %}
+            <li class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                    <p class="text-sm font-medium text-dark-text-primary">{{ problem.subject }}</p>
+                    <p class="text-sm text-dark-text-secondary">{{ problem.detail }}</p>
+                    <p class="text-xs text-dark-text-muted">Since {{ problem.began_at | format_datetime(include_date=true) }}{% if problem.snoozed_until %} • snoozed until {{ problem.snoozed_until | format_datetime(include_date=true) }}{% endif %}{% if problem.held_by %} • {{ problem.held_by }}{% endif %}</p>
+                </div>
+                {% if can_edit and problem.snooze_url %}
+                {% if problem.snoozed_until %}
+                {{ confirm_action_btn(label='Unsnooze', color='gray', hx_delete=problem.snooze_url, title='Tell of it again') }}
+                {% else %}
+                {{ confirm_action_btn(label='Snooze a day', color='orange', hx_post=problem.snooze_url, title='Tell nobody of it for a day') }}
+                {% endif %}
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    <section class="card p-4" aria-labelledby="alerting-providers">
+        <h2 id="alerting-providers" class="font-semibold mb-3">Who is told</h2>
+        <ul class="space-y-3">
+            {% for provider in providers %}
+            <li class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                    <p class="text-sm font-medium text-dark-text-primary">{{ provider.name }} {{ badge(provider.badge, provider.variant) }}</p>
+                    {% if provider.failing %}<p class="text-sm text-red-300">{{ provider.failing }}, since {{ provider.failing_since | format_datetime(include_date=true) }}</p>{% endif %}
+                    <p class="text-xs text-dark-text-muted">
+                        {% if provider.last_received_at %}Last received {{ provider.last_received_at | format_datetime(include_date=true) }}{% else %}Nothing received yet{% endif %}
+                        {% if provider.last_test_at %} • last test {{ provider.last_test_at | format_datetime(include_date=true) }}{% if provider.last_test_error %}: {{ provider.last_test_error }}{% endif %}{% endif %}
+                    </p>
+                </div>
+                {% if can_edit %}{{ link_btn('Test', hx_post=provider.test_url, hx_swap='none') }}{% endif %}
+            </li>
+            {% else %}
+            <li class="text-sm text-yellow-300">No notification provider: nobody is told of anything.{% if is_admin %} <a class="text-brand-400 hover:text-brand-300" href="{{ nav.settings_notifications }}">Add one</a>{% endif %}</li>
+            {% endfor %}
+        </ul>
+        <div class="mt-4 pt-4 border-t border-dark-border" id="outside-watch">
+            <h3 class="text-sm font-medium text-dark-text-primary">Outside watch</h3>
+            {% set watch = health.outside_watch %}
+            {% if not watch.configured %}
+            <p class="text-sm text-dark-text-secondary">Nothing outside knows when this server is down.</p>
+            {% elif not watch.is_enabled %}
+            <p class="text-sm text-dark-text-secondary">{{ watch.address }} is not called: it is switched off.</p>
+            {% elif watch.held_back %}
+            <p class="text-sm text-red-300">Not called: {{ watch.held_back }}</p>
+            {% elif watch.last_error %}
+            <p class="text-sm text-red-300">The last call to {{ watch.address }} failed: {{ watch.last_error }}</p>
+            {% elif watch.last_answered_at %}
+            <p class="text-sm text-dark-text-secondary">{{ watch.address }} last took a call {{ watch.last_answered_at | format_datetime(include_date=true) }}, every {{ watch.interval_minutes }} min.</p>
+            {% else %}
+            <p class="text-sm text-dark-text-secondary">{{ watch.address }} is called within a minute.</p>
+            {% endif %}
+            {% if is_admin %}
+            <div class="flex items-center gap-3 mt-2">
+                {{ link_btn('Change' if watch.configured else 'Set one up', hx_get=urls.outside_watch, hx_target='#panel-container', hx_swap='innerHTML') }}
+                {% if watch.configured %}
+                {{ link_btn('Call it now', hx_post=urls.call_outside, hx_swap='none') }}
+                {{ confirm_action_btn(label='Forget it', hx_delete=urls.forget_outside, title='Forget the address') }}
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="card p-4" aria-labelledby="alerting-platform">
+        <div class="flex items-center justify-between mb-3">
+            <h2 id="alerting-platform" class="font-semibold">Alerts about LuxSwirl itself</h2>
+            {% if can_edit %}{{ btn_create(label='New', hx_get=urls.new_platform_alert, hx_target='#panel-container', hx_swap='innerHTML') }}{% endif %}
+        </div>
+        <ul class="space-y-3">
+            {% for alert in platform_alerts %}
+            <li class="flex items-start justify-between gap-4" id="platform-alert-{{ alert.id }}">
+                <div class="min-w-0">
+                    <p class="text-sm font-medium text-dark-text-primary">{{ alert.name }} {{ badge('Enabled', 'success') if alert.is_enabled else badge('Off', 'neutral') }}</p>
+                    <p class="text-xs text-dark-text-muted">{{ alert.tells_of }} • tells {{ alert.tells }}</p>
+                </div>
+                {% if can_edit %}
+                <div class="flex items-center gap-2">
+                    {{ icon_edit(hx_get=alert.edit_url, hx_target='#panel-container') }}
+                    {{ delete_icon_button(delete_url=alert.delete_url, target_id='platform-alert-' ~ alert.id) }}
+                </div>
+                {% endif %}
+            </li>
+            {% else %}
+            <li class="text-sm text-dark-text-secondary">None: nobody is told when an agent runs out of processes, a provider fails or a job stops.</li>
+            {% endfor %}
+        </ul>
+        {% if is_admin %}<p class="text-xs text-dark-text-muted mt-4">Alerts about checks are in <a class="text-brand-400 hover:text-brand-300" href="{{ nav.settings_alerts }}">Settings, Alerts</a>.</p>{% endif %}
+    </section>
+
+    <section class="card p-4" aria-labelledby="alerting-uncovered">
+        <h2 id="alerting-uncovered" class="font-semibold mb-3">Not covered</h2>
+        {% if health.uncovered_count %}
+        <p class="text-sm text-dark-text-secondary mb-2">No alert would tell of an outage of {{ health.uncovered_count }} enabled {{ 'check' if health.uncovered_count == 1 else 'checks' }}:</p>
+        <ul class="text-sm max-h-48 overflow-y-auto space-y-1">
+            {% for check in uncovered %}<li>{{ link_btn(check.name, hx_get=check.href, hx_target='#panel-container', hx_swap='innerHTML') }}</li>{% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-sm text-dark-text-secondary">Every enabled check has an alert that would tell of an outage.</p>
+        {% endif %}
+        {% if health.alerts_off %}
+        <p class="text-sm text-dark-text-secondary mt-3">Switched off: {{ health.alerts_off | map(attribute='alert_name') | join(', ') }}</p>
+        {% endif %}
+    </section>
+
+    <section class="card p-4" aria-labelledby="alerting-held">
+        <h2 id="alerting-held" class="font-semibold mb-3">Held back now</h2>
+        {% if health.snoozes or health.windows %}
+        <ul class="text-sm text-dark-text-secondary space-y-1">
+            {% for window in health.windows %}
+            <li>Maintenance: {{ window.name }}, {{ window.checks }} {{ 'check' if window.checks == 1 else 'checks' }}{% if window.closes_at %}, until {{ window.closes_at | format_datetime(include_date=true) }}{% endif %}</li>
+            {% endfor %}
+            {% for snooze in health.snoozes %}
+            <li>{{ snooze.alert_name }} snoozed for {{ snooze.check_name }} until {{ snooze.snoozed_until | format_datetime(include_date=true) }}</li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-sm text-dark-text-secondary">Nothing: no snooze, and no maintenance window is open.</p>
+        {% endif %}
+    </section>
+
+    <section class="card p-4 lg:col-span-2" aria-labelledby="alerting-week">
+        <h2 id="alerting-week" class="font-semibold mb-3">The last 7 days</h2>
+        <p class="text-sm text-dark-text-secondary">Notifications: {% for label, count in week %}{{ count }} {{ label }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+        {% if health.noisiest %}
+        <p class="text-sm text-dark-text-secondary mt-1">Most were about {% for check in health.noisiest %}{{ check.check_name }} ({{ check.notifications }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>
+        {% endif %}
+        <p class="text-sm text-dark-text-secondary mt-1">LuxSwirl itself: {{ health.agents_live }} of {{ health.agents }} agents online{% if database_size %}, a database of {{ database_size }}{% endif %}.</p>
+    </section>
+</div>
+{% endblock %}

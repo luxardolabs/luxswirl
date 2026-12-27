@@ -1,0 +1,13 @@
+{# The alerts an install has none of, to tick. Takes `starters` and `field`. #}
+{% from 'macros/form_fields.html' import checkbox %}
+<div class="space-y-1">
+    {% for starter in starters %}
+    <label class="flex items-start gap-3 p-2 rounded hover:bg-dark-bg-tertiary cursor-pointer">
+        {{ checkbox(name=field, value=starter.value, checked=starters_ticked, class='mt-1 w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded') }}
+        <span>
+            <span class="block text-sm font-medium text-dark-text-primary">{{ starter.name }}</span>
+            <span class="block text-xs text-dark-text-muted">{{ starter.description }}</span>
+        </span>
+    </label>
+    {% endfor %}
+</div>

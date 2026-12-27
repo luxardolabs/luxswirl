@@ -49,6 +49,7 @@ from app.models.enum_model import (
     CheckType,
     NotificationStatus,
     OutageState,
+    PlatformProblemKind,
     UserRole,
 )
 from app.schemas.insight_schema import (
@@ -79,6 +80,9 @@ from app.services.core.admin_notification_core_service import shown_log_entry
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
+from app.services.core.alerting_health_core_service import (
+    AlertingHealthCoreService,
+)
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -88,6 +92,7 @@ from app.services.core.maintenance_cover_core_service import (
 from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_log_core_service import NotificationLogCoreService
+from app.services.core.platform_health_core_service import PlatformHealthCoreService
 
 # The most runs of failures, and notifications, one answer is made from.
 _MAX_RUNS = 5_000
@@ -294,6 +299,7 @@ class InsightCoreService:
                     if each.hold.ended_at is None or each.hold.ended_at >= since
                 ][:MAX_OTHER_NOTICES],
             ),
+            platform_problems=await AlertingHealthCoreService.past_problems(db, since),
         )
 
     @staticmethod
@@ -573,9 +579,11 @@ class InsightCoreService:
     # ── How the fleet is ────────────────────────────────────────────────────
 
     @staticmethod
-    async def fleet_health(db: AsyncSession) -> FleetHealth:
+    async def fleet_health(
+        db: AsyncSession, *, reads_notifications: bool = True
+    ) -> FleetHealth:
         """What needs a look now: the checks down, flapping, slower than usual or
-        silent, and the agents in trouble. Each list names at most `_LISTED`."""
+        silent, the agents in trouble, and what is wrong with LuxSwirl itself. Each list names at most `_LISTED`."""
         now = utc_now()
         down_rows, down = await CheckCoreService.list_checks_with_health(
             db,
@@ -614,6 +622,19 @@ class InsightCoreService:
             for agent in agents
             if (problems := InsightCoreService._problems(agent, now))
         ]
+        platform = [
+            problem
+            if reads_notifications
+            or problem.kind != PlatformProblemKind.PROVIDER_FAILING
+            else problem.model_copy(
+                update={
+                    "subject": "A notification provider",
+                    "subject_id": None,
+                    "detail": "Its last sends failed",
+                }
+            )
+            for problem in await AlertingHealthCoreService.problems(db, now)
+        ]
         counts = {
             "checks_up": up,
             "checks_down": down,
@@ -623,10 +644,19 @@ class InsightCoreService:
             "checks_degraded": degraded,
             "agents": agent_total,
             "agents_in_trouble": len(troubled),
+            "platform_problems": len(platform),
         }
         return FleetHealth(
             server_version=settings.app_version,
-            healthy=not (down or silent or flapping or slow or degraded or troubled),
+            healthy=not (
+                down
+                or silent
+                or flapping
+                or slow
+                or degraded
+                or troubled
+                or platform
+            ),
             counts=counts,
             down=[
                 DownCheck(
@@ -657,6 +687,7 @@ class InsightCoreService:
                 for check, _, _, _ in silent_rows
             ],
             agents=troubled[:_LISTED],
+            platform_problems=platform[:_LISTED],
         )
 
     @staticmethod
@@ -944,6 +975,9 @@ class InsightCoreService:
                 _, held_by = await NotificationCoreService.check_rate_limit(
                     db, provider, now=now, log_id=uuid4()
                 )
+                sends = await PlatformHealthCoreService.sends_of(db, provider)
+                if held_by is None and sends.failing:
+                    held_by = sends.told()
             else:
                 held_by = "The provider is off"
             found.append(

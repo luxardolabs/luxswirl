@@ -8,6 +8,7 @@ endpoints.
 """
 
 import json
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -15,7 +16,8 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enum_model import NotificationProviderType
+from app.models.enum_model import NotificationProviderType, StarterAlert
+from app.schemas.alerting_health_schema import StarterAlertsCreate
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.notification_provider_schema import (
     MAX_RATE_LIMIT_WINDOW_MINUTES,
@@ -23,6 +25,7 @@ from app.schemas.notification_provider_schema import (
     NotificationProviderInDB,
     NotificationProviderUpdate,
 )
+from app.services.core.alerting_health_core_service import AlertingHealthCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.shared.logger import get_logger
 from app.web.hx_responses import hx_empty_with_toast
@@ -145,17 +148,26 @@ class NotificationProvidersViewService:
     """View-layer wrapper for /notification-providers endpoints."""
 
     @staticmethod
-    def build_create_form_context(
+    async def build_create_form_context(
+        db: AsyncSession,
         request: Request,
         current_user: AuthedUser,
         provider_type: NotificationProviderType | None,
     ) -> dict[str, Any]:
         """Form context for the 'new provider' modal (or type-selector)."""
         available_types = NotificationCoreService.get_available_provider_types()
+        missing = await AlertingHealthCoreService.missing(db)
         return {
             "request": request,
             "current_user": current_user,
             "provider": None,
+            "starters": [
+                {"value": kind.value, **AlertingHealthCoreService.described(kind)}
+                for kind in missing
+            ],
+            # Ticked for an install with no alert at all; one that has some made its
+            # choice, and is offered what it lacks.
+            "starters_ticked": len(missing) == len(StarterAlert),
             "selected_type": provider_type,
             "available_types": available_types,
             "config_fields": build_provider_config_fields(
@@ -196,9 +208,12 @@ class NotificationProvidersViewService:
 
     @staticmethod
     async def create_provider(
-        db: AsyncSession, form: dict[str, Any]
+        db: AsyncSession,
+        form: dict[str, Any],
+        starter_alerts: Collection[str] = (),
     ) -> NotificationProviderInDB:
-        """Parse a create form, build the schema, delegate to core."""
+        """Parse a create form, build the schema, delegate to core; and make the
+        starter alerts ticked on it, sent through the new provider."""
         provider_data = NotificationProviderCreate(
             provider_type=form.get("provider_type", ""),
             friendly_name=form.get("friendly_name", ""),
@@ -208,6 +223,14 @@ class NotificationProvidersViewService:
             **_posted_rate_limit(form),
         )
         provider = await NotificationCoreService.create_provider(db, provider_data)
+        if starter_alerts:
+            await AlertingHealthCoreService.add_starters(
+                db,
+                StarterAlertsCreate(
+                    notification_provider_ids=[provider.id],
+                    alerts=[StarterAlert(kind) for kind in starter_alerts],
+                ),
+            )
         logger.info(
             "Created notification provider",
             extra={

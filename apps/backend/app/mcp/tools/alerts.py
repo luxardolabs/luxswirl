@@ -127,7 +127,8 @@ TOOLS: list[Tool] = [
             "is_global true, trigger_type status_change, "
             'trigger_config {"on_status": ["error"], "consecutive_failures": 3}. '
             "That one says nothing of an agent that dies, since a dead agent reports "
-            "no failure: make an agent_offline and a no_data alert too. "
+            "no failure: make an agent_offline and a no_data alert too, or let add_starter_alerts "
+            "make all an install should have. "
             "Narrow a global alert with trigger_config.check_filters (agent_ids, "
             "check_types, check_names, tags; exclude_tags leaves checks out), or send "
             "is_global false and check_ids. "

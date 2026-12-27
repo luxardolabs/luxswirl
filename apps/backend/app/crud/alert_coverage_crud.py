@@ -141,7 +141,10 @@ class AlertCoverageCRUD:
 
     @staticmethod
     async def check_facts(
-        db: AsyncSession, check_ids: Collection[UUID] | None = None
+        db: AsyncSession,
+        check_ids: Collection[UUID] | None = None,
+        *,
+        enabled_only: bool = False,
     ) -> list[CheckFacts]:
         """What a filter reads of each of `check_ids` (every check by default),
         in id order; a deleted one is left out."""
@@ -150,6 +153,8 @@ class AlertCoverageCRUD:
         ).order_by(Check.id)
         if check_ids is not None:
             query = query.where(Check.id.in_(list(check_ids)))
+        if enabled_only:
+            query = query.where(Check.enabled.is_(True))
         result = await db.execute(query)
         return [CheckFacts(*row) for row in result.all()]
 

@@ -44,6 +44,13 @@ class _Filterable(Protocol):
     def tags(self) -> list[str] | None: ...
 
 
+class _Covered(_Filterable, Protocol):
+    """A check an alert covers or not."""
+
+    @property
+    def id(self) -> UUID: ...
+
+
 class AlertCoverageCoreService:
     """Decides which checks an alert covers."""
 
@@ -142,7 +149,7 @@ class AlertCoverageCoreService:
 
     @staticmethod
     def pairs_among(
-        alert: Alert, checks: Iterable[Check]
+        alert: Alert, checks: Iterable[_Covered]
     ) -> dict[UUID, AlertCheckMapping | None]:
         """Which of `checks` the alert covers, by id, each with its pair's row
         when it has one. The alert's mappings are loaded."""

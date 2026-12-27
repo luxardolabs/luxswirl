@@ -70,6 +70,21 @@ REGISTRY: dict[str, ToolGate] = {
     "snooze_alert_check": ToolGate(("alerts:write",)),
     "unsnooze_alert_check": ToolGate(("alerts:write",)),
     "update_alert": ToolGate(("alerts:write",), _EDITOR),
+    # --- Alerting itself -----------------------------------------------------
+    "add_starter_alerts": ToolGate(("alerts:write",), _EDITOR),
+    "alerting_health": ToolGate(
+        ("alerts:read", "checks:read", "agents:read", "notifications:read")
+    ),
+    "call_outside_watch": ToolGate(("alerts:admin",), _ADMIN),
+    "create_platform_alert": ToolGate(("alerts:write",), _EDITOR),
+    "delete_outside_watch": ToolGate(("alerts:admin",), _ADMIN),
+    "delete_platform_alert": ToolGate(("alerts:write",), _EDITOR),
+    "get_platform_alert": ToolGate(("alerts:read",)),
+    "list_platform_alerts": ToolGate(("alerts:read",)),
+    "set_outside_watch": ToolGate(("alerts:admin",), _ADMIN),
+    "snooze_platform_problem": ToolGate(("alerts:write",), _EDITOR),
+    "unsnooze_platform_problem": ToolGate(("alerts:write",), _EDITOR),
+    "update_platform_alert": ToolGate(("alerts:write",), _EDITOR),
     # --- Maintenance windows (they hold alerts' notifications) ----------------
     "create_maintenance_window": ToolGate(("alerts:write",), _EDITOR),
     "delete_maintenance_window": ToolGate(("alerts:write",), _EDITOR),

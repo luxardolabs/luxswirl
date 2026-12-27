@@ -62,6 +62,21 @@ async def require_editor_in_own_session(
 EditorUserWebNoSession = Annotated[
     CurrentUserDTO, Depends(require_editor_in_own_session)
 ]
+
+
+async def require_admin_in_own_session(
+    request: Request,
+    session_token: Annotated[
+        str | None, Cookie(alias=settings.security.session_cookie_name)
+    ] = None,
+) -> CurrentUserDTO:
+    """An admin, judged as `require_editor_in_own_session` judges an editor."""
+    async with worker_session() as db:
+        user = await get_current_user_web(request, db, session_token)
+    return await require_admin_web(request, user)
+
+
+AdminUserWebNoSession = Annotated[CurrentUserDTO, Depends(require_admin_in_own_session)]
 OptionalUserWeb = Annotated[CurrentUserDTO | None, Depends(get_optional_user)]
 
 

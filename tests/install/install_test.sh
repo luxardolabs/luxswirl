@@ -674,6 +674,7 @@ settings)
   for s in $(grep -rhoE 'docker compose[^`|&;]* (up -d|restart|stop|start|logs|exec|pull)( -[A-Za-z-]+)* [a-z][a-z_]+' README.md docs | awk '{ print $NF }' | sort -u); do
     case "$known" in *" $s "*) ;; *) fail "the docs name a compose service $s, and there is none";; esac
   done
+  tests/install/backup_heartbeat_test.sh .
   echo "PASS  every documented env file resolves, setup writes what it says and refuses what it must"
   ;;
 *) fail "no part $mode";;

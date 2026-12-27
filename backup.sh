@@ -11,13 +11,18 @@
 # night, from cron:
 #
 #   0 2 * * * cd /opt/luxswirl && KEEP_DAYS=14 ./backup.sh /var/backups/luxswirl
+#
+# BACKUP_HEARTBEAT_URL, in .env or the environment, is told of each backup: a POST to it when one
+# is done, and to it with /fail, saying why, when one fails. It is the address of a LuxSwirl
+# heartbeat, or of a Healthchecks.io check, which tells you when no backup was made at all.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 umask 077
 # See setup.sh: a shell's own ENV would name another env file.
 unset ENV
 
-die() { printf 'backup: %s\n' "$*" >&2; exit 1; }
+why="a command failed"
+die() { why=$*; printf 'backup: %s\n' "$*" >&2; exit 1; }
 # NAME's value in an env file, without the quotes compose allows around it.
 value() { sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"; }
 db() { docker compose exec -T timescaledb "$@"; }
@@ -131,6 +136,26 @@ if [ "${1:-}" = restore ]; then
   exit 0
 fi
 
+heartbeat=${BACKUP_HEARTBEAT_URL:-$(value BACKUP_HEARTBEAT_URL 2>/dev/null || :)}
+# Tells the heartbeat, `/fail` and why for a backup that failed. Whoever has the address can say
+# that a backup was made, so curl reads it from its input, not from a command line all can see.
+# An address that cannot be told never fails a backup.
+tell() {
+  [ -n "$heartbeat" ] || return 0
+  printf 'url = "%s%s"\n' "${heartbeat%/}" "$1" | \
+    curl --config - -fsS -o /dev/null -m 20 --retry 2 -X POST --data-raw "$2" || \
+    echo "backup: BACKUP_HEARTBEAT_URL was not told" >&2
+}
+part=
+ended() {
+  status=$?
+  trap - EXIT
+  [ -z "$part" ] || rm -rf "$part"
+  [ "$status" = 0 ] || tell /fail "The backup failed: $why"
+  exit "$status"
+}
+trap ended EXIT
+
 dir=${1:-./backups}
 case "$dir" in -*) die "unknown option $dir (./backup.sh [DIR], or ./backup.sh restore DIR)";; esac
 [ -f .env ] || die "there is no .env here: this backs up an install made with ./setup.sh"
@@ -140,7 +165,6 @@ to="$dir/luxswirl-$(date +%Y%m%d-%H%M%S)"
 # Under another name until it is whole, so a backup that failed is never taken for one.
 part="$to.partial"
 mkdir "$part"
-trap 'rm -rf "$part"' EXIT
 
 docker compose up -d --wait timescaledb 2> /dev/null
 sql luxswirl "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" > "$part/timescaledb-version"
@@ -156,7 +180,7 @@ mkdir -p nginx/conf.d nginx/ssl
 tar -cf "$part/nginx.tar" nginx/conf.d nginx/ssl
 sums "$part" > "$part/checksums"
 mv "$part" "$to"
-trap - EXIT
+part=
 if [ "${KEEP_DAYS:-0}" != 0 ]; then
   # With the slash, so a DIR that is a link is followed. Only what this script wrote goes: its
   # name is a time, and it holds the checksums, or is a part left by a run that was killed.
@@ -167,3 +191,4 @@ if [ "${KEEP_DAYS:-0}" != 0 ]; then
   done
 fi
 echo "Backed up to $to ($(du -sh "$to" | cut -f1))"
+tell "" ""

@@ -24,6 +24,8 @@
         {{ btn_create(label='New Alert', hx_get=alert_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
     </div>
 
+    <p class="text-sm text-dark-text-muted">Whether anybody would be told, and the alerts about LuxSwirl itself, are on the <a class="text-brand-400 hover:text-brand-300" href="{{ nav.alerting }}">Alerting</a> page.</p>
+
     <!-- Filters -->
     {% call filter_card(alerts_url, layout='grid', grid_classes='grid-cols-1 md:grid-cols-3') %}
         {% call filter_select('is_enabled', 'Status') %}

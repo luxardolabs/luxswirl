@@ -25,7 +25,8 @@ TOOLS: list[Tool] = [
             "held_by names the maintenance window that kept one from being sent, and "
             "held lists everything windows held. "
             "Use this for 'what happened overnight?'. other_notices are the "
-            "notifications about anything else, a silent check or agent among them."
+            "notifications about anything else, a silent check or agent among them, "
+            "and platform_problems what was wrong with LuxSwirl itself."
         ),
         inputSchema={
             "type": "object",
@@ -50,8 +51,10 @@ TOOLS: list[Tool] = [
             "What needs a look now, in one call: the checks that are down, flapping (3 "
             "or more outages in 6 hours), answering slower than usual (twice the past "
             "week's mean) or silent, and the agents that are offline, unapproved, on "
-            "another version than the server, off the clock or losing reports. healthy "
-            "is true when there is none. Start here."
+            "another version than the server, off the clock or losing reports. "
+            "platform_problems is what is wrong with LuxSwirl itself, a notification "
+            "provider that fails among it. healthy is true when there is none. Start "
+            "here; alerting_health says whether anybody would be told."
         ),
         inputSchema={"type": "object", "properties": {}},
     ),
@@ -90,7 +93,11 @@ async def handle_what_happened(arguments: dict[str, Any]) -> list[TextContent]:
 
 
 async def handle_fleet_health(arguments: dict[str, Any]) -> list[TextContent]:
-    return json_response(await InsightCoreService.fleet_health(get_db()))
+    return json_response(
+        await InsightCoreService.fleet_health(
+            get_db(), reads_notifications=principal().may_read_notifications
+        )
+    )
 
 
 async def handle_explain_alerts(arguments: dict[str, Any]) -> list[TextContent]:
