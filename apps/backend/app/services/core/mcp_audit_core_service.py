@@ -46,6 +46,7 @@ from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_activity_schema import ActivityCaller, ActivityFilters, McpCallRow
 from app.schemas.api_token_schema import ApiPrincipal
 from app.services.core.settings_core_service import GENERATED_KEYS
+from app.shared.request_settings import is_header_name
 
 # How long a tool call stays in the audit log.
 AUDIT_RETENTION = timedelta(days=90)
@@ -76,7 +77,9 @@ INTERRUPTED_KEY = "arguments_not_kept"
 # The settings whose value is no secret, so a change to one is kept as it was made.
 _PLAIN_SETTINGS = frozenset(entry["key"] for entry in DEFAULT_SETTINGS) - GENERATED_KEYS
 # The arguments that say where a check connects.
-_ADDRESSES = frozenset({"connection_string", "target", "nameserver", "url"})
+_ADDRESSES = frozenset(
+    {"connection_string", "connect_to", "nameserver", "target", "url"}
+)
 
 # What a synthetic script is stored as: its size alone.
 _SCRIPT_SIZE = re.compile(r"<\d+ characters>")
@@ -179,6 +182,14 @@ def _kept_address(text: str) -> str:
     return _cut(mask_credentials(origin), len(text))
 
 
+def _kept_header(name: str) -> str:
+    """A header's name as a row keeps it: by its size alone when it is none, since a
+    whole line typed as the name holds the value."""
+    if is_header_name(name) or _SCRIPT_SIZE.fullmatch(name):
+        return _kept(name)
+    return f"<{len(name)} characters>"
+
+
 def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object:
     if is_size_alone(value):
         return value
@@ -202,12 +213,12 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
     elif name == "changes" and isinstance(value, str):
         # An object sent as JSON text: no key in it is read, so it is hidden whole.
         value = HIDDEN
-    hidden = (
-        hidden or name in HEADER_FIELDS or name == "headers" or names_a_secret(name)
-    )
+    headers = name in HEADER_FIELDS or name == "headers"
+    hidden = hidden or headers or names_a_secret(name)
     if isinstance(value, dict):
+        keep = _kept_header if headers else _kept
         return {
-            names.of(str(k), _kept(str(k))): _masked(k, v, names, hidden)
+            names.of(str(k), keep(str(k))): _masked(k, v, names, hidden)
             for k, v in value.items()
         }
     if isinstance(value, list):

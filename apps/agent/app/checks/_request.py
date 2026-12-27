@@ -104,8 +104,10 @@ class RequestSettings:
         texts = (*self.headers.values(), self.body)
         return tuple(dict.fromkeys(name for text in texts for name in referenced(text)))
 
-    def _values(self, url: httpx.URL) -> dict[str, str]:
-        """Each secret's value, to be sent for `url`.
+    def _values(self, url: httpx.URL, *, upgraded: bool = False) -> dict[str, str]:
+        """Each secret's value, to be sent for `url`. `upgraded`: it is the target's host
+        moved to https, which is asked at its own address: `connect_to` stands for the
+        target's port alone.
 
         Raises:
             CheckConfigError: One was not given, or may not go there.
@@ -113,7 +115,7 @@ class RequestSettings:
         if not self.names:
             return {}
         origins = [origin_of(url)]
-        if self.connect_to is not None:
+        if self.connect_to is not None and not upgraded:
             origins.append(
                 Origin.of(url.scheme, self.connect_to.host, self.connect_to.port)
             )
@@ -171,7 +173,7 @@ class RequestSettings:
         upgraded = (before, after) == (("http", host, 80), ("https", host, 443))
         if before == after or upgraded:
             if self.names and upgraded:
-                self._values(then)
+                self._values(then, upgraded=True)
             return True
         if self.names:
             raise RedirectRefusedError(

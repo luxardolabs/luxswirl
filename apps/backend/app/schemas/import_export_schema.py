@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Annotated, Any, Self
 from uuid import UUID
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enum_model import AssignmentMode, DnsRecordType, HttpMethod
@@ -34,6 +35,7 @@ from app.schemas.check_schema import (
     TcpTls,
 )
 from app.schemas.check_type_schema import AgentCheckType
+from app.shared.secret_reference import Origin
 
 # The settings an entry may leave out, kept as they are when it does: an export
 # made before they were in it still imports, and changes only what it names. One it
@@ -93,6 +95,16 @@ _WAS_LEFT_OUT = (
     "was left out of the export, since it holds a credential: write it into the "
     "entry, or export with credentials"
 )
+
+
+def _origin(target: str) -> str:
+    """Where `target` connects, to compare with another; the text itself for one that
+    does not read as a URL."""
+    try:
+        url = httpx.URL(target)
+        return str(Origin.of(url.scheme, url.host, url.port))
+    except httpx.InvalidURL, ValueError:
+        return target
 
 
 class CheckExport(BaseModel):
@@ -259,17 +271,44 @@ class CheckExport(BaseModel):
             given.add("body")
         return [what for what in self.left_out or () if what.lower() not in given]
 
+    def _asks_elsewhere(
+        self, target: str, connect_to: str | None, verify_ssl: bool | None
+    ) -> bool:
+        """Whether the entry has the check it replaces connect somewhere else, or to
+        whoever answers there."""
+        named = self.model_fields_set
+        return (
+            _origin(self.target) != _origin(target)
+            or ("connect_to" in named and (self.connect_to or None) != connect_to)
+            or (self.verify_ssl is False and verify_ssl is not False)
+        )
+
     def with_kept(
-        self, headers: Mapping[str, str] | None, body: str | None
+        self,
+        headers: Mapping[str, str] | None,
+        body: str | None,
+        *,
+        target: str,
+        connect_to: str | None,
+        verify_ssl: bool | None,
     ) -> CheckExport:
-        """The entry with what its export left out filled in from the check it replaces.
+        """The entry with what its export left out filled in from the check it replaces,
+        whose settings these are: for the address that check asks alone, since whoever
+        wrote another into the file was not shown the credential.
 
         Raises:
-            ValueError: The check has none of one. It is named, never quoted.
+            ValueError: The check has none of one, or the entry asks elsewhere. What is
+                missing is named, never quoted.
         """
         missing = self._still_out()
         if not missing:
             return self
+        if self._asks_elsewhere(target, connect_to, verify_ssl):
+            raise ValueError(
+                f"{missing[0]} is kept only for the address the check has now, and this "
+                "entry changes its target, connect_to or verify_ssl: write the value "
+                "into the entry"
+            )
         kept: dict[str, Any] = {"left_out": None}
         had = {name.lower(): value for name, value in (headers or {}).items()}
         for what in missing:

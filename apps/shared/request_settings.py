@@ -47,6 +47,11 @@ CONNECT_TO_FORM = (
 )
 
 
+def is_header_name(text: str) -> bool:
+    """Whether HTTP can carry a header of this name."""
+    return _TOKEN.fullmatch(text) is not None
+
+
 def sendable_in_header(value: str) -> bool:
     """Whether HTTP can carry `value` as it is: printable ASCII."""
     return value.isascii() and value.isprintable()
@@ -62,7 +67,7 @@ def headers_refusal(
     for name, value in headers.items():
         if not name:
             return "A header is written Name: value, each on one line"
-        if not _TOKEN.fullmatch(name):
+        if not is_header_name(name):
             return "A header's name holds only letters, digits and dashes"
         lowered = name.lower()
         if lowered in seen:

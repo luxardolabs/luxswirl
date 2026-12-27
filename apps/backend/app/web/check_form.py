@@ -65,12 +65,13 @@ def _headers(typed: str | None) -> dict[str, str] | None:
     """The Headers field's lines, each a header; None for none. One with no colon goes
     on as a header with no name, for the check's schema to refuse: it may be the rest of
     a value, which a name would show to viewers. One named twice goes on as its
-    values joined, which is what HTTP reads it as."""
+    values joined, as HTTP reads them: cookies by a semicolon, any other by a comma."""
     found: dict[str, str] = {}
     for line in filter(str.strip, (typed or "").splitlines()):
         name, colon, value = (part.strip() for part in line.partition(":"))
         name = name if colon else ""
-        found[name] = f"{found[name]}, {value}" if name in found else value
+        between = "; " if name.lower() == "cookie" else ", "
+        found[name] = f"{found[name]}{between}{value}" if name in found else value
     return found or None
 
 
