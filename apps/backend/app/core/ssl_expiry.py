@@ -43,6 +43,11 @@ def _parse_expiry(expiration_date: str) -> datetime | None:
         return None
 
 
+def read_expiry(expiration_date: object) -> datetime | None:
+    """The expiry an agent reported, or None when it is no text a format reads."""
+    return _parse_expiry(expiration_date) if isinstance(expiration_date, str) else None
+
+
 def ssl_expiry_fields(
     expiration_date: object,
     *,
@@ -83,9 +88,7 @@ def ssl_expiry_fields(
         return unknown
 
     # The agent's JSON may hold anything here: a number is no date either.
-    expires_at = (
-        _parse_expiry(expiration_date) if isinstance(expiration_date, str) else None
-    )
+    expires_at = read_expiry(expiration_date)
     if expires_at is None:
         # A certificate whose expiry we cannot read is exactly the one an
         # operator needs to hear about, so this is a line in the log rather

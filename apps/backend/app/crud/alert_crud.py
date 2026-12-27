@@ -13,6 +13,7 @@ from sqlalchemy import (
     delete,
     func,
     literal,
+    not_,
     or_,
     select,
     true,
@@ -23,6 +24,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, lazyload, selectinload
 
+from app.core.alert_state import PARENT_DOWN
+from app.core.certificate import CERTIFICATE_BAND, CERTIFICATE_UNREADABLE
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
@@ -388,6 +391,61 @@ class AlertCRUD:
             .limit(1)
         )
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def certificate_warnings_since_end(
+        db: AsyncSession, alert_id: UUID, check_id: UUID
+    ) -> list[NotificationLog]:
+        """The newest row of each state an alert warned of the check's certificates in,
+        newest first, since their end was last told or recorded, or the alert switched
+        on again; a parent's outage over the check is neither."""
+        state = NotificationLog.notification_hash
+        warned = or_(
+            state.startswith(CERTIFICATE_BAND, autoescape=True),
+            state == CERTIFICATE_UNREADABLE,
+        )
+        own = and_(
+            NotificationLog.alert_id == alert_id,
+            NotificationLog.check_id == check_id,
+            NotificationLog.status.in_(DEDUP_RELEVANT_STATUSES),
+        )
+        ended = (
+            select(func.coalesce(func.max(NotificationLog.decision_seq), 0))
+            .where(
+                own,
+                or_(state.is_(None), and_(state != PARENT_DOWN, not_(warned))),
+            )
+            .scalar_subquery()
+        )
+        result = await db.execute(
+            select(NotificationLog)
+            .where(own, warned, NotificationLog.decision_seq > ended)
+            .ext(distinct_on(state))
+            .order_by(
+                state,
+                NotificationLog.sent_at.desc(),
+                NotificationLog.decision_seq.desc(),
+            )
+        )
+        return sorted(
+            result.scalars(),
+            key=lambda row: (row.sent_at, row.decision_seq),
+            reverse=True,
+        )
+
+    @staticmethod
+    async def rename_state(db: AsyncSession, row: NotificationLog, state: str) -> None:
+        """Record every row in `row`'s state, of its alert and check, in `state`."""
+        await db.execute(
+            update(NotificationLog)
+            .where(
+                NotificationLog.alert_id == row.alert_id,
+                NotificationLog.check_id == row.check_id,
+                NotificationLog.notification_hash == row.notification_hash,
+            )
+            .values(notification_hash=state)
+            .execution_options(synchronize_session="fetch")
+        )
 
     @staticmethod
     async def last_words(

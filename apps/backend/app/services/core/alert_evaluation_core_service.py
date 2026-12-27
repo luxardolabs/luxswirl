@@ -33,6 +33,12 @@ from app.core.alert_state import (
     by_own_name,
     told_before,
 )
+from app.core.certificate import (
+    CERTIFICATE_UNREADABLE,
+    certificate_in,
+    certificate_state,
+    days_left,
+)
 from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
@@ -51,17 +57,17 @@ from app.models.enum_model import (
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
+from app.schemas.certificate_news_schema import CertificateNews
 from app.schemas.check_outage_schema import CheckView, CutOff
 from app.schemas.maintenance_cover_schema import Cover, HeldBy
-from app.services.core._alert_certificate import (
-    certificate_detail,
-    certificate_of,
-    days_left,
-)
+from app.services.core._alert_certificate import certificate_detail
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
+from app.services.core.certificate_alert_core_service import (
+    CertificateAlertCoreService,
+)
 from app.services.core.check_outage_core_service import CheckOutageCoreService
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
@@ -174,7 +180,9 @@ class AlertEvaluationCoreService:
             if any(alert.trigger_type in VIEW_TRIGGER_TYPES for alert in all_alerts)
             else CheckView.of(check_result)
         )
+        of_check = view
         for alert, held_since in covering:
+            view = of_check
             if alert.trigger_type in SILENCE_TRIGGER_TYPES or alert.id in resting:
                 continue
             if not again and await AlertEvaluationCoreService._already_judged(
@@ -184,6 +192,17 @@ class AlertEvaluationCoreService:
             # swallowed-exceptions: one alert's failure is logged with its id and rolled back in its savepoint; the other alerts on the check must still fire
             try:
                 async with db.begin_nested():
+                    if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+                        view = await CertificateAlertCoreService.view(
+                            db,
+                            alert,
+                            check,
+                            check_result,
+                            decided,
+                            waiting,
+                            away,
+                            held=held is not None,
+                        )
                     if cut_off is not None:
                         await AlertEvaluationCoreService._tell_end_in(
                             db,
@@ -209,16 +228,15 @@ class AlertEvaluationCoreService:
                         check,
                         check_result,
                         view=view,
-                        decided=decided,
                         held=held,
                     ):
                         continue
                     await AlertEvaluationCoreService._note_cleared(
-                        db, alert, check, check_result, view, decided, waiting
+                        db, alert, check, check_result, view
                     )
                     if cover:
                         await AlertEvaluationCoreService._note_maintenance(
-                            db, alert, check, check_result, view, cover, held, decided
+                            db, alert, check, check_result, view, cover, held
                         )
             except Exception:
                 logger.exception(
@@ -231,25 +249,6 @@ class AlertEvaluationCoreService:
                 )
 
     @staticmethod
-    async def _certificate_safe_everywhere(
-        db: AsyncSession,
-        alert: Alert,
-        check: Check,
-        check_result: CheckResult,
-        decided: Mapping[UUID, datetime] | None,
-    ) -> bool:
-        """Whether the result's certificate is outside every band, and no agent that
-        runs the check last saw one that is not."""
-        if not AlertEvaluationCoreService._certificate_safe(alert, check_result):
-            return False
-        seen = await CheckOutageCoreService.view(db, check, check_result, decided)
-        return all(
-            AlertEvaluationCoreService._certificate_safe(alert, result)
-            for result in seen.results
-            if certificate_of(result)
-        )
-
-    @staticmethod
     async def _note_maintenance(
         db: AsyncSession,
         alert: Alert,
@@ -258,7 +257,6 @@ class AlertEvaluationCoreService:
         view: CheckView,
         cover: Cover,
         held: HeldBy | None,
-        decided: Mapping[UUID, datetime] | None,
     ) -> None:
         """Keep the record of what maintenance holds in step with a result that sent
         nothing: what it held is over, with nobody owed its end; or the end of an
@@ -266,11 +264,8 @@ class AlertEvaluationCoreService:
         by_latency = alert.trigger_type == AlertTriggerType.THRESHOLD
         config = alert.trigger_config
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
-            over = (
-                held is not None
-                and await AlertEvaluationCoreService._certificate_safe_everywhere(
-                    db, alert, check, check_result, decided
-                )
+            over = held is not None and CertificateAlertCoreService.all_safe(
+                alert, view
             )
         else:
             over = view.clear(config) if by_latency else view.up
@@ -451,9 +446,9 @@ class AlertEvaluationCoreService:
         is its own transition.
 
         Format: `<trigger_type>:<state>` for normal evaluations; `parent_down` when the
-        leaf is being suppressed by a downed parent. A status or threshold
-        state is the check's across the agents that run it (`view`; the result
-        alone by default).
+        leaf is being suppressed by a downed parent. A state is the check's across
+        the agents that run it (`view`; the result alone by default): a
+        certificate's, the worst any of them sees.
         """
         if parent_down:
             return PARENT_DOWN
@@ -475,16 +470,14 @@ class AlertEvaluationCoreService:
             return f"repeated_failure:{'down' if down else 'up'}"
 
         if trigger_type == "ssl_cert_expiry":
-            thresholds = sorted(
-                config.get("days_thresholds") or [config.get("days_threshold", 30)]
+            worst = CertificateAlertCoreService.worst(
+                alert, view or CheckView([check_result], [])
             )
-            days_until = days_left(certificate_of(check_result))
-            if days_until is None:
-                return "ssl:unknown"
-            for t in thresholds:
-                if days_until <= t:
-                    return f"ssl:lte:{t}"
-            return CERTIFICATE_SAFE
+            return (
+                CERTIFICATE_UNREADABLE
+                if worst is None
+                else CertificateAlertCoreService.state(alert, worst)
+            )
 
         return f"{trigger_type}:active"
 
@@ -526,7 +519,7 @@ class AlertEvaluationCoreService:
             )
         elif trigger_type == "ssl_cert_expiry":
             return await AlertEvaluationCoreService._evaluate_ssl_cert_expiry(
-                db, alert, check, check_result, trigger_config
+                db, alert, check, check_result, trigger_config, view=view
             )
         else:
             logger.warning(
@@ -659,21 +652,10 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
-    def _ssl_warned(row: NotificationLog) -> bool:
-        """Whether `row` warned of a certificate, in a band or unreadable, or
-        records that the alert was switched on again after such a warning."""
-        state = row.notification_hash
-        return state is not None and (
-            state.startswith("ssl:lte:")
-            or state in ("ssl:unknown", told_before(CERTIFICATE_WARNED))
-        )
-
-    @staticmethod
     def _certificate_safe(alert: Alert, check_result: CheckResult) -> bool:
         """Whether the result's certificate is outside every band of the alert."""
         return (
-            AlertEvaluationCoreService._compute_alert_state_key(alert, check_result)
-            == CERTIFICATE_SAFE
+            CertificateAlertCoreService.state(alert, check_result) == CERTIFICATE_SAFE
         )
 
     @staticmethod
@@ -683,6 +665,8 @@ class AlertEvaluationCoreService:
         check: Check,
         check_result: CheckResult,
         config: dict[str, Any],
+        *,
+        view: CheckView | None = None,
     ) -> bool:
         """Evaluate ssl_cert_expiry trigger.
 
@@ -694,30 +678,18 @@ class AlertEvaluationCoreService:
         Also fires once on recovery (cert renewed past all thresholds) when the
         most recent notification for this alert+check was in-band, so operators
         see "cert was at 5 days, renewed to 90 days" instead of silence. Gated by
-        `alert.notify_on_recovery` (same flag status_change uses).
+        `alert.notify_on_recovery` (same flag status_change uses), and held until
+        every agent that reports on the certificate sees a safe one (`view`,
+        `CertificateAlertCoreService.view`).
         """
-        # Support both single threshold (legacy) and array of thresholds
-        days_thresholds = config.get("days_thresholds", [])
-        if not days_thresholds:
-            # Fallback to single threshold for backward compatibility
-            days_thresholds = [config.get("days_threshold", 30)]
-
-        # Get SSL cert info from check result metrics
-        ssl_cert = certificate_of(check_result)
+        ssl_cert = certificate_in(check_result.get_metrics())
         if not ssl_cert:
             # No SSL cert data - not applicable
             return False
 
-        days_until_expiration = days_left(ssl_cert)
-        if days_until_expiration is None:
-            # A certificate whose expiry cannot be read is one this alert cannot
-            # watch: say so (state `ssl:unknown`, once) rather than stay silent.
-            return True
-
-        max_threshold = max(days_thresholds)
-        in_danger_zone = bool(days_until_expiration <= max_threshold)
-
-        if in_danger_zone:
+        # In a band, or one whose expiry cannot be read: this alert cannot watch
+        # that one, so say so (state `ssl:unknown`, once) rather than stay silent.
+        if certificate_state(days_left(ssl_cert), config) != CERTIFICATE_SAFE:
             return True
 
         # Cert is currently safe. Fire once if the last notification we sent for
@@ -730,8 +702,10 @@ class AlertEvaluationCoreService:
         last_notification = await AlertCRUD.get_last_notification_for_dedup(
             db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
         )
-        return last_notification is not None and (
-            AlertEvaluationCoreService._ssl_warned(last_notification)
+        return CertificateAlertCoreService.warned(
+            last_notification
+        ) and CertificateAlertCoreService.all_safe(
+            alert, view or CheckView([check_result], [])
         )
 
     @staticmethod
@@ -742,7 +716,6 @@ class AlertEvaluationCoreService:
         check_result: CheckResult,
         *,
         view: CheckView | None = None,
-        decided: Mapping[UUID, datetime] | None = None,
         held: HeldBy | None = None,
     ) -> bool:
         """
@@ -775,6 +748,13 @@ class AlertEvaluationCoreService:
             alert, check_result, view=view
         )
 
+        certificate = None
+        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY and not is_recovery:
+            # Whatever keeps this quiet, a renewal within the band is noted.
+            certificate = await CertificateAlertCoreService.judge(
+                db, alert, check, check_result, view or CheckView([check_result], [])
+            )
+
         # Recovery notifications bypass parent suppression — operator wants to
         # know a leaf came back even while the parent is still down.
         if not is_recovery:
@@ -788,9 +768,18 @@ class AlertEvaluationCoreService:
 
         # De-duplication: Check if we should send this notification
         # Industry best practice - don't spam notifications for same status
-        decision = await AlertEvaluationCoreService._should_send_notification(
-            db, alert, check, check_result, view=view
-        )
+        if certificate is not None:
+            decision = await AlertEvaluationCoreService._certificate_decision(
+                db, alert, check, certificate
+            )
+            state_key = certificate.state_key
+        else:
+            decision = await AlertEvaluationCoreService._should_send_notification(
+                db, alert, check, check_result, view=view
+            )
+            state_key = AlertEvaluationCoreService._compute_alert_state_key(
+                alert, check_result, view=view
+            )
 
         # A recovery under a snooze is owed after both.
         if held is not None and (
@@ -828,10 +817,6 @@ class AlertEvaluationCoreService:
             if subject is not check_result:
                 await AlertCRUD.load_result_check_and_agent(db, subject)
         told_by = view or CheckView.of(check_result)
-        if is_recovery and alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
-            told_by = await CheckOutageCoreService.view(
-                db, check, check_result, decided, away=told_by.away
-            )
         context = AlertEvaluationCoreService._build_notification_context(
             alert,
             check,
@@ -848,9 +833,7 @@ class AlertEvaluationCoreService:
             alert.id,
             context,
             decision,
-            state_key=AlertEvaluationCoreService._compute_alert_state_key(
-                alert, check_result, view=view
-            ),
+            state_key=state_key,
             check_id=check.id,
             check_result_id=check_result.id,
             check_result_timestamp=check_result.timestamp,
@@ -983,8 +966,6 @@ class AlertEvaluationCoreService:
         check: Check,
         check_result: CheckResult,
         view: CheckView,
-        decided: Mapping[UUID, datetime] | None = None,
-        waiting: Collection[UUID] = (),
     ) -> None:
         """Record the end of an outage the alert announced when no recovery
         told of it (the alert does not notify on recovery, or the recovery was
@@ -992,7 +973,7 @@ class AlertEvaluationCoreService:
         state's. De-duplication reads the alert's last row, so the next outage
         is a new state, announced, not a repeat of the first. A certificate's
         renewal is recorded so when the alert does not notify on recovery, once
-        no agent that runs the check sees the old one; one snoozed is told once
+        every agent that reports on it sees a safe one; one snoozed is told once
         the snooze ends."""
         breach: NotificationLog | None = None
         if alert.trigger_type == AlertTriggerType.THRESHOLD:
@@ -1015,16 +996,10 @@ class AlertEvaluationCoreService:
             last = await AlertCRUD.get_last_notification_for_dedup(
                 db, alert.id, check.id, skip_hashes=(PARENT_DOWN,)
             )
-            if last is not None and AlertEvaluationCoreService._ssl_warned(last):
-                seen = await CheckOutageCoreService.view(
-                    db, check, check_result, decided, waiting
-                )
-                if not seen.waiting and all(
-                    AlertEvaluationCoreService._certificate_safe(alert, result)
-                    for result in seen.results
-                    if certificate_of(result)
-                ):
-                    breach = last
+            if CertificateAlertCoreService.warned(
+                last
+            ) and CertificateAlertCoreService.all_safe(alert, view):
+                breach = last
         if breach is None:
             return
         state_key = AlertEvaluationCoreService._compute_alert_state_key(
@@ -1119,7 +1094,7 @@ class AlertEvaluationCoreService:
             return [
                 row
                 for row in last
-                if AlertEvaluationCoreService._ssl_warned(row)
+                if CertificateAlertCoreService.warned(row)
                 and row.notification_hash != again
             ], CERTIFICATE_WARNED
         if alert.trigger_type == AlertTriggerType.NO_DATA:
@@ -1273,6 +1248,21 @@ class AlertEvaluationCoreService:
             # then steady-state takes over.
             return True
         return last_notification.notification_hash != state_key
+
+    @staticmethod
+    async def _certificate_decision(
+        db: AsyncSession, alert: Alert, check: Check, news: CertificateNews
+    ) -> SendDecision:
+        """Whether to warn of a certificate now (`CertificateAlertCoreService.judge`)."""
+        silent = SendDecision(send=False, is_resend=False, resend_count=0)
+        if await AlertEvaluationCoreService._is_snoozed(db, alert, check):
+            return silent
+        if news.told is None:
+            return replace(silent, send=True)
+        decision = await AlertEvaluationCoreService.same_state_decision(
+            db, alert, news.told
+        )
+        return silent if decision.is_resend and not news.is_worst else decision
 
     @staticmethod
     async def _should_send_notification(

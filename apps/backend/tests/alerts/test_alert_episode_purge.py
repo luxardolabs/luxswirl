@@ -1,7 +1,7 @@
 """The purge keeps an alert's last word on a subject only while it can still
 decide something: a live alert whose notifications make an episode, and a check
-or agent that still exists. An SSL expiry alert judges each result alone, so
-agents that see two certificates do not repeat its warning."""
+or agent that still exists. An SSL expiry alert judges a certificate across the
+agents that report it, so agents that see two do not repeat its warning."""
 
 from __future__ import annotations
 
@@ -162,6 +162,23 @@ async def test_ssl_two_agents_seeing_two_certificates_announce_once_recovery_off
         await scene.ssl(365, who=0)
 
     assert told(sent) == ["down"]
+
+
+async def test_ssl_two_agents_seeing_two_certificates_tell_one_warning_and_one_end(
+    db: AsyncSession, sent: list[NotificationContext]
+) -> None:
+    """The same renewal with recovery notifications on: one warning while either
+    agent sees the old certificate, one end once both see the new one."""
+    scene = await _scene(db, agents=2, mode="replicate", notify_on_recovery=True, **SSL)
+    for _ in range(4):
+        await scene.ssl(20, who=1)
+        await scene.ssl(365, who=0)
+    assert told(sent) == ["down"]
+
+    await scene.ssl(365, who=1)
+    await scene.ssl(365, who=0)
+
+    assert told(sent) == ["down", "up"]
 
 
 # --- purge: a deleted check's rows are kept past retention forever ------------------

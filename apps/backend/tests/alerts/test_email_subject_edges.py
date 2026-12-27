@@ -178,15 +178,20 @@ async def test_a_certificate_is_not_ok_while_an_agent_sees_the_old_one(
             await by(box, 0, 1, True, metrics=certificate(90))
         await by(box, 1, 2, True, metrics=certificate(90))
 
-    look = "✅ CERTIFICATE OK" if both else "⚠️ CERTIFICATE"
-    assert box.subjects[1:] == [f"{look}: {NAME} - expires in 90 days"]
+    good = f"✅ CERTIFICATE OK: {NAME} - expires in 90 days"
+    assert box.subjects[1:] == ([good] if both else [])
 
 
 @pytest.mark.parametrize(
     "newest",
     [
         # Expired: the handshake is refused, and the agent has no certificate to send.
-        {"ok": False, "error": "certificate has expired"},
+        {
+            "ok": False,
+            "error": "certificate has expired",
+            "error_type": "connection_error",
+            "error_kind": "tls_error",
+        },
         # A success whose certificate read ran out of time.
         {"ok": True, "metrics": {"response": {"status_code": 200}}},
     ],
@@ -199,7 +204,7 @@ async def test_a_certificate_an_agent_could_not_read_is_not_ok(
         await by(box, 0, 1, **newest)
         await by(box, 1, 2, True, metrics=certificate(90))
 
-    assert box.subjects[1:] == [f"⚠️ CERTIFICATE: {NAME} - expires in 90 days"]
+    assert box.subjects == [f"⚠️ CERTIFICATE: {NAME} - expires in 2 days"]
 
 
 async def test_an_agent_gone_silent_hides_no_later_warning(db: AsyncSession) -> None:

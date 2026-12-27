@@ -2,7 +2,8 @@
 
 An SSL alert fires on cert renewal: the recovery branch
 returns True when the cert is currently safe AND the last notification for this
-alert+check was in-band (`ssl:lte:*`), so operators see a recovery signal.
+alert+check was in-band (`ssl:lte:*`), so operators see a recovery signal. What the
+agents of one check see together is `test_certificate_across_agents.py`'s.
 
 Gated by `alert.notify_on_recovery` to avoid an extra DB lookup when the
 operator opted out of recovery notifications.
@@ -21,7 +22,9 @@ pytestmark = pytest.mark.unit  # all tests in this module are pure-logic
 
 
 def _alert(*, notify_on_recovery: bool = True):
-    return SimpleNamespace(id=uuid4(), notify_on_recovery=notify_on_recovery)
+    return SimpleNamespace(
+        id=uuid4(), notify_on_recovery=notify_on_recovery, trigger_config=THRESHOLDS
+    )
 
 
 def _check():
