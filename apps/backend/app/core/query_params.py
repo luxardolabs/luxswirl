@@ -170,6 +170,11 @@ HistoryHoursFilter = Annotated[
     BeforeValidator(empty_to_none),
     Query(ge=1, le=168, description="Hours of history to show (defaults to setting)"),
 ]
+RunFilter = Annotated[
+    UUID | None,
+    BeforeValidator(empty_to_none),
+    Query(description="The run to show, one of the check's results; the newest"),
+]
 MaxPointsFilter = Annotated[
     int | None,
     BeforeValidator(empty_to_none),

@@ -3,7 +3,7 @@ CheckResult service - business logic for check result operations and analytics.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -43,6 +43,7 @@ from app.schemas.check_result_schema import (
     AgentReportRequest,
     AgentReportSubmission,
     CheckResultCreate,
+    CheckRun,
     KeptAnswer,
     RecentCheckResult,
     ReportDelivery,
@@ -63,6 +64,9 @@ logger = get_logger("luxswirl.services.check_result")
 # How old a result from an agent that does not say which are late may be and still be
 # in time: a check runs, and its result waits for its batch, for less.
 LATE_UNSAID = timedelta(minutes=10)
+# How many of a check's newest runs a person picks one from, and how many failed ones
+# older than those.
+RECENT_RUNS = 50
 _FIRST_YEAR_OVER = datetime(2, 1, 1, tzinfo=UTC)
 
 
@@ -883,6 +887,33 @@ class CheckResultCoreService:
     ) -> CheckResult | None:
         """One of the check's results by id, or None. Delegates to CRUD."""
         return await CheckResultCRUD.get_result_of_check(db, check_id, check_result_id)
+
+    @staticmethod
+    async def list_recent_runs(
+        db: AsyncSession, check_id: UUID, since: datetime, keep: Collection[UUID]
+    ) -> list[CheckRun]:
+        """The check's runs since `since` a person picks one from, newest first: the
+        newest RECENT_RUNS, then as many failed ones older than those, so that a
+        failure now and then is not pushed off the list by the runs that passed.
+        Those of `keep` are among them however old."""
+        rows = await CheckResultCRUD.list_runs(
+            db, check_id, limit=RECENT_RUNS, since=since
+        )
+        if len(rows) == RECENT_RUNS:
+            rows += await CheckResultCRUD.list_runs(
+                db,
+                check_id,
+                limit=RECENT_RUNS,
+                since=since,
+                before=rows[-1].timestamp,
+                success=False,
+            )
+        for result_id in set(keep) - {row.id for row in rows}:
+            rows += await CheckResultCRUD.list_runs(
+                db, check_id, limit=1, result_id=result_id
+            )
+        runs = [CheckRun.model_validate(row) for row in rows]
+        return sorted(runs, key=lambda run: run.timestamp, reverse=True)
 
     @staticmethod
     async def get_latest_kept_answer(

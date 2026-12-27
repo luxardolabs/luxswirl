@@ -59,6 +59,16 @@ class AdminCheckResult(BaseModel):
     )
 
 
+class AdminResultArtifact(CheckArtifactResponse):
+    """A screenshot or trace of one result, and where its bytes are read."""
+
+    content_path: str | None = Field(
+        None,
+        description="Where this API serves the artifact itself, to an editor or "
+        "admin; null for a viewer",
+    )
+
+
 class AdminCheckResultDetail(AdminCheckResult):
     """One result whole, with its artifacts."""
 
@@ -68,7 +78,7 @@ class AdminCheckResultDetail(AdminCheckResult):
         "`keep_failed_answer` was on, or the end of what a heartbeat's job sent as it "
         "failed; null for any other, and always for a viewer",
     )
-    artifacts: list[CheckArtifactResponse] = Field(default_factory=list)
+    artifacts: list[AdminResultArtifact] = Field(default_factory=list)
 
 
 class CheckResultPage(PaginatedResponse[AdminCheckResult]):

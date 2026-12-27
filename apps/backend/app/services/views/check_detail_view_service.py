@@ -13,6 +13,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import NotFoundException
 from app.core.percent import shown_percent
 from app.core.ssl_expiry import ssl_expiry_fields
 from app.core.synthetic_timings import build_synthetic_view
@@ -23,7 +24,7 @@ from app.core.target_origin import (
     reads_full_target,
 )
 from app.models.enum_model import CheckType, UserRole
-from app.schemas.check_result_schema import RecentCheckResult
+from app.schemas.check_result_schema import CheckRun, RecentCheckResult
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import (
@@ -249,6 +250,67 @@ class CheckDetailViewService:
     """Service for check detail data."""
 
     @staticmethod
+    async def _chosen_run(
+        db: AsyncSession, check_id: UUID, result_id: UUID | None
+    ) -> RecentCheckResult | None:
+        """The run `result_id` of the check, when one is chosen.
+
+        Raises:
+            NotFoundException: No run of this check has that id, whatever another has
+        """
+        if result_id is None:
+            return None
+        row = await CheckResultCoreService.get_result_of_check(db, check_id, result_id)
+        if row is None:
+            raise NotFoundException("This check has no such run")
+        return RecentCheckResult.model_validate(row)
+
+    @staticmethod
+    async def _run_artifacts(
+        db: AsyncSession, request: Request, check_id: UUID, run: RecentCheckResult
+    ) -> list[dict[str, Any]]:
+        """The run's screenshots and traces, each with its finished links."""
+        return [
+            {
+                "artifact_type": artifact.artifact_type,
+                "filename": artifact.filename,
+                # The aware datetime, formatted at the edge by the
+                # format_datetime filter so it lands in the viewer's zone.
+                "created_at_dt": artifact.created_at,
+                "size_kb": round(artifact.size_bytes / 1024, 1),
+                "view_url": request.url_for(
+                    "artifacts.show", artifact_id=artifact.id
+                ).path,
+                "viewer_url": request.url_for(
+                    "artifacts.trace_viewer", artifact_id=artifact.id
+                ).path,
+            }
+            for artifact in await CheckResultCoreService.get_artifacts_for_result(
+                db, check_id, run.id, run.timestamp
+            )
+        ]
+
+    @staticmethod
+    def _run_options(
+        runs: list[CheckRun], *, newest: UUID, shown: UUID
+    ) -> list[dict[str, Any]]:
+        """The run selector's options, newest first. The check's newest run is blank,
+        so a panel that shows it goes on to the next one when it is drawn again; the
+        agent is named when they ran on more than one."""
+        agents = {run.agent_name for run in runs}
+        return [
+            {
+                "value": "" if run.id == newest else str(run.id),
+                "chosen": run.id == shown,
+                "timestamp": run.timestamp,
+                "success": run.success,
+                "latency_ms": run.latency_ms,
+                "agent": run.agent_name if len(agents) > 1 else None,
+            }
+            for run in runs
+        ]
+
+    @staticmethod
     def parse_time_range_to_hours(time_range: str) -> int:
         """Convert a time-range string ("4h"/"24h"/"3d"/"7d") to hours (default 4)."""
         if time_range.endswith("h"):
@@ -264,6 +326,7 @@ class CheckDetailViewService:
         check_id: UUID,
         role: UserRole,
         hours: int = 4,
+        result_id: UUID | None = None,
     ) -> dict[str, Any] | None:
         """
         Get full check details including recent history.
@@ -273,9 +336,13 @@ class CheckDetailViewService:
             check_id: Check ID
             role: The reader's role: a viewer reads each result masked
             hours: Number of hours of history to fetch (default: 4)
+            result_id: The run of a synthetic check to show; its newest by default
 
         Returns:
             Dictionary with check details
+
+        Raises:
+            NotFoundException: The check has no such run
         """
         masked = role == UserRole.VIEWER
 
@@ -637,51 +704,57 @@ class CheckDetailViewService:
             else None
         )
 
-        # Fetch artifacts for synthetic checks (linked via check_result_id foreign key).
-        # Not for a viewer: a screenshot or trace records the pages a check drove,
-        # login forms included, and its bytes cannot be masked, so the artifact
-        # routes are an editor's and a viewer is not linked to them.
-        artifacts = []
-        if check.check_type == "synthetic" and not masked:
-            # Get most recent result
-            latest_check_result = (
-                await CheckResultCoreService.get_latest_result_for_check(db, check_id)
+        # A synthetic check's panel shows one run whole, the newest unless another of
+        # its own is chosen. A run of another check is refused, whatever its type.
+        chosen_run = await CheckDetailViewService._chosen_run(db, check_id, result_id)
+        run = None
+        runs: list[dict[str, Any]] = []
+        if check.check_type == CheckType.SYNTHETIC:
+            newest_run = await CheckResultCoreService.get_latest_result_for_check(
+                db, check_id
             )
-
-            if latest_check_result:
-                # Fetch artifacts using proper foreign key relationship
-                artifacts_models = (
-                    await CheckResultCoreService.get_artifacts_for_result(
+            if newest_run is not None:
+                row_shown = chosen_run or newest_run
+                metrics = ResultProxy(
+                    row_shown.timestamp, None, None, None, row_shown.metrics
+                ).get_metrics()
+                section = (masked_metrics(metrics) if masked else metrics).get(
+                    "synthetic"
+                )
+                if section is not None and not isinstance(section, dict):
+                    section = {}
+                if section is not None:
+                    _complete_synthetic(section)
+                run = {
+                    "id": str(row_shown.id),
+                    "timestamp": row_shown.timestamp,
+                    "success": row_shown.success,
+                    "latency_ms": row_shown.latency_ms,
+                    "error": shown_error(
+                        row_shown.error, row_shown.metrics, row_shown.error_kind
+                    ),
+                    "synthetic": section,
+                    # Not for a viewer: a screenshot or trace records the pages a
+                    # check drove, login forms included, and its bytes cannot be
+                    # masked, so the artifact routes are an editor's.
+                    "artifacts": (
+                        []
+                        if masked
+                        else await CheckDetailViewService._run_artifacts(
+                            db, request, check_id, row_shown
+                        )
+                    ),
+                }
+                runs = CheckDetailViewService._run_options(
+                    await CheckResultCoreService.list_recent_runs(
                         db,
                         check_id,
-                        latest_check_result.id,
-                        latest_check_result.timestamp,
-                    )
+                        utc_now() - timedelta(hours=hours),
+                        {newest_run.id, row_shown.id},
+                    ),
+                    newest=newest_run.id,
+                    shown=row_shown.id,
                 )
-
-                # Convert to dicts without binary data
-                artifacts = [
-                    {
-                        "id": str(artifact.id),
-                        "artifact_type": artifact.artifact_type,
-                        "filename": artifact.filename,
-                        "size_bytes": artifact.size_bytes,
-                        "created_at": artifact.created_at.isoformat(),
-                        # The aware datetime, formatted at the edge by the
-                        # format_datetime filter so it lands in the viewer's zone.
-                        "created_at_dt": artifact.created_at,
-                        "size_kb": round(artifact.size_bytes / 1024, 1),
-                        "check_result_id": str(artifact.check_result_id),
-                        # Finished hrefs, resolved by route name.
-                        "view_url": request.url_for(
-                            "artifacts.show", artifact_id=artifact.id
-                        ).path,
-                        "viewer_url": request.url_for(
-                            "artifacts.trace_viewer", artifact_id=artifact.id
-                        ).path,
-                    }
-                    for artifact in artifacts_models
-                ]
 
         dependency_info = await CheckDependencyCoreService.get_dependency_info(
             db, check_id
@@ -700,7 +773,6 @@ class CheckDetailViewService:
 
         # History runs oldest first: the cards show its newest bucket.
         latest = history[-1] if history else None
-        latest_metrics = (latest or {}).get("additional_data") or {}
         check_urls = build_check_urls(request, check_id, hours)
         heartbeat = None
         if check.check_type == CheckType.HEARTBEAT:
@@ -727,7 +799,9 @@ class CheckDetailViewService:
             }
 
         return {
-            **build_synthetic_view((latest_metrics or {}).get("synthetic")),
+            **build_synthetic_view((run or {}).get("synthetic")),
+            "run": run,
+            "runs": runs,
             "check_urls": check_urls,
             "maintenance": (
                 await MaintenanceWindowCoreService.of_checks(db, [check_id])
@@ -771,7 +845,6 @@ class CheckDetailViewService:
                     round(stats.max_latency, 2) if stats.max_latency else None
                 ),
             },
-            "artifacts": artifacts,
             "kept_answer": kept_answer,
         }
 

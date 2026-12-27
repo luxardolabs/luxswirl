@@ -2,17 +2,18 @@
 Admin API check result router - a check's results, history and summary.
 
 Every route reads, so any API token may call it; a viewer's reads are masked
-by the core service.
+by the core service. An artifact's bytes cannot be, so they are an editor's.
 """
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import ApiUser, require_scope
+from app.api.deps import ApiEditor, ApiUser, require_scope
 from app.core.config import settings
+from app.core.content_disposition import content_disposition
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import (
     MaxPointsFilter,
@@ -22,6 +23,7 @@ from app.core.query_params import (
 )
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
+from app.models.enum_model import ArtifactContentType
 from app.schemas.admin_check_result_schema import (
     AdminCheckResultDetail,
     CheckHistory,
@@ -100,6 +102,48 @@ async def admin_get_check_result(
         data=await AdminCheckResultCoreService.get_result(
             db, principal.user.role, check_id, result_id
         )
+    )
+
+
+@router.get(
+    "/{check_id}/results/{result_id}/artifacts/{artifact_id}",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The artifact itself, of the type its metadata names",
+            "content": {
+                kind.value: {"schema": {"type": "string", "format": "binary"}}
+                for kind in ArtifactContentType
+            },
+        }
+    },
+    name="api.admin.check_result_artifacts.show",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_get_check_artifact(
+    request: Request,
+    check_id: UUID,
+    result_id: UUID,
+    artifact_id: UUID,
+    principal: ApiEditor,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> Response:
+    """A result's screenshot (`image/png`) or Playwright trace (`application/zip`),
+    itself and not in the envelope, for an editor or admin. It is read only through
+    the result's own check."""
+    artifact = await AdminCheckResultCoreService.get_artifact(
+        db, check_id, result_id, artifact_id
+    )
+    shown = artifact.content_type == ArtifactContentType.PNG
+    return Response(
+        content=artifact.data,
+        media_type=artifact.content_type,
+        headers={
+            "Content-Disposition": content_disposition(
+                "inline" if shown else "attachment", artifact.filename
+            ),
+            "Cache-Control": "private, no-store",
+        },
     )
 
 

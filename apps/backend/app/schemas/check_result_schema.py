@@ -188,6 +188,17 @@ class RecentCheckResult(BaseSchema):
     metrics: str | None
 
 
+class CheckRun(BaseSchema):
+    """One run of a check as a list of runs names it: when, on which agent, and
+    whether it passed."""
+
+    id: UUID
+    timestamp: datetime
+    success: bool
+    latency_ms: float | None
+    agent_name: str | None
+
+
 class StatusBarResult(BaseSchema):
     """One result as a status bar reads it: when, whether it passed, how fast."""
 

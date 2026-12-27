@@ -2868,7 +2868,7 @@
           },
           "artifacts": {
             "items": {
-              "$ref": "#/components/schemas/CheckArtifactResponse"
+              "$ref": "#/components/schemas/AdminResultArtifact"
             },
             "title": "Artifacts",
             "type": "array"
@@ -4263,6 +4263,94 @@
           }
         },
         "title": "AdminRegistrationKeyRevoke",
+        "type": "object"
+      },
+      "AdminResultArtifact": {
+        "description": "A screenshot or trace of one result, and where its bytes are read.",
+        "example": {
+          "artifact_type": "screenshot",
+          "check_id": "123e4567-e89b-12d3-a456-426614174000",
+          "check_result_id": 42,
+          "content_type": "image/png",
+          "created_at": "2024-10-22T15:30:00Z",
+          "filename": "check_result_42.png",
+          "id": "987fcdeb-51a2-43c1-b456-426614174111",
+          "size_bytes": 153600
+        },
+        "properties": {
+          "artifact_type": {
+            "$ref": "#/components/schemas/CheckArtifactType",
+            "description": "Type of artifact"
+          },
+          "check_id": {
+            "description": "Check UUID",
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_result_id": {
+            "description": "Check result UUID",
+            "format": "uuid",
+            "title": "Check Result Id",
+            "type": "string"
+          },
+          "check_result_timestamp": {
+            "description": "Check result timestamp",
+            "format": "date-time",
+            "title": "Check Result Timestamp",
+            "type": "string"
+          },
+          "content_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where this API serves the artifact itself, to an editor or admin; null for a viewer",
+            "title": "Content Path"
+          },
+          "content_type": {
+            "$ref": "#/components/schemas/ArtifactContentType",
+            "description": "MIME type"
+          },
+          "created_at": {
+            "description": "When artifact was created",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "filename": {
+            "description": "Original filename",
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "description": "Artifact UUID",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "Size of binary data in bytes",
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "check_id",
+          "check_result_id",
+          "check_result_timestamp",
+          "artifact_type",
+          "content_type",
+          "filename",
+          "size_bytes",
+          "created_at"
+        ],
+        "title": "AdminResultArtifact",
         "type": "object"
       },
       "AdminSetting": {
@@ -19698,6 +19786,103 @@
           }
         },
         "summary": "Admin Get Check Result",
+        "tags": [
+          "Admin API: Check results"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/{check_id}/results/{result_id}/artifacts/{artifact_id}": {
+      "get": {
+        "description": "A result's screenshot (`image/png`) or Playwright trace (`application/zip`),\nitself and not in the envelope, for an editor or admin. It is read only through\nthe result's own check.",
+        "operationId": "admin_get_check_artifact_api_v1_admin_checks__check_id__results__result_id__artifacts__artifact_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "result_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Result Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The artifact itself, of the type its metadata names"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Check Artifact",
         "tags": [
           "Admin API: Check results"
         ]

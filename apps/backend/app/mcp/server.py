@@ -68,7 +68,7 @@ from app.mcp.context import (
     set_origin,
     set_principal,
 )
-from app.mcp.tools import ALL_TOOLS, HANDLERS, ToolError, ToolHandler
+from app.mcp.tools import ALL_TOOLS, HANDLERS, ToolAnswer, ToolError, ToolHandler
 from app.mcp.validators import MCPValidationError
 from app.models.enum_model import MCPDenialCode
 from app.services.core.api_token_core_service import TOKEN_PREFIX, ApiTokenCoreService
@@ -166,7 +166,7 @@ class _ToolFailed(Exception):
 @mcp_server.call_tool(validate_input=False)
 async def call_tool(
     name: str, arguments: dict[str, Any]
-) -> list[TextContent] | CallToolResult:
+) -> ToolAnswer | CallToolResult:
     """Authorize, then dispatch in a transaction of its own, then audit the outcome.
 
     AUTHORIZATION HAPPENS HERE, once, before any handler runs. Handlers are consumers:
@@ -240,7 +240,7 @@ def _refuse_unknown_arguments(tool_name: str, arguments: dict[str, Any]) -> None
     raise _ToolFailed(f"Error: {message}", message)
 
 
-async def _run(handler: ToolHandler, arguments: dict[str, Any]) -> list[TextContent]:
+async def _run(handler: ToolHandler, arguments: dict[str, Any]) -> ToolAnswer:
     """Run a handler in a transaction of its own: committed on success, before the
     result leaves; rolled back whole on any failure."""
     try:

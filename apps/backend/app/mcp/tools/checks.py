@@ -5,14 +5,16 @@ role, so a viewer reads every credential masked and a synthetic check stays an
 admin's, by the core services' own rules.
 """
 
+import base64
 from datetime import datetime
 from typing import Any
 
-from mcp.types import TextContent, Tool
+from mcp.types import ImageContent, TextContent, Tool
 
 from app.core.history_window import MAX_POINTS, MIN_POINTS
+from app.core.png_image import unfit_for_an_assistant
 from app.core.query_params import empty_to_none
-from app.mcp.context import get_db
+from app.mcp.context import get_base_url, get_db
 from app.mcp.formatting import json_response, selected_response
 from app.mcp.tools._base import (
     PAGE_PROPERTIES,
@@ -35,7 +37,7 @@ from app.mcp.validators import (
     validate_optional_uuid,
     validate_uuid,
 )
-from app.models.enum_model import CheckHealthStatus, CheckType
+from app.models.enum_model import ArtifactContentType, CheckHealthStatus, CheckType
 from app.schemas.admin_check_schema import (
     AdminCheckClone,
     AdminCheckCreate,
@@ -177,8 +179,9 @@ TOOLS: list[Tool] = [
         name="get_check_result",
         description=(
             "One result of a check, whole: what get_check_results lists, with its "
-            "artifacts' names and sizes. response_data, for an editor, is the first "
-            "4 KB of a failed answer, for a check whose keep_failed_answer was on, or "
+            "artifacts' names and sizes (get_check_artifact opens one). "
+            "response_data, for an editor, is the first 4 KB "
+            "of a failed answer, for a check whose keep_failed_answer was on, or "
             "the end of what a heartbeat's job sent as it failed; it is null otherwise "
             "and for a viewer, and error, error_kind, http_status_code and metrics say "
             "what the service answered."
@@ -193,6 +196,31 @@ TOOLS: list[Tool] = [
                 },
             },
             "required": ["check_id", "result_id"],
+        },
+    ),
+    Tool(
+        name="get_check_artifact",
+        description=(
+            "Look at what a synthetic check's browser recorded in one run: a "
+            "screenshot comes back as an image; a trace, or an image too large to "
+            "take, as the address a signed-in editor opens it at. Use this to see why "
+            "a run failed: get_check_results finds the run, get_check_result its "
+            "artifacts."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                **_CHECK_ID,
+                "result_id": {
+                    "type": "string",
+                    "description": "The run's result id, from get_check_results",
+                },
+                "artifact_id": {
+                    "type": "string",
+                    "description": "The artifact's id, from get_check_result",
+                },
+            },
+            "required": ["check_id", "result_id", "artifact_id"],
         },
     ),
     Tool(
@@ -386,6 +414,38 @@ def _hours(arguments: dict[str, Any]) -> int:
     )
 
 
+async def handle_get_check_artifact(
+    arguments: dict[str, Any],
+) -> list[TextContent | ImageContent]:
+    artifact = await AdminCheckResultCoreService.get_artifact(
+        get_db(),
+        validate_uuid(arguments.get("check_id"), "check_id"),
+        validate_uuid(arguments.get("result_id"), "result_id"),
+        validate_uuid(arguments.get("artifact_id"), "artifact_id"),
+    )
+    is_image = artifact.content_type == ArtifactContentType.PNG
+    refused = unfit_for_an_assistant(artifact.data) if is_image else None
+    about: dict[str, Any] = {
+        **artifact.model_dump(mode="json", exclude={"data"}),
+        "content_path": AdminCheckResultCoreService.content_path(
+            artifact.check_id, artifact.check_result_id, artifact.id
+        ),
+        "url": f"{get_base_url()}/artifacts/{artifact.id}/view",
+    }
+    if refused is not None:
+        about["not_shown"] = refused
+    answer: list[TextContent | ImageContent] = [*json_response(about)]
+    if is_image and refused is None:
+        answer.append(
+            ImageContent(
+                type="image",
+                data=base64.b64encode(artifact.data).decode("ascii"),
+                mimeType=artifact.content_type.value,
+            )
+        )
+    return answer
+
+
 async def handle_get_check_history(arguments: dict[str, Any]) -> list[TextContent]:
     max_points = arguments.get("max_points")
     return json_response(
@@ -497,6 +557,7 @@ HANDLERS = {
     "get_check": handle_get_check,
     "get_check_results": handle_get_check_results,
     "get_check_result": handle_get_check_result,
+    "get_check_artifact": handle_get_check_artifact,
     "get_check_history": handle_get_check_history,
     "get_check_summary": handle_get_check_summary,
     "create_check": handle_create_check,

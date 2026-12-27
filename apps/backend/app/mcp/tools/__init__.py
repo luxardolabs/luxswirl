@@ -5,10 +5,10 @@ Port of LuxWX's `app/mcp/tools/__init__.py`. Each module holds one family's tool
 authorization registry, and a tool missing from it is never callable.
 """
 
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from typing import Any
 
-from mcp.types import TextContent, Tool
+from mcp.types import ImageContent, TextContent, Tool
 
 from app.mcp.tools import (
     agents,
@@ -57,10 +57,12 @@ ALL_TOOLS: list[Tool] = []
 for _mod in _MODULES:
     ALL_TOOLS.extend(_mod.TOOLS)
 
-ToolHandler = Callable[[dict[str, Any]], Coroutine[Any, Any, list[TextContent]]]
+# What a tool answers: text, and an image beside it when there is one to look at.
+ToolAnswer = Sequence[TextContent | ImageContent]
+ToolHandler = Callable[[dict[str, Any]], Coroutine[Any, Any, ToolAnswer]]
 
 HANDLERS: dict[str, ToolHandler] = {}
 for _mod in _MODULES:
     HANDLERS.update(_mod.HANDLERS)
 
-__all__ = ["ALL_TOOLS", "HANDLERS", "ToolError", "ToolHandler"]
+__all__ = ["ALL_TOOLS", "HANDLERS", "ToolAnswer", "ToolError", "ToolHandler"]

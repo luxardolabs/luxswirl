@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.query_params import HistoryHoursFilter
+from app.core.query_params import HistoryHoursFilter, RunFilter
 from app.db import get_db
 from app.services.views.check_detail_view_service import CheckDetailViewService
 from app.shared.logger import get_logger
@@ -33,15 +33,17 @@ async def check_detail_panel(
     current_user: CurrentUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     hours: HistoryHoursFilter = None,
+    result_id: RunFilter = None,
 ) -> HTMLResponse:
     """
     Check detail panel for split-screen layout - opened when clicking a check row on dashboard.
+    A synthetic check's panel shows the run `result_id` names, one of its own.
     """
     if hours is None:
         hours = await CheckDetailViewService.resolve_default_chart_hours(db)
 
     detail = await CheckDetailViewService.get_check_detail(
-        db, request, check_id, current_user.role, hours=hours
+        db, request, check_id, current_user.role, hours=hours, result_id=result_id
     )
 
     if not detail:

@@ -1042,6 +1042,44 @@ class CheckResultCRUD:
         return None if row is None else KeptAnswer(row.timestamp, row.response_data)
 
     @staticmethod
+    async def list_runs(
+        db: AsyncSession,
+        check_id: UUID,
+        *,
+        limit: int,
+        since: datetime | None = None,
+        before: datetime | None = None,
+        success: bool | None = None,
+        result_id: UUID | None = None,
+    ) -> list[Row[UUID, datetime, bool, float | None, str | None]]:
+        """(id, timestamp, success, latency_ms, agent_name) of the check's newest
+        `limit` results, newest first: those from `since`, before `before`, that
+        passed or failed by `success`, or the one of `result_id`, when given."""
+        conditions = [CheckResult.check_id == check_id]
+        if since is not None:
+            conditions.append(CheckResult.timestamp >= since)
+        if before is not None:
+            conditions.append(CheckResult.timestamp < before)
+        if success is not None:
+            conditions.append(CheckResult.success.is_(success))
+        if result_id is not None:
+            conditions.append(CheckResult.id == result_id)
+        result = await db.execute(
+            select(
+                CheckResult.id,
+                CheckResult.timestamp,
+                CheckResult.success,
+                CheckResult.latency_ms,
+                Agent.agent_name,
+            )
+            .outerjoin(Agent, Agent.id == CheckResult.agent_id)
+            .where(*conditions)
+            .order_by(desc(CheckResult.timestamp), desc(CheckResult.id))
+            .limit(limit)
+        )
+        return list(result.all())
+
+    @staticmethod
     def attach_unstored(result: CheckResult, check: Check) -> None:
         """Give a result that is not to be stored its check and agent, without
         bringing it into the session."""

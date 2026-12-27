@@ -94,6 +94,8 @@ REGISTRY: dict[str, ToolGate] = {
     # An export carries every credential, and an import may replace any check.
     "export_checks": ToolGate(("checks:read",), _ADMIN),
     "get_check": ToolGate(("checks:read",)),
+    # A screenshot or trace records what a check's browser saw, login forms included.
+    "get_check_artifact": ToolGate(("checks:read",), _EDITOR),
     "get_check_history": ToolGate(("checks:read",)),
     "get_check_result": ToolGate(("checks:read",)),
     "get_check_results": ToolGate(("checks:read",)),

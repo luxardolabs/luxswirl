@@ -25,6 +25,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.admin_openapi import ADMIN_API_PREFIX
 from app.core.check_failure import stored_kind
 from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
@@ -43,12 +44,15 @@ from app.models.enum_model import UserRole
 from app.schemas.admin_check_result_schema import (
     AdminCheckResult,
     AdminCheckResultDetail,
+    AdminResultArtifact,
     CheckHistory,
     CheckHistoryPoint,
     CheckResultPage,
     CheckSummary,
 )
+from app.schemas.check_artifact_schema import CheckArtifactContent
 from app.schemas.pagination_schema import build_pagination
+from app.services.core.artifact_core_service import ArtifactCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 
@@ -245,8 +249,51 @@ class AdminCheckResultCoreService:
         return AdminCheckResultDetail(
             **AdminCheckResultCoreService._result(row, role, check).model_dump(),
             response_data=None if role == UserRole.VIEWER else row.response_data,
-            artifacts=artifacts,
+            artifacts=[
+                AdminResultArtifact(
+                    **artifact.model_dump(),
+                    content_path=(
+                        None
+                        if role == UserRole.VIEWER
+                        else AdminCheckResultCoreService.content_path(
+                            check_id, result_id, artifact.id
+                        )
+                    ),
+                )
+                for artifact in artifacts
+            ],
         )
+
+    @staticmethod
+    def content_path(check_id: UUID, result_id: UUID, artifact_id: UUID) -> str:
+        """Where the admin API serves an artifact's bytes."""
+        return (
+            f"{ADMIN_API_PREFIX}checks/{check_id}/results/{result_id}"
+            f"/artifacts/{artifact_id}"
+        )
+
+    @staticmethod
+    async def get_artifact(
+        db: AsyncSession, check_id: UUID, result_id: UUID, artifact_id: UUID
+    ) -> CheckArtifactContent:
+        """An artifact with its bytes, read only through the result that produced it
+        and that result's own check. An editor's: it records the pages a check drove,
+        and bytes cannot be masked; the route and the tool hold to that."""
+        await CheckCoreService.get_check_by_id(db, check_id)
+        row = await CheckResultCoreService.get_result_of_check(db, check_id, result_id)
+        if row is None:
+            raise NotFoundException(f"Check {check_id} has no result {result_id}")
+        listed = await CheckResultCoreService.get_artifacts_for_result(
+            db, check_id, row.id, row.timestamp
+        )
+        found = (
+            await ArtifactCoreService.get_artifact_content(db, artifact_id)
+            if any(artifact.id == artifact_id for artifact in listed)
+            else None
+        )
+        if found is None:
+            raise NotFoundException(f"Result {result_id} has no artifact {artifact_id}")
+        return found
 
     @staticmethod
     async def history(
