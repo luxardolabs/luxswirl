@@ -2,8 +2,9 @@
 
 A model refuses a conversation that holds an image it cannot take, and that image
 then stays in the conversation, so one that would be refused is never sent. Only the
-form a browser writes its screenshots in is taken: eight bits a sample, red, green
-and blue, with or without transparency, line by line. Any other PNG is read as unfit,
+form a browser writes its screenshots in is taken: a header, the picture and the end
+mark, with nothing between them; eight bits a sample, red, green and blue, with or
+without transparency, line by line. Any other PNG is read as unfit,
 and is given as an address instead.
 """
 
@@ -98,17 +99,10 @@ def unfit_for_an_assistant(data: bytes) -> str | None:
         chunks = list(_chunks(data))
     except ValueError:
         return _NOT_WHOLE
-    # The file opens with its header and closes with its end mark. A name in capitals
-    # is of a chunk a reader must know: between the two, only the picture is, in chunks
-    # that follow one another.
     names = [name for name, _ in chunks]
-    picture = [at for at, name in enumerate(names) if name == b"IDAT"]
     if (
         len(names) < 3
-        or (names[0], names[-1]) != (b"IHDR", b"IEND")
-        or any(name[:1].isupper() and name != b"IDAT" for name in names[1:-1])
-        or not picture
-        or picture[-1] - picture[0] >= len(picture)
+        or names != [b"IHDR", *[b"IDAT"] * (len(names) - 2), b"IEND"]
         or len(chunks[0][1]) != _HEADER.size
         or chunks[-1][1]
     ):
@@ -125,5 +119,5 @@ def unfit_for_an_assistant(data: bytes) -> str | None:
     line = 1 + width * _PIXEL[colour]
     if line * height > MAX_PICTURE_BYTES:
         return f"The image is {width} by {height} pixels, too many to be shown"
-    packed = b"".join(body for name, body in chunks if name == b"IDAT")
+    packed = b"".join(body for _, body in chunks[1:-1])
     return None if _is_whole_picture(packed, line, height) else _NOT_WHOLE

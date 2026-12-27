@@ -81,6 +81,12 @@ def _parted_by_a_note() -> bytes:
     return whole[:33] + note + whole[33:]
 
 
+def _picture_in_two_chunks() -> bytes:
+    packed = zlib.compress(_LINE * 48)
+    whole = _png(packed=packed[15:])
+    return whole[:33] + _chunk(b"IDAT", packed[:15]) + whole[33:]
+
+
 def _holding(unpacked: bytes, **parts: Any) -> bytes:
     return _png(packed=zlib.compress(unpacked), **parts)
 
@@ -280,6 +286,8 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
         (_png(extra=_chunk(b"IHDR", bytes(13))), "PNG"),
         (_png(extra=_chunk(b"ABCD", b"")), "PNG"),
         (_png(extra=_chunk(b"tEXt", b"") * 10_000), "PNG"),
+        (_png(extra=_chunk(b"pHYs", b"x")), "PNG"),
+        (_png(extra=_chunk(b"acTL", struct.pack(">II", 2, 0))), "PNG"),
         (_parted_by_a_note(), "PNG"),
         (_holding(b"", width=8000, height=8000), "too many"),
     ],
@@ -304,6 +312,8 @@ async def test_a_screenshot_is_an_image_the_assistant_looks_at(
         "two-headers",
         "an-unknown-part",
         "ten-thousand-parts",
+        "a-broken-note",
+        "an-animation",
         "a-picture-in-two-places",
         "too-many-pixels",
     ],
@@ -325,10 +335,10 @@ async def test_an_image_an_assistant_cannot_take_is_an_address(
     "data",
     [
         _png(form=(8, 6, 0, 0, 0)),
-        _png(extra=_chunk(b"sRGB", b"\0") + _chunk(b"pHYs", bytes(9))),
+        _picture_in_two_chunks(),
         _png(1920, 8000),
     ],
-    ids=["transparent", "with-notes", "a-long-page"],
+    ids=["transparent", "in-two-chunks", "a-long-page"],
 )
 def test_a_screenshot_as_a_browser_writes_it_is_fit(data: bytes) -> None:
     assert unfit_for_an_assistant(data) is None

@@ -24,6 +24,7 @@ from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import CheckArtifactType
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.settings_core_service import SettingsCoreService
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -156,6 +157,28 @@ async def test_a_chosen_run_shows_its_own_steps_screenshot_and_trace(
     assert ">older-step failed</p>" in html
     assert "newest-step" not in html
     assert [value for value, chosen, _ in _options(html) if chosen] == [str(older.id)]
+
+
+@pytest.mark.parametrize("default", ["1h", "4h", "12h"])
+async def test_choosing_a_run_keeps_the_range_shown(
+    client: AsyncClient, db: AsyncSession, default: str
+) -> None:
+    """The two selects are sent together, so the range one names what is shown, the
+    default of the settings when it is none of its own too."""
+    await SettingsCoreService.ensure_default_settings(db)
+    await SettingsCoreService.set_setting(
+        db, "general.default_chart_time_range", default
+    )
+    check = await _check(db)
+    await _run(db, check, 5, "newest-step")
+    await _sign_in(client, db, "editor")
+
+    html = (await _panel(client, check)).text
+
+    select = re.search(r'<select[^>]*name="hours".*?</select>', html, re.S)
+    assert select
+    chosen = re.findall(r'<option value="(\d+)" selected>(\w+)<', select.group(0))
+    assert chosen == [(default.removesuffix("h"), default)]
 
 
 async def test_another_checks_run_is_refused(
