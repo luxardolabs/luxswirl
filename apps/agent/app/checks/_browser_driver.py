@@ -55,7 +55,8 @@ def _running(processes: Iterable[psutil.Process]) -> list[psutil.Process]:
 def _children(process: psutil.Process) -> list[psutil.Process]:
     """The processes `process` started that still belong to it."""
     if not _KERNEL_LISTS_CHILDREN:
-        return process.children()
+        searched: list[psutil.Process] = process.children()
+        return searched
     pids: list[str] = []
     # blocking-io: the kernel answers from memory; there is no disk behind it.
     for thread in Path(f"/proc/{process.pid}/task").iterdir():
