@@ -14,6 +14,7 @@ from app.core.latency_threshold import threshold_for
 from app.models.alert_decision_model import AgentBacklog
 from app.models.alert_model import Alert
 from app.models.enum_model import AlertTriggerType
+from app.models.notification_provider_model import NotificationProvider
 from app.schemas.alert_trigger_config_schema import normalized_trigger_config
 from app.schemas.check_result_schema import (
     AgentReportRequest,
@@ -29,7 +30,9 @@ from fixtures.factories import (
     make_alert_check_mapping,
     make_alert_notification_mapping,
     make_check_result,
+    make_notification_provider,
 )
+from fixtures.maintenance import close_window, open_window, release_in
 from fixtures.outbox import deliver_in
 from fixtures.web_client import web_client_as
 from sqlalchemy import select, update
@@ -62,7 +65,13 @@ async def _scene(db: AsyncSession, *, agents: int = 1, warn: int | None = 500) -
 
 
 async def _ran(
-    scene: Scene, minute: int, latency: float | None, *, ok: bool = True, who: int = 0
+    scene: Scene,
+    minute: int,
+    latency: float | None,
+    *,
+    ok: bool = True,
+    who: int = 0,
+    **over: Any,
 ) -> None:
     result = make_check_result(
         check_id=scene.check.id,
@@ -70,6 +79,7 @@ async def _ran(
         success=ok,
         latency_ms=latency,
         timestamp=START + timedelta(minutes=minute),
+        **over,
     )
     scene.db.add(result)
     await scene.db.flush()
@@ -120,6 +130,125 @@ async def test_a_check_that_goes_from_slow_to_down_is_told_down_by_its_status_al
         "own limit",
     ]
     assert _news(wire)[-1] == ("own limit", "LATENCY OK")
+
+
+async def _status_alert(
+    db: AsyncSession,
+    scene: Scene,
+    *,
+    to: NotificationProvider | None = None,
+    **over: Any,
+) -> None:
+    status = make_alert(name="status", notify_on_recovery=True, **over)
+    db.add(status)
+    await db.flush()
+    db.add_all(
+        [
+            make_alert_check_mapping(alert_id=status.id, check_id=scene.check.id),
+            make_alert_notification_mapping(
+                alert_id=status.id,
+                notification_provider_id=(to or scene.provider).id,
+            ),
+        ]
+    )
+    await db.flush()
+
+
+NUMBER = {"metric": "latency_ms", "operator": ">", "value": 500}
+
+
+@pytest.mark.parametrize("before", [40.0, 700.0])
+async def test_a_run_past_the_failing_limit_is_told_once_beside_a_latency_alert(
+    db: AsyncSession, wire: Wire, before: float
+) -> None:
+    """The alert goes by a number of its own; the check fails past its limit."""
+    scene = await _scene(db, warn=None)
+    scene.alert.trigger_config = NUMBER
+    await _status_alert(db, scene)
+    await _ran(scene, 0, before)
+    slow_first = [("own limit", "SLOW")] if before > 500 else []
+    assert _news(wire) == slow_first
+
+    for minute in (1, 2):
+        await _ran(scene, minute, 1200.0, ok=False, error_kind="latency_limit")
+    assert _news(wire) == [*slow_first, ("status", "")]
+    # Up, and still slow: news of its own when it was not told before.
+    await _ran(scene, 3, 700.0)
+    await _ran(scene, 4, 40.0)
+    assert sorted(_news(wire)) == sorted(
+        [("status", "")] * 2 + [("own limit", "SLOW"), ("own limit", "LATENCY OK")]
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        None,
+        {"is_enabled": False},
+        {"trigger_config": {"on_status": ["error"], "consecutive_failures": 3}},
+    ],
+    ids=["none", "off", "third-failure"],
+)
+async def test_a_run_past_the_failing_limit_is_the_latency_alerts_when_no_other_tells(
+    db: AsyncSession, wire: Wire, status: dict[str, Any] | None
+) -> None:
+    scene = await _scene(db, warn=None)
+    scene.alert.trigger_config = NUMBER
+    if status is not None:
+        await _status_alert(db, scene, **status)
+    await _ran(scene, 0, 1200.0, ok=False, error_kind="latency_limit")
+
+    assert [name for name, _ in _news(wire)] == ["own limit"]
+
+
+async def test_a_status_alert_to_others_takes_no_news_from_a_latency_alert(
+    db: AsyncSession, wire: Wire
+) -> None:
+    scene = await _scene(db, warn=None)
+    scene.alert.trigger_config = NUMBER
+    others = make_notification_provider(friendly_name="others")
+    db.add(others)
+    await db.flush()
+    await _status_alert(db, scene, to=others)
+    await _ran(scene, 0, 1200.0, ok=False, error_kind="latency_limit")
+
+    assert "own limit" in [name for name, _ in _news(wire)]
+
+
+@pytest.mark.parametrize("still", [True, False])
+async def test_a_degraded_check_in_a_maintenance_window_is_told_after_what_it_still_is(
+    db: AsyncSession, wire: Wire, still: bool
+) -> None:
+    scene = await _scene(db)
+    window = await open_window(db, checks=[scene.check.id])
+    await _reports(scene, [(30, 900.0)])
+    await _reports(scene, [(20, 900.0 if still else 40.0)])
+    assert wire.got == []
+
+    await close_window(db, window)
+    await release_in(db)
+    assert [news for _, news in _news(wire)] == (["SLOW"] if still else [])
+    await _reports(scene, [(0, 40.0)])
+    assert [news for _, news in _news(wire)] == (
+        ["SLOW", "LATENCY OK"] if still else []
+    )
+
+
+async def test_a_covered_agent_that_fails_hides_no_slow_sibling_and_holds_the_end(
+    db: AsyncSession, wire: Wire
+) -> None:
+    scene = await _scene(db, agents=2)
+    window = await open_window(db, agents=[scene.agents[0].id])
+    await _reports(scene, [(8, None)], who=0)
+    await _reports(scene, [(7, 900.0)], who=1)
+    assert [news for _, news in _news(wire)] == ["SLOW"]
+    await _reports(scene, [(5, 40.0)], who=1)
+    assert [news for _, news in _news(wire)] == ["SLOW"]
+
+    await close_window(db, window, ago=4)
+    await _reports(scene, [(1, 40.0)], who=0)
+    await release_in(db)
+    assert [news for _, news in _news(wire)] == ["SLOW", "LATENCY OK"]
 
 
 async def test_a_failure_with_a_latency_is_not_told_as_slow(

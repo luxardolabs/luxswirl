@@ -12,7 +12,7 @@ the notification log (`notification_logs`), a notification to send as a
 """
 
 import hashlib
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -26,6 +26,7 @@ from app.core.alert_state import (
     CERTIFICATE_WARNED,
     CHECK_SILENT,
     OUTAGE_STATES,
+    OUTAGE_TRIGGERS,
     PARENT_DOWN,
     RECOVERY_NOT_ANNOUNCED,
     THRESHOLD_BREACHED,
@@ -59,7 +60,7 @@ from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.certificate_news_schema import CertificateNews
-from app.schemas.check_outage_schema import CheckView, CutOff
+from app.schemas.check_outage_schema import CheckView, CutOff, failed_for_latency
 from app.schemas.maintenance_cover_schema import Cover, HeldBy
 from app.services.core._alert_certificate import certificate_detail
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
@@ -204,6 +205,10 @@ class AlertEvaluationCoreService:
                             away,
                             held=held is not None,
                         )
+                    if await AlertEvaluationCoreService._told_as_down(
+                        db, alert, all_alerts, check, view
+                    ):
+                        view = replace(view, told_as_down=True)
                     if cut_off is not None:
                         await AlertEvaluationCoreService._tell_end_in(
                             db,
@@ -248,6 +253,44 @@ class AlertEvaluationCoreService:
                         "check_id": str(check.id),
                     },
                 )
+
+    @staticmethod
+    async def _told_as_down(
+        db: AsyncSession,
+        alert: Alert,
+        covering: Sequence[Alert],
+        check: Check,
+        view: CheckView,
+    ) -> bool:
+        """Whether a latency alert has a run before it that failed for its latency, and
+        a status alert on the check tells everyone it notifies that the check is down,
+        at the first failure."""
+        if alert.trigger_type != AlertTriggerType.THRESHOLD or not any(
+            failed_for_latency(result) for result in view.latencies
+        ):
+            return False
+        told: set[UUID] = set()
+        for other in covering:
+            config = other.trigger_config or {}
+            if (
+                other.trigger_type in OUTAGE_TRIGGERS
+                and "error" in config.get("on_status", ["error"])
+                and (config.get("consecutive_failures") or 1) <= 1
+                and not await AlertEvaluationCoreService._is_snoozed(db, other, check)
+            ):
+                told |= await AlertEvaluationCoreService._notified(db, other)
+        return await AlertEvaluationCoreService._notified(db, alert) <= told
+
+    @staticmethod
+    async def _notified(db: AsyncSession, alert: Alert) -> set[UUID]:
+        """The providers an alert's notifications go through now."""
+        return {
+            mapping.notification_provider.id
+            for mapping in await AlertCRUD.list_active_notif_mappings_for_alert(
+                db, alert.id
+            )
+            if mapping.notification_provider.is_enabled
+        }
 
     @staticmethod
     async def _note_maintenance(

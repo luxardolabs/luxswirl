@@ -109,7 +109,9 @@ class CheckOutageCoreService:
         )
         if check.latency_warn_ms is None:
             return view
-        heard = await CheckOutageCoreService.reporting(db, check, result, view)
+        # A covered agent that fails is heard, too: the end waits for it.
+        everyone = replace(view, away=frozenset())
+        heard = await CheckOutageCoreService.reporting(db, check, result, everyone)
         return replace(view, heard=frozenset(each.agent_id for each in heard))
 
     @staticmethod
