@@ -201,6 +201,7 @@ async def test_who_reads_the_answer(
 
 
 async def test_an_answer_is_drawn_as_text(db: AsyncSession, new: Agent) -> None:
+    """In a box that scrolls, so the keyboard can reach it."""
     check, result = await _failed(db, new)
     result.response_data = "<script>alert(1)</script>"
     await db.flush()
@@ -210,3 +211,6 @@ async def test_an_answer_is_drawn_as_text(db: AsyncSession, new: Agent) -> None:
 
     assert "<script>alert(1)" not in panel.text
     assert "&lt;script&gt;alert(1)" in panel.text
+    assert (
+        '<pre tabindex="0" role="region" aria-label="Last failed answer"' in panel.text
+    )

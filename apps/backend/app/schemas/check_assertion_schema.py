@@ -4,10 +4,12 @@ The rules are `app.shared.check_assertion`'s, which the agent judges by; the JSO
 here documents them.
 """
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Self
 
 from pydantic import AfterValidator, BeforeValidator, Field, WithJsonSchema
+from pydantic_core import PydanticCustomError
 
 from app.schemas.base_schema import storable_json
 from app.shared.check_assertion import (
@@ -87,6 +89,50 @@ _DESCRIPTION = Field(
     description="What the answer must hold, beside its status: every entry, or the "
     "check fails and names each that does not hold"
 )
+
+# The most patterns one request asks for, over all its checks, and the most they hold
+# together. Reading them holds up every other request: this many take about a second.
+MAX_PATTERNS_AT_ONCE = 20_000
+MAX_PATTERN_CHARS_AT_ONCE = 1_000_000
+
+
+def require_patterns_bounded(checks: Iterable[object]) -> None:
+    """Refuse `checks`, each as its input sent it and in any shape, whose patterns take
+    too long to read in one go. It reads none of them.
+
+    Raises:
+        ValueError: It says how many patterns one request takes.
+    """
+    count = chars = 0
+    for check in checks:
+        assertions = check.get("assertions") if isinstance(check, Mapping) else None
+        for entry in assertions if isinstance(assertions, list) else ():
+            if isinstance(entry, Mapping) and entry.get("op") == "matches":
+                value = entry.get("value")
+                count += 1
+                chars += len(value) if isinstance(value, str) else 0
+    if count > MAX_PATTERNS_AT_ONCE or chars > MAX_PATTERN_CHARS_AT_ONCE:
+        raise ValueError(
+            f"One request takes at most {MAX_PATTERNS_AT_ONCE:,} `matches` assertions, "
+            f"of {MAX_PATTERN_CHARS_AT_ONCE:,} characters together; send the checks in "
+            "several"
+        )
+
+
+def _bounded(checks: object) -> object:
+    if isinstance(checks, list):
+        try:
+            require_patterns_bounded(checks)
+        except ValueError as e:
+            # A refusal names its rule and field, not the rule's words.
+            raise PydanticCustomError(
+                "too_many_patterns", "{why}", {"why": str(e)}
+            ) from e
+    return checks
+
+
+# On a request's list of checks: judged before any check of it is read.
+BoundedPatterns = BeforeValidator(_bounded)
 
 
 def _parsed(value: object) -> object:

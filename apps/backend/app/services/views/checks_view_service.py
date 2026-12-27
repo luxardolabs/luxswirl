@@ -37,7 +37,7 @@ from app.models.enum_model import (
 )
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.auth_schema import AuthedUser
-from app.schemas.check_assertion_schema import AssertionRow
+from app.schemas.check_assertion_schema import AssertionRow, require_patterns_bounded
 from app.schemas.check_bulk_form_schema import (
     BulkActionForm,
     BulkModifyForm,
@@ -1441,6 +1441,9 @@ class ChecksViewService:
         # as the request schema would refuse it.
         method = http_method.strip().upper() if http_method else ""
         http_method_enum = HttpMethod(method) if method else None
+
+        # Each check reads the assertions they share again.
+        require_patterns_bounded([{"assertions": assertions}] * len(bulk_item_urls))
 
         # Build requests
         bulk_requests = []

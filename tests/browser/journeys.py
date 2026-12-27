@@ -327,3 +327,34 @@ def test_a_panel_closes_by_escape_and_by_cancel(page_as: Callable[[str], Page]) 
         expect(panel.get_by_label("Name")).to_be_visible()
         close()
         expect(panel).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ("check_type", "asked"),
+    [("http", "What the assertion is about"), ("json", "JSONata query")],
+)
+def test_a_check_forms_assertions_are_added_and_removed(
+    check_type: str, asked: str, page_as: Callable[[str], Page]
+) -> None:
+    """Filled in and closed again: nothing is saved."""
+    page = page_as("editor")
+    page.goto("/dashboard")
+    page.get_by_role("button", name="New Check").click()
+    panel = page.get_by_role("dialog")
+    panel.get_by_label("Check Type").select_option(check_type)
+    rows = panel.get_by_label(asked)
+    expect(rows).to_have_count(0)
+
+    add = panel.get_by_role("button", name="Add assertion")
+    add.click()
+    expect(rows).to_be_focused()
+    add.click()
+    expect(rows).to_have_count(2)
+    panel.get_by_role("button", name="Remove assertion").first.click()
+    expect(rows).to_have_count(1)
+
+    # Another type shows none of them.
+    panel.get_by_label("Check Type").select_option("ping")
+    expect(rows).to_be_hidden()
+    panel.get_by_role("button", name="Cancel").click()
+    expect(panel).to_have_count(0)

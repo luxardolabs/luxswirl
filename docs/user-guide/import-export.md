@@ -120,6 +120,8 @@ The minimal valid check is `name` + `check_type` + `target`; everything else tak
   "depends_on": "api_health" }
 ```
 
+One import takes at most 10,000 checks, and at most 20,000 `matches` assertions over all of them, of 1,000,000 characters together. A larger file is refused whole: split its `checks` into several.
+
 A dependency is linked once every entry is made, so a whole chain (switch, hypervisor, VM, service) links in whatever order its checks are in the file. Of entries that contradict each other (a loop), the first in the file is linked. A parent that cannot be linked never stops the check from being made: the result lists it apart from the errors, under **Imported, but not linked to the parent named**, with the reason (the agent has no check of that name, the link would make a loop, or a chain of more than 8 checks) and whether the check keeps the parent it had.
 
 > ⚠️ Synthetic checks run arbitrary Python and are admin-only — importing them is discouraged for security. See [SECURITY.md](../../SECURITY.md).

@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from fixtures.factories import make_agent, make_check
 from fixtures.web_client import web_client_as
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,12 +22,46 @@ async def test_each_field_has_its_own_label(db: AsyncSession, path: str) -> None
     async with web_client_as(db, "editor") as client:
         page = await client.get(path)
     assert page.status_code == 200
-    named = re.findall(r'<label\b[^>]*\sfor="([^"]+)"', page.text)
-    ids = re.findall(r'\sid="([^"]+)"', page.text)
-    inside = set(_FIELD.findall(" ".join(w[0] for w in _WRAPPED.finditer(page.text))))
+    _assert_labelled(page.text)
+
+
+@pytest.mark.parametrize(
+    ("check_type", "assertion"),
+    [
+        ("http", {"on": "title", "op": "contains", "value": "Welcome"}),
+        ("json", {"query": "status", "op": "exists"}),
+    ],
+)
+async def test_each_field_of_an_assertion_has_its_own_label(
+    db: AsyncSession, check_type: str, assertion: dict[str, str]
+) -> None:
+    """The rows a check has, and the one the form's script adds."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id,
+        check_type=check_type,
+        target="http://192.0.2.10/",
+        check_config={"assertions": [assertion] * 2},
+    )
+    db.add(check)
+    await db.flush()
+    async with web_client_as(db, "editor") as client:
+        page = await client.get(f"/checks/{check.id}/edit-form")
+    assert page.status_code == 200
+    # Two rows, and the template of each kind of list.
+    assert page.text.count('name="assertion_op"') == 4
+    _assert_labelled(page.text)
+
+
+def _assert_labelled(page: str) -> None:
+    named = re.findall(r'<label\b[^>]*\sfor="([^"]+)"', page)
+    ids = re.findall(r'\sid="([^"]+)"', page)
+    inside = set(_FIELD.findall(" ".join(w[0] for w in _WRAPPED.finditer(page))))
 
     unnamed = []
-    for field in _FIELD.findall(page.text):
+    for field in _FIELD.findall(page):
         attrs = dict(_ATTR.findall(field))
         if attrs.get("type") == "hidden" or field in inside:
             continue

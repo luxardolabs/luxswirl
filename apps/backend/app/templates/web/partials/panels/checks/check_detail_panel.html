@@ -265,7 +265,8 @@
         <div class="card p-4 space-y-2">
             <p class="text-sm font-medium text-dark-text-secondary uppercase tracking-wider">Last Failed Answer</p>
             <p class="text-xs text-dark-text-muted">{{ kept_answer.timestamp | format_datetime(include_date=true) }}, its first 4 KB</p>
-            <pre class="text-xs font-mono bg-dark-bg-primary p-3 rounded max-h-64 overflow-auto scrollbar-thin whitespace-pre-wrap break-all text-dark-text-secondary">{{ kept_answer.text }}</pre>
+            {# It scrolls, so the keyboard reaches it. #}
+            <pre tabindex="0" role="region" aria-label="Last failed answer" class="text-xs font-mono bg-dark-bg-primary p-3 rounded max-h-64 overflow-auto scrollbar-thin whitespace-pre-wrap break-all text-dark-text-secondary">{{ kept_answer.text }}</pre>
         </div>
         {% endif %}
 

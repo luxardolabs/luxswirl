@@ -30,6 +30,7 @@ from app.core.synthetic_guard import SYNTHETIC
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.models.enum_model import AssignmentMode, ImportMode, MaintenanceJobKind
+from app.schemas.check_assertion_schema import require_patterns_bounded
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
     CheckInDB,
@@ -194,7 +195,8 @@ class CheckTransferCoreService:
 
         Raises:
             AgentNotFoundException: If there is no such agent
-            ValidationException: If there are no checks to import
+            ValidationException: If there are no checks to import, or more than one
+                import takes
         """
         if not checks:
             raise ValidationException("No checks to import")
@@ -202,6 +204,10 @@ class CheckTransferCoreService:
             raise ValidationException(
                 f"An import takes at most {TRANSFER_MAX:,} checks; this has {len(checks):,}"
             )
+        try:
+            require_patterns_bounded(checks)
+        except ValueError as e:
+            raise ValidationException(str(e)) from e
         await CheckCoreService.get_admitted_agent(db, agent_id)
         params = {"agent_id": str(agent_id), "mode": mode.value, "checks": checks}
         job = await MaintenanceJobCoreService.enqueue(

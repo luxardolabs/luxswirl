@@ -18,6 +18,7 @@ import math
 import re
 import warnings
 from collections.abc import Callable
+from functools import lru_cache
 from importlib import import_module
 from typing import Any
 
@@ -114,18 +115,30 @@ def _duration(value: object) -> str:
     return text
 
 
+# As many as one request may ask for (`check_assertion_schema`): it reads each several
+# times, and an agent reads its checks' at every run.
+@lru_cache(maxsize=20_000)
+def _require_readable(pattern: str) -> None:
+    """Refuse a regular expression Python cannot read.
+
+    Raises:
+        ValueError: It cannot be read.
+    """
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            _REGEX_READER.parse(pattern)
+    except (re.error, OverflowError, RecursionError) as e:
+        raise ValueError("needs a regular expression Python can read") from e
+
+
 def _pattern(value: object) -> str:
     """A regular expression, read but not compiled: compiled, one of 500 characters can
     take half a second (wide ranges of characters), on the event loop of whoever reads
     the check. What only compiling finds (a look-behind of no fixed width) fails the
     check's run by name."""
     text = _text(value)
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            _REGEX_READER.parse(text)
-    except (re.error, OverflowError, RecursionError) as e:
-        raise ValueError("needs a regular expression Python can read") from e
+    _require_readable(text)
     return text
 
 
