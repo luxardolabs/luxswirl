@@ -36,6 +36,8 @@ Monitor LuxSwirl itself with external tool:
 - Separate Uptime Kuma instance
 ```
 
+Or have LuxSwirl call an address outside every few minutes, which tells you when the calls stop: [Outside watch](../user-guide/alerting.md#knowing-that-luxswirl-is-down).
+
 **Alternative approach** (under consideration):
 
 - Agent-side emergency alerting: Agents could detect server unavailability and send alerts directly via configured notification providers

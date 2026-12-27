@@ -155,6 +155,9 @@ def _cut(text: str | None) -> str | None:
 def _subject_line(entry: NotificationLogEntry) -> str:
     """What a notification with no message kept was about, and the status it had."""
     kind = "agent" if entry.notification_hash in _AGENT_STATES else "check"
+    if entry.platform_subject:
+        over = "is over" if entry.success else "goes on"
+        return f"{entry.platform_subject}: the problem {over}"
     subject = entry.display_name or entry.agent_name
     status = shown_as(entry.notification_hash, entry.success)
     if status is None:

@@ -53,7 +53,11 @@ from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.alert_trigger_config_schema import platform_conditions
 from app.schemas.maintenance_cover_schema import Cover
-from app.schemas.platform_health_schema import Finding, PlatformWatchCounts
+from app.schemas.platform_health_schema import (
+    AGENT_KINDS,
+    Finding,
+    PlatformWatchCounts,
+)
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.maintenance_cover_core_service import (
@@ -219,7 +223,7 @@ class PlatformWatchCoreService:
         agent_ids = {
             problem.subject_id
             for problem in problems
-            if problem.subject_id and PlatformProblemCRUD.is_agents(problem.kind)
+            if problem.subject_id and problem.kind in AGENT_KINDS
         }
         cover = (
             await MaintenanceCoverCoreService.cover(db, [now], (), agent_ids)
@@ -258,9 +262,7 @@ class PlatformWatchCoreService:
         if problem.snoozed_until is not None and problem.snoozed_until > now:
             counts.held += problem.ended_at is None
             return True
-        if problem.subject_id is None or not PlatformProblemCRUD.is_agents(
-            problem.kind
-        ):
+        if problem.subject_id is None or problem.kind not in AGENT_KINDS:
             return False
         window = cover.holds_agent(problem.subject_id, now)
         if window is None:
@@ -382,7 +384,7 @@ class PlatformWatchCoreService:
     ) -> _Notice:
         over = state_key != PLATFORM_PROBLEM
         agent_id = (
-            problem.subject_id if PlatformProblemCRUD.is_agents(problem.kind) else None
+            problem.subject_id if problem.kind in AGENT_KINDS else None
         )
         return _Notice(
             alert_id=alert.id,

@@ -6,6 +6,8 @@ Alerts provide trigger conditions (status changes, latency thresholds, SSL-expir
 
 **Access:** **Settings → Alerts**, for an admin. An editor makes and changes alerts over the [admin API](admin-api.md) or [MCP](mcp.md). Each alert shows as a card with a status badge, trigger-type badge, scope indicator, provider count, and toggle/edit/delete actions.
 
+Alerts about LuxSwirl itself (an agent near its limits, a provider that fails), and the page that says whether anybody would be told, are in [Alerting](alerting.md).
+
 ______________________________________________________________________
 
 ## Trigger types

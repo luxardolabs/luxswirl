@@ -737,6 +737,7 @@ class NotificationLogCRUD:
                 ).label("agent_name"),
                 NotificationLog.payload,
                 NotificationLog.notification_hash,
+                PlatformProblem.subject_name.label("platform_subject"),
             )
             .select_from(NotificationLog)
             .join(Alert, NotificationLog.alert_id == Alert.id)
@@ -746,6 +747,10 @@ class NotificationLogCRUD:
             )
             .outerjoin(Check, Check.id == NotificationLog.check_id)
             .outerjoin(Agent, Agent.id == NotificationLog.agent_id)
+            .outerjoin(
+                PlatformProblem,
+                PlatformProblem.id == NotificationLog.platform_problem_id,
+            )
             .outerjoin(
                 AlertCheckMapping,
                 and_(

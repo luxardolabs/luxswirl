@@ -20,6 +20,7 @@ The user guide covers every UI feature, one document per area:
 - [Jobs](user-guide/jobs.md)
 - [Status Pages](user-guide/status-pages.md)
 - [Alerts](user-guide/alerts.md)
+- [Alerting](user-guide/alerting.md) — would anybody be told, and alerts about LuxSwirl itself
 - [Notifications](user-guide/notifications.md)
 - [Settings](user-guide/settings.md)
 - [OpenTelemetry](user-guide/opentelemetry.md)

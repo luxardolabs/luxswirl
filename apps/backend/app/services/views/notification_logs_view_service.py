@@ -125,8 +125,8 @@ def _log_row(request: Request, entry: NotificationLogEntry) -> NotificationLogRo
         snoozed_until=entry.snoozed_until,
         provider_name=entry.provider_name,
         check_name=(
-            entry.display_name
-            if entry.display_name or not entry.agent_name
+            entry.display_name or entry.platform_subject
+            if entry.display_name or entry.platform_subject or not entry.agent_name
             else f"Agent {entry.agent_name}"
         ),
         check_type=entry.check_type,

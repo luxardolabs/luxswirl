@@ -16,7 +16,6 @@ from app.models.alert_decision_model import AlertDecisionQueue
 from app.models.enum_model import (
     AgentApprovalStatus,
     NotificationStatus,
-    PlatformProblemKind,
 )
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
@@ -159,14 +158,12 @@ class PlatformProblemCRUD:
 
     @staticmethod
     async def last_received_at(
-        db: AsyncSession, provider_id: UUID, *, before: datetime | None = None
+        db: AsyncSession, provider_id: UUID
     ) -> datetime | None:
         """When somebody last received a notification of the provider's, or may have."""
         query = select(_ENDED_AT).where(
             NotificationLog.notification_provider_id == provider_id, _RECEIVED
         )
-        if before is not None:
-            query = query.where(NotificationLog.sent_at < before)
         # By when it was decided, which the index orders: its delivery ended soon after.
         found: datetime | None = await db.scalar(
             query.order_by(NotificationLog.sent_at.desc()).limit(1)
@@ -210,7 +207,7 @@ class PlatformProblemCRUD:
                         NotificationLog.status == NotificationStatus.RETRYING,
                         NotificationLog.sent_at > after,
                     ),
-                    else_=_ENDED_AT > after,
+                    else_=after < _ENDED_AT,
                 ),
             )
         row = (
@@ -314,12 +311,3 @@ class PlatformProblemCRUD:
             for row in rows.all()
             if row.platform_problem_id is not None
         }
-
-    @staticmethod
-    def is_agents(kind: PlatformProblemKind | None) -> bool:
-        """Whether a problem of this kind is an agent's, which a window can cover."""
-        return kind in (
-            PlatformProblemKind.AGENT_NEAR_LIMIT,
-            PlatformProblemKind.AGENT_LOSING_RESULTS,
-            PlatformProblemKind.AGENT_BACKLOG,
-        )

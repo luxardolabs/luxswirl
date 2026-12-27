@@ -10,6 +10,16 @@ from pydantic import BaseModel, Field
 from app.models.enum_model import PlatformProblemKind
 
 
+# The problems of an agent, which a maintenance window can cover.
+AGENT_KINDS = frozenset(
+    {
+        PlatformProblemKind.AGENT_NEAR_LIMIT,
+        PlatformProblemKind.AGENT_LOSING_RESULTS,
+        PlatformProblemKind.AGENT_BACKLOG,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     """One thing wrong now, as `PlatformHealthCoreService` read it."""
@@ -47,7 +57,9 @@ class PlatformWatchCounts(BaseModel):
     failed: int = 0
 
     def as_dict(self) -> dict[str, int]:
-        return self.model_dump()
+        """The scheduler job's output: `errors` has a pass that could not decide an
+        alert recorded as one that ended with errors, which stops the alive call."""
+        return {**self.model_dump(), "errors": self.failed}
 
 
 class PlatformProblemShown(BaseModel):

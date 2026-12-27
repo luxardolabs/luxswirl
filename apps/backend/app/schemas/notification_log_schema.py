@@ -30,6 +30,8 @@ class NotificationLogEntry(BaseSchema):
     latency_ms: float | None
     check_id: UUID | None
     agent_name: str | None = None
+    # What a notification about LuxSwirl itself is about.
+    platform_subject: str | None = None
     # What it said (`notification_from_payload`); None on one held back when it
     # was decided, and on a row an older release ended.
     payload: dict[str, Any] | None = None

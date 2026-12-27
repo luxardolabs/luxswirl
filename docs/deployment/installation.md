@@ -709,6 +709,8 @@ Interval: 120 seconds
 - Prometheus + Grafana (advanced)
 - Third-party service (UptimeRobot, Pingdom)
 
+Where nothing outside can reach LuxSwirl, have it call out instead: [Knowing that LuxSwirl is down](../user-guide/alerting.md#knowing-that-luxswirl-is-down).
+
 **Why**: Avoid single point of failure (if LuxSwirl is down, it can't alert you).
 
 ______________________________________________________________________
@@ -728,6 +730,12 @@ A restore puts back all of that but `.env`, and drops the live database only onc
 
 ```
 0 2 * * * cd /opt/luxswirl && KEEP_DAYS=14 ./backup.sh /var/backups/luxswirl
+```
+
+**To be told when a backup fails, or is never made**, give `.env` the address of a [heartbeat](../user-guide/heartbeats.md) or a Healthchecks.io check, whose period is a day:
+
+```
+BACKUP_HEARTBEAT_URL=https://luxswirl.example.com/api/v1/ping/luxswirl_hb_...
 ```
 
 **On a new machine**, with the backup copied to it:

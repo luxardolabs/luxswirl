@@ -381,6 +381,27 @@ Each also takes `check_filters` for a global alert: `agent_ids`, `check_types`, 
 
 A snooze, however often repeated, ends at most a day from now; each one is logged with the token's user. Snoozing a check the alert does not watch is a `404`.
 
+## Alerting
+
+Whether alerting works, the alerts about LuxSwirl itself, and the address outside that is told the server is alive. [Alerting](alerting.md) says what each means. Scopes are the alerts' (`alerts:read`, `alerts:write`); the first route needs `checks:read`, `agents:read` and `notifications:read` too, and the outside watch `alerts:admin`.
+
+| Method   | Path                                         | Role   | Purpose                                                                                                             |
+| -------- | -------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/alerting`                     | any    | Whether anybody would be told: `in_order`, `needs_a_look` in words, and each part of it                             |
+| `POST`   | `/api/v1/admin/alerting/starter-alerts`      | editor | Make the alerts there is none of (`201`): `notification_provider_ids`, and `alerts` for some of them                 |
+| `POST`   | `/api/v1/admin/alerting/problems/{id}/snooze` | editor | Tell nobody of a problem of LuxSwirl's own for `minutes` (60, at most 1440) from now                                |
+| `DELETE` | `/api/v1/admin/alerting/problems/{id}/snooze` | editor | Tell of it again                                                                                                    |
+| `PUT`    | `/api/v1/admin/alerting/outside-watch`       | admin  | Set the address to call (`url`), how often (`interval_minutes`) and whether (`is_enabled`); a field left out stays  |
+| `POST`   | `/api/v1/admin/alerting/outside-watch/call`  | admin  | Call it now, and say how it went                                                                                    |
+| `DELETE` | `/api/v1/admin/alerting/outside-watch`       | admin  | Forget it (`204`)                                                                                                   |
+| `GET`    | `/api/v1/admin/platform-alerts`              | any    | The alerts about LuxSwirl itself, which `/alerts` leaves out                                                        |
+| `GET`    | `/api/v1/admin/platform-alerts/{id}`         | any    | One                                                                                                                 |
+| `POST`   | `/api/v1/admin/platform-alerts`              | editor | Make one (`201`); `conditions` left out is all of them                                                              |
+| `PATCH`  | `/api/v1/admin/platform-alerts/{id}`         | editor | Change the fields sent; `conditions` and `notification_provider_ids` are replaced whole                             |
+| `DELETE` | `/api/v1/admin/platform-alerts/{id}`         | editor | Delete it (`204`)                                                                                                   |
+
+`conditions` are `agent_near_limit`, `agent_losing_results`, `agent_backlog`, `provider_failing`, `job_failing` and `alerting_stuck`. The outside address is never returned, only its scheme, host and port.
+
 ## Maintenance windows
 
 A window holds the notifications about what it covers while it is open. Scopes are the alerts' (`alerts:read`, `alerts:write`). See [Maintenance windows](maintenance.md) for what is sent after one.

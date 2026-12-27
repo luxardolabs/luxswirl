@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from app.core import pass_beats
 from app.core.datetime_utils import utc_now
@@ -230,17 +232,27 @@ async def test_one_that_arrived_since_clears_the_failures(db: AsyncSession) -> N
 
 
 async def test_a_platform_alert_through_a_dead_provider_floods_nobody(
-    db: AsyncSession, wire: Wire
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Both providers refuse everything for an hour: each problem is tried a few
-    times, never at every pass."""
-    wire.dead = {MAIL, HOOK}
+    """Both providers refuse everything for an hour, for good: each problem, the
+    providers' own among them, is told once through each other, not at every pass."""
+    refusal = httpx.HTTPStatusError(
+        "no",
+        request=httpx.Request("POST", "https://a.example.test"),
+        response=httpx.Response(401),
+    )
+    monkeypatch.setattr(
+        "app.notifications.providers.webhook.WebhookNotificationProvider.send",
+        AsyncMock(side_effect=refusal),
+    )
     platform = await make_platform(db, container_process_limit=1000)
     await platform_alert(db, MAIL, HOOK)
     for _ in range(60):
         await platform.watch(1, container_processes=950)
     rows = (await db.scalars(select(NotificationLog))).all()
-    assert len(rows) <= 6
+    assert {row.status for row in rows} == {NotificationStatus.FAILED}
+    assert len(rows) == 4
+    assert len(await platform.problems()) == 3
 
 
 # ── The server's own work ────────────────────────────────────────────────────
@@ -342,7 +354,7 @@ async def test_results_nobody_judges_are_told_and_a_busy_queue_is_not(
     assert first.key != second.key
     assert await stuck()
 
-    for passed, opened in ((0, 0), (5, 0), (6, 1)):
+    for passed, opened in ((0, 0), (5, 0), (11, 1)):
         counts = await PlatformWatchCoreService.observe(
             db, platform.now + timedelta(minutes=passed)
         )

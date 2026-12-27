@@ -166,7 +166,9 @@ class PlatformHealthConfig(BaseModel):
         return [kind for kind in PlatformProblemKind if kind in value]
 
 
-def platform_conditions(config: dict[str, Any] | None) -> frozenset[PlatformProblemKind]:
+def platform_conditions(
+    config: dict[str, Any] | None,
+) -> frozenset[PlatformProblemKind]:
     """The conditions a stored platform_health alert watches. One a later release
     stored that this does not know is passed over; none at all watches nothing."""
     stored = (config or {}).get("conditions", list(PlatformProblemKind))

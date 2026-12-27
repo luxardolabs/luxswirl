@@ -211,9 +211,7 @@ class PlatformHealthCoreService:
         )
 
     @staticmethod
-    def _lost(
-        kind: PlatformProblemKind, agent: Agent, now: datetime
-    ) -> Finding | None:
+    def _lost(kind: PlatformProblemKind, agent: Agent, now: datetime) -> Finding | None:
         said, since = [], []
         grew_at = agent.dead_letters_grew_at
         if grew_at is not None and now - grew_at < LOST_SHOWN_FOR:
@@ -302,7 +300,9 @@ class PlatformHealthCoreService:
         detail, lasting = "", timedelta()
         if not job.enabled:
             if failed and 0 < job.retry_limit < job.retry_count:
-                detail = f"Switched off after it failed {job.retry_count} times in a row"
+                detail = (
+                    f"Switched off after it failed {job.retry_count} times in a row"
+                )
         elif failed and job.retry_count >= JOB_FAILURES:
             detail = f"Failed {job.retry_count} times in a row"
         elif (

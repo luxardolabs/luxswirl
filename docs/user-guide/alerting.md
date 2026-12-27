@@ -1,0 +1,90 @@
+# Alerting
+
+The **Alerting** page, in the sidebar, answers one question: would anybody be told? It says at the top whether alerting is in order, and names each thing that needs a look. Any signed-in user reads it.
+
+| Section                         | Shows                                                                                                                   |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Wrong with LuxSwirl itself**  | The problems that go on now, since when, and a button that snoozes one for a day                                        |
+| **Who is told**                 | Each notification provider: when somebody last received something through it, its last test, and whether its sends fail |
+| **Alerts about LuxSwirl itself** | The alerts below, to make, change and delete                                                                            |
+| **Not covered**                 | The enabled checks whose outage no alert would tell of, and the alerts that are switched off                            |
+| **Held back now**               | The snoozes that hold, and the [maintenance windows](maintenance.md) that are open                                      |
+| **The last 7 days**             | How many notifications were sent, failed or held, and the checks most were about                                        |
+
+An assistant reads the same with the [MCP](mcp.md) tool `alerting_health`, and a script with `GET /api/v1/admin/alerting`.
+
+______________________________________________________________________
+
+## The alerts to start with
+
+A notification provider sends nothing until an alert uses it. The form of a new provider offers the alerts there is none of yet, ticked on an install that has no alert at all; the Alerting page offers them later under **Add the missing alerts**.
+
+| Alert                    | Tells of                                                             |
+| ------------------------ | -------------------------------------------------------------------- |
+| **Check down**           | Any check that fails three times in a row, and its return            |
+| **Agent offline**        | Any agent that sends no heartbeat, and its return                    |
+| **Check silent**         | Any check whose results stop coming while its agent runs             |
+| **Certificate expiring** | Any certificate with 30, 14, 7 and 1 days left                       |
+| **LuxSwirl itself**      | What is wrong with LuxSwirl, below                                   |
+
+They are ordinary alerts, reminded once a day (the certificate one is not): edit or delete them like any other. A dead agent reports no failure, so **Check down** alone says nothing when a whole site goes dark; **Agent offline** does.
+
+______________________________________________________________________
+
+## Alerts about LuxSwirl itself
+
+One of these sends one notification when a problem begins and one when it is over, with the reminders you choose between. It tells of what you tick:
+
+| Tick                                   | A problem begins when                                                                                                                                                                                                | It is over                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| **An agent near a limit**              | For 5 minutes its container holds 80% of the processes or open files it may, or 90% of its memory; or it has over 300 processes of its own, which no agent's checks need                                              | 10 minutes after it is well below (70%, 80% for memory)    |
+| **An agent losing results**            | The server refused some of its reports for good, or results stamped ahead of time, in the last day                                                                                                                    | A day after the last                                       |
+| **Results stuck on an agent**          | It is online, and the oldest report on its disk has not moved for 15 minutes. One that drains after an outage is no problem                                                                                            | 5 minutes after it drains                                  |
+| **A notification provider that fails** | Its last send failed for good, or one failed three times                                                                                                                                                              | When a send or a test works                                |
+| **A scheduler job that fails**         | It failed three times in a row, was switched off for that, or did not run for 20 minutes after it was due                                                                                                             | When it succeeds, or is reset on the Scheduler page        |
+| **Alerting that is stuck**             | For 10 minutes the same result waits to be judged, or the same notification to be sent                                                                                                                                | 5 minutes after it moves                                   |
+
+- **A provider that fails is told of through the alert's other providers,** so name two where you can. With one, the page is where its failure shows, the outside watch below stops, and the end is told once it works, with how many sends failed.
+- **An agent's limits** are read from its container: set `AGENT_PIDS_LIMIT` and `AGENT_MEM_LIMIT` ([agent deployment](../deployment/agent.md)). An agent with none is judged by its number of processes alone. An agent older than the server says less.
+- **A snooze** holds one problem, for a day at most, and a **maintenance window** that covers an agent holds that agent's problems. What still goes on afterwards is told then.
+- **Making one tells of what goes on already,** within a minute.
+
+`{{NAME}}` and `{{DETAIL}}` hold the subject and what is wrong in a [custom message](notifications.md#templates-and-variables). The other variables are about checks.
+
+______________________________________________________________________
+
+## Knowing that LuxSwirl is down
+
+No alert of LuxSwirl's own can say that LuxSwirl is down. Something outside must.
+
+**Outside watch** calls an address of yours every 5 minutes (**Alerting → Outside watch → Set one up**, for an admin). Whatever listens there tells you when the calls stop:
+
+- a check at [Healthchecks.io](https://healthchecks.io), with its period at the interval and its grace at twice that, or
+- a [heartbeat](heartbeats.md) on another LuxSwirl.
+
+A call means "I am running, and could tell you of an outage". It is not made while that is untrue: the database does not answer, alerts are not being decided or sent, the scheduler's passes for silent checks and for LuxSwirl itself do not run, or no provider that is on works. The page says why a call is held back.
+
+The address is a credential: whoever has it can say that a dead server lives. It is stored encrypted and never shown again, only its host. It is held to the SSRF settings, as a webhook is.
+
+An outside monitor that calls LuxSwirl works too, where it can reach it: point it at `/health/ready`, which answers `503` when the database is down.
+
+______________________________________________________________________
+
+## Knowing that the backup ran
+
+Make a [heartbeat](heartbeats.md) with the period of your backups, and put its address in `.env`:
+
+```
+BACKUP_HEARTBEAT_URL=https://luxswirl.example.com/api/v1/ping/luxswirl_hb_...
+```
+
+`backup.sh` calls it when a backup is done, and says why when one fails. When no backup is made at all, the call that does not come tells you.
+
+______________________________________________________________________
+
+## Related
+
+- [Alerts](alerts.md): alerts about checks
+- [Notifications](notifications.md): providers, the log, and templates
+- [Maintenance windows](maintenance.md): holding notifications during planned work
+- [Limitations](../reference/limitations.md)

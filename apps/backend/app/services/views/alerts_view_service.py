@@ -194,7 +194,10 @@ class AlertsViewService:
 
     @staticmethod
     async def _set_shown_providers(
-        db: AsyncSession, alert_id: UUID, shown: Collection[UUID], ticked: Collection[UUID]
+        db: AsyncSession,
+        alert_id: UUID,
+        shown: Collection[UUID],
+        ticked: Collection[UUID],
     ) -> None:
         """Give the alert the providers ticked of those the form listed. One attached
         since the form was drawn stays, and so does one deleted since."""

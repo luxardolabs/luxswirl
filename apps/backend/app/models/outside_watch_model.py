@@ -60,7 +60,9 @@ class OutsideWatch(TimestampMixin, Base):
     )
 
     last_error: Mapped[str | None] = mapped_column(
-        String(500), nullable=True, comment="Why the last call failed (NULL = it did not)"
+        String(500),
+        nullable=True,
+        comment="Why the last call failed (NULL = it did not)",
     )
 
     held_back: Mapped[str | None] = mapped_column(

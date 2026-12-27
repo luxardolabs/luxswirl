@@ -197,7 +197,9 @@ class AlertingHealthCoreService:
         if watch.held_back:
             needs.append(f"The outside watch is not called: {watch.held_back}")
         elif watch.is_enabled and watch.last_error:
-            needs.append(f"The last call to the outside watch failed: {watch.last_error}")
+            needs.append(
+                f"The last call to the outside watch failed: {watch.last_error}"
+            )
         return AlertingHealth(
             in_order=not needs,
             needs_a_look=needs,
@@ -374,7 +376,8 @@ class AlertingHealthCoreService:
             )
             made.append(_named(alert))
         logger.info(
-            "Starter alerts made", extra={"alerts": [alert.alert_name for alert in made]}
+            "Starter alerts made",
+            extra={"alerts": [alert.alert_name for alert in made]},
         )
         return StarterAlertsMade(
             made=made, had=[kind for kind in asked if kind not in lacking]

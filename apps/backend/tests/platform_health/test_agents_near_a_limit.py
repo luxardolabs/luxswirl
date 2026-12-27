@@ -113,6 +113,8 @@ async def test_a_figure_that_hovers_at_the_line_is_one_problem(
 ) -> None:
     platform = await make_platform(db, container_process_limit=1000)
     await platform_alert(db, MAIL)
+    for _ in range(7):
+        await platform.watch(1, container_processes=830)
     for minute in range(60):
         await platform.watch(1, container_processes=830 if minute % 3 else 760)
     assert wire.told() == ["down"]

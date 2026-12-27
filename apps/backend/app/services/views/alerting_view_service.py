@@ -15,7 +15,6 @@ from app.models.enum_model import (
     NotificationStatus,
     PlatformProblemKind,
     StarterAlert,
-    UserRole,
 )
 from app.schemas.alerting_health_schema import (
     AlertingHealth,
@@ -255,9 +254,7 @@ class AlertingViewService:
                 }
                 for kind, (label, text) in CONDITION_LABELS.items()
             ],
-            "resend_minutes": (
-                alert.resend_interval_minutes if alert else _DAILY
-            ),
+            "resend_minutes": (alert.resend_interval_minutes if alert else _DAILY),
         }
 
     @staticmethod
@@ -335,9 +332,12 @@ class AlertingViewService:
         if not alerts:
             raise ValidationException("Tick at least one alert")
         if not provider_ids:
-            raise ValidationException("Tick at least one provider: they tell nobody else")
+            raise ValidationException(
+                "Tick at least one provider: they tell nobody else"
+            )
         done = await AlertingHealthCoreService.add_starters(
-            db, StarterAlertsCreate(notification_provider_ids=provider_ids, alerts=alerts)
+            db,
+            StarterAlertsCreate(notification_provider_ids=provider_ids, alerts=alerts),
         )
         count = len(done.made)
         return f"{count} alert{'' if count == 1 else 's'} created"

@@ -426,9 +426,7 @@ class BaseNotificationProvider(ABC):
             "{{NAME}}": context.check_name,
             "{{HOSTNAME_OR_URL}}": context.target,
             "{{STATUS}}": (
-                context.told
-                if context.told in PLATFORM_NEWS
-                else context.status_label
+                context.told if context.told in PLATFORM_NEWS else context.status_label
             ),
             "{{EMOJI}}": context.look.emoji,
             "{{LATENCY}}": (

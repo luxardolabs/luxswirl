@@ -218,7 +218,7 @@ ______________________________________________________________________
 
 ## Step 7: Set Up Notifications (Optional)
 
-Get alerted when checks fail.
+A provider says where to send, and an alert says when. A new provider's form offers the alerts to start with, so one form sets up both.
 
 ### Email Notifications
 
@@ -238,8 +238,10 @@ To Address: ops-team@example.com
 Use TLS: Yes
 ```
 
-5. Click **"Test Connection"** (sends test email)
-1. Click **"Save"**
+5. Leave the alerts under **"Tell me through this when something is wrong"** ticked: a check down, an agent offline, a silent check, an expiring certificate, and LuxSwirl itself
+1. Click **"Add Provider"**, then **"Test"** on its card (sends a test email)
+
+**Alerting**, in the sidebar, then says whether anybody would be told of an outage. See [Alerting](../user-guide/alerting.md).
 
 **Google/Gmail users**: Use App Passwords (https://myaccount.google.com/apppasswords), not your regular password.
 

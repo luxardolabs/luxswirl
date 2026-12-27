@@ -300,7 +300,9 @@ async def update_alert(
         custom_subject=custom_subject or None,
         custom_message=custom_message or None,
         trigger_config=trigger_config,
-        shown_provider_ids=[UUID(str(each)) for each in form.getlist("shown_providers")],
+        shown_provider_ids=[
+            UUID(str(each)) for each in form.getlist("shown_providers")
+        ],
         notification_provider_ids=AlertFormViewService.parse_alert_form(
             dict(form)
         ).provider_ids,

@@ -87,7 +87,9 @@ class AliveCallCoreService:
         return AliveCallCoreService._state(await OutsideWatchCRUD.get(db))
 
     @staticmethod
-    async def configure(db: AsyncSession, data: OutsideWatchUpdate) -> OutsideWatchState:
+    async def configure(
+        db: AsyncSession, data: OutsideWatchUpdate
+    ) -> OutsideWatchState:
         """Set the address, or change what is set. The next call is made at once.
 
         Raises:
