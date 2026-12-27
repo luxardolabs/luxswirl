@@ -10,7 +10,7 @@ ______________________________________________________________________
 
 Thirty hypervisors are patched on Thursday night and reboot one after another. Each runs an agent tagged `hypervisor`.
 
-1. Choose **New Maintenance Window** and name it *Hypervisor patching*.
+1. Choose **New Window** and name it *Hypervisor patching*.
 1. Set **Starts** to Thursday 22:00 and **Ends** to Friday 02:00.
 1. Tick the tag `hypervisor`, and save. The message says how much it covers: *It covers 214 checks, 30 agents*.
 

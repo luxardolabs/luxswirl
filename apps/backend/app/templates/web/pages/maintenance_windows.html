@@ -11,7 +11,7 @@
 {% set can_edit = current_user.role in ('admin', 'editor') %}
 {% set actions_html %}
 {% if can_edit %}
-{{ btn_create(label='New Maintenance Window', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+{{ btn_create(label='New Window', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
 {% endif %}
 {% endset %}
 
