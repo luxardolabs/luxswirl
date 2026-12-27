@@ -41,6 +41,12 @@ from app.schemas.check_assertion_schema import AssertionsField, StoredAssertions
 from app.schemas.check_type_schema import AgentCheckType
 from app.shared.accepted_status import AcceptedStatuses
 from app.shared.check_assertion import require_assertions_of
+from app.shared.request_settings import (
+    MAX_BODY,
+    MAX_HEADER_VALUE,
+    MAX_HEADERS,
+    require_request_of,
+)
 
 # Accept the case a client sent (`get`, `aaaa`) and an empty form value.
 HttpMethodField = Annotated[HttpMethod | None, BeforeValidator(upper_or_none)]
@@ -69,6 +75,39 @@ KeepFailedAnswer = Annotated[
         "for editors and admins to read (`response_data` of a result). Off unless set: "
         "an answer can hold personal data or a credential, and is stored unencrypted "
         "for as long as raw results are"
+    ),
+]
+
+
+HeadersField = Annotated[
+    dict[
+        Annotated[StorableText, Field(max_length=256)],
+        Annotated[StorableText, Field(max_length=MAX_HEADER_VALUE)],
+    ]
+    | None,
+    Field(
+        max_length=MAX_HEADERS,
+        description="Headers an http or json check sends, by name. A value is kept from "
+        "viewers, and may refer to a stored secret: `Bearer {{secret:name}}`. They are "
+        "never sent on to another host by a redirect",
+    ),
+]
+BodyField = Annotated[
+    StorableText | None,
+    Field(
+        max_length=MAX_BODY,
+        description="The body an http or json check sends, with a method that has one "
+        "(POST, PUT, PATCH, DELETE). It is kept from viewers, and may refer to a stored "
+        "secret: in a JSON or form body the value is escaped as that needs",
+    ),
+]
+ConnectToField = Annotated[
+    StorableText | None,
+    Field(
+        max_length=300,
+        description="An address and port an http or json check connects to in place of "
+        "its target's name (`10.0.0.5:443`), as `curl --resolve` does: TLS and the Host "
+        "header keep the name, and the certificate read is that address's",
     ),
 ]
 
@@ -220,6 +259,9 @@ class CheckCreate(CheckBase, OneStatusRule):
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
     keep_failed_answer: KeepFailedAnswer = None
+    headers: HeadersField = None
+    body: BodyField = None
+    connect_to: ConnectToField = None
     tls: TcpTls = None
     json_path: StorableText | None = Field(
         None, max_length=500, description="JSON path"
@@ -265,6 +307,13 @@ class CheckCreate(CheckBase, OneStatusRule):
     @model_validator(mode="after")
     def _assertions_judged(self) -> Self:
         require_assertions_of(self.check_type, self.assertions, self.http_method)
+        require_request_of(
+            self.check_type,
+            headers=self.headers,
+            body=self.body,
+            connect_to=self.connect_to,
+            method=self.http_method,
+        )
         return self
 
 
@@ -299,6 +348,9 @@ class CheckUpdate(OneStatusRule):
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
     keep_failed_answer: KeepFailedAnswer = None
+    headers: HeadersField = None
+    body: BodyField = None
+    connect_to: ConnectToField = None
     tls: TcpTls = None
     json_path: StorableText | None = Field(None, max_length=500)
     expected_value: StorableText | None = Field(None, max_length=500)
@@ -325,6 +377,9 @@ class CheckInDB(CheckBase, TimestampSchema):
     accepted_statuses: list[str] | None = None
     assertions: StoredAssertions = None
     keep_failed_answer: KeepFailedAnswer = None
+    headers: dict[str, str] | None = None
+    body: str | None = None
+    connect_to: str | None = None
     tls: TcpTls = None
     enabled: bool = True
     # HTTP/JSON check fields

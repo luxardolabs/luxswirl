@@ -18,6 +18,7 @@ from app.schemas.check_schema import CheckCreate
 from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.dns_nameserver import nameserver_refusal
 from app.shared.mysql_url import mysql_options_refusal
+from app.shared.request_settings import ConnectTo
 
 # What a dns check asks for when it names no record type: without one the agent
 # cannot run it.
@@ -117,6 +118,20 @@ def clone_endpoint(
     return target, port
 
 
+def _dialled(connect_to: str | None) -> str | None:
+    """`connect_to` as a URL of the host alone.
+
+    Raises:
+        ValidationException: It names no address and port.
+    """
+    if not connect_to:
+        return None
+    try:
+        return f"http://{ConnectTo.parse(connect_to)}"
+    except ValueError as e:
+        raise ValidationException(str(e)) from None
+
+
 async def vet_check_endpoints(
     db: AsyncSession,
     check_type: str,
@@ -125,11 +140,12 @@ async def vet_check_endpoints(
     connection_string: str | None,
     *,
     kept_connection_string: str | None = None,
+    connect_to: str | None = None,
 ) -> None:
     """Validate every address a check connects to against the SSRF settings.
 
-    A check reaches its target, and a DNS check also its nameserver and a
-    database check its connection string; each is validated. An empty one
+    A check reaches its target, a DNS check also its nameserver, a database check its
+    connection string and an http or json check its `connect_to`; each is validated. An empty one
     is skipped. A database check's driver reads its connection string, or
     its target when it has none. An update judging only the target names the
     connection string the check keeps in `kept_connection_string`. The
@@ -151,6 +167,8 @@ async def vet_check_endpoints(
         ),
         (nameserver, False),
         (connection_string, driver_check),
+        # Dialled in place of the target's name, so judged as a target is.
+        (_dialled(connect_to), False),
     ):
         if endpoint:
             if driver_reads and check_type == CheckType.MYSQL:
@@ -177,15 +195,26 @@ async def vetted_create(db: AsyncSession, data: CheckCreate) -> CheckCreate:
     """
     data = _settled_create(data)
     await vet_check_endpoints(
-        db, data.check_type, data.target, data.nameserver, data.connection_string
+        db,
+        data.check_type,
+        data.target,
+        data.nameserver,
+        data.connection_string,
+        connect_to=data.connect_to,
     )
     return data
 
 
-def endpoint_state(check: Check) -> tuple[str, str, str | None, str | None]:
+def endpoint_state(check: Check) -> tuple[str | None, ...]:
     """What `settle_changed_endpoints` reads of the stored check: two reads that
     agree on it vet the same way."""
-    return (check.check_type, check.target, check.connection_string, check.nameserver)
+    return (
+        check.check_type,
+        check.target,
+        check.connection_string,
+        check.nameserver,
+        check.connect_to,
+    )
 
 
 async def settle_changed_endpoints(
@@ -205,6 +234,7 @@ async def settle_changed_endpoints(
     target = update_data.get("target", check.target)
     connection_string = update_data.get("connection_string", check.connection_string)
     nameserver = update_data.get("nameserver")
+    connect_to = update_data.get("connect_to")
     type_changes = check_type != check.check_type
     await vet_check_endpoints(
         db,
@@ -227,4 +257,9 @@ async def settle_changed_endpoints(
             else None
         ),
         kept_connection_string=connection_string,
+        connect_to=(
+            connect_to
+            if type_changes or _changes(connect_to, check.connect_to)
+            else None
+        ),
     )

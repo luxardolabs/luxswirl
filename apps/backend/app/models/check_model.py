@@ -325,6 +325,29 @@ class Check(UUIDBaseModel):
         ] or None
 
     @property
+    def headers(self) -> dict[str, str] | None:
+        """What the check sends of its own; None for a type that sends none."""
+        value = self._request_setting("headers")
+        if not isinstance(value, dict):
+            return None
+        return {str(name): str(text) for name, text in value.items()} or None
+
+    @property
+    def body(self) -> str | None:
+        value = self._request_setting("body")
+        return value if isinstance(value, str) else None
+
+    @property
+    def connect_to(self) -> str | None:
+        """The address dialled in place of the target's name."""
+        value = self._request_setting("connect_to")
+        return value if isinstance(value, str) else None
+
+    def _request_setting(self, key: str) -> Any:
+        """A setting of an http or json check's request; None for any other type."""
+        return self.get_config(key) if self.check_type in ANSWER_CHECK_TYPES else None
+
+    @property
     def keep_failed_answer(self) -> bool | None:
         """Whether a failed run keeps the start of its answer; None for a check of a
         type that gets none."""

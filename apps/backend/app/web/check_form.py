@@ -49,6 +49,17 @@ def _assertions(
     return [{subject: s, "op": o, "value": v} for s, o, v in rows] or None
 
 
+def _headers(typed: str | None) -> dict[str, str] | None:
+    """The Headers field's lines, each a header; None for none. One with no colon goes
+    on as a name alone, for the check's schema to refuse, and one named twice as its
+    values joined, which is what HTTP reads it as."""
+    found: dict[str, str] = {}
+    for line in filter(str.strip, (typed or "").splitlines()):
+        name, _, value = (part.strip() for part in line.partition(":"))
+        found[name] = f"{found[name]}, {value}" if name in found else value
+    return found or None
+
+
 @dataclass(kw_only=True)
 class CheckFormFields:
     """The fields that are optional on every check panel.
@@ -70,6 +81,10 @@ class CheckFormFields:
     assertion_query: Annotated[list[str] | None, Form()] = None
     assertion_op: Annotated[list[str] | None, Form()] = None
     assertion_value: Annotated[list[str] | None, Form()] = None
+    # `Name: value`, one a line.
+    headers: Annotated[str | None, Form()] = None
+    body: Annotated[str | None, Form()] = None
+    connect_to: Annotated[str | None, Form()] = None
     json_path: Annotated[str | None, Form()] = None
     expected_value: Annotated[str | None, Form()] = None
     script_code: Annotated[str | None, Form()] = None
@@ -110,6 +125,7 @@ class CheckFormFields:
             fields.pop("assertion_op"),
             fields.pop("assertion_value"),
         )
+        fields["headers"] = _headers(self.headers)
         fields["alert_ids"] = fields["alert_ids"] or []
         fields["offered_global_ids"] = fields["offered_global_ids"] or []
         return fields

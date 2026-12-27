@@ -19,6 +19,7 @@
                         Download all {{ check_count }} checks for this agent as a JSON file.
                     </p>
                     {{ btn_download(label='Download JSON', href=export_url, extra_classes='inline-flex items-center', attrs={'download': agent_id ~ '-checks.json'}) }}
+                    <p class="text-xs text-dark-text-muted mt-2">Header values and bodies are left out, since they hold credentials. <a class="text-brand-400 hover:underline" href="{{ whole_export_url }}" download="{{ agent_id }}-checks.json">Download them too</a>, in plain text.</p>
                 </div>
             </div>
         {% endcall %}

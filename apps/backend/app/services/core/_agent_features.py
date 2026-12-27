@@ -25,6 +25,7 @@ from app.schemas.check_judging_schema import Judging, judging_rules
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.agent_protocol import (
     FEATURE_ASSERTIONS,
+    FEATURE_REQUEST,
     FEATURE_SECRETS,
     FEATURE_TCP_TLS,
 )
@@ -110,6 +111,11 @@ async def require_judged(
         raise ValidationException(
             "These agents take no secrets: update them, and give each its server's "
             f"address as https (see the docs on secrets): {names}{more}"
+        )
+    if FEATURE_REQUEST in after.needed:
+        raise ValidationException(
+            "Headers, a body or connect_to need an agent that can send them. Update "
+            f"these agents: {names}{more}"
         )
     # An agent that has the later feature has the earlier one.
     if FEATURE_ASSERTIONS in after.needed:

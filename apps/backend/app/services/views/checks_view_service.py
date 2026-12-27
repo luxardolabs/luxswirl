@@ -58,13 +58,13 @@ from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.settings_core_service import SettingsCoreService
-from app.services.core.stored_secret_core_service import StoredSecretCoreService
 from app.services.views._check_form_urls import (
     build_alerts_page_url,
     build_check_create_urls,
     build_check_form_urls,
 )
 from app.services.views._job_status import build_job_status_context
+from app.services.views._request_form import request_form_context
 from app.shared.logger import get_logger
 from app.web.check_form_data import (
     build_bulk_requests,
@@ -317,9 +317,7 @@ class ChecksViewService:
                 db
             ),
             "check_type_options": _type_options(current_user),
-            "secret_names": await StoredSecretCoreService.names_for(
-                db, actor_is_admin=current_user.role == UserRole.ADMIN
-            ),
+            **(await request_form_context(db, current_user)),
             **(await ChecksViewService.get_form_defaults(db)),
         }
 
@@ -355,9 +353,7 @@ class ChecksViewService:
             "stored_selector": check.agent_selector,
             "selector_names_by": names_agents_by(check.agent_selector),
             "check_type_options": _type_options(current_user, check.check_type),
-            "secret_names": await StoredSecretCoreService.names_for(
-                db, actor_is_admin=current_user.role == UserRole.ADMIN
-            ),
+            **(await request_form_context(db, current_user, check)),
             **(await ChecksViewService.get_form_defaults(db, check)),
         }
 
@@ -396,9 +392,7 @@ class ChecksViewService:
                 f"{check.display_name[: _MAX_NAME - len(_CLONE)]}{_CLONE}",
             ),
             "check_type_options": _type_options(current_user, check.check_type),
-            "secret_names": await StoredSecretCoreService.names_for(
-                db, actor_is_admin=current_user.role == UserRole.ADMIN
-            ),
+            **(await request_form_context(db, current_user, check)),
             **(await ChecksViewService.get_form_defaults(db, check)),
         }
 

@@ -1561,6 +1561,19 @@
               }
             ]
           },
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The body an http or json check sends, with a method that has one (POST, PUT, PATCH, DELETE). It is kept from viewers, and may refer to a stored secret: in a JSON or form body the value is escaped as that needs",
+            "title": "Body"
+          },
           "check_type": {
             "anyOf": [
               {
@@ -1582,6 +1595,19 @@
                 "type": "null"
               }
             ]
+          },
+          "connect_to": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An address and port an http or json check connects to in place of its target's name (`10.0.0.5:443`), as `curl --resolve` does: TLS and the Host header keep the name, and the certificate read is that address's",
+            "title": "Connect To"
           },
           "connection_string": {
             "anyOf": [
@@ -1680,6 +1706,26 @@
               }
             ],
             "title": "Expected Value"
+          },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxProperties": 50,
+                "propertyNames": {
+                  "maxLength": 256
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Headers an http or json check sends, by name. A value is kept from viewers, and may refer to a stored secret: `Bearer {{secret:name}}`. They are never sent on to another host by a redirect",
+            "title": "Headers"
           },
           "http_method": {
             "anyOf": [
@@ -2067,6 +2113,19 @@
             "default": "manual",
             "description": "Assignment mode: manual, replicate, distribute"
           },
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The body an http or json check sends, with a method that has one (POST, PUT, PATCH, DELETE). It is kept from viewers, and may refer to a stored secret: in a JSON or form body the value is escaped as that needs",
+            "title": "Body"
+          },
           "check_type": {
             "description": "Type of check",
             "enum": [
@@ -2081,6 +2140,19 @@
             ],
             "title": "CheckType",
             "type": "string"
+          },
+          "connect_to": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An address and port an http or json check connects to in place of its target's name (`10.0.0.5:443`), as `curl --resolve` does: TLS and the Host header keep the name, and the certificate read is that address's",
+            "title": "Connect To"
           },
           "connection_string": {
             "anyOf": [
@@ -2173,6 +2245,26 @@
             ],
             "description": "Expected value",
             "title": "Expected Value"
+          },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxProperties": 50,
+                "propertyNames": {
+                  "maxLength": 256
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Headers an http or json check sends, by name. A value is kept from viewers, and may refer to a stored secret: `Bearer {{secret:name}}`. They are never sent on to another host by a redirect",
+            "title": "Headers"
           },
           "http_method": {
             "anyOf": [
@@ -2990,6 +3082,19 @@
               }
             ]
           },
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The body an http or json check sends, with a method that has one (POST, PUT, PATCH, DELETE). It is kept from viewers, and may refer to a stored secret: in a JSON or form body the value is escaped as that needs",
+            "title": "Body"
+          },
           "check_type": {
             "anyOf": [
               {
@@ -3011,6 +3116,19 @@
                 "type": "null"
               }
             ]
+          },
+          "connect_to": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An address and port an http or json check connects to in place of its target's name (`10.0.0.5:443`), as `curl --resolve` does: TLS and the Host header keep the name, and the certificate read is that address's",
+            "title": "Connect To"
           },
           "connection_string": {
             "anyOf": [
@@ -3109,6 +3227,26 @@
               }
             ],
             "title": "Expected Value"
+          },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxProperties": 50,
+                "propertyNames": {
+                  "maxLength": 256
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Headers an http or json check sends, by name. A value is kept from viewers, and may refer to a stored secret: `Bearer {{secret:name}}`. They are never sent on to another host by a redirect",
+            "title": "Headers"
           },
           "http_method": {
             "anyOf": [
@@ -4644,6 +4782,17 @@
             "$ref": "#/components/schemas/AssignmentMode",
             "default": "manual"
           },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
           "check_type": {
             "description": "Type of check",
             "enum": [
@@ -4658,6 +4807,17 @@
             ],
             "title": "CheckType",
             "type": "string"
+          },
+          "connect_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connect To"
           },
           "connection_string": {
             "anyOf": [
@@ -4750,6 +4910,20 @@
             "description": "Fully qualified check name (agent:check)",
             "title": "Fully Qualified Name",
             "type": "string"
+          },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headers"
           },
           "http_method": {
             "anyOf": [
@@ -7477,6 +7651,19 @@
             ],
             "description": "Where the check runs: manual (on the agent imported onto), replicate or distribute (on the agents its selector reaches)"
           },
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The body an http or json check sends, with a method that has one (POST, PUT, PATCH, DELETE). It is kept from viewers, and may refer to a stored secret: in a JSON or form body the value is escaped as that needs",
+            "title": "Body"
+          },
           "check_type": {
             "description": "Health check type executed by an agent.",
             "enum": [
@@ -7491,6 +7678,19 @@
             ],
             "title": "CheckType",
             "type": "string"
+          },
+          "connect_to": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An address and port an http or json check connects to in place of its target's name (`10.0.0.5:443`), as `curl --resolve` does: TLS and the Host header keep the name, and the certificate read is that address's",
+            "title": "Connect To"
           },
           "connection_string": {
             "anyOf": [
@@ -7581,6 +7781,26 @@
             ],
             "title": "Expected Value"
           },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxProperties": 50,
+                "propertyNames": {
+                  "maxLength": 256
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Headers an http or json check sends, by name. A value is kept from viewers, and may refer to a stored secret: `Bearer {{secret:name}}`. They are never sent on to another host by a redirect",
+            "title": "Headers"
+          },
           "http_method": {
             "anyOf": [
               {
@@ -7619,6 +7839,23 @@
             ],
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
+          },
+          "left_out": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 51,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the export left out, since it holds a credential: `body`, or `headers.<name>`. A check replaced keeps what it has of these; a new one is refused until the entry gives them and drops this field",
+            "title": "Left Out"
           },
           "name": {
             "title": "Name",
@@ -7983,6 +8220,17 @@
             ],
             "description": "Where the check runs: manual (on the agent imported onto), replicate or distribute (on the agents its selector reaches)"
           },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
           "check_type": {
             "description": "Health check type executed by an agent.",
             "enum": [
@@ -7997,6 +8245,17 @@
             ],
             "title": "CheckType",
             "type": "string"
+          },
+          "connect_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connect To"
           },
           "connection_string": {
             "anyOf": [
@@ -8086,6 +8345,20 @@
             ],
             "title": "Expected Value"
           },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headers"
+          },
           "http_method": {
             "anyOf": [
               {
@@ -8123,6 +8396,23 @@
             ],
             "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
             "title": "Keep Failed Answer"
+          },
+          "left_out": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 51,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the export left out, since it holds a credential: `body`, or `headers.<name>`. A check replaced keeps what it has of these; a new one is refused until the entry gives them and drops this field",
+            "title": "Left Out"
           },
           "name": {
             "title": "Name",
@@ -8285,6 +8575,10 @@
           "accepted_statuses",
           "assertions",
           "keep_failed_answer",
+          "headers",
+          "body",
+          "connect_to",
+          "left_out",
           "tls",
           "json_path",
           "expected_value",
@@ -8669,6 +8963,17 @@
             "$ref": "#/components/schemas/AssignmentMode",
             "default": "manual"
           },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
           "check_type": {
             "description": "Type of check",
             "enum": [
@@ -8683,6 +8988,17 @@
             ],
             "title": "CheckType",
             "type": "string"
+          },
+          "connect_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connect To"
           },
           "connection_string": {
             "anyOf": [
@@ -8775,6 +9091,20 @@
             "description": "Fully qualified check name (agent:check)",
             "title": "Fully Qualified Name",
             "type": "string"
+          },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headers"
           },
           "http_method": {
             "anyOf": [
@@ -15008,7 +15338,7 @@
     },
     "/api/v1/admin/agents/{agent_id}/checks/export": {
       "get": {
-        "description": "The agent's checks in the form `import` takes back.",
+        "description": "The agent's checks in the form `import` takes back. Header values and bodies are\nleft out, and named in `left_out`, unless `with_credentials`.",
         "operationId": "admin_export_agent_checks_api_v1_admin_agents__agent_id__checks_export_get",
         "parameters": [
           {
@@ -15019,6 +15349,18 @@
               "format": "uuid",
               "title": "Agent Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Header values and bodies too, in plain text",
+            "in": "query",
+            "name": "with_credentials",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Header values and bodies too, in plain text",
+              "title": "With Credentials",
+              "type": "boolean"
             }
           },
           {

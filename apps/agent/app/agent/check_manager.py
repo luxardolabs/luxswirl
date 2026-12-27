@@ -611,6 +611,9 @@ class CheckManager:
             verify_ssl = check_cfg.get("verify_ssl")
             if verify_ssl is not None:
                 agent_check_cfg["verify_ssl"] = verify_ssl
+            for field in ("headers", "body", "connect_to"):
+                if check_cfg.get(field) is not None:
+                    agent_check_cfg[field] = check_cfg[field]
             if check_cfg.get("keep_failed_answer") is not None:
                 agent_check_cfg["keep_failed_answer"] = check_cfg["keep_failed_answer"]
 

@@ -8,17 +8,24 @@ from app.shared.agent_protocol import (
     FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
     FEATURE_CHECK_RUNS,
+    FEATURE_REQUEST,
     FEATURE_SECRETS,
     FEATURE_TCP_TLS,
 )
 
-# The settings of `check_config` an agent judges by only when it names a feature: any
-# other ignores them, and judges by the status, or the open port, alone.
+# The settings of `check_config` an agent asks and judges by only when it names a
+# feature: any other ignores them, asks without them, and judges by the status, or the
+# open port, alone.
 FEATURE_OF = {
     "accepted_statuses": FEATURE_ACCEPTED_STATUSES,
     "assertions": FEATURE_ASSERTIONS,
+    "headers": FEATURE_REQUEST,
+    "body": FEATURE_REQUEST,
+    "connect_to": FEATURE_REQUEST,
     "tls": FEATURE_TCP_TLS,
 }
+# Those that are no list: one is what it holds, whole.
+_WHOLE = frozenset({"headers", "body", "connect_to"})
 # The types judged by the HTTP answer they get, by name: the check model imports this
 # module, so it imports no model.
 _ANSWERED = frozenset({"http", "json"})
@@ -29,12 +36,14 @@ CHECK_FEATURES = frozenset(FEATURE_OF.values()) | {FEATURE_SECRETS}
 
 
 def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
-    """The entries of the list `field` of a stored config; none when it has none.
+    """The entries of `field` of a stored config; none when it has none.
     Assertions stored as anything else are one entry no agent can judge: read as none,
     the check would pass unjudged. `tls` is a switch: on, it is its only entry."""
     value = (config or {}).get(field)
     if field == "tls":
         return [True] if value is True else []
+    if field in _WHOLE:
+        return [value] if value else []
     if isinstance(value, list):
         return value
     return [{}] if field == "assertions" and value is not None else []

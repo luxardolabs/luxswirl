@@ -67,15 +67,19 @@ async def export_checks(
     agent_id: Annotated[UUID, Path(description="Agent ID")],
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: AdminUserWeb,
+    with_credentials: bool = False,
 ) -> Response:
     """
     Export all checks for an agent as JSON download (an admin's, as import is:
-    the file carries each check's target, credentials included).
+    the file carries each check's target and connection string, passwords included,
+    and its header values and body only `with_credentials`).
 
     AgentNotFoundException (a LuxSwirlException) propagates to the global handler,
     which renders it content-negotiated — the router does not hand-roll an error body.
     """
-    return await ImportExportViewService.build_export_download(db, agent_id)
+    return await ImportExportViewService.build_export_download(
+        db, agent_id, with_credentials=with_credentials
+    )
 
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)

@@ -45,6 +45,9 @@ There are two surfaces with slightly different key names:
 | `verify_ssl`         | bool     | http, json      |                                                                                                  |
 | `expected_status`    | int      | http, json      | 100–599                                                                                          |
 | `accepted_statuses`  | list     | http, json      | Several statuses in place of `expected_status`: `["200", "401", "2xx"]`, at most 20              |
+| `headers`            | object   | http, json      | Headers to send: `{"Authorization": "Bearer {{secret:name}}"}`                                   |
+| `body`               | string   | http, json      | Body to send, with POST, PUT, PATCH or DELETE                                                    |
+| `connect_to`         | string   | http, json      | Address and port to connect to in place of the target's name: `10.0.0.5:443`                     |
 | `assertions`         | list     | http, json      | What the answer must hold, at most 20: `{"on", "op", "value"}`; json: `{"query", "op", "value"}` |
 | `keep_failed_answer` | bool     | http, json      | Store the first 4 KB of the answer when the check fails; off unless set                          |
 | `tls`                | bool     | tcp             | Finish a TLS handshake and report the certificate, unverified; off unless set                    |

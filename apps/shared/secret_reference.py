@@ -73,6 +73,19 @@ def referenced(text: str | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(_REFERENCE.findall(text)))
 
 
+# What stands beside a reference and is no credential itself: an `Authorization`'s scheme.
+_BESIDE = re.compile(r"(?:Bearer|Basic|Token|ApiKey)?\s*", re.IGNORECASE)
+
+
+def refers_alone(text: str) -> bool:
+    """Whether `text` holds a reference to a secret and nothing that could be a
+    credential of its own."""
+    return (
+        bool(_REFERENCE.search(text))
+        and _BESIDE.fullmatch(_REFERENCE.sub("", text)) is not None
+    )
+
+
 def filled(
     text: str, values: Mapping[str, str], put: Callable[[str], str] = str
 ) -> str:
@@ -162,6 +175,8 @@ class Origin:
         except ValueError:
             raise ValueError(ORIGIN_FORM) from None
         beside = parts.path.strip("/") or parts.query or parts.fragment
+        if port == 0:
+            raise ValueError(ORIGIN_FORM)
         if "@" in text or "?" in text or "#" in text or beside or not parts.hostname:
             raise ValueError(ORIGIN_FORM)
         return cls.of(parts.scheme, parts.hostname, port)

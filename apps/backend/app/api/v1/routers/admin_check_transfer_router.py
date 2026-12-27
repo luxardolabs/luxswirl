@@ -9,7 +9,7 @@ replace any of the agent's checks.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import ApiAdmin, require_scope
@@ -44,10 +44,16 @@ async def admin_export_agent_checks(
     agent_id: UUID,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    with_credentials: Annotated[
+        bool, Query(description="Header values and bodies too, in plain text")
+    ] = False,
 ) -> DataResponse[CheckExportDocument]:
-    """The agent's checks in the form `import` takes back."""
+    """The agent's checks in the form `import` takes back. Header values and bodies are
+    left out, and named in `left_out`, unless `with_credentials`."""
     return DataResponse(
-        data=await CheckTransferCoreService.export_document(db, agent_id)
+        data=await CheckTransferCoreService.export_document(
+            db, agent_id, with_credentials=with_credentials
+        )
     )
 
 

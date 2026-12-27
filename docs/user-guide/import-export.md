@@ -57,6 +57,10 @@ Open the panel and click **Download JSON** — a one-click operation that includ
 | `http_method`               | string | No (HTTP only)            | —       | GET, POST, …                                                                    |
 | `expected_status`           | int    | No (HTTP, JSON)           | —       | Expected HTTP status                                                            |
 | `accepted_statuses`         | list   | No (HTTP, JSON)           | —       | Several statuses in its place: `["200", "401", "2xx"]`                          |
+| `headers`                   | object | No (HTTP, JSON)           | —       | Header names and values. An export leaves the values out unless asked (below)   |
+| `body`                      | string | No (HTTP, JSON)           | —       | The request's body, left out likewise                                           |
+| `connect_to`                | string | No (HTTP, JSON)           | —       | Address and port to connect to: `10.0.0.5:443`                                  |
+| `left_out`                  | list   | No                        | —       | What an export left out: `headers.<name>`, `body`                               |
 | `assertions`                | list   | No (HTTP, JSON)           | —       | `[{"on": "body", "op": "contains", "value": "OK"}]`; JSON: `query` for `on`     |
 | `keep_failed_answer`        | bool   | No (HTTP, JSON)           | —       | `true` stores the first 4 KB of the answer when the check fails                 |
 | `tls`                       | bool   | No (TCP only)             | —       | `true` finishes a TLS handshake and reports the certificate                     |
@@ -183,6 +187,7 @@ An export carries every secret its checks hold: database connection strings and 
 ```
 
 - **Secrets:** a password kept as a [secret](secrets.md) is exported as its reference, `{{secret:name}}`, never as its value. Make a secret of that name before importing onto another server.
+- **Headers and bodies** hold credentials more often than not, so an export leaves out each value but one that is only a reference to a secret, and names it in `left_out`. Importing over the check it came from keeps what that check has. A new check is refused until the entry gives the values and drops `left_out`. To export them in plain text, choose **Download them too**, or send `with_credentials=true`.
 - **Secure storage:** keep exports in encrypted locations; use git-crypt/git-secret for version control; never commit unencrypted files to public repos.
 - **Credential scrubbing:** before sharing, replace passwords with placeholders — `sed -i 's/password:[^@]*/password:****/g' export.json`.
 - **Access control:** restrict import/export to admins; keep dev/staging/prod on separate agents so their secrets stay separate.

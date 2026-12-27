@@ -24,6 +24,7 @@ from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx
 
+from app.checks._request import RequestSettings
 from app.checks._ssrf_http import VettedTransport
 from app.shared.agent_protocol import (
     AGENT_KEY_REFUSED,
@@ -36,7 +37,7 @@ from app.shared.agent_protocol import (
 )
 
 _server_client: httpx.AsyncClient | None = None
-_check_clients: dict[bool, httpx.AsyncClient] = {}
+_check_clients: dict[tuple[bool, bool], httpx.AsyncClient] = {}
 
 
 def server_client() -> httpx.AsyncClient:
@@ -114,24 +115,34 @@ def is_servers_error(response: httpx.Response) -> bool:
     return isinstance(body, dict) and {"error", "request_id"} <= body.keys()
 
 
-def check_client(*, verify: bool = True) -> httpx.AsyncClient:
-    """Return the shared client for check targets with this TLS-verification setting.
+def check_client(*, verify: bool = True, reuse: bool = True) -> httpx.AsyncClient:
+    """Return the shared client for check targets with this TLS-verification setting;
+    without `reuse`, the one that opens a connection for each request and keeps none.
 
     Pass the per-check timeout on the REQUEST, not here — a client-level timeout would
     apply the first check's value to every other check sharing the connection pool.
     """
-    client = _check_clients.get(verify)
+    client = _check_clients.get((verify, reuse))
     if client is None:
         # Every connection on an address the SSRF policy allows.
         # And with no cookie kept: every check shares this client, so a cookie
         # one target set would be sent to another's (`ssrf_guarded_send` keeps a
         # run's own cookies through its redirects).
         client = httpx.AsyncClient(
-            transport=VettedTransport(verify=verify),
+            transport=VettedTransport(verify=verify, reuse=reuse),
             cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
         )
-        _check_clients[verify] = client
+        _check_clients[verify, reuse] = client
     return client
+
+
+def client_for(sending: RequestSettings) -> httpx.AsyncClient:
+    """The client a check's request goes out on. A pooled connection is known by the
+    target's name alone, so one dialled elsewhere (`connect_to`) would be taken for the
+    target's by the next check of that name, its headers with it: that request, and one
+    that carries a secret, gets a connection no other is handed."""
+    alone = sending.connect_to is not None or bool(sending.names)
+    return check_client(verify=sending.verify, reuse=not alone)
 
 
 async def aclose_all() -> None:

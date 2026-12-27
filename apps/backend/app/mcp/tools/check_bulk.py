@@ -157,7 +157,9 @@ TOOLS: list[Tool] = [
             "Every check of an agent with all its settings, in the form import_checks "
             "takes: pass its `checks` list on, to copy an agent's checks to another "
             "agent or another LuxSwirl server. It carries the checks' credentials "
-            "(connection strings, URLs with passwords), so it is an admin's. The "
+            "(connection strings, URLs with passwords), so it is an admin's. Header "
+            "values and bodies are left out, and named in `left_out`, unless "
+            "with_credentials. The "
             "result is whole, not paged, and about 450 bytes a check: about 50 KB for "
             "110 checks. A setting the check does not have is null where the "
             "check could have it, so that replacing from the export clears it, and "
@@ -171,6 +173,10 @@ TOOLS: list[Tool] = [
                 "include_nulls": {
                     "type": "boolean",
                     "description": "Return null settings too. Defaults to false.",
+                },
+                "with_credentials": {
+                    "type": "boolean",
+                    "description": "Header values and bodies too. Defaults to false.",
                 },
             },
             "required": ["agent_id"],
@@ -318,7 +324,13 @@ def _without_nulls(document: CheckExportDocument) -> dict[str, Any]:
 async def handle_export_checks(arguments: dict[str, Any]) -> list[TextContent]:
     agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
     whole = bool_arg(arguments.get("include_nulls"), "include_nulls", default=False)
-    document = await CheckTransferCoreService.export_document(get_db(), agent_id)
+    document = await CheckTransferCoreService.export_document(
+        get_db(),
+        agent_id,
+        with_credentials=bool_arg(
+            arguments.get("with_credentials"), "with_credentials", default=False
+        ),
+    )
     return json_response(document if whole else _without_nulls(document))
 
 

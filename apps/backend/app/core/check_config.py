@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from app.core.exceptions import ValidationException
 from app.schemas.check_schema import CheckCreate, CheckUpdate, CheckView
 from app.shared.check_assertion import require_assertions_of
+from app.shared.request_settings import require_request_of
 
 if TYPE_CHECKING:
     from app.models.check_model import Check
@@ -41,6 +42,9 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
         "accepted_statuses",
         "assertions",
         "keep_failed_answer",
+        "headers",
+        "body",
+        "connect_to",
     ),
     "json": (
         "http_method",
@@ -49,6 +53,9 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
         "accepted_statuses",
         "assertions",
         "keep_failed_answer",
+        "headers",
+        "body",
+        "connect_to",
         "json_path",
         "expected_value",
     ),
@@ -97,13 +104,14 @@ def left_unset(changes: CheckUpdate, check: CheckView) -> CheckUpdate:
 
 
 def _is_set(value: object) -> bool:
-    """Whether a value is worth storing. An empty string is the form's "unset".
+    """Whether a value is worth storing. An empty string is the form's "unset", and
+    no headers are none.
 
     `object`, not `Any`: this compares and never dereferences, so it genuinely
     takes any config scalar — while `Any` would blind mypy at a boundary that
     has a real type.
     """
-    return value is not None and value != ""
+    return value is not None and value != "" and value != {}
 
 
 _OFF_UNLESS_ON = frozenset({"keep_failed_answer", "tls"})
@@ -192,8 +200,8 @@ def merged_config(
 
 
 def require_judgeable(config: Mapping[str, Any], check_type: str) -> None:
-    """Refuse a `check_config` whose assertions a check of `check_type` cannot judge,
-    once a change is merged into it.
+    """Refuse a `check_config` whose assertions a check of `check_type` cannot judge, or
+    whose request it cannot send, once a change is merged into it.
 
     Raises:
         ValidationException: It says what the type takes.
@@ -201,6 +209,13 @@ def require_judgeable(config: Mapping[str, Any], check_type: str) -> None:
     try:
         require_assertions_of(
             check_type, config.get("assertions"), config.get("http_method")
+        )
+        require_request_of(
+            check_type,
+            headers=config.get("headers"),
+            body=config.get("body"),
+            connect_to=config.get("connect_to"),
+            method=config.get("http_method"),
         )
     except ValueError as e:
         raise ValidationException(str(e)) from e
@@ -217,6 +232,16 @@ def cloned_assertions(
     if overrides.get("check_type", source.check_type) != source.check_type:
         return None
     return source.assertions
+
+
+def cloned_request(source: Check, overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """What a clone of `source` sends and where it connects: as its source does, unless
+    `overrides` says, or makes it a check of a type that sends no request."""
+    sends = overrides.get("check_type", source.check_type) in ("http", "json")
+    return {
+        field: overrides.get(field, getattr(source, field) if sends else None)
+        for field in ("headers", "body", "connect_to")
+    }
 
 
 def clone_overrides(overrides: CheckCreate | CheckUpdate | None) -> dict[str, Any]:

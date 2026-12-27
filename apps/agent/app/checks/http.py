@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.agent.http_client import check_client
+from app.agent.http_client import client_for
 from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import PageQuestion, Verdict
@@ -21,8 +21,13 @@ from app.checks._configured_assertions import configured_assertions
 from app.checks._kept_answer import kept_answer
 from app.checks._lookups import LookupTimeoutError, run_blocking
 from app.checks._process_limit import NoProcessError
+from app.checks._request import RequestSettings
 from app.checks._request_error import INVALID_URL, request_error_type
-from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
+from app.checks._ssrf_http import (
+    CERTIFICATE,
+    ResponseTooLargeError,
+    ssrf_guarded_send,
+)
 from app.checks._ssrf_policy import ip_allowed, lookup_allowed_addresses
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.accepted_status import AcceptedStatuses
@@ -59,6 +64,7 @@ class HTTPCheck(BaseCheck):
             )
         accepted_statuses(config)
         configured_assertions(config)
+        RequestSettings.read(config)
 
     async def run(self) -> dict[str, Any]:
         """Execute the HTTP health check.
@@ -77,11 +83,7 @@ class HTTPCheck(BaseCheck):
         method = cfg.get("method", "GET")
         timeout = cfg.get("timeout", 3)
         retries = cfg.get("retries", 1)
-        verify = cfg.get("verify_ssl", True)
-
-        # Optional request parameters
-        headers = cfg.get("headers", {})
-        body = cfg.get("body")
+        sending = RequestSettings.read(cfg)
 
         # Additional validation options
         validate_options = {
@@ -112,7 +114,7 @@ class HTTPCheck(BaseCheck):
         # Attempt the request with retries
         for _attempt in range(retries):
             try:
-                client = check_client(verify=verify)
+                client = client_for(sending)
                 start_time = self.start_timer()
 
                 # SSRF: validate the resolved IP at fetch time — on the initial
@@ -122,8 +124,7 @@ class HTTPCheck(BaseCheck):
                     client,
                     method,
                     target,
-                    headers=headers,
-                    body=body,
+                    sending=sending,
                     follow_redirects=cfg.get("follow_redirects", True),
                     timeout=timeout,
                 )
@@ -133,6 +134,9 @@ class HTTPCheck(BaseCheck):
                 # If we got a response, break out of retry loop
                 break
 
+            except CheckConfigError:
+                # Said as the check's configuration being wrong, once in the log.
+                raise
             except LookupTimeoutError as e:
                 # Named, and not retried: a retry would wait on the same lookup.
                 return self.create_result(
@@ -215,9 +219,15 @@ class HTTPCheck(BaseCheck):
 
         # Get SSL certificate info for HTTPS targets, in what is left of the run's
         # time, less a margin for the result itself.
-        ssl_info = await self._certificate(
-            target, timeout, deadline - time.monotonic() - _RESULT_MARGIN_SECONDS
-        )
+        if sending.connect_to is None:
+            ssl_info = await self._certificate(
+                target, timeout, deadline - time.monotonic() - _RESULT_MARGIN_SECONDS
+            )
+        else:
+            # The one the request's own connection was given: the name leads elsewhere.
+            ssl_info = self._details_of(
+                http_response.extensions.get(CERTIFICATE), parsed.hostname or ""
+            )
         if ssl_info:
             response_data["ssl_certificate"] = ssl_info
 
@@ -421,10 +431,7 @@ class HTTPCheck(BaseCheck):
                     # Get cert in binary form (works even with CERT_NONE)
                     der_cert = ssock.getpeercert(binary_form=True)
 
-                    if not der_cert:
-                        return None
-
-                    return certificate_details(der_cert, hostname)
+                    return HTTPCheck._details_of(der_cert, hostname)
 
         # swallowed-exceptions: certificate details are enrichment — the HTTP result stands without them
         except Exception:
@@ -432,4 +439,17 @@ class HTTPCheck(BaseCheck):
             # check that reached the endpoint still passed. The comment here
             # used to promise a log line that was never written.
             logger.debug("Could not extract SSL certificate details", exc_info=True)
+            return None
+
+    @staticmethod
+    def _details_of(der_cert: bytes | None, hostname: str) -> dict[str, Any] | None:
+        """What a result says of a certificate; None for none, or one that cannot be
+        read, since the details are enrichment on top of the result."""
+        if not der_cert:
+            return None
+        try:
+            return certificate_details(der_cert, hostname)
+        # swallowed-exceptions: certificate details are enrichment — the HTTP result stands without them
+        except ValueError:
+            logger.debug("Could not read SSL certificate details", exc_info=True)
             return None

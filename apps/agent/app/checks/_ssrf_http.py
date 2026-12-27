@@ -18,18 +18,20 @@ import asyncio
 import time
 import zlib
 from collections.abc import Iterator
-from typing import Any
+from contextvars import ContextVar
 
 import httpcore
 import httpx
 
 from app.checks._charset import reads_as_text
+from app.checks._request import RequestSettings
 from app.checks._ssrf_policy import (
     allowed_addresses,
     block_private_networks,
     lookup_allowed_addresses,
 )
 from app.shared import ssrf_http
+from app.shared.secret_mask import MASK, SecretMask
 
 # The most of an answer a check reads, counted as unpacked. Far past what an
 # API's status answer holds, and small enough for many checks at once.
@@ -222,13 +224,62 @@ async def _read(response: httpx.Response) -> httpx.Response:
     return read
 
 
+# Where a response keeps the certificate its connection was given (DER).
+CERTIFICATE = "luxswirl_certificate"
+
+
 async def _send(client: httpx.AsyncClient, request: httpx.Request) -> httpx.Response:
     """One request's answer, read within the limit and its connection released."""
     response = await client.send(request, follow_redirects=False, stream=True)
     try:
-        return await _read(response)
+        stream = response.extensions.get("network_stream")
+        tls = stream.get_extra_info("ssl_object") if stream is not None else None
+        certificate = tls.getpeercert(binary_form=True) if tls is not None else None
+        read = await _read(response)
+        read.extensions[CERTIFICATE] = certificate
+        return read
     finally:
         await response.aclose()
+
+
+async def _masked(response: httpx.Response, mask: SecretMask) -> httpx.Response:
+    """`response` without the secrets its request carried, before anything reads it: a
+    page that repeats them would tell an assertion what they are."""
+    body = response.content
+    for form in mask.byte_forms:
+        if form in body:
+            body = body.replace(form, MASK.encode())
+        # A form is looked for through the whole answer: every other task gets its turn.
+        await asyncio.sleep(0)
+    masked = httpx.Response(
+        response.status_code,
+        content=body,
+        request=response.request,
+        extensions=response.extensions,
+    )
+    # Its length would tell how long the value is.
+    masked.headers = httpx.Headers(
+        [
+            (mask.text(name), mask.text(value))
+            for name, value in response.headers.multi_items()
+            if name.lower() != "content-length"
+        ]
+    )
+    masked.next_request = response.next_request
+    if masked.charset_encoding and not reads_as_text(masked.charset_encoding):
+        masked.encoding = "utf-8"
+    return masked
+
+
+# Where the request being sent dials, by the host and port of its URL: a check's
+# `connect_to`. Read as the connection opens, in the task that sends it.
+_dialled: ContextVar[dict[tuple[str, int], tuple[str, int]]] = ContextVar(
+    "dialled", default={}
+)
+
+
+def _dialled_for(host: str, port: int) -> tuple[str, int]:
+    return _dialled.get().get((host, port), (host, port))
 
 
 class VettedTransport(ssrf_http.VettedTransport):
@@ -238,11 +289,16 @@ class VettedTransport(ssrf_http.VettedTransport):
     it) is closed with the transport.
     """
 
-    def __init__(self, *, verify: bool) -> None:
+    def __init__(self, *, verify: bool, reuse: bool = True) -> None:
         self._retired: list[httpcore.AsyncConnectionPool] = []
         self._policy = block_private_networks()
         super().__init__(
-            verify=verify, allowed=allowed_addresses, lookup=lookup_allowed_addresses
+            verify=verify,
+            allowed=allowed_addresses,
+            lookup=lookup_allowed_addresses,
+            # Only where no other request is handed the connection it opens.
+            route=None if reuse else _dialled_for,
+            keepalive=20 if reuse else 0,
         )
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
@@ -260,42 +316,93 @@ class VettedTransport(ssrf_http.VettedTransport):
         await super().aclose()
 
 
+def _where(url: httpx.URL, sending: RequestSettings) -> dict[Any, tuple[str, int]]:
+    """Where a request for `url` dials, when that is not the address of its name."""
+    if sending.connect_to is None:
+        return {}
+    port = url.port or (443 if url.scheme == "https" else 80)
+    # The host as the client hands it to the connection.
+    host = url.raw_host.decode("ascii")
+    return {(host, port): (sending.connect_to.host, sending.connect_to.port)}
+
+
 async def ssrf_guarded_send(
     client: httpx.AsyncClient,
     method: str,
     url: str,
     *,
-    headers: dict[str, Any],
-    body: Any = None,
+    sending: RequestSettings,
     follow_redirects: bool,
     timeout: float,
     max_redirects: int = 20,
 ) -> httpx.Response:
-    """Send ``method url`` through ``client`` (a `VettedTransport` client),
-    following redirects one hop at a time. Raises ``shared.ssrf.SsrfBlockedError``
-    if a hop's host has no allowed address (the http/json checks surface that as
-    a failure), and ``ResponseTooLargeError`` for an answer past `MAX_BODY_BYTES`,
-    a redirect's own included.
+    """Send ``method url`` with what `sending` holds, through ``client`` (the one
+    `agent.http_client.client_for` gives for `sending`), following redirects one hop
+    at a time. Raises ``shared.ssrf.SsrfBlockedError`` if a hop's host has no allowed
+    address (the http/json checks surface that as a failure), and
+    ``ResponseTooLargeError`` for an answer past `MAX_BODY_BYTES`, a redirect's own
+    included.
+
+    The check's headers go to its own address alone, and to the same host moved to
+    https (`RequestSettings.goes_on_to`): a hop elsewhere goes without them, and one
+    that would take a secret or a body there is refused (``RedirectRefusedError``).
 
     ``timeout`` is per-REQUEST on purpose: ``client`` is shared across checks (pooled by
     TLS-verify setting), so a client-level timeout would apply one check's value to
     every other check using the same pool.
 
     A cookie an answer sets is sent on this run's later hops alone, as a browser
-    follows a sign-in's redirects; the client itself keeps none."""
+    follows a sign-in's redirects; the client itself keeps none.
+
+    The answer's ``extensions[CERTIFICATE]`` is what the first connection was given."""
+    dialled = _dialled.set(_where(httpx.URL(url), sending))
+    try:
+        response = await _follow(
+            client, method, url, sending, timeout, max_redirects * follow_redirects
+        )
+    finally:
+        _dialled.reset(dialled)
+    if sending.names:
+        return await _masked(response, sending.secrets.mask)
+    return response
+
+
+async def _follow(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    sending: RequestSettings,
+    timeout: float,
+    limit: int,
+) -> httpx.Response:
+    """The answer at the end of at most `limit` redirects."""
     cookies = httpx.Cookies()
-    content = None if method.upper() in ("GET", "HEAD", "OPTIONS") else body
+    headers, body = sending.filled_for(httpx.URL(url))
+    has_body = method.upper() not in ("GET", "HEAD", "OPTIONS")
     request = client.build_request(
-        method, url, headers=headers, content=content, timeout=timeout
+        method,
+        url,
+        headers=headers,
+        content=body if has_body else None,
+        timeout=timeout,
     )
-    limit = max_redirects if follow_redirects else 0
+    first, carries = request.url, True
+    response = await _send(client, request)
+    certificate = response.extensions[CERTIFICATE]
     for _ in range(limit):
-        response = await _send(client, request)
         if not response.is_redirect or response.next_request is None:
-            return response
+            break
         cookies.extract_cookies(response)
         request = response.next_request
+        if carries and not sending.goes_on_to(
+            first, request.url, has_body=request.method == method.upper()
+        ):
+            carries = False
+        if not carries:
+            for name in headers:
+                request.headers.pop(name, None)
         cookies.set_cookie_header(request)
         request.extensions["timeout"] = httpx.Timeout(timeout).as_dict()
-    # Redirects disabled or limit reached — issue the final hop.
-    return await _send(client, request)
+        response = await _send(client, request)
+    response.extensions[CERTIFICATE] = certificate
+    return response

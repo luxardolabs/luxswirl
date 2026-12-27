@@ -81,22 +81,25 @@ Both use Fernet (AES-128-CBC + HMAC) with the key from `SECURITY__FIELD_ENCRYPTI
 
 These are **not** database columns. They are read-only Python properties on the model that pull individual keys out of the decrypted `check_config` JSON via `get_config(key)`. The corresponding fields are accepted on the Pydantic create/update schemas and packed into `check_config` by the service layer.
 
-| Property             | Type               | `check_config` key   | Used by          |
-| -------------------- | ------------------ | -------------------- | ---------------- |
-| `http_method`        | str \| None        | `http_method`        | http / json      |
-| `verify_ssl`         | bool \| None       | `verify_ssl`         | http / json      |
-| `expected_status`    | int \| None        | `expected_status`    | http / json      |
-| `accepted_statuses`  | list[str] \| None  | `accepted_statuses`  | http / json      |
-| `assertions`         | list[dict] \| None | `assertions`         | http / json      |
-| `keep_failed_answer` | bool \| None       | `keep_failed_answer` | http / json      |
-| `tls`                | bool \| None       | `tls`                | tcp              |
-| `json_path`          | str \| None        | `json_path`          | json             |
-| `expected_value`     | str \| None        | `expected_value`     | json             |
-| `record_type`        | str \| None        | `record_type`        | dns              |
-| `nameserver`         | str \| None        | `nameserver`         | dns              |
-| `expect_value`       | str \| None        | `expect_value`       | dns              |
-| `port`               | int \| None        | `port`               | tcp / udp        |
-| `query`              | str \| None        | `query`              | mysql / postgres |
+| Property             | Type                   | `check_config` key   | Used by          |
+| -------------------- | ---------------------- | -------------------- | ---------------- |
+| `http_method`        | str \| None            | `http_method`        | http / json      |
+| `verify_ssl`         | bool \| None           | `verify_ssl`         | http / json      |
+| `expected_status`    | int \| None            | `expected_status`    | http / json      |
+| `accepted_statuses`  | list[str] \| None      | `accepted_statuses`  | http / json      |
+| `headers`            | dict[str, str] \| None | `headers`            | http / json      |
+| `body`               | str \| None            | `body`               | http / json      |
+| `connect_to`         | str \| None            | `connect_to`         | http / json      |
+| `assertions`         | list[dict] \| None     | `assertions`         | http / json      |
+| `keep_failed_answer` | bool \| None           | `keep_failed_answer` | http / json      |
+| `tls`                | bool \| None           | `tls`                | tcp              |
+| `json_path`          | str \| None            | `json_path`          | json             |
+| `expected_value`     | str \| None            | `expected_value`     | json             |
+| `record_type`        | str \| None            | `record_type`        | dns              |
+| `nameserver`         | str \| None            | `nameserver`         | dns              |
+| `expect_value`       | str \| None            | `expect_value`       | dns              |
+| `port`               | int \| None            | `port`               | tcp / udp        |
+| `query`              | str \| None            | `query`              | mysql / postgres |
 
 Two more properties are not backed by `check_config`:
 

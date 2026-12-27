@@ -25,6 +25,9 @@ AllowedAddresses = Callable[[str], list[str]]
 # The same, as a coroutine that runs the lookup where it chooses.
 AllowedAddressesLookup = Callable[[str], Awaitable[list[str]]]
 
+# The host and port to dial for those a URL names.
+Route = Callable[[str, int], tuple[str, int]]
+
 # How a `VettedBackend`'s ConnectError opens when the host has no address.
 NO_ADDRESS = "Could not resolve host"
 
@@ -78,7 +81,8 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
     and ``httpcore.ConnectError`` when the host has no address. A lookup is
     `lookup`, awaited, when one is given; else `allowed` runs on `lookups`, or on the
     loop's default executor. Each address but the last gets at most
-    `address_seconds`, so a dead one leaves time for the next.
+    `address_seconds`, so a dead one leaves time for the next. The host and port
+    `route` gives for those of a URL are dialled, looked up and judged in their place.
     """
 
     def __init__(
@@ -87,7 +91,9 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
         lookups: Executor | None = None,
         address_seconds: float | None = None,
         lookup: AllowedAddressesLookup | None = None,
+        route: Route | None = None,
     ) -> None:
+        self._route = route
         self._allowed = allowed
         self._lookups = lookups
         self._address_seconds = address_seconds
@@ -102,6 +108,8 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
         local_address: str | None = None,
         socket_options: Iterable[Any] | None = None,
     ) -> httpcore.AsyncNetworkStream:
+        if self._route is not None:
+            host, port = self._route(host, port)
         if self._lookup is not None:
             addresses = await self._lookup(host)
         else:
@@ -155,8 +163,12 @@ class VettedTransport(httpx.AsyncHTTPTransport):
         lookups: Executor | None = None,
         address_seconds: float | None = None,
         lookup: AllowedAddressesLookup | None = None,
+        route: Route | None = None,
+        keepalive: int = 20,
     ) -> None:
         super().__init__(verify=verify)
+        self._route = route
+        self._keepalive = keepalive
         self._verify = verify
         self._allowed = allowed
         self._lookups = lookups
@@ -168,9 +180,13 @@ class VettedTransport(httpx.AsyncHTTPTransport):
         return httpcore.AsyncConnectionPool(
             ssl_context=httpx.create_ssl_context(verify=self._verify),
             max_connections=100,
-            max_keepalive_connections=20,
+            max_keepalive_connections=self._keepalive,
             keepalive_expiry=5.0,
             network_backend=VettedBackend(
-                self._allowed, self._lookups, self._address_seconds, self._lookup
+                self._allowed,
+                self._lookups,
+                self._address_seconds,
+                self._lookup,
+                self._route,
             ),
         )

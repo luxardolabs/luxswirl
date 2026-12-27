@@ -5,7 +5,8 @@ Pydantic models for the bulk import/export endpoints. Lives in schemas/ per
 the layered architecture standard (no BaseModel subclasses inside routers).
 """
 
-from typing import Any, Self
+from collections.abc import Mapping
+from typing import Annotated, Any, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -17,8 +18,11 @@ from app.schemas.check_schema import (
     PORT_DESCRIPTION,
     AcceptedStatusesField,
     AgentSelector,
+    BodyField,
     CheckCreate,
+    ConnectToField,
     DnsRecordTypeField,
+    HeadersField,
     HttpMethodField,
     KeepFailedAnswer,
     StoredDescription,
@@ -37,6 +41,9 @@ OPTIONAL_SETTINGS = (
     "accepted_statuses",
     "assertions",
     "keep_failed_answer",
+    "headers",
+    "body",
+    "connect_to",
     "tls",
     "json_path",
     "expected_value",
@@ -63,6 +70,23 @@ _NAMED_SETTINGS = {
     "description": "description",
     "tags": "tags",
 }
+
+
+LeftOut = Annotated[
+    list[Annotated[StorableText, Field(max_length=300)]] | None,
+    Field(
+        max_length=51,
+        description="What the export left out, since it holds a credential: `body`, or "
+        "`headers.<name>`. A check replaced keeps what it has of these; a new one is "
+        "refused until the entry gives them and drops this field",
+    ),
+]
+
+
+_WAS_LEFT_OUT = (
+    "was left out of the export, since it holds a credential: write it into the entry "
+    "and remove left_out, or export with credentials"
+)
 
 
 class CheckExport(BaseModel):
@@ -93,6 +117,10 @@ class CheckExport(BaseModel):
     accepted_statuses: AcceptedStatusesField = None
     assertions: AssertionsField = None
     keep_failed_answer: KeepFailedAnswer = None
+    headers: HeadersField = None
+    body: BodyField = None
+    connect_to: ConnectToField = None
+    left_out: LeftOut = None
     tls: TcpTls = None
     json_path: StorableText | None = None
     expected_value: StorableText | None = None
@@ -215,12 +243,38 @@ class CheckExport(BaseModel):
                 settings[name] = value
         return settings
 
+    def with_kept(
+        self, headers: Mapping[str, str] | None, body: str | None
+    ) -> CheckExport:
+        """The entry with what its export left out filled in from the check it replaces.
+
+        Raises:
+            ValueError: The check has none of one. It is named, never quoted.
+        """
+        if not self.left_out:
+            return self
+        kept: dict[str, Any] = {"left_out": None}
+        had = {name.lower(): value for name, value in (headers or {}).items()}
+        for what in self.left_out:
+            name = what.removeprefix("headers.")
+            if what == "body" and body:
+                kept["body"] = body
+            elif what != "body" and name.lower() in had:
+                kept.setdefault("headers", dict(self.headers or {}))
+                kept["headers"][name] = had[name.lower()]
+            else:
+                raise ValueError(f"{what} {_WAS_LEFT_OUT}")
+        return self.model_copy(update=kept)
+
     def as_create(self) -> CheckCreate:
         """The new check the entry asks for.
 
         Raises:
-            ValidationError: A setting is outside what a check takes.
+            ValueError: What its export left out is not given (`ValidationError`: a
+                setting is outside what a check takes).
         """
+        if self.left_out:
+            raise ValueError(f"{', '.join(self.left_out)} {_WAS_LEFT_OUT}")
         return CheckCreate.model_validate(
             {"display_name": self.name, **self.settings()}
         )
@@ -248,6 +302,10 @@ class CheckExportEntry(BaseModel):
     accepted_statuses: list[str] | None
     assertions: StoredAssertions
     keep_failed_answer: KeepFailedAnswer
+    headers: dict[str, str] | None
+    body: str | None
+    connect_to: str | None
+    left_out: LeftOut
     tls: TcpTls
     json_path: str | None
     expected_value: str | None

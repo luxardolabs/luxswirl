@@ -61,6 +61,9 @@ FEATURE_TCP_TLS = "tcp-tls"
 # agent names it only when what the server sends it is not read on the way
 # (app.agent.features).
 FEATURE_SECRETS = "secrets"
+# Sends a check's `headers` and `body`, and dials its `connect_to`
+# (app.shared.request_settings).
+FEATURE_REQUEST = "request-settings"
 # What an agent of this release can do.
 AGENT_FEATURES = (
     FEATURE_ACCEPTED_STATUSES,
@@ -68,6 +71,7 @@ AGENT_FEATURES = (
     FEATURE_CHECK_RUNS,
     FEATURE_TCP_TLS,
     FEATURE_SECRETS,
+    FEATURE_REQUEST,
 )
 
 

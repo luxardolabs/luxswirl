@@ -52,7 +52,7 @@ class CheckUse:
 
     def uses(self) -> tuple[SecretUse, ...]:
         """Raises ValueError as `secret_uses` does."""
-        return secret_uses(self.check_type, self.config)
+        return secret_uses(self.check_type, self.target, self.config)
 
 
 @dataclass(frozen=True)

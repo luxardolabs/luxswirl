@@ -25,6 +25,7 @@ import httpx
 import pytest
 from app.agent import http_client
 from app.checks import _ssrf_policy
+from app.checks._request import RequestSettings
 from app.checks._ssrf_http import ssrf_guarded_send
 from app.checks.http import HTTPCheck
 from app.checks.ping import PingCheck
@@ -267,8 +268,7 @@ async def test_pooled_connection_not_reused_after_private_blocked(answers) -> No
     client = http_client.check_client(verify=True)
     url = f"http://lan.test:{port}/"
     kw: dict[str, Any] = {
-        "headers": {},
-        "body": None,
+        "sending": RequestSettings(),
         "follow_redirects": True,
         "timeout": 2,
     }
@@ -297,8 +297,7 @@ async def test_control_new_connection_refused_after_private_blocked(answers) -> 
                     client,
                     "GET",
                     f"http://lan.test:{port}/",
-                    headers={},
-                    body=None,
+                    sending=RequestSettings(),
                     follow_redirects=True,
                     timeout=2,
                 )

@@ -6,6 +6,7 @@ from app.core.check_config import (
     UNSET_RUNS_AS,
     clone_overrides,
     cloned_assertions,
+    cloned_request,
     cloned_statuses,
 )
 from app.core.check_placement import copied_selector
@@ -75,6 +76,7 @@ def clone_data(
                 "keep_failed_answer", source.keep_failed_answer
             ),
             tls=override_fields.get("tls", source.tls),
+            **cloned_request(source, override_fields),
             enabled=override_fields.get("enabled", source.enabled),
             # HTTP/JSON check fields
             http_method=override_fields.get("http_method", source.http_method),

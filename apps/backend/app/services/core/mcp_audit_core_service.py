@@ -190,6 +190,9 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
                 return value
             return f"<{len(value)} characters>"
         return "<not text>"
+    if name == "body" and isinstance(value, str):
+        # What a check sends: any part of it can be a credential.
+        return value if _SCRIPT_SIZE.fullmatch(value) else f"<{len(value)} characters>"
     if name == "config":
         value = audited_provider_config(value)
     elif name in URL_FIELDS:
@@ -199,7 +202,9 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
     elif name == "changes" and isinstance(value, str):
         # An object sent as JSON text: no key in it is read, so it is hidden whole.
         value = HIDDEN
-    hidden = hidden or name in HEADER_FIELDS or names_a_secret(name)
+    hidden = (
+        hidden or name in HEADER_FIELDS or name == "headers" or names_a_secret(name)
+    )
     if isinstance(value, dict):
         return {
             names.of(str(k), _kept(str(k))): _masked(k, v, names, hidden)

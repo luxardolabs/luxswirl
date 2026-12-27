@@ -4,14 +4,14 @@ JSON Check Module - Implements HTTP checks with JSON response validation.
 Uses JSONata (jsonata.org) for JSON path queries, providing full Uptime Kuma compatibility.
 """
 
-import json
 import time
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
-from app.agent.http_client import check_client
+from app.agent.http_client import client_for
 from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import JsonQuestion
@@ -19,6 +19,7 @@ from app.checks._configured_assertions import configured_assertions
 from app.checks._kept_answer import kept_answer
 from app.checks._lookups import LookupTimeoutError
 from app.checks._process_limit import NoProcessError
+from app.checks._request import RequestSettings
 from app.checks._request_error import INVALID_URL, request_error_type
 from app.checks._ssrf_http import ResponseTooLargeError, ssrf_guarded_send
 from app.checks.base import BaseCheck, CheckConfigError
@@ -50,6 +51,7 @@ class JSONCheck(BaseCheck):
                 "JSON check target must start with http:// or https://"
             )
         accepted_statuses(config)
+        RequestSettings.read(config)
 
         if configured_assertions(config) and not (
             {"json_path", "expected_value"} & config.keys()
@@ -85,20 +87,15 @@ class JSONCheck(BaseCheck):
         method = cfg.get("method", "GET")
         timeout = cfg.get("timeout", 3)
         retries = cfg.get("retries", 1)
-        verify = cfg.get("verify_ssl", True)
         accepted = accepted_statuses(cfg)
 
-        # Optional request parameters
-        headers = cfg.get("headers", {})
-
+        sending = RequestSettings.read(cfg)
         # Set content type to application/json if not specified
-        if "content-type" not in {h.lower() for h in headers}:
-            headers["Content-Type"] = "application/json"
-
-        # Handle body - convert dict to JSON string if needed
-        body = cfg.get("body")
-        if isinstance(body, dict):
-            body = json.dumps(body)
+        if "content-type" not in {name.lower() for name in sending.headers}:
+            sending = replace(
+                sending,
+                headers={**sending.headers, "Content-Type": "application/json"},
+            )
 
         # A port out of range would reach the connect as an OverflowError;
         # reading it here raises ValueError instead.
@@ -121,7 +118,7 @@ class JSONCheck(BaseCheck):
         # Attempt the request with retries
         for _attempt in range(retries):
             try:
-                client = check_client(verify=verify)
+                client = client_for(sending)
                 start_time = self.start_timer()
 
                 # SSRF: validate the resolved IP at fetch time on the initial
@@ -130,8 +127,7 @@ class JSONCheck(BaseCheck):
                     client,
                     method,
                     target,
-                    headers=headers,
-                    body=body,
+                    sending=sending,
                     follow_redirects=cfg.get("follow_redirects", True),
                     timeout=timeout,
                 )
@@ -141,6 +137,9 @@ class JSONCheck(BaseCheck):
                 # If we got a response, break out of retry loop
                 break
 
+            except CheckConfigError:
+                # Said as the check's configuration being wrong, once in the log.
+                raise
             except LookupTimeoutError as e:
                 # Named, and not retried: a retry would wait on the same lookup.
                 return self.create_result(

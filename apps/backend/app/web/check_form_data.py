@@ -56,13 +56,20 @@ def created_check(form_kwargs: dict[str, Any]) -> CheckCreate:
     )
 
 
+def _as_stored_text(sent: str | None, stored: str | None) -> str | None:
+    """The text a form sent, or the one stored when only their line breaks differ."""
+    same = (sent or "").splitlines() == (stored or "").splitlines()
+    return stored if same else sent
+
+
 def as_shown(form_kwargs: dict[str, Any], shown: CheckView) -> dict[str, Any]:
-    """The form's fields, each assertion nobody changed as the check `shown` has
-    it: a browser posts every line break one way."""
+    """The form's fields, each assertion, and the body, nobody changed as the check
+    `shown` has it: a browser posts every line break one way."""
     asserted = form_kwargs.get("assertions")
     return {
         **form_kwargs,
         "assertions": asserted and as_stored(asserted, shown.assertions),
+        "body": _as_stored_text(form_kwargs.get("body"), shown.body),
     }
 
 
@@ -180,6 +187,8 @@ def transform_form_data(
     retry_interval_seconds: str | None = None,
     resend_notification_after: str | None = None,
     depends_on_check_id: UUID | None = None,
+    # What the check sends (`headers`, `body`, `connect_to`), as its schema takes it
+    **sent: Any,
 ) -> CheckCreate:
     """
     Transform web form data into CheckCreate schema.
@@ -224,6 +233,7 @@ def transform_form_data(
         "assertions": assertions,
         "keep_failed_answer": keep_failed_answer,
         "tls": tls,
+        **sent,
         "json_path": json_path,
         "expected_value": expected_value,
         "script_code": script_code if script_code else None,
@@ -311,6 +321,8 @@ def transform_form_data_for_update(
     depends_on_check_id: UUID | None = None,
     check_type: str | None = None,
     cleared: Collection[str] = (),
+    # What the check sends (`headers`, `body`, `connect_to`), as its schema takes it
+    **sent: Any,
 ) -> CheckUpdate:
     """
     Transform web form data into CheckUpdate schema.
@@ -352,6 +364,7 @@ def transform_form_data_for_update(
         "assertions": assertions,
         "keep_failed_answer": keep_failed_answer,
         "tls": tls,
+        **sent,
         "json_path": json_path,
         "expected_value": expected_value,
         "tags": tags_list,

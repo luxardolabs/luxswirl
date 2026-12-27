@@ -9,6 +9,7 @@ import httpx
 
 from app.checks._lookups import LookupTimeoutError
 from app.checks._process_limit import NoProcessError
+from app.checks._request import RedirectRefusedError
 from app.checks._ssrf_http import ResponseTooLargeError
 from app.shared.check_error import CheckFailureKind
 from app.shared.ssrf import SsrfBlockedError
@@ -56,7 +57,9 @@ def request_error_type(error: BaseException | None) -> CheckFailureKind:
         return CheckFailureKind.TIMEOUT_ERROR
     if isinstance(error, httpx.InvalidURL | httpx.UnsupportedProtocol | UnicodeError):
         return CheckFailureKind.INVALID_CONFIG
-    if isinstance(error, ResponseTooLargeError | httpx.DecodingError):
+    if isinstance(
+        error, ResponseTooLargeError | RedirectRefusedError | httpx.DecodingError
+    ):
         return CheckFailureKind.INVALID_RESPONSE
     if isinstance(error, httpx.RequestError | OSError):
         return CheckFailureKind.CONNECTION_ERROR

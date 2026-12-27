@@ -9,7 +9,7 @@ policy refuses. A viewer is shown a check through `mask_credentials` in
 `target`, `connection_string`, a database check's `query` (SQL can carry a
 connection string, as dblink does), the text of its `assertions` and the free-text
 `description`, and
-without the synthetic `script_code`.
+without the synthetic `script_code`, a header's value or a body.
 
 A bulk action is judged whole before anything runs or is enqueued: an id no
 check has is refused (422), and so is a selection that names a synthetic
@@ -65,6 +65,7 @@ from app.services.core.check_dependency_core_service import (
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
+from app.shared.secret_mask import MASK
 
 # A check with its current result's success and latency: None, None with none.
 type CheckWithCurrent = tuple[Check, bool | None, float | None]
@@ -95,6 +96,9 @@ class AdminCheckCoreService:
                     "query": mask_credentials(response.query),
                     "description": mask_credentials(response.description),
                     "assertions": _masked_assertions(response.assertions),
+                    # Whatever a header or body holds, a viewer is told its name.
+                    "headers": dict.fromkeys(response.headers or {}, MASK) or None,
+                    "body": MASK if response.body else None,
                     "script_code": None,
                 }
             )

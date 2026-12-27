@@ -8,17 +8,28 @@ ______________________________________________________________________
 
 ## Making one
 
-| Field                                         | Notes                                                                                                                                                             |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**                                      | Letters, digits, `_`, `.` and `-`. It cannot change, since checks refer to it                                                                                     |
-| **Value**                                     | 8 to 4,096 characters, with no line break and no space at either end. It is never shown again, to anyone                                                          |
-| **Addresses it may be sent to**               | A scheme, a host and a port: `postgresql://db.example.com`, `mysql://10.0.0.5:3307`. No path, user or wildcard. The port can be left out when it is the usual one |
-| **Agents it may be given to**                 | The agents that run the checks. No other agent is sent the value, whatever checks it runs                                                                         |
-| **Editors may use it**                        | Off unless ticked. See [What an editor can do](#what-an-editor-can-do)                                                                                            |
-| **Allow unverified TLS**                      | Off unless ticked. Needed for a database without TLS, or one whose certificate the agent cannot verify                                                            |
-| **Allow on agents that run synthetic checks** | Off unless ticked. See [Scripts](#scripts)                                                                                                                        |
+| Field                                         | Notes                                                                                                                                                              |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Name**                                      | Letters, digits, `_`, `.` and `-`. It cannot change, since checks refer to it                                                                                      |
+| **Value**                                     | 8 to 4,096 characters, with no line break and no space at either end. It is never shown again, to anyone                                                           |
+| **Addresses it may be sent to**               | A scheme, a host and a port: `postgresql://db.example.com`, `https://ha.example.com`. No path, user or wildcard. The port can be left out when it is the usual one |
+| **Agents it may be given to**                 | The agents that run the checks. No other agent is sent the value, whatever checks it runs                                                                          |
+| **Editors may use it**                        | Off unless ticked. See [What an editor can do](#what-an-editor-can-do)                                                                                             |
+| **Allow unverified TLS**                      | Off unless ticked. Needed for a database without TLS, or one whose certificate the agent cannot verify                                                             |
+| **Allow on agents that run synthetic checks** | Off unless ticked. See [Scripts](#scripts)                                                                                                                         |
 
 ## Using one
+
+In a header or the body of an HTTP or JSON check, write it where the value goes:
+
+```
+Authorization: Bearer {{secret:home-assistant}}
+```
+
+- The secret goes only to the target's address, so that address is one of the secret's: `https://ha.example.com`, or `http://10.0.0.5:8123` for a site without TLS, where the value crosses the network in plain text. With **Connect to**, the address dialled is one of them too.
+- With **Verify SSL** off, the secret needs **Allow unverified TLS**.
+- A redirect to another address is not followed.
+- A value used in a header holds printable ASCII alone.
 
 In a MySQL or PostgreSQL check, write the secret as the password of the connection string:
 
@@ -57,13 +68,13 @@ An export holds the reference, never the value. An import needs a secret of that
 
 ## What an editor can do
 
-With **Editors may use it** off, only an admin sets how a check uses the secret: its target, connection string and query. An editor can still rename, schedule, tag, pause and delete that check.
+With **Editors may use it** off, only an admin sets how a check uses the secret: its target, headers, body, connection string and query, and what it keeps or asserts of the answer. An editor can still rename, schedule, tag, pause and delete that check.
 
 With it on, an editor can do at those addresses whatever the credential allows, and read what a check reports of it. An address that repeats what it is sent, in a template, a search or a stored field, can hand the value itself to an editor who sets out to get it. Turn it on for people you would tell the value.
 
 ## What is kept out of results
 
-An agent removes a secret's value from a result before it sends it, and from every line it logs: as it is, URL-encoded, as JSON and HTML write it, and in base64. This covers what a server repeats by accident. It does not cover another encoding, or part of a value.
+An agent removes a secret's value from a page before the check's assertions read it, from a result before it sends it, and from every line it logs: as it is, URL-encoded, as JSON and HTML write it, and in base64. This covers what a server repeats by accident. It does not cover another encoding, or part of a value.
 
 ## Scripts
 

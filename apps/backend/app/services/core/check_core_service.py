@@ -690,7 +690,7 @@ class CheckCoreService:
             update_data["script_code"] = None
 
         # Named for a check that takes none, they are refused, never dropped.
-        require_judgeable(update_data, check_type)
+        require_judgeable({"http_method": check.http_method, **update_data}, check_type)
         # Pops every config name out of update_data, so what is left is columns.
         config_updates = take_config_updates(update_data, check_type)
 

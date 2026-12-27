@@ -47,6 +47,7 @@ from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.shared.logger import get_logger
+from app.shared.secret_reference import refers_alone
 
 logger = get_logger("luxswirl.services.check_transfer")
 
@@ -72,7 +73,21 @@ def _or(value: int | None, default: int) -> int:
     return default if value is None else value
 
 
-def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExportEntry:
+def _without_credentials(check: CheckInDB) -> dict[str, Any]:
+    """The headers and body an export carries when none is asked for with credentials:
+    each that holds nothing but references to secrets, and the names of the others."""
+    headers = check.headers or {}
+    kept = {name: value for name, value in headers.items() if refers_alone(value)}
+    left_out = [f"headers.{name}" for name in headers if name not in kept]
+    body = check.body if check.body is None or refers_alone(check.body) else None
+    if body != check.body:
+        left_out.append("body")
+    return {"headers": kept or None, "body": body, "left_out": left_out or None}
+
+
+def _entry(
+    check: CheckInDB, names: dict[UUID, str], *, with_credentials: bool
+) -> CheckExportEntry:
     """One check as the export carries it; `names` are its agent's checks by id.
 
     A parent on the same agent is named, so an import onto another agent
@@ -103,7 +118,13 @@ def _entry(check: CheckInDB, names: dict[UUID, str]) -> CheckExportEntry:
         accepted_statuses=check.accepted_statuses,
         assertions=check.assertions,
         keep_failed_answer=check.keep_failed_answer,
+        connect_to=check.connect_to,
         tls=check.tls,
+        **(
+            {"headers": check.headers, "body": check.body, "left_out": None}
+            if with_credentials
+            else _without_credentials(check)
+        ),
         json_path=check.json_path,
         expected_value=check.expected_value,
         tags=check.tags,
@@ -139,6 +160,9 @@ def _require_makeable(checks: Sequence[CheckExport]) -> None:
             check.as_create()
         except ValidationError as e:
             refused.append(f'Entry {number} ("{check.name}"): {validation_summary(e)}')
+        # swallowed-exceptions: what its export left out, which a check it replaces has; one it would make is refused as that entry's error when the import runs
+        except ValueError:
+            continue
     if refused:
         more = len(refused) - _REFUSED_NAMED
         raise ValidationException(
@@ -161,8 +185,12 @@ class CheckTransferCoreService:
     """Export, import and bulk-create an agent's checks."""
 
     @staticmethod
-    async def export_document(db: AsyncSession, agent_id: UUID) -> CheckExportDocument:
-        """The agent's checks in the form an import takes back.
+    async def export_document(
+        db: AsyncSession, agent_id: UUID, *, with_credentials: bool = False
+    ) -> CheckExportDocument:
+        """The agent's checks in the form an import takes back. A header's value and a
+        body are left out, and named (`left_out`), unless `with_credentials`, but for
+        one whose every credential is a reference to a secret.
 
         Raises:
             AgentNotFoundException: If there is no such agent
@@ -177,7 +205,10 @@ class CheckTransferCoreService:
             agent_name=agent.agent_name,
             agent_hostname=agent.hostname,
             total_checks=len(checks),
-            checks=[_entry(check, names) for check in checks],
+            checks=[
+                _entry(check, names, with_credentials=with_credentials)
+                for check in checks
+            ],
         )
 
     @staticmethod
@@ -509,11 +540,11 @@ class CheckTransferCoreService:
         if existing_id is not None:
             if not overwrite:
                 return "skipped"
+            stored = await CheckCoreService.get_check_by_id(db, existing_id)
+            check_data = check_data.with_kept(stored.headers, stored.body)
             settings = check_data.settings(named_only=True)
-            if check_data.asks_own_interval():
-                stored = await CheckCoreService.get_check_by_id(db, existing_id)
-                if stored.interval_seconds is None:
-                    settings["interval_seconds"] = check_data.interval
+            if check_data.asks_own_interval() and stored.interval_seconds is None:
+                settings["interval_seconds"] = check_data.interval
             await CheckCoreService.update_check(
                 db,
                 existing_id,

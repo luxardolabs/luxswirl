@@ -55,6 +55,10 @@ class ImportExportViewService:
             "export_url": request.url_for(
                 "agent_checks.export", agent_id=agent_id
             ).path,
+            "whole_export_url": request.url_for(
+                "agent_checks.export", agent_id=agent_id
+            ).path
+            + "?with_credentials=true",
             "import_url": request.url_for(
                 "agent_checks.import", agent_id=agent_id
             ).path,
@@ -62,13 +66,15 @@ class ImportExportViewService:
 
     @staticmethod
     async def build_export_download(
-        db: AsyncSession, agent_id: UUID
+        db: AsyncSession, agent_id: UUID, *, with_credentials: bool
     ) -> StreamingResponse:
         """Export an agent's checks as a timestamped JSON download.
 
         Raises AgentNotFoundException if the agent is gone.
         """
-        document = await CheckTransferCoreService.export_document(db, agent_id)
+        document = await CheckTransferCoreService.export_document(
+            db, agent_id, with_credentials=with_credentials
+        )
         json_bytes = BytesIO(
             json.dumps(document.model_dump(mode="json"), indent=2).encode()
         )

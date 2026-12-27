@@ -100,6 +100,24 @@ Monitor web endpoints, APIs, and HTTP services by the status they answer and wha
 
 The request is sent with no body and no headers of your own, and redirects (301, 302, ...) are always followed. To be told of a slow answer, use a [Latency Threshold alert](alerts.md).
 
+#### Headers, body and address
+
+HTTP and JSON checks can say more than a plain request does.
+
+| Field          | API name     | Notes                                                                                                                                                                      |
+| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Headers**    | `headers`    | One a line in the form (`Authorization: Bearer ...`), an object in the API. At most 50. `Host`, `Content-Length` and the connection's own headers are the agent's to write |
+| **Body**       | `body`       | Sent with POST, PUT, PATCH or DELETE, at most 65,536 characters. Set its `Content-Type` as a header; a JSON check sends `application/json` when none is set                |
+| **Connect to** | `connect_to` | An address and port (`10.0.0.5:443`, `[2001:db8::5]:443`) to connect to in place of the target's name, as `curl --resolve` does                                            |
+
+**Credentials.** Header values and the body are encrypted at rest. Editors read them, viewers are shown that they are there and nothing more, and an [export](import-export.md) leaves them out unless asked. A value can be a [secret](secrets.md), which no one reads back: `Authorization: Bearer {{secret:home-assistant}}`. In a JSON or form body, the secret is escaped as that needs.
+
+**Redirects.** The headers are sent to the target's own address, and to the same host moved from `http` to `https`. A redirect to any other address is followed without them. One that would take the body there, or a request that carries a secret, is not followed: the check fails and says so. Give the address it ends at as the target.
+
+**Connecting elsewhere.** With **Connect to**, the agent dials that address and still asks for the target by name: the `Host` header, the TLS name and the certificate check all keep it. Use it to test an origin behind a CDN, or a site whose public address the agent cannot reach from inside its own network. The certificate shown, and its expiry, are the ones that address presents. The address is held to the same network rules as a target. A redirect to another address is looked up as usual.
+
+An agent of an earlier release cannot send these, so a check that has one is refused while such an agent would run it, and is never sent to it.
+
 #### Page assertions
 
 A page can answer 200 and be the wrong one: a firewall's block page, a login form, a maintenance notice. Each assertion says something of the page's **Title** or **Body**, and every one must hold, beside the status, or the check fails.

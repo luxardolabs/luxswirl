@@ -8,7 +8,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
+
 from app.shared.database_login import DatabaseLogin
+from app.shared.request_settings import ConnectTo
 from app.shared.secret_reference import (
     Origin,
     mentions_secret,
@@ -21,6 +24,8 @@ from app.shared.secret_reference import (
 _REFERRING: dict[str, frozenset[str]] = {
     "mysql": frozenset({"connection_string"}),
     "postgres": frozenset({"connection_string"}),
+    "http": frozenset({"headers", "body"}),
+    "json": frozenset({"headers", "body"}),
 }
 
 
@@ -77,8 +82,35 @@ def require_references_placed(
             )
 
 
+def _login_uses(check_type: str, connection_string: str) -> tuple[SecretUse, ...]:
+    referenced(connection_string)
+    login = DatabaseLogin.parse(connection_string)
+    expected = "mysql" if check_type == "mysql" else "postgresql"
+    if login.origin.scheme != expected:
+        raise ValueError(
+            f"A {check_type} check's connection string starts {expected}://"
+        )
+    return (SecretUse(login.secret, (login.origin,), login.asks_unverified),)
+
+
+def _request_uses(target: str, config: Mapping[str, Any]) -> tuple[SecretUse, ...]:
+    try:
+        # Read as the agent's client reads it.
+        url = httpx.URL(target)
+    except httpx.InvalidURL:
+        raise ValueError("The target's host cannot be read") from None
+    origins = [Origin.of(url.scheme, url.host, url.port)]
+    if config.get("connect_to"):
+        address = ConnectTo.parse(str(config["connect_to"]))
+        origins.append(Origin.of(url.scheme, address.host, address.port))
+    texts = _texts([list((config.get("headers") or {}).values()), config.get("body")])
+    names = dict.fromkeys(name for text in texts for name in referenced(text))
+    unverified = url.scheme == "https" and config.get("verify_ssl") is False
+    return tuple(SecretUse(name, tuple(origins), unverified) for name in names)
+
+
 def secret_uses(
-    check_type: str, config: Mapping[str, Any] | None
+    check_type: str, target: str, config: Mapping[str, Any] | None
 ) -> tuple[SecretUse, ...]:
     """Each secret a check refers to, with where it goes.
 
@@ -86,14 +118,8 @@ def secret_uses(
         ValueError: A reference, or what holds it, is not of a form the agent reads
             alike.
     """
-    if not refers_to_secrets(check_type, config):
+    if config is None or not refers_to_secrets(check_type, config):
         return ()
-    login_text = str((config or {})["connection_string"])
-    referenced(login_text)
-    login = DatabaseLogin.parse(login_text)
-    expected = "mysql" if check_type == "mysql" else "postgresql"
-    if login.origin.scheme != expected:
-        raise ValueError(
-            f"A {check_type} check's connection string starts {expected}://"
-        )
-    return (SecretUse(login.secret, (login.origin,), login.asks_unverified),)
+    if check_type in ("http", "json"):
+        return _request_uses(target, config)
+    return _login_uses(check_type, str(config["connection_string"]))
