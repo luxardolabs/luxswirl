@@ -90,18 +90,14 @@ def test_a_timeout_in_milliseconds_is_a_minute(
     assert not [name for name in os.environ if "CAPTURE_HEADERS" in name]
 
 
-def test_a_refused_setting_is_named_without_its_value(
-    caplog: pytest.LogCaptureFixture,
+def test_a_refused_setting_costs_the_traces_alone_and_no_value_is_told(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://u:pl4nted@c:4318")
+    monkeypatch.setenv("OTEL_BSP_MAX_QUEUE_SIZE", "256")
     with refused_settings_said("traces"):
-        raise ValueError(
-            "OTEL_SPAN_LINK_COUNT_LIMIT must be a number but got pl4nted; "
-            "max_export_batch_size must be less than max_queue_size"
-        )
+        raise ValueError("Port could not be cast to integer value as 'pl4nted'")
     [record] = [r for r in caplog.records if r.name == "luxswirl.telemetry"]
-    assert vars(record)["settings"] == [
-        "OTEL_SPAN_LINK_COUNT_LIMIT",
-        "max_export_batch_size",
-        "max_queue_size",
-    ]
+    given = vars(record)["settings_given"]
+    assert {"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_BSP_MAX_QUEUE_SIZE"} <= set(given)
     assert "pl4nted" not in str(vars(record))

@@ -19,7 +19,7 @@ A line names the collector by scheme, host and port: its address may carry a cre
 from __future__ import annotations
 
 import logging
-import re
+import os
 import socket
 import threading
 import time
@@ -74,10 +74,6 @@ _SAID_ONCE = (
     "Shutdown in progress",
     "Failed to parse headers",
 )
-
-
-# A setting, or OpenTelemetry's own word for one, in the text of its refusal.
-_SETTING_NAMES = re.compile(r"\b(?:OTEL_[A-Z_]+|max_[a-z_]+|[a-z_]+_millis)\b")
 
 
 def _origin(url: str) -> str:
@@ -323,7 +319,7 @@ def refused_settings_said(signal: str) -> Iterator[None]:
     """Set up the export of `signal` inside this: OpenTelemetry raises on a setting it
     refuses (a queue smaller than a batch), and no such setting is worth a server that
     does not start, or an agent that checks nothing. It goes on without, and says so."""
-    # swallowed-exceptions: said at ERROR, with the setting's name; the app runs without.
+    # swallowed-exceptions: said at ERROR, with the settings given; the app runs without.
     refused: ValueError | None = None
     try:
         yield
@@ -335,7 +331,10 @@ def refused_settings_said(signal: str) -> Iterator[None]:
             extra={
                 "signal": signal,
                 "error_type": type(refused).__name__,
-                # The names alone: a value can be part of a collector's address.
-                "settings": _SETTING_NAMES.findall(str(refused)),
+                # Which are set, by name: a value can be part of a collector's address,
+                # and so can the refusal's own text.
+                "settings_given": sorted(
+                    name for name in os.environ if name.startswith("OTEL_")
+                ),
             },
         )
