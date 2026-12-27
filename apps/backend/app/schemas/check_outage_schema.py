@@ -66,9 +66,6 @@ class CheckView:
     # The agents not silent now, which that alert goes by, as the pages do; None when
     # one agent speaks for the check.
     heard: frozenset[UUID] | None = None
-    # A status alert tells the same people that the check is down: a run that failed for
-    # its latency alone starts no second notice of it.
-    told_as_down: bool = False
 
     @staticmethod
     def of(result: CheckResult) -> CheckView:
@@ -109,14 +106,6 @@ class CheckView:
             return results
         return [result for result in results if result.agent_id in self.heard]
 
-    def _starts(self, result: CheckResult, config: dict[str, Any]) -> bool:
-        """Whether a result's latency is one the alert tells of."""
-        return (
-            latency_breaches(result.latency_ms, config)
-            and result.agent_id not in self.away
-            and not (self.told_as_down and failed_for_latency(result))
-        )
-
     def _latencies_for(self, config: dict[str, Any]) -> Sequence[CheckResult]:
         return self._heard(self.latencies, config)
 
@@ -135,7 +124,9 @@ class CheckView:
         if self._down_for(config, held_too=False):
             return False
         return any(
-            self._starts(result, config) for result in self._latencies_for(config)
+            latency_breaches(result.latency_ms, config)
+            and result.agent_id not in self.away
+            for result in self._latencies_for(config)
         )
 
     def held_back(
@@ -170,7 +161,8 @@ class CheckView:
         breaching = [
             result
             for result in self._latencies_for(config)
-            if self._starts(result, config)
+            if latency_breaches(result.latency_ms, config)
+            and result.agent_id not in self.away
         ]
         operator = (config or {}).get("operator", ">")
         if not breaching:

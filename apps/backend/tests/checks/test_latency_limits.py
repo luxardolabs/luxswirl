@@ -325,6 +325,46 @@ async def test_a_warning_at_or_past_the_failure_is_refused(
         )
 
 
+@pytest.mark.parametrize("typed", ["1e3", "600.5", "soon"])
+async def test_a_limit_the_form_cannot_read_is_refused(
+    db: AsyncSession, typed: str
+) -> None:
+    check = await CheckCoreService.create_check(
+        db, (await _agent(db)).id, _new(latency_warn_ms=100)
+    )
+    async with web_client_as(db, "editor") as web:
+        answer = await web.post(
+            f"/checks/{check.id}/update",
+            data={
+                "agent_id": str(check.agent_id),
+                "check_type": "ping",
+                "display_name": "c",
+                "target": "192.0.2.1",
+                "interval": "60",
+                "timeout_seconds": "10",
+                "enabled": "true",
+                "latency_warn_ms": typed,
+            },
+        )
+    assert "whole number of milliseconds" in answer.text + str(answer.headers)
+    await db.refresh(check)
+    assert check.latency_warn_ms == 100
+
+
+async def test_crossed_limits_in_a_bulk_create_are_refused_at_once(
+    db: AsyncSession, http: AsyncClient
+) -> None:
+    agent = await _agent(db)
+    _, token = await user_with_token(db, "editor", ["*"])
+    item = {"url": "https://example.com", "latency_warn_ms": 9, "latency_fail_ms": 5}
+    answer = await http.post(
+        "/api/v1/admin/checks/bulk/create",
+        json={"agent_id": str(agent.id), "items": [item]},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert answer.status_code == 422 and "must be below" in answer.text
+
+
 async def test_only_an_agent_that_can_fail_a_slow_run_is_given_the_limit(
     db: AsyncSession,
 ) -> None:

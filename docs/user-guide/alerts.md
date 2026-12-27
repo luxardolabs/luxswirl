@@ -39,7 +39,7 @@ Triggers when response time crosses a millisecond threshold.
 - **Operator** (default `>`): `>`, `>=`, `<`, `<=`, `==`.
 - **Threshold (ms)**: minimum 1 (1000 = 1 second).
 - **Alert when a check is degraded**, in place of a number: each check goes by its own [Degraded Over](checks.md#latency-limits) limit, and one with none is never told of. It tells of a check that is up and slow, and of nothing while the check is down: that is a status alert's to tell, so with both alerts on a check each event is told once. Leave this alert out, and degraded checks are shown and nobody is notified.
-- **Beside a check's Down Over limit:** a run that fails because it was slower than the check's [Down Over](checks.md#latency-limits) limit is told by a status alert as down, and an alert with a number of its own adds nothing when that status alert notifies everyone it does, at the first failure. Without such a status alert it tells of the slow run itself.
+- **Beside a check's Down Over limit:** a run slower than the check's [Down Over](checks.md#latency-limits) limit fails, which a status alert tells of as down. An alert with a number of its own adds nothing when everyone it notifies was told of that outage; otherwise it tells of the slow run itself.
 - **Behavior:** evaluates every result and fires while a latency meets the comparison (subject to de-duplication); a recovery notification fires when the latency is back on the acceptable side, even though the check itself succeeded throughout. A result with no latency (a timeout) neither starts nor ends a breach. Editing the threshold during a breach keeps it: the next result is judged against the new value, and if it is now on the acceptable side, the recovery is sent.
 
 ```

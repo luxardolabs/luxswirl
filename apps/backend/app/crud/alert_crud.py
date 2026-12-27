@@ -307,6 +307,23 @@ class AlertCRUD:
         return [(who, at, passed, latency) for who, at, passed, latency in result.all()]
 
     @staticmethod
+    async def passed_since(
+        db: AsyncSession, check_id: UUID, agent_id: UUID, since: datetime
+    ) -> bool:
+        """Whether an agent has a passing result of the check after `since`."""
+        found = await db.scalar(
+            select(CheckResult.id)
+            .where(
+                CheckResult.check_id == check_id,
+                CheckResult.agent_id == agent_id,
+                CheckResult.timestamp > since,
+                CheckResult.success.is_(True),
+            )
+            .limit(1)
+        )
+        return found is not None
+
+    @staticmethod
     async def provider_enabled_on_alert(
         db: AsyncSession, alert_id: UUID, provider_id: UUID
     ) -> bool:

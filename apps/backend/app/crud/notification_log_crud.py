@@ -30,6 +30,7 @@ from sqlalchemy.sql import ColumnElement
 
 from app.core.alert_state import (
     CERTIFICATE_SAFE,
+    CHECK_DOWN,
     CHECK_UP,
     OUTAGE_NEWS,
     OUTAGE_TRIGGERS,
@@ -454,6 +455,29 @@ class NotificationLogCRUD:
             .distinct()
         )
         return {state for state in rows if state is not None}
+
+    @staticmethod
+    async def outages_told(
+        db: AsyncSession, check_id: UUID, provider_ids: Collection[UUID]
+    ) -> list[NotificationLog]:
+        """The newest notice that the check is down, of any alert, that each provider
+        was sent, may have been, or is about to be."""
+        # unbounded-reads: one row a provider
+        result = await db.execute(
+            select(NotificationLog)
+            .where(
+                NotificationLog.check_id == check_id,
+                NotificationLog.notification_provider_id.in_(list(provider_ids)),
+                NotificationLog.notification_hash.in_(CHECK_DOWN),
+                or_(_REACHED, NotificationLog.status.in_(_AWAITING)),
+            )
+            .ext(distinct_on(NotificationLog.notification_provider_id))
+            .order_by(
+                NotificationLog.notification_provider_id,
+                NotificationLog.decision_seq.desc(),
+            )
+        )
+        return list(result.scalars())
 
     @staticmethod
     async def followed(db: AsyncSession, row: NotificationLog) -> bool:

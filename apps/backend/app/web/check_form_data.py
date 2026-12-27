@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import Request
 
 from app.core.check_config import TYPE_FIELDS
+from app.core.exceptions import ValidationException
 from app.models.enum_model import CheckType, HttpMethod
 from app.schemas.check_assertion_schema import as_stored, require_assertions_bounded
 from app.schemas.check_schema import (
@@ -131,6 +132,23 @@ def _optional_int(value: str | None) -> int | None:
         return int(value)
     except ValueError, TypeError:
         return None
+
+
+def _milliseconds(value: str | None) -> int | None:
+    """A latency limit as it was typed; None for a blank one.
+
+    Raises:
+        ValidationException: It is no whole number.
+    """
+    typed = (value or "").strip()
+    if not typed:
+        return None
+    try:
+        return int(typed)
+    except ValueError as error:
+        raise ValidationException(
+            "A latency limit is a whole number of milliseconds"
+        ) from error
 
 
 def _agent_selector(agent_selector: str | None) -> dict[str, Any] | None:
@@ -264,8 +282,8 @@ def transform_form_data(
         "verify_ssl": verify_ssl,
         "retry_attempts": retry_attempts_int,
         "resend_notification_after": resend_notification_after_int,
-        "latency_warn_ms": _optional_int(latency_warn_ms),
-        "latency_fail_ms": _optional_int(latency_fail_ms),
+        "latency_warn_ms": _milliseconds(latency_warn_ms),
+        "latency_fail_ms": _milliseconds(latency_fail_ms),
         "depends_on_check_id": depends_on_check_id,
     }
 
@@ -398,8 +416,8 @@ def transform_form_data_for_update(
         "retry_attempts": retry_attempts_int,
         "retry_interval_seconds": retry_interval_seconds_int,
         "resend_notification_after": resend_notification_after_int,
-        "latency_warn_ms": _optional_int(latency_warn_ms),
-        "latency_fail_ms": _optional_int(latency_fail_ms),
+        "latency_warn_ms": _milliseconds(latency_warn_ms),
+        "latency_fail_ms": _milliseconds(latency_fail_ms),
         "depends_on_check_id": depends_on_check_id,
     }
     update_data = {k: v for k, v in provided.items() if v is not None}
@@ -481,8 +499,8 @@ def build_bulk_requests(
             http_method=http_method_enum,
             verify_ssl=verify_ssl,
             resend_notification_after=resend_after,
-            latency_warn_ms=_optional_int(latency_warn_ms),
-            latency_fail_ms=_optional_int(latency_fail_ms),
+            latency_warn_ms=_milliseconds(latency_warn_ms),
+            latency_fail_ms=_milliseconds(latency_fail_ms),
             retry_attempts=retries,
             retry_interval_seconds=retry_interval,
         )

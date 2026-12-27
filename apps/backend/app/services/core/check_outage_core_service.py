@@ -44,6 +44,8 @@ class CheckOutageCoreService:
         decided: Mapping[UUID, datetime] | None = None,
         waiting: Collection[UUID] = (),
         away: frozenset[UUID] = frozenset(),
+        *,
+        own_limit: bool = False,
     ) -> CheckView:
         """The check at `result`: the latest results, up to it, of the agents
         that run the check now, and of `result`'s own agent (a late batch from
@@ -54,7 +56,9 @@ class CheckOutageCoreService:
         and its latest result is read up to there.
         An agent in `waiting` has results that wait to be decided: how the check is
         there is not known, so it speaks for nothing, and the check is neither up
-        nor clear meanwhile. One in `away` is covered by a maintenance window."""
+        nor clear meanwhile. One in `away` is covered by a maintenance window.
+        `own_limit`: an alert that goes by the check's own limit reads it, even when the
+        check has none any more."""
         agents = list(
             dict.fromkeys(
                 [
@@ -107,7 +111,7 @@ class CheckOutageCoreService:
             away=away,
             latency_warn_ms=check.latency_warn_ms,
         )
-        if check.latency_warn_ms is None:
+        if check.latency_warn_ms is None and not own_limit:
             return view
         # A covered agent that fails is heard, too: the end waits for it.
         everyone = replace(view, away=frozenset())
@@ -124,8 +128,11 @@ class CheckOutageCoreService:
     ) -> CheckResult | None:
         """The result by which the check was up, from `since` and before `before`: the
         first moment every agent that runs it had last passed (with a latency
-        `threshold`, had last been on its safe side). For a check one agent at a time
-        speaks for, the first such result of any agent. None when it never was."""
+        `threshold`, had last been on its safe side; by a check's own limit, every
+        agent not silent by then). For a check one agent at a time speaks for, the
+        first such result of any agent. None when it never was."""
+        own_limit = threshold is not None and bool(threshold.get("passed_only"))
+        silent = silent_after(check.interval_seconds)
         shared = check.assignment_mode == AssignmentMode.REPLICATE
         running = (
             await AgentAssignmentCoreService.agents_running(db, check)
@@ -136,23 +143,25 @@ class CheckOutageCoreService:
         def good(passed: bool, latency_ms: float | None) -> bool | None:
             if threshold is None:
                 return passed
-            if threshold.get("passed_only") and not passed:
+            if own_limit and not passed:
                 return False  # down, which is no end of a slowness
             # A timeout says nothing of the latency.
             if latency_ms is None:
                 return None
             return not latency_breaches(latency_ms, dict(threshold))
 
-        known: dict[UUID, bool] = {}
+        known: dict[UUID, tuple[bool, datetime]] = {}
         if running is not None:
             for result in await AlertCRUD.latest_results_by_agent(
                 db,
                 check.id,
                 running,
                 at_or_before=since - timedelta(microseconds=1),
-                with_latency=threshold is not None,
+                with_latency=threshold is not None and not own_limit,
             ):
-                known[result.agent_id] = bool(good(result.success, result.latency_ms))
+                was_good = good(result.success, result.latency_ms)
+                if was_good is not None:
+                    known[result.agent_id] = was_good, result.timestamp
         for who, at, passed, latency_ms in await AlertCRUD.runs_between(
             db, check.id, since, before, running
         ):
@@ -161,8 +170,14 @@ class CheckOutageCoreService:
                 continue
             if running is None:
                 known = {}
-            known[who] = now_good
-            if now_good and all(known.values()):
+            known[who] = now_good, at
+            if (
+                all(
+                    each or (own_limit and last < at - silent)
+                    for each, last in known.values()
+                )
+                and now_good
+            ):
                 found = await CheckResultCRUD.list_for_check_at(db, check.id, [at])
                 return found[0] if found else None
         return None

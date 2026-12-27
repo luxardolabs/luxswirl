@@ -50,7 +50,7 @@ _CHECK_STATE_NAMES = {
     AlertTriggerType.STATUS_CHANGE: "status",
     AlertTriggerType.REPEATED_FAILURE: "repeated_failure",
 }
-_CHECK_DOWN = frozenset(f"{name}:down" for name in _CHECK_STATE_NAMES.values())
+CHECK_DOWN = frozenset(f"{name}:down" for name in _CHECK_STATE_NAMES.values())
 CHECK_UP = frozenset(f"{name}:up" for name in _CHECK_STATE_NAMES.values())
 
 # The outage each recovery ends.
@@ -64,14 +64,14 @@ ENDED_OUTAGES = {
 
 def recorded_as(outage: str) -> frozenset[str]:
     """Every state an outage in the state `outage` is recorded in."""
-    return _CHECK_DOWN if outage in _CHECK_DOWN else frozenset({outage})
+    return CHECK_DOWN if outage in CHECK_DOWN else frozenset({outage})
 
 
 def told_before(outage: str) -> str:
     """The state of an alert switched on again whose last word was an outage in
     the state `outage`: what it finds now is a new state, so an outage is
     announced, and one that was told of and has ended since is told to have."""
-    return f"before:{'check:down' if outage in _CHECK_DOWN else outage}"
+    return f"before:{'check:down' if outage in CHECK_DOWN else outage}"
 
 
 def told_as(outage: str) -> frozenset[str]:
@@ -84,14 +84,14 @@ def by_own_name(trigger_type: AlertTriggerType | None, state: str) -> str:
     """A check's recorded state as an alert of `trigger_type` names it; any other
     state, or any other trigger's, as it is."""
     name = _CHECK_STATE_NAMES.get(trigger_type) if trigger_type else None
-    if name is None or state not in _CHECK_DOWN | CHECK_UP:
+    if name is None or state not in CHECK_DOWN | CHECK_UP:
         return state
-    return f"{name}:{'down' if state in _CHECK_DOWN else 'up'}"
+    return f"{name}:{'down' if state in CHECK_DOWN else 'up'}"
 
 
 # Every state a row about a check's own outage records: down, up, kept quiet by its
 # parent, or told of before the alert was switched on again.
-OUTAGE_NEWS = _CHECK_DOWN | CHECK_UP | {PARENT_DOWN, told_before("status:down")}
+OUTAGE_NEWS = CHECK_DOWN | CHECK_UP | {PARENT_DOWN, told_before("status:down")}
 # The triggers that tell of one.
 OUTAGE_TRIGGERS = frozenset(_CHECK_STATE_NAMES)
 

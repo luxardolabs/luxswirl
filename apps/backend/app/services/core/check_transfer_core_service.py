@@ -26,6 +26,7 @@ from app.core.exceptions import (
     NotFoundException,
     ValidationException,
 )
+from app.core.latency_limits import require_limits
 from app.core.synthetic_guard import SYNTHETIC
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
@@ -318,6 +319,8 @@ class CheckTransferCoreService:
             raise ValidationException(
                 f"A bulk create takes at most {TRANSFER_MAX:,} URLs; this has {len(requests):,}"
             )
+        for request in requests:
+            require_limits(request.latency_warn_ms, request.latency_fail_ms)
         await CheckCoreService.get_admitted_agent(db, agent_id)
         alerts = list(dict.fromkeys(alert_ids))
         for alert_id in alerts:

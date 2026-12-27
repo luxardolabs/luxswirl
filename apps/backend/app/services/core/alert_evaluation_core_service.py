@@ -70,7 +70,11 @@ from app.services.core.certificate_alert_core_service import (
     CertificateAlertCoreService,
 )
 from app.services.core.check_outage_core_service import CheckOutageCoreService
-from app.services.core.latency_alert_core_service import LatencyAlertCoreService
+from app.services.core.latency_alert_core_service import (
+    LatencyAlertCoreService,
+    goes_by_own_limit,
+    outages_first,
+)
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
@@ -177,13 +181,19 @@ class AlertEvaluationCoreService:
             away |= settling - {check_result.agent_id}
         view = (
             await CheckOutageCoreService.view(
-                db, check, check_result, decided, waiting, away
+                db,
+                check,
+                check_result,
+                decided,
+                waiting,
+                away,
+                own_limit=any(goes_by_own_limit(alert) for alert in all_alerts),
             )
             if any(alert.trigger_type in VIEW_TRIGGER_TYPES for alert in all_alerts)
             else CheckView.of(check_result)
         )
         of_check = view
-        for alert, held_since in covering:
+        for alert, held_since in outages_first(covering):
             view = of_check
             if alert.trigger_type in SILENCE_TRIGGER_TYPES or alert.id in resting:
                 continue
@@ -205,10 +215,6 @@ class AlertEvaluationCoreService:
                             away,
                             held=held is not None,
                         )
-                    if await LatencyAlertCoreService.told_as_down(
-                        db, alert, all_alerts, check, view
-                    ):
-                        view = replace(view, told_as_down=True)
                     if cut_off is not None:
                         await AlertEvaluationCoreService._tell_end_in(
                             db,
@@ -326,7 +332,9 @@ class AlertEvaluationCoreService:
             return
         await AlertCRUD.load_result_check_and_agent(db, good)
         # The check as it was then, not as it is known to be since.
-        then = await CheckOutageCoreService.view(db, check, good)
+        then = await CheckOutageCoreService.view(
+            db, check, good, own_limit=goes_by_own_limit(alert)
+        )
         if await AlertEvaluationCoreService._should_fire_alert(
             db, alert, check, good, view=then
         ) and await AlertEvaluationCoreService._fire_alert(
@@ -789,6 +797,15 @@ class AlertEvaluationCoreService:
             state_key = AlertEvaluationCoreService._compute_alert_state_key(
                 alert, check_result, view=view
             )
+
+        if (
+            decision.send
+            and not is_recovery
+            and await LatencyAlertCoreService.told_as_down(
+                db, alert, check, check_result, view or CheckView.of(check_result)
+            )
+        ):
+            return False
 
         # A recovery under a snooze is owed after both.
         if held is not None and (
