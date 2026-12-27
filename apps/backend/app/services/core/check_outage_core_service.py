@@ -42,6 +42,7 @@ class CheckOutageCoreService:
         result: CheckResult,
         decided: Mapping[UUID, datetime] | None = None,
         waiting: Collection[UUID] = (),
+        away: frozenset[UUID] = frozenset(),
     ) -> CheckView:
         """The check at `result`: the latest results, up to it, of the agents
         that run the check now, and of `result`'s own agent (a late batch from
@@ -52,7 +53,7 @@ class CheckOutageCoreService:
         and its latest result is read up to there.
         An agent in `waiting` has results that wait to be decided: how the check is
         there is not known, so it speaks for nothing, and the check is neither up
-        nor clear meanwhile."""
+        nor clear meanwhile. One in `away` is covered by a maintenance window."""
         agents = list(
             dict.fromkeys(
                 [
@@ -76,7 +77,9 @@ class CheckOutageCoreService:
                     with_latency=True,
                 )
             )
-            return CheckView([result], latencies, waiting=bool(unknown))
+            return CheckView(
+                [result], latencies, waiting=bool(unknown), away=away
+            )
         results = await AlertCRUD.latest_results_by_agent(
             db,
             check.id,
@@ -92,7 +95,9 @@ class CheckOutageCoreService:
             decided=decided,
             with_latency=True,
         )
-        return CheckView(results or [result], latencies, waiting=bool(unknown))
+        return CheckView(
+            results or [result], latencies, waiting=bool(unknown), away=away
+        )
 
     @staticmethod
     async def first_up_between(
@@ -156,17 +161,18 @@ class CheckOutageCoreService:
         before it, each read by the server's clock, as the check's shown health
         is (`current_result()`). A result stamped ahead was measured now at the
         latest."""
-        if len(view.results) == 1:
-            return list(view.results)
+        latest = view.speaking
+        if len(latest) == 1:
+            return latest
         lags = await AgentCRUD.get_clock_lags(
-            db, {judged.agent_id, *(result.agent_id for result in view.results)}
+            db, {judged.agent_id, *(result.agent_id for result in latest)}
         )
 
         def measured(result: CheckResult) -> datetime:
             return result.timestamp + lags.get(result.agent_id, timedelta())
 
         since = min(measured(judged), utc_now()) - silent_after(check.interval_seconds)
-        return [result for result in view.results if measured(result) >= since]
+        return [result for result in latest if measured(result) >= since]
 
     @staticmethod
     async def down_above(

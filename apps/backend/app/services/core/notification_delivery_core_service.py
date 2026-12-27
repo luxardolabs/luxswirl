@@ -28,6 +28,7 @@ from app.models.alert_model import Alert
 from app.models.enum_model import AlertNews, NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
+from app.schemas.maintenance_cover_schema import Cover, maintenance_reason
 from app.schemas.notification_delivery_schema import (
     ClaimedBatch,
     ClaimedDelivery,
@@ -36,6 +37,10 @@ from app.schemas.notification_delivery_schema import (
 from app.schemas.setting_schema import NetworkProtection
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
+from app.services.core.maintenance_cover_core_service import (
+    MaintenanceCoverCoreService,
+)
+from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.services.core.notification_core_service import (
     NotificationCoreService,
     kept_payload,
@@ -64,6 +69,9 @@ RETRY_DELAYS = (
     timedelta(minutes=30),
 )
 
+# How long a row a maintenance window holds waits before it is asked for again.
+HELD_FOR = timedelta(seconds=30)
+
 
 class NotificationDeliveryCoreService:
     """Claims, delivers and records queued alert notifications."""
@@ -87,7 +95,8 @@ class NotificationDeliveryCoreService:
         A row whose payload this release cannot read, or that cannot be
         judged or claimed, is failed, one that is no longer to be sent
         (`_refusal`) is recorded as suppressed, and one past its provider's
-        rate limit as rate limited, here and now, each on its own; the rest
+        rate limit as rate limited, here and now, each on its own; one a
+        maintenance window holds is put off (`_put_off`); the rest
         are marked `sending` under a lease of `CLAIM_LEASE` and returned. The
         caller commits before delivering.
         """
@@ -99,12 +108,18 @@ class NotificationDeliveryCoreService:
             idle_limit=idle_limit,
             own_ids=own_ids,
         )
+        cover = await NotificationDeliveryCoreService._cover(db, rows, now)
         deliveries: list[ClaimedDelivery] = []
         ended = 0
         for row in rows:
-            judged = await NotificationDeliveryCoreService._judge(db, row, now)
+            judged = await NotificationDeliveryCoreService._judge(db, row, now, cover)
             if isinstance(judged, ClaimedDelivery):
                 deliveries.append(judged)
+                continue
+            if isinstance(judged, str):
+                NotificationDeliveryCoreService._put_off(row, judged, now)
+                await NotificationLogCRUD.save_logs(db)
+                ended += 1
                 continue
             status, reason = judged
             NotificationDeliveryCoreService._end(row, status, reason, now)
@@ -122,10 +137,41 @@ class NotificationDeliveryCoreService:
         return ClaimedBatch(deliveries=deliveries, network=network, ended=ended)
 
     @staticmethod
+    async def _cover(
+        db: AsyncSession, rows: Collection[NotificationLog], now: datetime
+    ) -> Cover:
+        """What the maintenance windows open now cover of what these rows tell of."""
+        if not rows:
+            return Cover()
+        tellers = (MaintenanceHoldCoreService.found_by(row) for row in rows)
+        return await MaintenanceCoverCoreService.cover(
+            db,
+            [now],
+            {row.check_id for row in rows if row.check_id is not None},
+            {
+                agent_id
+                for agent_id in (*tellers, *(row.agent_id for row in rows))
+                if agent_id is not None
+            },
+        )
+
+    @staticmethod
+    def _put_off(row: NotificationLog, window_name: str, now: datetime) -> None:
+        """Have a row wait while the window named holds it, asked for again soon: the
+        window may be changed or ended at any time."""
+        row.held_by = window_name
+        row.error_message = maintenance_reason(window_name)
+        if row.status == NotificationStatus.SENDING:
+            row.status = NotificationStatus.RETRYING
+        row.next_attempt_at = now + HELD_FOR
+        row.lease_expires_at = None
+
+    @staticmethod
     async def _judge(
-        db: AsyncSession, row: NotificationLog, now: datetime
-    ) -> ClaimedDelivery | tuple[NotificationStatus, str]:
-        """A due row claimed for an attempt, or the status that ends it and why.
+        db: AsyncSession, row: NotificationLog, now: datetime, cover: Cover
+    ) -> ClaimedDelivery | tuple[NotificationStatus, str] | str:
+        """A due row claimed for an attempt, the name of the maintenance window that
+        holds it, or the status that ends it and why.
 
         A row whose settings break the judgement (a value no release should
         have stored) fails alone, and every other provider's rows are still
@@ -138,7 +184,9 @@ class NotificationDeliveryCoreService:
             context = NotificationDeliveryCoreService._read(row)
             if not isinstance(context, NotificationContext):
                 return context
-            refusal = await NotificationDeliveryCoreService._refusal(db, row, now)
+            refusal = await NotificationDeliveryCoreService._refusal(
+                db, row, now, cover
+            )
             if refusal is not None:
                 return refusal
             return await NotificationDeliveryCoreService._claim(db, row, context, now)
@@ -219,14 +267,16 @@ class NotificationDeliveryCoreService:
 
     @staticmethod
     async def _refusal(
-        db: AsyncSession, row: NotificationLog, now: datetime
-    ) -> tuple[NotificationStatus, str] | None:
-        """Why this row is not to be delivered now, or None to deliver it.
+        db: AsyncSession, row: NotificationLog, now: datetime, cover: Cover
+    ) -> tuple[NotificationStatus, str] | str | None:
+        """Why this row is not to be delivered now, or None to deliver it; the name of
+        a maintenance window that holds it.
 
         Read as the alert stands at delivery: a notification whose alert,
         provider or check was disabled, deleted, taken off the alert or
         snoozed since it was decided is suppressed, and so is the recovery of
-        an outage that reached nobody.
+        an outage that reached nobody, and one a maintenance window held until
+        what it tells of was over.
         """
         alert = row.alert
         if alert.is_deleted or not alert.is_enabled:
@@ -248,6 +298,11 @@ class NotificationDeliveryCoreService:
             )
             if check_refusal is not None:
                 return NotificationStatus.SUPPRESSED, check_refusal
+        held_by = await MaintenanceHoldCoreService.holding_row(db, row, cover, now)
+        if held_by is not None:
+            return held_by
+        if row.held_by is not None and await MaintenanceHoldCoreService.over(db, row):
+            return NotificationStatus.SUPPRESSED, maintenance_reason(row.held_by)
         if (row.payload or {}).get("is_recovery") and (
             await AlertTellingCoreService.ends_untold_outage(db, row)
         ):

@@ -26,10 +26,14 @@ each notification in its own transaction, as a `pending` notification row the
 delivery worker sends (`NotificationDeliveryCoreService`), so a pass never
 waits on a provider, and a pass cut short (the job's runtime limit) keeps the
 rows it already recorded, which the next pass does not record again.
+
+A silence, or its end, of what a maintenance window covers is not recorded as a
+notification: the pass notes that it was held (`MaintenanceHold`), and the first pass
+after the window tells what still is.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -66,6 +70,7 @@ from app.models.enum_model import AlertNews, AlertTriggerType, NotificationStatu
 from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision, SilencePassCounts
+from app.schemas.maintenance_cover_schema import Cover, HeldBy
 from app.services.core.agent_assignment_core_service import (
     AgentAssignmentCoreService,
 )
@@ -73,6 +78,10 @@ from app.services.core.alert_coverage_core_service import AlertCoverageCoreServi
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
+from app.services.core.maintenance_cover_core_service import (
+    MaintenanceCoverCoreService,
+)
+from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.silence_alert")
@@ -95,6 +104,8 @@ class _Notice:
     suppressed: str | None = None
     # The row of an untold silence this tells late.
     untold: NotificationLog | None = None
+    # The maintenance window that holds it: it is noted, not sent.
+    held: HeldBy | None = None
 
 
 def _missed_intervals(alert: Alert) -> int:
@@ -129,8 +140,10 @@ class SilenceAlertCoreService:
         """One pass over every enabled silence alert, on one session."""
         counts = SilencePassCounts()
         await SilenceAlertCoreService._end_unwatched_holds(db)
-        for notice in await SilenceAlertCoreService._decide(db, counts):
+        notices = await SilenceAlertCoreService._decide(db, counts)
+        for notice in notices:
             await SilenceAlertCoreService._record(db, notice, counts)
+        await SilenceAlertCoreService._end_holds(db, notices)
         return counts
 
     @staticmethod
@@ -156,6 +169,8 @@ class SilenceAlertCoreService:
 
         now = utc_now()
         assigned = await AgentAssignmentCoreService.assigned_agents_by_check(db)
+        cover = await MaintenanceCoverCoreService.cover(db, [now])
+        was_held = await SilenceAlertCoreService._was_held(db)
         notices: list[_Notice] = []
         for alert in alerts:
             try:
@@ -167,11 +182,11 @@ class SilenceAlertCoreService:
                     counts.alerts += 1
                     if alert.trigger_type == AlertTriggerType.NO_DATA:
                         notices += await SilenceAlertCoreService._decide_no_data(
-                            db, alert, assigned, now, counts
+                            db, alert, assigned, now, counts, cover, was_held
                         )
                     else:
                         notices += await SilenceAlertCoreService._decide_agent_offline(
-                            db, alert, assigned, now, counts
+                            db, alert, assigned, now, counts, cover, was_held
                         )
             except Exception:
                 counts.failed += 1
@@ -182,10 +197,47 @@ class SilenceAlertCoreService:
         return notices
 
     @staticmethod
+    async def _was_held(db: AsyncSession) -> set[tuple[UUID, UUID | None]]:
+        """The alert and subject of each silence a window held at the last pass."""
+        return {
+            (hold.alert_id, hold.check_id or hold.agent_id)
+            for hold in await MaintenanceHoldCoreService.of_silences(db)
+        }
+
+    @staticmethod
+    async def _end_holds(db: AsyncSession, notices: Sequence[_Notice]) -> None:
+        """End what earlier passes held and this one does not."""
+        held = {
+            (notice.alert_id, notice.check_id or notice.agent_id)
+            for notice in notices
+            if notice.held is not None
+        }
+        await MaintenanceHoldCoreService.release(
+            db,
+            [
+                hold
+                for hold in await MaintenanceHoldCoreService.of_silences(db)
+                if (hold.alert_id, hold.check_id or hold.agent_id) not in held
+            ],
+            utc_now(),
+        )
+
+    @staticmethod
     async def _record(
         db: AsyncSession, notice: _Notice, counts: SilencePassCounts
     ) -> None:
         """Queue or record one decided notice."""
+        if notice.held is not None:
+            await MaintenanceHoldCoreService.note(
+                db,
+                notice.alert_id,
+                notice.held,
+                utc_now(),
+                check_id=notice.check_id,
+                agent_id=notice.agent_id,
+            )
+            counts.held += 1
+            return
         if notice.suppressed is not None:
             mappings = await AlertCRUD.list_active_notif_mappings_for_alert(
                 db, notice.alert_id
@@ -256,6 +308,8 @@ class SilenceAlertCoreService:
         assigned: Sequence[tuple[Check, list[Agent], list[Agent]]],
         now: datetime,
         counts: SilencePassCounts,
+        cover: Cover,
+        was_held: Collection[tuple[UUID, UUID | None]],
     ) -> list[_Notice]:
         pairs = AlertCoverageCoreService.pairs_among(
             alert, [check for check, _, _ in assigned]
@@ -315,6 +369,16 @@ class SilenceAlertCoreService:
             last_result = latest.get(check.id)
             last_row = last_rows.get(check.id)
             threshold = silent_after(check.interval_seconds, missed)
+            held_by = cover.holds_check(check.id, now)
+            recovery = _Notice(
+                alert_id=alert.id,
+                state_key=CHECK_REPORTING,
+                counter="recovered",
+                check_id=check.id,
+                context=SilenceAlertCoreService._check_context(
+                    alert, check, agents, message=None, recovered=True
+                ),
+            )
             # A distributed check that moved off an offline agent is the new
             # agent's once it can know: it learns at its next heartbeat after
             # the move, so it gets a full threshold from then.
@@ -332,19 +396,9 @@ class SilenceAlertCoreService:
                     and last_result is not None
                     and last_result > last_row.sent_at
                 ):
-                    told = await SilenceAlertCoreService._tells_recovery(
-                        db, alert, last_row
-                    )
                     notices.append(
-                        _Notice(
-                            alert_id=alert.id,
-                            state_key=CHECK_REPORTING,
-                            counter="recovered",
-                            check_id=check.id,
-                            context=SilenceAlertCoreService._check_context(
-                                alert, check, agents, message=None, recovered=True
-                            ),
-                            suppressed=None if told else RECOVERY_NOT_ANNOUNCED,
+                        await SilenceAlertCoreService._end_of(
+                            db, alert, last_row, recovery, held_by
                         )
                     )
                 continue
@@ -370,7 +424,7 @@ class SilenceAlertCoreService:
             if len(offline) == len(agents):
                 # The agents' silence. An open episode (notified or already
                 # suppressed) stays as it is.
-                if not in_episode:
+                if not in_episode and held_by is None:
                     names = ", ".join(map(_agent_label, offline))
                     notices.append(
                         _Notice(
@@ -395,6 +449,29 @@ class SilenceAlertCoreService:
                 decision = _FRESH
             if not decision.send:
                 continue
+            if held_by is not None:
+                notices.append(
+                    _Notice(
+                        alert_id=alert.id,
+                        state_key=CHECK_SILENT,
+                        counter="held",
+                        check_id=check.id,
+                        held=held_by,
+                    )
+                )
+                continue
+            if (
+                last_row is not None
+                and not in_episode
+                and (alert.id, check.id) in was_held
+                and last_row.notification_hash in told_as(CHECK_SILENT)
+            ):
+                # It reported inside the window, and is silent again.
+                notices.append(
+                    await SilenceAlertCoreService._end_of(
+                        db, alert, last_row, recovery, None
+                    )
+                )
             silent.append((check, agents, decision, untold, last_result))
 
         # A first notice for a check silent longer than the look-back window
@@ -430,6 +507,20 @@ class SilenceAlertCoreService:
                 )
             )
         return notices
+
+    @staticmethod
+    async def _end_of(
+        db: AsyncSession,
+        alert: Alert,
+        last_row: NotificationLog,
+        recovery: _Notice,
+        held: HeldBy | None,
+    ) -> _Notice:
+        """The end of the silence `last_row` records, told by `recovery`: held with
+        the window, or recorded as not announced when nobody is owed it."""
+        if await SilenceAlertCoreService._tells_recovery(db, alert, last_row):
+            return replace(recovery, held=held)
+        return replace(recovery, suppressed=RECOVERY_NOT_ANNOUNCED)
 
     @staticmethod
     async def _tells_recovery(
@@ -501,6 +592,8 @@ class SilenceAlertCoreService:
         assigned: Sequence[tuple[Check, list[Agent], list[Agent]]],
         now: datetime,
         counts: SilencePassCounts,
+        cover: Cover,
+        was_held: Collection[tuple[UUID, UUID | None]],
     ) -> list[_Notice]:
         """The agents this alert covers: every active agent any of its checks
         may run on, so an agent whose distributed checks moved to another
@@ -532,26 +625,29 @@ class SilenceAlertCoreService:
         for agent in agents.values():
             last_row = last_rows.get(agent.id)
             last = agent.last_seen
+            held_by = cover.holds_agent(agent.id, now)
+            told_offline = (
+                last_row
+                if last_row is not None
+                and last_row.notification_hash in told_as(AGENT_OFFLINE)
+                and last is not None
+                and last > last_row.sent_at
+                else None
+            )
+            recovery = _Notice(
+                alert_id=alert.id,
+                state_key=AGENT_ONLINE,
+                counter="recovered",
+                agent_id=agent.id,
+                context=SilenceAlertCoreService._agent_context(
+                    alert, agent, message=None, recovered=True
+                ),
+            )
             if not agent_offline(agent, now, missed):
-                if (
-                    last_row is not None
-                    and last_row.notification_hash in told_as(AGENT_OFFLINE)
-                    and last is not None
-                    and last > last_row.sent_at
-                ):
-                    told = await SilenceAlertCoreService._tells_recovery(
-                        db, alert, last_row
-                    )
+                if told_offline is not None:
                     notices.append(
-                        _Notice(
-                            alert_id=alert.id,
-                            state_key=AGENT_ONLINE,
-                            counter="recovered",
-                            agent_id=agent.id,
-                            context=SilenceAlertCoreService._agent_context(
-                                alert, agent, message=None, recovered=True
-                            ),
-                            suppressed=None if told else RECOVERY_NOT_ANNOUNCED,
+                        await SilenceAlertCoreService._end_of(
+                            db, alert, told_offline, recovery, held_by
                         )
                     )
                 continue
@@ -575,6 +671,24 @@ class SilenceAlertCoreService:
             )
             if not decision.send:
                 continue
+            if held_by is not None:
+                notices.append(
+                    _Notice(
+                        alert_id=alert.id,
+                        state_key=AGENT_OFFLINE,
+                        counter="held",
+                        agent_id=agent.id,
+                        held=held_by,
+                    )
+                )
+                continue
+            if told_offline is not None and (alert.id, agent.id) in was_held:
+                # It was back inside the window, and is offline again.
+                notices.append(
+                    await SilenceAlertCoreService._end_of(
+                        db, alert, told_offline, recovery, None
+                    )
+                )
 
             notices.append(
                 _Notice(
@@ -638,4 +752,6 @@ async def evaluate_silence_alerts() -> dict[str, int]:
     for notice in notices:
         async with worker_session() as db:
             await SilenceAlertCoreService._record(db, notice, counts)
+    async with worker_session() as db:
+        await SilenceAlertCoreService._end_holds(db, notices)
     return counts.as_dict()

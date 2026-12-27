@@ -375,6 +375,33 @@ class MaintenanceJobKind(StrEnum):
     STATUS_PAGE_DELETE = "status_page_delete"
 
 
+class MaintenanceWindowKind(StrEnum):
+    """How often a maintenance window opens (MaintenanceWindow.kind)."""
+
+    ONCE = "once"
+    WEEKLY = "weekly"
+
+
+class MaintenanceWindowState(StrEnum):
+    """Where a maintenance window stands. Not stored: read from its schedule."""
+
+    OPEN = "open"
+    UPCOMING = "upcoming"
+    OVER = "over"
+
+
+class Weekday(StrEnum):
+    """A day a weekly maintenance window opens on, from Monday."""
+
+    MONDAY = "monday"
+    TUESDAY = "tuesday"
+    WEDNESDAY = "wednesday"
+    THURSDAY = "thursday"
+    FRIDAY = "friday"
+    SATURDAY = "saturday"
+    SUNDAY = "sunday"
+
+
 class ImportMode(StrEnum):
     """What an import does with a check whose name the agent already has."""
 

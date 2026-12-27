@@ -14,7 +14,7 @@ the notification log (`notification_logs`), a notification to send as a
 import hashlib
 from collections.abc import Collection, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -53,11 +53,13 @@ from app.notifications.news import CERTIFICATE_DETAIL
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 from app.schemas.check_outage_schema import CheckView, CutOff
+from app.schemas.maintenance_cover_schema import Cover, HeldBy
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.check_outage_core_service import CheckOutageCoreService
+from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.services.core.notification_core_service import (
     NotificationCoreService,
     check_notification,
@@ -97,6 +99,8 @@ class AlertEvaluationCoreService:
         waiting: Collection[UUID] = (),
         cut_off: CutOff | None = None,
         again: bool = False,
+        cover: Cover | None = None,
+        as_measured: bool = True,
     ) -> None:
         """
         Evaluate a check result against all applicable alerts.
@@ -113,6 +117,9 @@ class AlertEvaluationCoreService:
                 (`_tell_end_in`)
             again: Judge the check's newest result once more, for what is due by
                 the time alone (`AlertDecisionCoreService.judge_again`)
+            cover: What maintenance windows cover, now and when the result was
+                measured: a notification one holds is recorded as held, not sent
+            as_measured: Whether a window open when it was measured holds it too
         """
         # Load the check with agent
         await AlertCRUD.load_result_check_and_agent(db, check_result)
@@ -142,8 +149,13 @@ class AlertEvaluationCoreService:
         # The check at this result, across the agents that run it: what the
         # status and threshold alerts' state, recovery and clear state are
         # judged by. Read only when such an alert is on the check.
+        held, away = AlertEvaluationCoreService._in_maintenance(
+            cover, check_result, as_measured=as_measured
+        )
         view = (
-            await CheckOutageCoreService.view(db, check, check_result, decided, waiting)
+            await CheckOutageCoreService.view(
+                db, check, check_result, decided, waiting, away
+            )
             if any(alert.trigger_type in VIEW_TRIGGER_TYPES for alert in all_alerts)
             else CheckView.of(check_result)
         )
@@ -165,6 +177,7 @@ class AlertEvaluationCoreService:
                             check_result,
                             cut_off,
                             view=view,
+                            held=held,
                         )
                     if held_since is not None and (
                         await AlertHoldCoreService.still_held(
@@ -175,13 +188,23 @@ class AlertEvaluationCoreService:
                     should_fire = await AlertEvaluationCoreService._should_fire_alert(
                         db, alert, check, check_result, view=view
                     )
-                    if should_fire:
-                        await AlertEvaluationCoreService._fire_alert(
-                            db, alert, check, check_result, view=view, decided=decided
-                        )
+                    if should_fire and await AlertEvaluationCoreService._fire_alert(
+                        db,
+                        alert,
+                        check,
+                        check_result,
+                        view=view,
+                        decided=decided,
+                        held=held,
+                    ):
+                        continue
                     await AlertEvaluationCoreService._note_cleared(
                         db, alert, check, check_result, view, decided, waiting
                     )
+                    if cover:
+                        await AlertEvaluationCoreService._note_maintenance(
+                            db, alert, check, check_result, view, cover, held
+                        )
             except Exception:
                 logger.exception(
                     "Alert evaluation failed",
@@ -193,6 +216,60 @@ class AlertEvaluationCoreService:
                 )
 
     @staticmethod
+    def _in_maintenance(
+        cover: Cover | None, check_result: CheckResult, *, as_measured: bool
+    ) -> tuple[HeldBy | None, frozenset[UUID]]:
+        """The maintenance window that holds what this result has to tell, and, when
+        none covers the whole check, the other agents of it that one covers."""
+        if not cover:
+            return None, frozenset()
+        now = utc_now()
+        behind = timedelta(seconds=check_result.agent.clock_behind_seconds or 0)
+        measured = min(check_result.timestamp + behind, now)
+        held = cover.holds_result(
+            check_result.check_id,
+            check_result.agent_id,
+            (now, measured) if as_measured else (now,),
+        )
+        if held is not None and held.agent_id is None:
+            return held, frozenset()
+        return held, cover.away(check_result.check_id, now) - {check_result.agent_id}
+
+    @staticmethod
+    async def _note_maintenance(
+        db: AsyncSession,
+        alert: Alert,
+        check: Check,
+        check_result: CheckResult,
+        view: CheckView,
+        cover: Cover,
+        held: HeldBy | None,
+    ) -> None:
+        """Keep the record of what maintenance holds in step with a result that sent
+        nothing: what it held is over, with nobody owed its end; or the end of an
+        outage somebody was told of waits for an agent a window covers."""
+        by_latency = alert.trigger_type == AlertTriggerType.THRESHOLD
+        config = alert.trigger_config
+        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+            over = AlertEvaluationCoreService._certificate_safe(alert, check_result)
+        else:
+            over = view.clear(config) if by_latency else view.up
+        if over:
+            if held is not None:
+                await MaintenanceHoldCoreService.end_for(db, alert.id, check.id)
+            return
+        if held is not None or not alert.notify_on_recovery:
+            return
+        agent_id = view.held_back(config, by_latency=by_latency)
+        by = cover.holds_agent(agent_id, utc_now()) if agent_id else None
+        if by is not None and await AlertEvaluationCoreService._ends_breach(
+            db, alert, check
+        ):
+            await MaintenanceHoldCoreService.note(
+                db, alert.id, by, check_result.timestamp, check_id=check.id
+            )
+
+    @staticmethod
     async def _tell_end_in(
         db: AsyncSession,
         alert: Alert,
@@ -201,6 +278,7 @@ class AlertEvaluationCoreService:
         cut_off: CutOff,
         *,
         view: CheckView,
+        held: HeldBy | None = None,
     ) -> None:
         """Tell the end, among results that came late, of an outage told before them,
         when `check_result` finds the check down: that is a new outage, told as one.
@@ -228,15 +306,16 @@ class AlertEvaluationCoreService:
         if await AlertEvaluationCoreService._should_fire_alert(
             db, alert, check, good, view=then
         ):
-            await AlertEvaluationCoreService._fire_alert(
-                db, alert, check, good, view=then
-            )
+            if await AlertEvaluationCoreService._fire_alert(
+                db, alert, check, good, view=then, held=held
+            ):
+                return
         await AlertEvaluationCoreService._note_cleared(db, alert, check, good, then)
         if by_latency or not check_result.success:
             return
         # Another agent's result is the one that finds it down.
         failing = max(
-            (result for result in view.results if not result.success),
+            (result for result in view.speaking if not result.success),
             key=lambda result: result.timestamp,
         )
         await AlertCRUD.load_result_check_and_agent(db, failing)
@@ -244,7 +323,7 @@ class AlertEvaluationCoreService:
             db, alert, check, failing, view=view
         ):
             await AlertEvaluationCoreService._fire_alert(
-                db, alert, check, failing, view=view
+                db, alert, check, failing, view=view, held=held
             )
 
     @staticmethod
@@ -664,15 +743,22 @@ class AlertEvaluationCoreService:
         *,
         view: CheckView | None = None,
         decided: Mapping[UUID, datetime] | None = None,
-    ) -> None:
+        held: HeldBy | None = None,
+    ) -> bool:
         """
         Fire an alert - queue its notification for each configured provider.
+
+        One a maintenance window holds (`held`) is recorded as held instead, and
+        no notification row is written: the outage stays untold.
 
         Args:
             db: Database session
             alert: Alert to fire
             check: Check that triggered the alert
             check_result: Check result that triggered the alert
+
+        Returns:
+            Whether a window held it
         """
         logger.info(
             "Firing alert",
@@ -698,7 +784,7 @@ class AlertEvaluationCoreService:
                 )
             )
             if parent_suppressed:
-                return
+                return False
 
         # De-duplication: Check if we should send this notification
         # Industry best practice - don't spam notifications for same status
@@ -711,7 +797,13 @@ class AlertEvaluationCoreService:
                 "Skipping notification - de-duplicated (same status recently notified)",
                 extra={"alert_name": alert.name, "alert_id": str(alert.id)},
             )
-            return
+            return False
+
+        if held is not None:
+            await MaintenanceHoldCoreService.note(
+                db, alert.id, held, check_result.timestamp, check_id=check.id
+            )
+            return True
 
         # A latency breach tells of the result that breaches it most, which
         # may be another agent's than the result that fired it.
@@ -731,7 +823,7 @@ class AlertEvaluationCoreService:
         told_by = view or CheckView.of(check_result)
         if is_recovery and alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
             told_by = await CheckOutageCoreService.view(
-                db, check, check_result, decided
+                db, check, check_result, decided, away=told_by.away
             )
         context = AlertEvaluationCoreService._build_notification_context(
             alert,
@@ -756,6 +848,7 @@ class AlertEvaluationCoreService:
             check_result_id=check_result.id,
             check_result_timestamp=check_result.timestamp,
         )
+        return False
 
     @staticmethod
     def _is_recovery(

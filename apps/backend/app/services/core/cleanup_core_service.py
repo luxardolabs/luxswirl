@@ -19,6 +19,7 @@ from app.crud.agent_crud import AgentCRUD
 from app.crud.artifact_crud import ArtifactCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.job_crud import JobCRUD
+from app.crud.maintenance_window_crud import MaintenanceHoldCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.crud.scheduler_crud import JobExecutionCRUD
 from app.crud.session_crud import SessionCRUD
@@ -58,6 +59,8 @@ async def cleanup_notification_logs() -> dict[str, Any]:
             return {"deleted": 0, "days_to_keep": days_to_keep}
         cutoff = utc_now() - timedelta(days=days_to_keep)
         deleted = await NotificationLogCRUD.delete_older_than(db, cutoff)
+        # What maintenance windows held is read beside them.
+        await MaintenanceHoldCRUD.delete_released_before(db, cutoff)
         logger.info(
             "Cleaned up old notification logs",
             extra={"deleted": deleted, "days_to_keep": days_to_keep},

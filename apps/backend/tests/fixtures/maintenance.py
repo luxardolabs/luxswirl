@@ -1,0 +1,85 @@
+"""Maintenance windows for the alert tests: one open around now, closed on demand,
+and the pass that judges what it held."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Collection
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+from app.background.alert_decision_worker import judge_released_alerts
+from app.core.datetime_utils import utc_now
+from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
+from app.models.enum_model import MaintenanceWindowKind
+from app.models.maintenance_window_model import MaintenanceHold, MaintenanceWindow
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fixtures.outbox import deliver_in
+
+
+async def open_window(
+    db: AsyncSession,
+    *,
+    checks: Collection[UUID] = (),
+    agents: Collection[UUID] = (),
+    since: float = 60,
+    left: float = 60,
+    **over: Any,
+) -> MaintenanceWindow:
+    """A one-off window opened `since` minutes ago, with `left` to go."""
+    now = utc_now()
+    window = MaintenanceWindow(
+        **{
+            "id": uuid4(),
+            "name": "patch night",
+            "kind": MaintenanceWindowKind.ONCE,
+            "starts_at": now - timedelta(minutes=since),
+            "ends_at": now + timedelta(minutes=left),
+            "days": [],
+            "tags": [],
+            "time_zone": "UTC",
+            "include_dependents": False,
+            **over,
+        }
+    )
+    await MaintenanceWindowCRUD.save(db, window)
+    await MaintenanceWindowCRUD.name_checks(db, window.id, checks)
+    await MaintenanceWindowCRUD.name_agents(db, window.id, agents)
+    return window
+
+
+async def close_window(
+    db: AsyncSession, window: MaintenanceWindow, *, ago: float = 1
+) -> None:
+    """As if it had closed `ago` minutes ago."""
+    window.ends_at = utc_now() - timedelta(minutes=ago)
+    await db.flush()
+
+
+async def release_in(db: AsyncSession) -> int:
+    """Judge again what windows held and no longer do, then decide and deliver what is
+    due, on the test's own session. How many checks were judged again."""
+
+    @asynccontextmanager
+    async def same_session() -> AsyncIterator[AsyncSession]:
+        yield db
+
+    judged = await judge_released_alerts(same_session)
+    # A row that was held is asked for again within the minute.
+    await deliver_in(db, now=utc_now() + timedelta(minutes=1))
+    return judged
+
+
+async def holds(db: AsyncSession, *, still: bool | None = None) -> list[str]:
+    """The names of the windows that held something, oldest first."""
+    query = select(MaintenanceHold.window_name).order_by(MaintenanceHold.created_at)
+    if still is not None:
+        query = query.where(
+            MaintenanceHold.released_at.is_(None)
+            if still
+            else MaintenanceHold.released_at.is_not(None)
+        )
+    return list(await db.scalars(query))

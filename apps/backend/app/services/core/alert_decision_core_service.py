@@ -42,9 +42,17 @@ from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode
 from app.schemas.check_outage_schema import CutOff
 from app.schemas.check_result_schema import ReportDelivery
+from app.schemas.maintenance_cover_schema import Cover
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
+from app.services.core.maintenance_cover_core_service import (
+    MaintenanceCoverCoreService,
+)
+from app.services.core.maintenance_hold_core_service import (
+    SETTLE,
+    MaintenanceHoldCoreService,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.alert_decision")
@@ -222,6 +230,7 @@ class AlertDecisionCoreService:
         fresh, decided = await AlertDecisionCoreService._undecided(
             db, check, results, running
         )
+        cover = await AlertDecisionCoreService._cover(db, check_id, fresh)
         evaluated = 0
         for check_result in fresh:
             # swallowed-exceptions: one result's failed evaluation is logged with its id and rolled back to its savepoint; the check's later results must still be decided, and the queue must move past it
@@ -233,6 +242,7 @@ class AlertDecisionCoreService:
                         decided=decided,
                         waiting=of_agents.waiting,
                         cut_off=of_agents.before(check_result),
+                        cover=cover,
                     )
                 evaluated += 1
             except Exception:
@@ -298,8 +308,112 @@ class AlertDecisionCoreService:
         )
         if result is None or result.success:
             return False
-        await AlertEvaluationCoreService.evaluate_check_result(db, result, again=True)
+        await AlertEvaluationCoreService.evaluate_check_result(
+            db,
+            result,
+            again=True,
+            cover=await AlertDecisionCoreService._cover(db, check_id, [result]),
+            as_measured=False,
+        )
         return True
+
+    @staticmethod
+    async def checks_released(db: AsyncSession) -> list[UUID]:
+        """The checks with a notification a maintenance window held and no longer
+        does, for `judge_released`."""
+        return await MaintenanceHoldCoreService.checks_released(db, utc_now())
+
+    @staticmethod
+    async def judge_released(db: AsyncSession, check_id: UUID) -> bool:
+        """Judge a check's alerts on its newest result once no maintenance window
+        holds them any longer, in the caller's transaction; whether they were judged.
+
+        An outage that goes on is told now, whenever the check runs next. One told
+        before the window and over since gets its end, one that followed it inside
+        the window told as a new one: what came in meanwhile is the history the
+        result is judged with (`CutOff`), as a cut-off agent's is. A check with
+        results queued, or being decided, is left for the next pass.
+        """
+        if not await AlertDecisionCRUD.try_lock_check(
+            db, AlertDecisionCoreService.decision_lock_key(check_id)
+        ):
+            return False
+        if not await CheckCRUD.key_share_existing(db, [check_id]):
+            return False
+        now = utc_now()
+        check = await CheckCRUD.get_by_id(db, check_id)
+        if (
+            check is None
+            or await AlertDecisionCRUD.queued_for_check(db, check_id, 1)
+            or await AlertDecisionCRUD.of_agents(db, check_id, now)
+        ):
+            return False
+        holds = await MaintenanceHoldCoreService.of_check(db, check_id)
+        results = await AlertDecisionCoreService._newest_of_each(db, check, now)
+        cover = await AlertDecisionCoreService._cover(
+            db, check_id, results, [hold.agent_id for hold in holds if hold.agent_id]
+        )
+        due = MaintenanceHoldCoreService.released(holds, cover, now)
+        if not due:
+            return False
+        await MaintenanceHoldCoreService.release(db, due, now)
+        if not check.enabled or not (
+            await AlertCoverageCoreService.checks_with_result_alerts(db, {check_id})
+        ):
+            return False
+        since = min(hold.since for hold in due)
+        known = {result.agent_id: result.timestamp for result in results}
+        for result in results:
+            await AlertEvaluationCoreService.evaluate_check_result(
+                db,
+                result,
+                decided=known,
+                cut_off=CutOff(since, since, None),
+                again=True,
+                cover=cover,
+                as_measured=False,
+            )
+        return bool(results)
+
+    @staticmethod
+    async def _newest_of_each(
+        db: AsyncSession, check: Check, now: datetime
+    ) -> list[CheckResult]:
+        """What says how the check is now, oldest first: the newest result of each
+        agent that runs a replicate check, and the newest of any other."""
+        if check.assignment_mode == AssignmentMode.REPLICATE:
+            running = await AgentAssignmentCoreService.agents_running(db, check)
+            results = await AlertCRUD.latest_results_by_agent(
+                db, check.id, running, at_or_before=now + RESULT_CLOCK_TOLERANCE
+            )
+            return sorted(results, key=lambda result: result.timestamp)
+        newest = await CheckResultCRUD.newest_result_times(db, [check.id])
+        results = await CheckResultCRUD.list_for_check_at(
+            db, check.id, list(newest.values())
+        )
+        standing = (
+            results[-1]
+            if results
+            else await AlertDecisionCoreService._as_it_stands(db, check)
+        )
+        return [standing] if standing is not None else []
+
+    @staticmethod
+    async def _cover(
+        db: AsyncSession,
+        check_id: UUID,
+        results: Sequence[CheckResult],
+        agent_ids: Collection[UUID] = (),
+    ) -> Cover:
+        """What maintenance windows cover of a check from the first of `results` to
+        now, by the agents that run it, sent them, or are in `agent_ids`."""
+        now = utc_now()
+        return await MaintenanceCoverCoreService.cover(
+            db,
+            [now, now - SETTLE, *(min(result.timestamp, now) for result in results)],
+            [check_id],
+            {*agent_ids, *(result.agent_id for result in results)},
+        )
 
     @staticmethod
     async def _as_it_stands(db: AsyncSession, check: Check) -> CheckResult | None:
@@ -348,6 +462,9 @@ class AlertDecisionCoreService:
             )
         }
         known = {who: result.timestamp for who, result in newest.items()}
+        cover = await AlertDecisionCoreService._cover(
+            db, check.id, list(newest.values())
+        )
         for cut_off in of_agents.cut_offs:
             result = max(
                 (
@@ -369,6 +486,7 @@ class AlertDecisionCoreService:
                         decided=known,
                         cut_off=cut_off,
                         again=True,
+                        cover=cover,
                     )
             except Exception:
                 logger.exception(

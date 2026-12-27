@@ -43,6 +43,7 @@ from app.models.enum_model import (
 from app.models.heartbeat_model import Heartbeat
 from app.models.job_model import Job
 from app.models.maintenance_job_model import MaintenanceJob
+from app.models.maintenance_window_model import MaintenanceHold, MaintenanceWindow
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
@@ -78,7 +79,9 @@ __all__ = [
     "RefusedFutureResult",
     "NotificationLog",
     "Job",
+    "MaintenanceHold",
     "MaintenanceJob",
+    "MaintenanceWindow",
     "MCPToolCall",
     "ApiCall",
     "JobConfiguration",

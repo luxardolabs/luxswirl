@@ -406,6 +406,26 @@ class NotificationLogCRUD:
         )
 
     @staticmethod
+    async def followed_by_other_news(db: AsyncSession, row: NotificationLog) -> bool:
+        """Whether the alert has since recorded another state of `row`'s check with
+        the same provider, a parent's outage over it aside."""
+        later = await db.scalar(
+            select(NotificationLog.id)
+            .where(
+                NotificationLog.alert_id == row.alert_id,
+                NotificationLog.check_id == row.check_id,
+                NotificationLog.notification_provider_id
+                == row.notification_provider_id,
+                NotificationLog.decision_seq > row.decision_seq,
+                NotificationLog.notification_hash.not_in(
+                    [row.notification_hash or "", PARENT_DOWN]
+                ),
+            )
+            .limit(1)
+        )
+        return later is not None
+
+    @staticmethod
     async def on_their_way(
         db: AsyncSession, rows: Collection[NotificationLog]
     ) -> set[UUID]:

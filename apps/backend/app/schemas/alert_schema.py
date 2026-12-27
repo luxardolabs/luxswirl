@@ -373,6 +373,7 @@ class SilencePassCounts:
     notified: int = 0
     suppressed: int = 0
     recovered: int = 0
+    held: int = 0  # by a maintenance window
     failed: int = 0  # alerts whose evaluation raised, rolled back and skipped
 
     def as_dict(self) -> dict[str, int]:
