@@ -22,6 +22,7 @@ from app.core.secret_use import (
 from app.crud.stored_secret_crud import StoredSecretCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
+from app.models.enum_model import CheckType
 from app.models.stored_secret_model import StoredSecret
 from app.schemas.check_judging_schema import Judging
 from app.schemas.check_schema import AgentSecret, CheckCreate
@@ -40,9 +41,18 @@ _NAMED = 5
 AUTH_OFF = "Secrets are kept only while the server checks who is asking: turn authentication on"
 
 
+def _origin(text: str) -> Origin | None:
+    """A stored address as it is compared; None for one that reads as none, which no
+    check's address is."""
+    try:
+        return Origin.parse(text)
+    except ValueError:
+        return None
+
+
 def _place_refusal(use: SecretUse, secret: StoredSecret) -> str | None:
     """Why `secret` may not go where a check would send it, or None."""
-    allowed = {Origin.parse(origin) for origin in secret.origins}
+    allowed = {read for text in secret.origins if (read := _origin(text)) is not None}
     for origin in use.origins:
         if origin not in allowed:
             return (
@@ -152,7 +162,7 @@ async def _judge_use(
         had = ()
     if not used and not had:
         return JudgedUse()
-    if used and not settings.security.auth_enabled:
+    if changes and used and not settings.security.auth_enabled:
         raise ValidationException(AUTH_OFF)
     secrets = await _named_secrets(db, had, used if changes else ())
     closed = sorted(name for name, s in secrets.items() if not s.editors_may_use)
@@ -197,7 +207,7 @@ async def judge_new(
     """Judge a new check of this `check_config`. Raises as `_judge_use` does."""
     return await _judge_use(
         db,
-        CheckUse(data.check_type, data.target, config, data.script_code),
+        CheckUse(CheckType(data.check_type), data.target, config, data.script_code),
         before=None,
         agents=await _runners(db, judged),
         actor_is_admin=actor_is_admin,
@@ -219,16 +229,23 @@ async def judge_change(
     columns not yet; `placed` is where it ran and would run. Raises as `_judge_use`
     does."""
     ran, runs = placed
+    after = CheckUse(
+        CheckType(changes.get("check_type", check.check_type)),
+        changes.get("target", check.target),
+        dict(check.check_config or {}),
+        changes.get("script_code", check.script_code),
+    )
     return await _judge_use(
         db,
-        CheckUse(
-            changes.get("check_type", check.check_type),
-            changes.get("target", check.target),
-            dict(check.check_config or {}),
-            changes.get("script_code", check.script_code),
-        ),
+        after,
         before=before,
-        agents=await _runners(db, runs) if runs != ran else (),
+        # The agents a check runs on already are asked again when it would use another
+        # secret, or the same one another way.
+        agents=(
+            await _runners(db, runs)
+            if runs != ran or not after.sends_as(before)
+            else ()
+        ),
         actor_is_admin=actor_is_admin,
         names_use=names_config or bool({"target", "check_type"} & changes.keys()),
         check_id=check.id,

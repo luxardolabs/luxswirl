@@ -259,7 +259,7 @@ class CheckCRUD:
         )
 
     @staticmethod
-    async def _within_request_wait(
+    async def within_request_wait(
         db: AsyncSession, take: Callable[[], Awaitable[_T]]
     ) -> _T | None:
         """Run `take` (statements that wait for locks) waiting at most
@@ -295,7 +295,7 @@ class CheckCRUD:
         db: AsyncSession, lock_class: int, keys: Collection[UUID]
     ) -> bool:
         """Take `lock_class`'s transaction advisory lock on each of `keys`
-        in id order, waiting as `_within_request_wait` does; False when the
+        in id order, waiting as `within_request_wait` does; False when the
         wait ran out (none is then held)."""
         ordered = sorted(set(keys))
         if not ordered:
@@ -310,7 +310,7 @@ class CheckCRUD:
                 )
             return True
 
-        return await CheckCRUD._within_request_wait(db, take) is not None
+        return await CheckCRUD.within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_synthetic_guard(
@@ -353,7 +353,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD._within_request_wait(db, take) is not None
+        return await CheckCRUD.within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_bulk_check_writes(db: AsyncSession) -> bool:
@@ -377,7 +377,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD._within_request_wait(db, take) is not None
+        return await CheckCRUD.within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_agent_for_placement(
@@ -403,7 +403,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD._within_request_wait(db, take) is not None
+        return await CheckCRUD.within_request_wait(db, take) is not None
 
     @staticmethod
     async def any_by_selector_named(
@@ -535,7 +535,7 @@ class CheckCRUD:
             )
             return True
 
-        return await CheckCRUD._within_request_wait(db, take) is not None
+        return await CheckCRUD.within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_rows(
@@ -579,7 +579,7 @@ class CheckCRUD:
                     held[check_id] = check
             return held
 
-        return await CheckCRUD._within_request_wait(db, take)
+        return await CheckCRUD.within_request_wait(db, take)
 
     @staticmethod
     async def hold_dependents_of(
@@ -603,7 +603,7 @@ class CheckCRUD:
             )
             return {row.id: row.depends_on_check_id for row in rows}
 
-        return await CheckCRUD._within_request_wait(db, take)
+        return await CheckCRUD.within_request_wait(db, take)
 
     @staticmethod
     async def ids_of_agents(db: AsyncSession, agent_ids: Collection[UUID]) -> set[UUID]:

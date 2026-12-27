@@ -9,7 +9,16 @@ import pytest
 from app.core.config import settings
 from app.models.agent_model import Agent
 from app.models.check_run_model import CheckRun
-from fixtures.check_runs import CHECKS, add_agent, api, http_body, orders, token_of
+from fixtures.check_runs import (
+    CHECKS,
+    PASSED,
+    add_agent,
+    answer,
+    api,
+    http_body,
+    orders,
+    token_of,
+)
 from fixtures.envelope import api_body
 from httpx import AsyncClient, Response
 from sqlalchemy import select
@@ -65,6 +74,8 @@ async def test_an_unsaved_check_is_held_to_what_a_save_is(db: AsyncSession) -> N
         shown = await client.get(f"{CHECKS}/runs/{run['run_id']}", headers=admin)
         assert shown.status_code == 200, shown.text
         assert VALUE not in shown.text
+
+        assert (await answer(client, run["run_id"], PASSED)).is_success
 
         # Narrowed while a run waits, it is withheld as the agent takes the run.
         assert (await _try(client, agent, admin)).status_code == 202

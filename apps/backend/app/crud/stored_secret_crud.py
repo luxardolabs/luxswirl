@@ -10,7 +10,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import DuplicateResourceException
+from app.core.exceptions import CheckBusyException, DuplicateResourceException
+from app.crud.check_crud import CheckCRUD
 from app.models.stored_secret_model import CheckSecret, StoredSecret, StoredSecretAgent
 
 
@@ -52,13 +53,26 @@ class StoredSecretCRUD:
     @staticmethod
     async def lock(db: AsyncSession, secret_id: UUID) -> StoredSecret | None:
         """The secret as stored now, held until the transaction ends: no check starts
-        to refer to it meanwhile (`hold_named`)."""
-        return await db.scalar(
-            select(StoredSecret)
-            .where(StoredSecret.id == secret_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
+        to refer to it meanwhile (`hold_named`). A request waits a bounded time for a
+        write of checks that use it, an import among them.
+
+        Raises:
+            CheckBusyException: The wait ran out; nothing was changed.
+        """
+
+        async def take() -> tuple[StoredSecret | None]:
+            found = await db.scalar(
+                select(StoredSecret)
+                .where(StoredSecret.id == secret_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            return (found,)
+
+        taken = await CheckCRUD.within_request_wait(db, take)
+        if taken is None:
+            raise CheckBusyException()
+        return taken[0]
 
     @staticmethod
     async def list_page(

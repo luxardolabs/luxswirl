@@ -72,10 +72,14 @@ class DatabaseLogin:
         is_mysql = origin.scheme == "mysql"
         return cls(
             origin=origin,
-            # A MySQL check uses the name as it is written.
+            # A MySQL check uses both names as they are written.
             user=read["user"] if is_mysql else unquote(read["user"]),
             secret=read["secret"],
-            database=unquote(read["database"] or ""),
+            database=(
+                (read["database"] or "")
+                if is_mysql
+                else unquote(read["database"] or "")
+            ),
             options=options,
         )
 

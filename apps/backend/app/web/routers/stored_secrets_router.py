@@ -104,7 +104,7 @@ async def update_secret(
     """Save the form; a value left blank stays as it is."""
     try:
         await StoredSecretsViewService.update(
-            db, current_user, secret_id, fields.as_dict()
+            db, current_user, secret_id, fields.as_dict(), fields.drawn
         )
     except ValueError as e:
         return error_partial(

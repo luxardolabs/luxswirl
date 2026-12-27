@@ -91,6 +91,7 @@ class StoredSecretsViewService:
         return {
             "is_edit": secret is not None,
             "action": action,
+            "drawn": StoredSecretCoreService.shown(secret) if secret else "",
             "name": secret.name if secret else "",
             "description": (secret.description if secret else None) or "",
             "origins": "\n".join(secret.origins) if secret else "",
@@ -140,10 +141,22 @@ class StoredSecretsViewService:
         current_user: AuthedUser,
         secret_id: UUID,
         form: dict[str, Any],
+        drawn: str,
     ) -> None:
-        """Raises ValueError for a field no secret takes."""
+        """Save the form as it was drawn from the secret that showed `drawn`. Raises
+        ValueError for a field no secret takes."""
+        if not form["agent_ids"]:
+            secret = await StoredSecretCoreService.get_secret(db, secret_id)
+            if secret.agent_ids:
+                raise ValueError("Choose at least one agent")
+            # Its agents are gone, which is no reason to refuse another change.
+            form = {key: value for key, value in form.items() if key != "agent_ids"}
         await StoredSecretCoreService.update_secret(
-            db, current_user.username, secret_id, StoredSecretUpdate(**form)
+            db,
+            current_user.username,
+            secret_id,
+            StoredSecretUpdate(**form),
+            drawn=drawn,
         )
 
     @staticmethod

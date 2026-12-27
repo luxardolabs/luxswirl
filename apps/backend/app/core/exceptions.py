@@ -350,6 +350,14 @@ class StalePageException(LuxSwirlException):
     error_code = "STALE_PAGE"
 
 
+class StaleFormException(LuxSwirlException):
+    """Raised when a form is saved over a change made since it was opened, which it
+    would undo."""
+
+    status_code = 409
+    error_code = "STALE_FORM"
+
+
 class ValidationException(LuxSwirlException):
     """Raised when validation fails."""
 

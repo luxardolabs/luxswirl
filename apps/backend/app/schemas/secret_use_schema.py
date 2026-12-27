@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from app.core.secret_use import SecretUse, secret_uses
+from app.models.enum_model import CheckType
 
 if TYPE_CHECKING:
     from app.models.check_model import Check
@@ -29,7 +30,7 @@ class CheckUse:
     """What decides how a check uses a secret: everything the target is sent, and what
     is told of its answer."""
 
-    check_type: str
+    check_type: CheckType
     target: str
     config: Mapping[str, Any] = field(default_factory=dict)
     script_code: str | None = None

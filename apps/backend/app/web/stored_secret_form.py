@@ -20,6 +20,8 @@ class StoredSecretFields:
     allow_unverified_tls: Annotated[bool, Form()] = False
     allow_scripts: Annotated[bool, Form()] = False
     editors_may_use: Annotated[bool, Form()] = False
+    # What the secret was as the form was opened (`StoredSecretCoreService.shown`).
+    drawn: Annotated[str, Form()] = ""
 
     def as_dict(self) -> dict[str, Any]:
         """The mapping the view service takes, but for what a change leaves out: the

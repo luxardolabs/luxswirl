@@ -49,7 +49,7 @@ An agent of an earlier release takes no secrets, and a check that needs one is r
 ## Changing, replacing and deleting
 
 - **A new value** is used from each agent's next heartbeat. An agent that is offline keeps the old one until it is back.
-- **A new address**, unverified TLS or scripts needs the value typed again, so that nobody who finds a session open can send it somewhere of their own.
+- **A new address**, unverified TLS or scripts needs the value typed again, so that a slip cannot send it somewhere new.
 - **Deleting** one that checks refer to is refused.
 - **If a value may have leaked**, change it where it was issued. Changing it here alone ends nothing.
 

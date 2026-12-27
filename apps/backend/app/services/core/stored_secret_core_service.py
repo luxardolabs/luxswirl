@@ -18,8 +18,10 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     SecretInUseException,
     SecretNotFoundException,
+    StaleFormException,
     ValidationException,
 )
+from app.core.shown_digest import shown_digest
 from app.crud.agent_crud import AgentCRUD
 from app.crud.stored_secret_crud import StoredSecretCRUD
 from app.models.enum_model import UNADMITTED_AGENT_STATUSES
@@ -121,6 +123,21 @@ class StoredSecretCoreService:
         return await StoredSecretCRUD.names(db, for_editors=not actor_is_admin)
 
     @staticmethod
+    def shown(secret: StoredSecretView) -> str:
+        """The digest of what a form of the secret shows, and of its value's age."""
+        return shown_digest(
+            [
+                f"value {secret.value_set_at.isoformat()}",
+                f"description {secret.description}",
+                f"tls {secret.allow_unverified_tls}",
+                f"scripts {secret.allow_scripts}",
+                f"editors {secret.editors_may_use}",
+                *(f"origin {origin}" for origin in secret.origins),
+                *(f"agent {agent_id}" for agent_id in secret.agent_ids),
+            ]
+        )
+
+    @staticmethod
     async def get_secret(db: AsyncSession, secret_id: UUID) -> StoredSecretView:
         """Raises SecretNotFoundException."""
         secret = await StoredSecretCRUD.get(db, secret_id)
@@ -201,11 +218,20 @@ class StoredSecretCoreService:
 
     @staticmethod
     async def update_secret(
-        db: AsyncSession, username: str, secret_id: UUID, data: StoredSecretUpdate
+        db: AsyncSession,
+        username: str,
+        secret_id: UUID,
+        data: StoredSecretUpdate,
+        *,
+        drawn: str | None = None,
     ) -> StoredSecretView:
         """Change a secret; its agents take the change at their next heartbeat.
+        `drawn` is what a form of it showed as it was opened (`shown`): the form sends
+        every setting, so saved over a later change it would undo it.
 
         Raises:
+            StaleFormException: The secret changed since.
+            CheckBusyException: A long write of checks that use it is running.
             SecretNotFoundException: No such secret.
             ValidationException: As `create_secret`, or it would go somewhere new and
                 its value was not sent with the change.
@@ -213,6 +239,15 @@ class StoredSecretCoreService:
         secret = await StoredSecretCRUD.lock(db, secret_id)
         if secret is None:
             raise SecretNotFoundException(secret_id)
+        if drawn is not None and drawn != StoredSecretCoreService.shown(
+            *await StoredSecretCoreService._views(db, [secret])
+        ):
+            raise StaleFormException(
+                "This secret changed since the form was opened, so nothing was saved: "
+                "open it again"
+            )
+        if not data.model_fields_set:
+            return await StoredSecretCoreService.get_secret(db, secret_id)
         changes = data.model_dump(exclude_unset=True, exclude={"secret_value"})
         agent_ids = changes.pop("agent_ids", None)
         if "origins" in changes:

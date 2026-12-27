@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.models.stored_secret_model import StoredSecret
-from checks.test_check_forms_save_what_they_show import _signed_in
+from checks.test_check_forms_save_what_they_show import _posted, _signed_in
 from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,6 +61,10 @@ async def test_the_page_makes_and_changes_one_and_shows_no_value(
             assert "the monitor" in shown.text
             assert VALUE not in shown.text
 
+        assert (
+            await web.post(f"/settings/secrets/{secret.id}", data=form)
+        ).status_code == 409  # it says nothing of what it was drawn from
+        form["drawn"] = dict(_posted(edit.text))["drawn"]
         # Saved as it opened, the value left blank: nothing is widened, so no value
         # is asked for, and the one there is stays.
         kept = await web.post(
@@ -70,6 +74,8 @@ async def test_the_page_makes_and_changes_one_and_shows_no_value(
         assert kept.status_code == 200, kept.text
         secret = await _secret(db)
         assert (secret.value, secret.editors_may_use) == (VALUE, True)
+        edit = await web.get(f"/settings/secrets/{secret.id}/edit")
+        form["drawn"] = dict(_posted(edit.text))["drawn"]
 
         refused = await web.post(
             f"/settings/secrets/{secret.id}",

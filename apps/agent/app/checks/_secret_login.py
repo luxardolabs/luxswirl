@@ -2,12 +2,19 @@
 
 import ssl
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from app.checks._secrets import given_secrets
 from app.checks.base import CheckConfigError
 from app.shared.database_login import DatabaseLogin
 from app.shared.secret_reference import mentions_secret
+
+
+@lru_cache(maxsize=1)
+def _verifying() -> ssl.SSLContext:
+    """The TLS context that verifies the server, made once: that reads the CA store."""
+    return ssl.create_default_context()
 
 
 @dataclass(frozen=True)
@@ -46,6 +53,4 @@ def secret_login(connection_string: str, config: dict[str, Any]) -> SecretLogin 
         login.asks_for_tls or not secret.allow_unverified_tls
     )
     password = secrets.value_for(login.secret, login.origin, verified=verify)
-    return SecretLogin(
-        login, password, ssl.create_default_context() if verify else None
-    )
+    return SecretLogin(login, password, _verifying() if verify else None)

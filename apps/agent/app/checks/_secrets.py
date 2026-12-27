@@ -105,7 +105,16 @@ def given_secrets(config: Mapping[str, Any]) -> GivenSecrets:
 
 # What the agent itself says in a result, never a target: a password that happens to be
 # one of these words must not cost the result its type, or a section its name.
-_THE_AGENTS = frozenset({"check_id", "display_name", "check_type", "target"})
+_THE_AGENTS = frozenset(
+    {
+        "check_id",
+        "display_name",
+        "check_type",
+        "target",
+        "error_type",
+        "error_kind",
+    }
+)
 # The sections of a result's metrics whose keys the check writes, not its target.
 _FIXED_KEYS = frozenset({"mysql", "postgres"})
 
@@ -124,7 +133,10 @@ def without_secrets(result: dict[str, Any], mask: SecretMask) -> dict[str, Any]:
     if isinstance(metrics, dict):
         masked["metrics"] = {
             section: (
-                {key: mask.value(item) for key, item in said.items()}
+                {
+                    key: item if key in _THE_AGENTS else mask.value(item)
+                    for key, item in said.items()
+                }
                 if section in _FIXED_KEYS and isinstance(said, dict)
                 else mask.value(said)
             )

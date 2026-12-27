@@ -20,6 +20,8 @@ from urllib.parse import quote, quote_plus
 MASK = "***"
 # Shorter than this, a form is found in ordinary text.
 SHORTEST = 8
+# An `Authorization` value with its scheme.
+_SCHEME = re.compile(r"(?:Bearer|Basic|Token|ApiKey|Digest)\s+(\S+)", re.IGNORECASE)
 
 
 def _in_base64(raw: bytes) -> set[str]:
@@ -68,8 +70,10 @@ def _written(text: str) -> set[str]:
 
 def forms_of(value: str) -> frozenset[str]:
     """Every form of `value` a mask looks for."""
-    # `Bearer abc`, `Basic abc`: the credential without its scheme.
-    parts = {value, *value.split()}
+    # `Bearer abc`, `Basic abc`: the credential without its scheme. Never the words of a
+    # passphrase, which an honest page says too.
+    scheme = _SCHEME.fullmatch(value)
+    parts = {value, scheme[1]} if scheme else {value}
     said = {text for part in parts for text in _decoded(part)}
     forms = {form for part in parts | said for form in _written(part)}
     forms |= {form for part in parts | said for form in _in_base64(part.encode())}
