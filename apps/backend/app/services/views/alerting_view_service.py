@@ -3,7 +3,8 @@ Alerting view service - the page that says whether anybody would be told, and it
 """
 
 from collections.abc import Collection
-from typing import Any
+from datetime import datetime
+from typing import Any, Protocol
 from uuid import UUID
 
 from fastapi import Request
@@ -85,6 +86,12 @@ def _size(size: int | None) -> str | None:
     return f"{size / _GB:.1f} GB" if size >= _GB else f"{size / _MB:.0f} MB"
 
 
+class _PathOf(Protocol):
+    """The path of a route by its name, on the site being served."""
+
+    def __call__(self, name: str, **ids: UUID) -> str: ...
+
+
 class AlertingViewService:
     """Context and form handling for the Alerting page."""
 
@@ -141,7 +148,9 @@ class AlertingViewService:
         }
 
     @staticmethod
-    def _problem(problem: PlatformProblemShown, u: Any, *, now: Any) -> dict[str, Any]:
+    def _problem(
+        problem: PlatformProblemShown, u: _PathOf, *, now: datetime
+    ) -> dict[str, Any]:
         snoozed = problem.snoozed_until is not None and problem.snoozed_until > now
         return {
             "subject": problem.subject,
@@ -157,7 +166,7 @@ class AlertingViewService:
         }
 
     @staticmethod
-    def _provider(provider: ProviderHealth, u: Any) -> dict[str, Any]:
+    def _provider(provider: ProviderHealth, u: _PathOf) -> dict[str, Any]:
         if not provider.is_enabled:
             state = ("Off", "neutral")
         elif provider.failing or provider.last_test_error:
@@ -182,7 +191,7 @@ class AlertingViewService:
 
     @staticmethod
     def _platform_alert(
-        alert: PlatformAlertResponse, health: AlertingHealth, u: Any
+        alert: PlatformAlertResponse, health: AlertingHealth, u: _PathOf
     ) -> dict[str, Any]:
         names = {each.provider_id: each.provider_name for each in health.providers}
         return {

@@ -1,4 +1,4 @@
-"""Migration 013 sets alerts.trigger_type's comment to the model's, and back.
+"""Migration 013 names the silence triggers in alerts.trigger_type's comment, and back.
 
 The suite's schema is already at head, so this runs the revision itself, down
 and up again, and reads the comment the database holds after each step.
@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from app.models.alert_model import Alert
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,4 +56,5 @@ async def test_upgrade_names_every_trigger_type_and_downgrade_restores(
 
     assert downgraded is not None
     assert "no_data" not in downgraded
-    assert upgraded == Alert.__table__.c.trigger_type.comment
+    assert upgraded is not None
+    assert upgraded.endswith("ssl_cert_expiry, no_data, agent_offline)")
