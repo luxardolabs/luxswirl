@@ -370,38 +370,39 @@ Execute Playwright scripts for browser-based monitoring and user-journey testing
 - **Shared Script**: one kept in **Settings → Scripts** that several checks run, in place of a script of the check's own. See [Sharing one script](../guides/synthetic-checks-guide.md#sharing-one-script).
 - **Parameters**: a JSON object the script reads as `params`, for what differs from one check to the next.
 - **Secrets**: the [secrets](secrets.md) the script is given, read as `params.secrets["name"]`.
-- **Script Code** (required without a shared script): Python executed with access to a Playwright `page` object, and to the check's `target` and `params` when it names them; must return a dict with at least `status`. May include `steps`, `errors`, and any custom fields.
+- **Script Code** (required without a shared script): Python that defines `async def run_check(page)`, or `run_check(page, target, params)` to be given the check's target and parameters too; `page` is a Playwright page. It must return a dict with at least `status`. May include `steps`, `errors`, and any custom fields.
 - **Timeout** (required, default 30s): script execution timeout, separate from Playwright's own timeouts.
 - **Retries** (required, default 2).
 
 **Return dict fields:** `status` (required — `"success"` or `"failure"`); `steps` (optional list of strings); `errors` (optional list); any custom fields (stored in result metadata).
 
-**Script structure** — the script has access to `page` (a Playwright Page) and must return a dict:
+**Script structure** — the script defines `async def run_check(page)`, given a Playwright Page, which returns the dict; a script without it is refused when saved:
 
 ```python
-# Navigate to the page
-await page.goto("https://example.com")
+async def run_check(page):
+    # Navigate to the page
+    await page.goto("https://example.com")
 
-# Wait for an element, then interact
-await page.wait_for_selector("#login-button")
-await page.click("#login-button")
-await page.fill("#username", "testuser")
-await page.fill("#password", "testpass")
-await page.click("button[type='submit']")
+    # Wait for an element, then interact
+    await page.wait_for_selector("#login-button")
+    await page.click("#login-button")
+    await page.fill("#username", "testuser")
+    await page.fill("#password", "testpass")
+    await page.click("button[type='submit']")
 
-# Wait for navigation
-await page.wait_for_url("**/dashboard")
+    # Wait for navigation
+    await page.wait_for_url("**/dashboard")
 
-# Return the result
-return {
-    "status": "success",  # or "failure"
-    "steps": [
-        "Navigated to login page",
-        "Filled credentials",
-        "Logged in successfully",
-    ],
-    "custom_metric": 1234,
-}
+    # Return the result
+    return {
+        "status": "success",  # or "failure"
+        "steps": [
+            "Navigated to login page",
+            "Filled credentials",
+            "Logged in successfully",
+        ],
+        "custom_metric": 1234,
+    }
 ```
 
 **Succeeds** when the script runs without exception, returns `status == "success"`, and finishes within the timeout. **Reports** script execution time, captured browser console errors and failed HTTP requests, the returned steps, a final-state **screenshot** (PNG) and a Playwright **trace** (both stored in the DB and viewable in the check detail panel by an editor or an admin — the trace opens in the Playwright Trace Viewer; a viewer is not shown them, since they record the pages the script drove, login forms included, and cannot be masked), and any custom fields. **Common issues:** timeout, element/selector not found, script syntax/runtime error, browser crash (OOM).
