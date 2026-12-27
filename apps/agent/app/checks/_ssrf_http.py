@@ -274,13 +274,13 @@ async def _masked(response: httpx.Response, mask: SecretMask) -> httpx.Response:
 
 # Where the request being sent dials, by the host and port of its URL: a check's
 # `connect_to`. Read as the connection opens, in the task that sends it.
-_dialled: ContextVar[dict[tuple[str, int], tuple[str, int]]] = ContextVar(
-    "dialled", default={}
+_dialled: ContextVar[dict[tuple[str, int], tuple[str, int]] | None] = ContextVar(
+    "dialled", default=None
 )
 
 
 def _dialled_for(host: str, port: int) -> tuple[str, int]:
-    return _dialled.get().get((host, port), (host, port))
+    return (_dialled.get() or {}).get((host, port), (host, port))
 
 
 class VettedTransport(ssrf_http.VettedTransport):
