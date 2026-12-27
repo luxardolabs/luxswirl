@@ -175,7 +175,7 @@ LUXSWIRL_ALLOW_INSECURE_HTTP: "true"
 
 services:
   agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.5
+    image: ghcr.io/luxardolabs/luxswirl-agent:2026.12.6
     container_name: luxswirl_agent_prod
     restart: unless-stopped
 
