@@ -1,9 +1,12 @@
 """The operator's OTEL_ settings, made safe before OpenTelemetry reads any.
 
-Some are read as its modules are imported, or at each request, and one they refuse then
-raises where nothing can go on without it. What those say is LuxSwirl's own to decide
-(`tracing.py`, `otlp.py`), so they are answered here instead. Each app's `__init__.py`
-calls `settle`, since that runs before any other import of the app's.
+OpenTelemetry reads dozens, some as its modules are imported and some at each request,
+and raises on many a value it cannot use, where nothing can go on without it: a server
+that sends nothing would not start either. So it is left the settings in `_READ` alone,
+which are read as the export is set up, where a refusal is said and costs the export
+(`otlp.refused_settings_said`). What the others say is LuxSwirl's own to decide
+(`tracing.py`, `otlp.py`). Each app's `__init__.py` calls `settle`, since that runs before
+any other import of the app's.
 """
 
 from __future__ import annotations
@@ -21,19 +24,30 @@ _TIMEOUTS = (
     "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT",
     "OTEL_EXPORTER_OTLP_METRICS_TIMEOUT",
 )
-# Who provides the spans and metrics: the app does.
-_PROVIDERS = ("OTEL_PYTHON_TRACER_PROVIDER", "OTEL_PYTHON_METER_PROVIDER")
-# Which headers a span carries: none, so there is no pattern to read.
-_CAPTURED = "OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_"
+# The settings OpenTelemetry is left to read, by name or by how their names begin: where
+# to send, what, how much of it and under which name.
+_READ = (
+    "OTEL_BSP_",
+    "OTEL_EXPORTER_OTLP_",
+    "OTEL_METRICS_EXPORTER",
+    "OTEL_METRIC_EXPORT_INTERVAL",
+    "OTEL_RESOURCE_ATTRIBUTES",
+    "OTEL_SDK_DISABLED",
+    "OTEL_SERVICE_NAME",
+    "OTEL_TRACES_EXPORTER",
+    "OTEL_TRACES_SAMPLER",
+)
 
 
 def settle() -> None:
     """Have the environment hold only what OpenTelemetry can be left to read."""
+    for name in list(os.environ):
+        if name.startswith("OTEL_") and not name.startswith(_READ):
+            del os.environ[name]
     # Each app sets its own way to name a trace.
     os.environ["OTEL_PROPAGATORS"] = "none"
-    for name in list(os.environ):
-        if name in _PROVIDERS or name.startswith(_CAPTURED):
-            del os.environ[name]
+    # A report's one statement inserts thousands of rows, and is as long.
+    os.environ["OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT"] = str(LONGEST_TEXT)
     for name in _TIMEOUTS:
         # swallowed-exceptions: one that is no number is the exporters' to say.
         try:
@@ -42,5 +56,3 @@ def settle() -> None:
             continue
         if not within:
             os.environ[name] = str(LONGEST_TRY_SECONDS)
-    # A report's one statement inserts thousands of rows, and is as long.
-    os.environ.setdefault("OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT", str(LONGEST_TEXT))

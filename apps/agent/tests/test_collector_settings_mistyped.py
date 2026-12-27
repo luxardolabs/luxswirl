@@ -71,6 +71,41 @@ def test_a_mistyped_setting_costs_no_check_and_tells_no_key(
     assert [line[:500] for line in agent.output if "pl4nted" in line] == []
 
 
+@pytest.mark.parametrize("sending", [True, False], ids=["sending", "off"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        pytest.param("OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "64", id="control"),
+        pytest.param("OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "-1", id="count-minus-one"),
+        pytest.param("OTEL_PYTHON_EXCLUDED_URLS", "*/health", id="excluded-glob"),
+        pytest.param("OTEL_PYTHON_HTTPX_EXCLUDED_URLS", "*", id="httpx-glob"),
+    ],
+)
+def test_a_setting_opentelemetry_would_refuse_costs_no_check(
+    tmp_path: Path,
+    server: Listener,
+    target: Listener,
+    name: str,
+    value: str,
+    sending: bool,
+) -> None:
+    collector = Listener(lambda _: (200, b""))
+    more = {name: value, "OTEL_BSP_SCHEDULE_DELAY": "200"}
+    if sending:
+        more["OTEL_EXPORTER_OTLP_ENDPOINT"] = collector.url
+    try:
+        with running(tmp_path, server, AUTH_KEY=REGISTRATION, **more) as agent:
+            agent.wait_until(
+                lambda: (
+                    target.requests
+                    and any(r.path.endswith("/reports") for r in server.requests)
+                )
+            )
+            agent.stop()
+    finally:
+        collector.close()
+
+
 def test_a_collector_that_drips_its_headers_is_spoken_of(
     tmp_path: Path, server: Listener, target: Listener
 ) -> None:

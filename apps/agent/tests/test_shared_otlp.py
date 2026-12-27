@@ -82,12 +82,39 @@ def test_a_timeout_in_milliseconds_is_a_minute(
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_TIMEOUT", said)
     monkeypatch.setenv("OTEL_PROPAGATORS", "b3")
     monkeypatch.setenv("OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST", "*")
-    monkeypatch.setenv("OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT", "100")
     settle()
     assert os.environ["OTEL_EXPORTER_OTLP_TIMEOUT"] == kept
     assert os.environ["OTEL_PROPAGATORS"] == "none"
-    assert os.environ["OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT"] == "100"
     assert not [name for name in os.environ if "CAPTURE_HEADERS" in name]
+
+
+def test_only_what_says_where_and_what_to_send_is_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in [name for name in os.environ if name.startswith("OTEL_")]:
+        monkeypatch.delenv(name)
+    kept = {
+        "OTEL_BSP_MAX_QUEUE_SIZE": "4096",
+        "OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/ca.pem",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://c:4318/v1/traces",
+        "OTEL_RESOURCE_ATTRIBUTES": "team=blue",
+        "OTEL_TRACES_SAMPLER_ARG": "0.1",
+    }
+    unread = {
+        "OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT": "",
+        "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS": "*",
+        "OTEL_SETTING_OF_A_LATER_VERSION": "x",
+        "OTEL_SPAN_EVENT_COUNT_LIMIT": "-1",
+    }
+    for name, value in {**kept, **unread}.items():
+        monkeypatch.setenv(name, value)
+    settle()
+    left = {n: v for n, v in os.environ.items() if n.startswith("OTEL_")}
+    assert left == {
+        **kept,
+        "OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT": "4000",
+        "OTEL_PROPAGATORS": "none",
+    }
 
 
 def test_a_refused_setting_costs_the_traces_alone_and_no_value_is_told(

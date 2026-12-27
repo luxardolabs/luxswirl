@@ -468,6 +468,7 @@ Off until `OTEL_EXPORTER_OTLP_ENDPOINT` names a collector (OTLP over HTTP; `docs
 - **A statement is a step** (`StatementsInATrace`): outside a trace it is not recorded, or each poll of a worker would be a trace.
 - **Metrics** are the Prometheus registry turned into OTLP as it is sent (`app/core/otlp_metrics.py`, `app/background/metrics_export_worker.py`): add a figure to `MetricsCollectorCoreService` and both have it. The agent sends none: its figures ride its heartbeats.
 - **A collector that is no help** costs nothing (`apps/shared/otlp.py`): the exporters send from threads no stop waits for, read the start of an answer, and the log says once an hour that it is down.
+- **Settings:** OpenTelemetry raises on many a value it cannot use, some as it is imported, with tracing off too. `apps/shared/otel_settings.py` (`settle`, called by each `app/__init__.py`) leaves it only those in `_READ`, which are read as the export is set up, where a refusal is an ERROR and costs the export alone. One an operator needs besides those is added there and to the settings reference.
 
 ## Security
 

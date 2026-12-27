@@ -238,7 +238,7 @@ Both services write one JSON object per line to stdout (the fleet logging module
 
 ### OpenTelemetry (`OTEL_`)
 
-The names are OpenTelemetry's own, read by its SDK as it documents them. Nothing is sent until an endpoint is set. [OpenTelemetry](../user-guide/opentelemetry.md) says what is sent and what never is.
+The names are OpenTelemetry's own, read by its SDK as it documents them. Nothing is sent until an endpoint is set. LuxSwirl reads those below, the per-signal forms of the `OTEL_EXPORTER_OTLP_` ones, `OTEL_SERVICE_NAME`, `OTEL_SDK_DISABLED` and `OTEL_BSP_*`. It ignores every other `OTEL_` setting. [OpenTelemetry](../user-guide/opentelemetry.md) says what is sent and what never is.
 
 | Env Variable                        | Default                 | Read by       | Purpose                                                                     |
 | ----------------------------------- | ----------------------- | ------------- | --------------------------------------------------------------------------- |

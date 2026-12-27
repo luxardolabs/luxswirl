@@ -196,6 +196,11 @@ class CollectorSession(requests.Session):
         self._note(url, None if taken else f"HTTP {response.status_code}")
         return response
 
+    def get_redirect_target(self, resp: requests.Response) -> str | None:
+        """None: no redirect is followed, and `requests` reads the whole answer that
+        asks for one to prepare the request it would make next."""
+        return None
+
     def _ask(self, *args: Any, **options: Any) -> requests.Response:
         """The request itself, in its thread."""
         deadline = time.monotonic() + options["timeout"]
