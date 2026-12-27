@@ -18,6 +18,7 @@ from app.core.datetime_utils import utc_now
 from app.models.agent_model import Agent
 from app.models.enum_model import AlertNews
 from app.models.notification_log_model import NotificationLog
+from app.notifications.news import PLATFORM_NEWS
 from app.notifications.providers.base import NotificationContext
 from app.notifications.providers.email import EmailNotificationProvider
 from app.notifications.providers.homeassistant import HomeAssistantNotificationProvider
@@ -253,7 +254,9 @@ def test_a_test_send_says_it_is_one(ok: bool) -> None:
     )
 
 
-@pytest.mark.parametrize("news", list(AlertNews))
+@pytest.mark.parametrize(
+    "news", [news for news in AlertNews if news not in PLATFORM_NEWS]
+)
 def test_the_news_changes_no_other_providers_values(news: AlertNews) -> None:
     said = NotificationContext(
         check_name="shop",
@@ -272,6 +275,37 @@ def test_the_news_changes_no_other_providers_values(news: AlertNews) -> None:
     ):
         assert build(told) == build(said)
     assert (told.status_label, told.headline) == ("UP", "shop is UP")
+
+
+def test_a_problem_of_luxswirls_own_never_says_that_something_is_down() -> None:
+    """No check, target or response time is in it: every provider says what is wrong."""
+    problem = NotificationContext(
+        check_name="Agent nas",
+        check_type="platform",
+        target="",
+        agent_id=None,
+        status="problem",
+        news=AlertNews.PROBLEM,
+        detail="Holds 950 of the 1,000 processes its container may hold (95%)",
+    )
+    message = HomeAssistantNotificationProvider._build_ha_payload(problem)["msg"]
+    assert message == f"PROBLEM: Agent nas: {problem.detail}"
+
+    mail = EmailNotificationProvider(
+        {
+            "hostname": "mail.test",
+            "port": 25,
+            "from_email": "a@example.test",
+            "to_email": "b@example.test",
+        }
+    )._build_message(problem)
+    for kind in ("plain", "html"):
+        part = mail.get_body((kind,))
+        assert part is not None
+        said = part.get_content()
+        assert "950 of the 1,000 processes" in said
+        for wrong in ("DOWN", "Unknown Agent", "Response Time", "No error", "N/A"):
+            assert wrong not in said, (kind, wrong)
 
 
 # ── The reason ───────────────────────────────────────────────────────────────
