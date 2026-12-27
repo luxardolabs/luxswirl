@@ -87,6 +87,31 @@ async def test_the_page_makes_and_changes_one_and_shows_no_value(
         assert gone.status_code == 200
 
 
+async def test_the_page_says_what_was_allowed_and_the_form_that_no_agent_is_there(
+    db: AsyncSession,
+) -> None:
+    allowed = ("Editors may use it", "Unverified TLS", "Scripts can read it")
+    admin = await caller(db)
+    async with await _signed_in(db, "admin") as web:
+        assert "No agent is active yet" in (await web.get("/settings/secrets/new")).text
+        agent = await holder(db)
+        assert "No agent is active" not in (await web.get("/settings/secrets/new")).text
+
+        await make_secret(admin, agent, name="closed")
+        page = (await web.get("/settings/secrets")).text
+        assert [badge for badge in allowed if badge in page] == []
+        await make_secret(
+            admin,
+            agent,
+            name="open",
+            editors_may_use=True,
+            allow_unverified_tls=True,
+            allow_scripts=True,
+        )
+        page = (await web.get("/settings/secrets")).text
+        assert [badge for badge in allowed if badge in page] == list(allowed)
+
+
 @pytest.mark.parametrize("role", ["editor", "viewer"])
 async def test_nobody_but_an_admin_reaches_the_page(
     db: AsyncSession, role: str

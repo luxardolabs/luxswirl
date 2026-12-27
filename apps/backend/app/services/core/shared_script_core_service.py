@@ -132,7 +132,7 @@ class SharedScriptCoreService:
             if await settle_script(db, check)
         ]
         if settled:
-            await db.flush()
+            await SharedScriptCRUD.save_settled(db)
             logger.warning(
                 "Checks left on an earlier release with a script of their own run it, "
                 "not the shared one they name",

@@ -342,6 +342,26 @@ async def test_the_pages_make_one_and_say_what_a_change_reaches(
         assert (await web.get("/settings/scripts")).status_code == 307
 
 
+async def test_the_page_offers_to_delete_only_a_script_no_check_runs(
+    db: AsyncSession,
+) -> None:
+    admin, agent = await caller(db), await holder(db)
+    made = await admin.post(
+        SCRIPTS,
+        json={"name": "dash", "script_code": CODE, "description": "every dashboard"},
+    )
+    script = api_body(made)
+    delete = f'/settings/scripts/{script["id"]}"'
+    async with await _signed_in(db, "admin") as web:
+        page = (await web.get("/settings/scripts")).text
+        assert "every dashboard" in page
+        assert delete in page
+
+        used = await _check(admin, agent, script_ref="dash", script_params=PARAMS)
+        assert used.status_code == 201, used.text
+        assert delete not in (await web.get("/settings/scripts")).text
+
+
 async def test_the_tools_do_the_same_and_the_audit_keeps_no_code(
     db: AsyncSession,
 ) -> None:

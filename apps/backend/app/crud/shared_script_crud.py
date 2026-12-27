@@ -154,6 +154,11 @@ class SharedScriptCRUD:
         return list(rows)
 
     @staticmethod
+    async def save_settled(db: AsyncSession) -> None:
+        """Write the checks `checks_unlinked` gave that were changed since."""
+        await db.flush()
+
+    @staticmethod
     async def checks_running(
         db: AsyncSession, script_ids: Collection[UUID]
     ) -> list[Check]:
