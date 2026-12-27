@@ -56,8 +56,11 @@ _REVISION = (
     / "versions"
     / "022_alert_decision_queue.py"
 )
-# What a later revision added to the same table.
-_LATER = _REVISION.with_name("035_late_results.py")
+# What later revisions added to the same table, in their order.
+_LATER = [
+    _REVISION.with_name("035_late_results.py"),
+    _REVISION.with_name("038_trace_context.py"),
+]
 
 
 def _run(connection: Any, step: str, revision: Path = _REVISION) -> None:
@@ -73,10 +76,13 @@ async def _upgrade(worker_db: Any) -> None:
     """Run migration 022 again over what is stored now: its tables dropped
     and made anew, its cursors seeded, in one committed transaction."""
     async with worker_db() as s:
-        await s.run_sync(lambda sync: _run(sync.connection(), "downgrade", _LATER))
-        await s.run_sync(lambda sync: _run(sync.connection(), "downgrade"))
-        await s.run_sync(lambda sync: _run(sync.connection(), "upgrade"))
-        await s.run_sync(lambda sync: _run(sync.connection(), "upgrade", _LATER))
+        connection = await s.connection()
+        for later in reversed(_LATER):
+            await connection.run_sync(_run, "downgrade", later)
+        await connection.run_sync(_run, "downgrade")
+        await connection.run_sync(_run, "upgrade")
+        for later in _LATER:
+            await connection.run_sync(_run, "upgrade", later)
         await s.commit()
 
 
