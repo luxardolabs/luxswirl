@@ -125,6 +125,20 @@ class StoredSecretCRUD:
         return found
 
     @staticmethod
+    async def any_kept_from_scripts(db: AsyncSession, agent_id: UUID) -> bool:
+        """Whether a secret that scripts may not read may be given to the agent."""
+        found = await db.scalar(
+            select(StoredSecret.id)
+            .join(StoredSecretAgent, StoredSecretAgent.secret_id == StoredSecret.id)
+            .where(
+                StoredSecretAgent.agent_id == agent_id,
+                StoredSecret.allow_scripts.is_(False),
+            )
+            .limit(1)
+        )
+        return found is not None
+
+    @staticmethod
     async def set_agents(
         db: AsyncSession, secret_id: UUID, agent_ids: Collection[UUID]
     ) -> None:

@@ -22,7 +22,7 @@ import asyncio
 import contextlib
 import time
 from collections import Counter
-from collections.abc import Collection, Iterator
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -54,9 +54,11 @@ from app.models.check_model import Check
 from app.models.check_run_model import CheckRun
 from app.models.enum_model import (
     AgentApprovalStatus,
+    AssignmentMode,
     CheckRunStatus,
     CheckType,
 )
+from app.schemas.check_judging_schema import Judging, judging_rules
 from app.schemas.check_result_schema import CheckResultCreate
 from app.schemas.check_run_schema import (
     CheckRunAnswer,
@@ -65,8 +67,15 @@ from app.schemas.check_run_schema import (
     CheckRunResponse,
     CheckRunResult,
 )
-from app.schemas.check_schema import CheckCreate
+from app.schemas.check_schema import AgentSecret, CheckCreate
+from app.schemas.secret_use_schema import CheckUse
 from app.services.core._check_endpoints import vetted_create
+from app.services.core._secret_use import (
+    given_secrets,
+    given_to_try,
+    judge_new,
+    require_scripts_may_run,
+)
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -74,7 +83,11 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.user_core_service import UserCoreService
-from app.shared.agent_protocol import FEATURE_ASSERTIONS, FEATURE_TCP_TLS
+from app.shared.agent_protocol import (
+    FEATURE_ASSERTIONS,
+    FEATURE_SECRETS,
+    FEATURE_TCP_TLS,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.check_run")
@@ -142,6 +155,17 @@ def _agents_form(run_id: UUID, source: CheckCreate | Check) -> dict[str, Any]:
     return form
 
 
+# In a body that waits for its agent: whether who asked acted as an admin. Taken out
+# before the body is handed over.
+_AS_ADMIN = "asked_as_admin"
+
+
+def _with_secrets(form: dict[str, Any], given: list[AgentSecret]) -> dict[str, Any]:
+    """A check in its agent's form with the secrets it refers to, put in as it is handed
+    over: what waits in the database holds a reference alone."""
+    return form | {"secrets": [secret.model_dump() for secret in given]}
+
+
 _waits: Counter[UUID] = Counter()
 
 
@@ -206,8 +230,18 @@ class CheckRunCoreService:
         CheckRunCoreService._count(asker_id)
         data = await vetted_create(db, data)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
-        needed = needed_features(data.check_type, pack_config(data, data.check_type))
+        config = pack_config(data, data.check_type)
+        needed = needed_features(data.check_type, config)
         await CheckRunCoreService._require_ready(db, agent, needed, asker_id)
+        await judge_new(
+            db,
+            data,
+            config,
+            Judging(judging_rules(config), needed, agent, AssignmentMode.MANUAL, None),
+            actor_is_admin=actor_is_admin,
+        )
+        if data.check_type == SYNTHETIC:
+            await require_scripts_may_run(db, agent)
         if data.check_type == SYNTHETIC and data.script_code:
             validate_script(
                 data.script_code,
@@ -216,7 +250,13 @@ class CheckRunCoreService:
                 agent_id=agent_id,
             )
         return await CheckRunCoreService._ask(
-            db, agent, data, asker_id=asker_id, token_id=token_id, stored=False
+            db,
+            agent,
+            data,
+            asker_id=asker_id,
+            token_id=token_id,
+            stored=False,
+            as_admin=actor_is_admin,
         )
 
     @staticmethod
@@ -320,7 +360,7 @@ class CheckRunCoreService:
     async def _require_ready(
         db: AsyncSession,
         agent: Agent,
-        needed: Collection[str],
+        needed: frozenset[str],
         asker_id: UUID,
     ) -> None:
         """Refuse at once a run the agent would not take, or could not judge, and one
@@ -341,6 +381,11 @@ class CheckRunCoreService:
             if FEATURE_TCP_TLS in needed:
                 raise ValidationException(
                     f"Agent {name} cannot do TLS on a TCP check: update it"
+                )
+            if not can_judge(agent.features, needed & {FEATURE_SECRETS}):
+                raise ValidationException(
+                    f"Agent {name} takes no secrets: update it, and give it its "
+                    "server's address as https"
                 )
             # An agent that has the later feature has the earlier one.
             raise ValidationException(
@@ -371,6 +416,7 @@ class CheckRunCoreService:
         asker_id: UUID,
         token_id: UUID | None,
         stored: bool,
+        as_admin: bool = False,
     ) -> CheckRunResponse:
         now, run_id = utc_now(), uuid4()
         expires_at = await CheckRunCoreService._given_up_at(db, agent, asker_id, now)
@@ -388,7 +434,9 @@ class CheckRunCoreService:
                 timeout_seconds=source.timeout_seconds or DEFAULT_TIMEOUT_SECONDS,
                 # A saved check is read again as its agent takes the run.
                 body=(
-                    None if isinstance(source, Check) else _agents_form(run_id, source)
+                    None
+                    if isinstance(source, Check)
+                    else {**_agents_form(run_id, source), _AS_ADMIN: as_admin}
                 ),
                 will_retry=False,
                 requested_at=now,
@@ -584,7 +632,7 @@ class CheckRunCoreService:
                 # One that does not decrypt is this run's failure alone.
                 with contextlib.suppress(DatabaseException):
                     body = (
-                        await CheckRunCRUD.body_of(db, run.id)
+                        await CheckRunCoreService._tried_form(db, run)
                         if run.check_id is None
                         else await CheckRunCoreService._saved_form(
                             db, run, run.check_id
@@ -625,7 +673,45 @@ class CheckRunCoreService:
             return None
         run.stored = check.enabled
         run.timeout_seconds = check.timeout_seconds or DEFAULT_TIMEOUT_SECONDS
-        return _agents_form(run.id, check)
+        given = await given_secrets(db, agent, [check])
+        return _with_secrets(_agents_form(run.id, check), given.get(check.id, []))
+
+    @staticmethod
+    async def _tried_form(db: AsyncSession, run: CheckRun) -> dict[str, Any] | None:
+        """The body that was asked for, for the agent to run, with the secrets it refers
+        to as they may be given now; None when there is no such body, or a script that
+        this agent may no longer be given."""
+        body = await CheckRunCRUD.body_of(db, run.id)
+        if body is None:
+            return None
+        as_admin = body.pop(_AS_ADMIN, False) is True
+        agent = await AgentCoreService.get_agent_by_id(db, run.agent_id)
+        if run.is_synthetic:
+            try:
+                await require_scripts_may_run(db, agent)
+            except ValidationException as e:
+                logger.warning("Script not tried", extra={"reason": e.message})
+                return None
+        try:
+            check_type = CheckType(body["check_type"])
+            use = CheckUse(
+                check_type,
+                str(body["target"]),
+                {
+                    field: body[field]
+                    for field in TYPE_FIELDS.get(check_type, ())
+                    if body.get(field) is not None
+                },
+                body.get("script_code"),
+            )
+            use.uses()
+        # swallowed-exceptions: a body nobody can read is this run's failure (LOST), which its caller says
+        except KeyError, ValueError:
+            return None
+        if as_admin:
+            as_admin = await UserCoreService.is_active_admin(db, run.requested_by)
+        given = await given_to_try(db, agent, run.id, use, by_admin=as_admin)
+        return _with_secrets(body, given)
 
     @staticmethod
     async def _still_allowed(db: AsyncSession, run: CheckRun) -> bool:

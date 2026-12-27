@@ -440,12 +440,6 @@ class CheckManager:
                 )
                 check_configs = []
 
-        # Before any check is built or run: a library's error can quote a value.
-        hide_in_logs(
-            value
-            for check_cfg in check_configs
-            for value in GivenSecrets(check_cfg.get("secrets")).values
-        )
         for check_cfg in check_configs:
             check = self._load_check(check_cfg)
             if check is None:
@@ -555,6 +549,9 @@ class CheckManager:
         Raises:
             CheckConfigError: A TCP target with no usable port.
         """
+        secrets = GivenSecrets(check_cfg.get("secrets"))
+        # Before the check is built or run: a library's error can quote a value.
+        hide_in_logs(secrets.values)
         agent_check_cfg = {
             "check_id": check_cfg.get("id"),  # UUID from server
             "name": check_cfg.get("display_name"),  # For logging only
@@ -567,7 +564,7 @@ class CheckManager:
             "retry_attempts": check_cfg.get("retry_attempts") or 0,
             "retry_interval": check_cfg.get("retry_interval_seconds") or 30,
             # The stored secrets the check refers to (`app.checks._secrets`).
-            "secrets": GivenSecrets(check_cfg.get("secrets")),
+            "secrets": secrets,
         }
 
         # Only add type-specific fields if they exist (not None)

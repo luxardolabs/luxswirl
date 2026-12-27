@@ -18,7 +18,6 @@ from app.core.exceptions import AuthorizationException, ValidationException
 from app.core.secret_use import (
     SecretUse,
     require_references_placed,
-    secret_uses,
 )
 from app.crud.stored_secret_crud import StoredSecretCRUD
 from app.models.agent_model import Agent
@@ -289,33 +288,29 @@ def _refusal_for(
     return _place_refusal(use, secret)
 
 
-async def given_secrets(
-    db: AsyncSession, agent: Agent, checks: Sequence[Check]
+async def _given(
+    db: AsyncSession,
+    agent: Agent,
+    uses: Mapping[UUID, tuple[SecretUse, ...]],
+    judged: Mapping[UUID, Mapping[UUID, bool]] | None,
+    *,
+    by_admin: bool = False,
 ) -> dict[UUID, list[AgentSecret]]:
-    """What `agent` is given of the secrets `checks` refer to, by check: each value, or
-    why it is withheld."""
-    uses: dict[UUID, tuple[SecretUse, ...]] = {}
-    unreadable: set[UUID] = set()
-    for check in checks:
-        try:
-            found = secret_uses(check.check_type, check.check_config)
-        except ValueError:
-            unreadable.add(check.id)
-            continue
-        if found:
-            uses[check.id] = found
-    if not uses and not unreadable:
+    """What `agent` is given of the secrets `uses` name, by check: each value, or why it
+    is withheld. `judged` is what the saves recorded; without it every use was judged as
+    it was asked for, `by_admin` or not."""
+    if not uses:
         return {}
     secrets = await StoredSecretCRUD.named(
         db, {use.name for found in uses.values() for use in found}
     )
-    judged = await StoredSecretCRUD.judged(db, uses)
     named = await StoredSecretCRUD.agent_ids(db, [s.id for s in secrets.values()])
     whole = agent_refusal(agent)
     runs_scripts = any(not s.allow_scripts for s in secrets.values()) and bool(
         await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent)
     )
-    given: dict[UUID, list[AgentSecret]] = {check_id: [] for check_id in unreadable}
+    asked = {secret.id: by_admin for secret in secrets.values()}
+    given: dict[UUID, list[AgentSecret]] = {}
     for check_id, found in uses.items():
         given[check_id] = []
         for use in found:
@@ -323,7 +318,7 @@ async def given_secrets(
             refused = whole or _refusal_for(
                 use,
                 secret,
-                judged.get(check_id, {}),
+                asked if judged is None else judged.get(check_id, {}),
                 secret is not None and agent.id in named[secret.id],
                 runs_scripts,
             )
@@ -348,3 +343,45 @@ async def given_secrets(
                 )
             )
     return given
+
+
+async def given_secrets(
+    db: AsyncSession, agent: Agent, checks: Sequence[Check]
+) -> dict[UUID, list[AgentSecret]]:
+    """What `agent` is given of the secrets `checks` refer to, by check."""
+    uses: dict[UUID, tuple[SecretUse, ...]] = {}
+    for check in checks:
+        # swallowed-exceptions: a reference that does not read is given nothing, and the agent refuses the check itself, saying so
+        try:
+            found = CheckUse.of(check).uses()
+        except ValueError:
+            continue
+        if found:
+            uses[check.id] = found
+    judged = await StoredSecretCRUD.judged(db, uses) if uses else {}
+    return await _given(db, agent, uses, judged)
+
+
+async def given_to_try(
+    db: AsyncSession, agent: Agent, run_id: UUID, use: CheckUse, *, by_admin: bool
+) -> list[AgentSecret]:
+    """What `agent` is given to run a check once that is not saved. It was judged as it
+    was asked for (`judge_new`), and is judged again on the secrets as they are now."""
+    return (await _given(db, agent, {run_id: use.uses()}, None, by_admin=by_admin)).get(
+        run_id, []
+    )
+
+
+async def require_scripts_may_run(db: AsyncSession, agent: Agent) -> None:
+    """Refuse to try a script on an agent that holds a secret no script may read: a
+    saved one withholds the secret first, and a script tried would find it there.
+
+    Raises:
+        ValidationException: It names the secrets' setting, and none of them.
+    """
+    if await StoredSecretCRUD.any_kept_from_scripts(db, agent.id):
+        raise ValidationException(
+            "This agent is given secrets that scripts may not read, so no script is "
+            "tried on it: use an agent of its own for synthetic checks, or allow "
+            "scripts on those secrets"
+        )

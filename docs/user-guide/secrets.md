@@ -33,6 +33,8 @@ mysql://monitor:{{secret:orders-db}}@db.example.com/orders
 
 Saving refuses a check that would send a secret to an address it does not name, or that would run on an agent it is not given to, and says which.
 
+Trying a check before it is saved is held to the same rules, and so is running a saved one now.
+
 ## When a check cannot have it
 
 The check runs and fails, and its error says why. A secret is withheld when:
@@ -65,4 +67,4 @@ An agent removes a secret's value from a result before it sends it, and from eve
 
 ## Scripts
 
-A synthetic check's script runs inside the agent, and can read every secret that agent was given, whichever check it was for. It can send one anywhere. So a secret is not given to an agent that has a synthetic check, enabled or not, unless the secret allows it. Run synthetic checks on an agent of their own where you can.
+A synthetic check's script runs inside the agent, and can read every secret that agent was given, whichever check it was for. It can send one anywhere. So a secret is not given to an agent that has a synthetic check, enabled or not, unless the secret allows it. For the same reason no script is tried on an agent that such a secret names. Run synthetic checks on an agent of their own where you can.

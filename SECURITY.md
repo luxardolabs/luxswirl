@@ -103,6 +103,7 @@ Public status pages take no custom CSS. A page's stored `config` is never writte
 
   - An agent is given none while a person has been shown its key (`agents.api_key_shown_at`), while authentication is off, or while its server's address is plain HTTP to another machine
   - **A synthetic script can read every secret its agent holds**, since it runs in the agent's process, and can send it anywhere. A secret is withheld from an agent that has a synthetic check unless its `allow_scripts` is on
+  - A check that is tried is judged as a save is, and its body waits with the reference alone: the value is put in as the agent takes the run
   - **An editor who may use a secret can act as it** at its addresses, and can learn it from one that repeats what it is sent. Off by default
   - The agent masks a value in results and log lines, in the encodings a server commonly repeats. That is for accidents: it does not stop someone who chooses what the server answers
 
