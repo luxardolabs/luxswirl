@@ -48,9 +48,7 @@ The metrics wait for a Prometheus on port 8889 of the stack's network. The viewe
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to its address, with no path, and run `./setup.sh`. LuxSwirl speaks OTLP over HTTP, which collectors take on port 4318, and most tracing vendors take directly. A key or a login goes in `OTEL_EXPORTER_OTLP_HEADERS`, written `name=value`, never in the address: the agent is given the address too. Use `https://` for anything outside your own network.
 
-OpenTelemetry's settings for capturing headers, and for choosing propagators, are not read: LuxSwirl sends no header, and names a trace in its own way.
-
-The other settings are in the [settings reference](../reference/settings-reference.md#opentelemetry-otel_).
+The settings LuxSwirl reads are in the [settings reference](../reference/settings-reference.md#opentelemetry-otel_). It ignores OpenTelemetry's others, among them those that capture headers, choose propagators or leave addresses out: LuxSwirl sends no header, and names a trace in its own way.
 
 ## Agents on other sites
 
