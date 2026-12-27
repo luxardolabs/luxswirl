@@ -422,7 +422,9 @@ class SchedulerCoreService:
             if func is None:
                 raise LookupError(f"Function '{started.function_name}' not found")
             async with deadline:
-                with create_service_span("Jobs", "run", root=True) as span:
+                with create_service_span(
+                    "SchedulerCoreService", "run_job", root=True
+                ) as span:
                     span.set_attribute("job.key", job_key)
                     result = await func(**started.parameters)
             _require_storable(result)

@@ -29,7 +29,14 @@ from __future__ import annotations
 # also runs the dev stack — used to run the whole suite against the dev database.
 # The guard below is the belt: a URL whose database name does not say "test" is
 # refused outright rather than dropped.
+import os
+
 from fixtures._db_url import TEST_DATABASE_URL
+
+# No test sends anything to a collector the environment names; one that looks at what is
+# sent has its own (`fixtures.collector`).
+os.environ["OTEL_TRACES_EXPORTER"] = "none"
+os.environ["OTEL_METRICS_EXPORTER"] = "none"
 
 _TEST_DB_NAME = TEST_DATABASE_URL.rsplit("/", 1)[-1]
 if "test" not in _TEST_DB_NAME:
@@ -44,6 +51,7 @@ if "test" not in _TEST_DB_NAME:
 # own `db` parameter then shadows — tripping ruff F811 ~147× across the suite.
 pytest_plugins = [
     "fixtures.db",
+    "fixtures.collector",
     "fixtures.committed_db",
     "fixtures.encryption",
     "fixtures.logs",

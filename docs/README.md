@@ -22,6 +22,7 @@ The user guide covers every UI feature, one document per area:
 - [Alerts](user-guide/alerts.md)
 - [Notifications](user-guide/notifications.md)
 - [Settings](user-guide/settings.md)
+- [OpenTelemetry](user-guide/opentelemetry.md)
 - [Database Health](user-guide/database-health.md)
 - [Import/Export](user-guide/import-export.md)
 - [FAQ](user-guide/faq.md)

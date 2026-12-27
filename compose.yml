@@ -17,6 +17,7 @@
 #   docker compose --profile dev-edge up -d               # the dev host's front (no host port)
 #   docker compose --profile test up -d timescaledb-test  # make test
 #   docker compose --profile standalone-agent up -d luxswirl_agent_standalone  # an agent-only node
+#   docker compose --profile otel up -d                   # a collector and a viewer, to try OpenTelemetry
 #
 # setup.sh writes COMPOSE_PROFILES to .env, so a plain `docker compose up -d` there
 # starts the right front. Every value is documented in .env.example.
@@ -43,6 +44,16 @@ x-agent-environment: &agent-environment
   # (docs/user-guide/secrets.md). The bundled agent needs no such thing.
   LUXSWIRL_ALLOW_SECRETS_OVER_HTTP: ${LUXSWIRL_ALLOW_SECRETS_OVER_HTTP:-}
   LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION: ${LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION:-}
+  # Traces (docs/user-guide/opentelemetry.md): to the server's collector, or one of the
+  # agent's own; set empty, the agent sends none. The server's OTEL_EXPORTER_OTLP_HEADERS
+  # is not passed on, since it may hold a credential: the agent has its own.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${AGENT_OTEL_EXPORTER_OTLP_ENDPOINT-${OTEL_EXPORTER_OTLP_ENDPOINT:-}}
+  OTEL_EXPORTER_OTLP_HEADERS: ${AGENT_OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_EXPORTER_OTLP_TIMEOUT: ${OTEL_EXPORTER_OTLP_TIMEOUT:-10}
+  OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
+  OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_always_on}
+  OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
+  OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
 
 # ── the agent's container hardening (SECURITY.md, "Recommended deployment
 # hardening"). It limits what a synthetic check's script can do to the node:
@@ -374,6 +385,44 @@ services:
       # overlay could not start at all. The metrics come from the server.
       luxswirl_server:
         condition: service_healthy
+
+  # ── profile: otel ────────────────────────────────────────────────────────
+  # A collector and a trace viewer, for trying OpenTelemetry out
+  # (docs/user-guide/opentelemetry.md). Nothing waits for either, and neither keeps
+  # anything: a restart empties the viewer. Both are reached from this machine alone.
+  # `docker compose --profile otel up -d`
+  luxswirl_otel_collector:
+    logging: *logging
+    profiles: ["otel"]
+    image: otel/opentelemetry-collector-contrib:0.163.2
+    container_name: luxswirl_otel_collector${STACK_SUFFIX:-}
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      # The directory, not the file: git replaces a file it changes, and a bind
+      # mount of the file keeps the old one.
+      - ./deploy/otel:/etc/otelcol:ro
+    ports:
+      # For an agent on this machine's own network (AGENT_OTEL_EXPORTER_OTLP_ENDPOINT).
+      - "127.0.0.1:${OTEL_COLLECTOR_PORT:-4318}:4318"
+    mem_limit: 512m
+    restart: unless-stopped
+    networks:
+      - luxswirl-network
+    depends_on:
+      luxswirl_jaeger:
+        condition: service_started
+
+  luxswirl_jaeger:
+    logging: *logging
+    profiles: ["otel"]
+    image: jaegertracing/jaeger:2.22.0
+    container_name: luxswirl_jaeger${STACK_SUFFIX:-}
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
+    mem_limit: 1g
+    restart: unless-stopped
+    networks:
+      - luxswirl-network
 
   # ── profile: test ────────────────────────────────────────────────────────
   # The throwaway suite topology. Driven by `make test` / `make migration-check`,

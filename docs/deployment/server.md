@@ -257,6 +257,10 @@ scrape_configs:
     scheme: https
 ```
 
+### OpenTelemetry
+
+The server and the agents send traces, and the server the same metrics, to a collector: [OpenTelemetry](../user-guide/opentelemetry.md).
+
 ### Grafana Dashboard
 
 Queries for a dashboard over the scraped metrics:

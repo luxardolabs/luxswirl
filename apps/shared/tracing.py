@@ -35,7 +35,7 @@ _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
 
 # The longest text an attribute keeps.
 _MAX_TEXT = 255
-_MAX_STATEMENT = 4000
+MAX_STATEMENT = 4000
 
 # ------------------------------------------------------------------ what may be exported
 
@@ -66,7 +66,7 @@ def _sql_piece(piece: re.Match[str]) -> str:
 def statement_shape(statement: str) -> str:
     """`statement` with no value in it: each text and number replaced, comments gone.
     Those bound to it are not in it, so what is left is the SQL the app wrote."""
-    return _SQL_PIECE.sub(_sql_piece, statement)[:_MAX_STATEMENT]
+    return _SQL_PIECE.sub(_sql_piece, statement)[:MAX_STATEMENT]
 
 
 def _statement(value: object) -> str | None:

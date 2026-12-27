@@ -236,6 +236,25 @@ Both services write one JSON object per line to stdout (the fleet logging module
 
 `LOG__FORMAT`, `LOG__ENABLE_FILE_LOG`, `LOG__LOG_DIR`, `LOG__MAX_BYTES` and `LOG__BACKUP_COUNT` are accepted by the settings model but nothing reads them: there is no file logging, and the line format is fixed.
 
+### OpenTelemetry (`OTEL_`)
+
+The names are OpenTelemetry's own, read by its SDK as it documents them. Nothing is sent until an endpoint is set. [OpenTelemetry](../user-guide/opentelemetry.md) says what is sent and what never is.
+
+| Env Variable                        | Default                 | Read by       | Purpose                                                                     |
+| ----------------------------------- | ----------------------- | ------------- | --------------------------------------------------------------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`       | —                       | server, agent | The collector's address, with no path: OTLP over HTTP, port 4318 as a rule  |
+| `OTEL_EXPORTER_OTLP_HEADERS`        | —                       | server        | Headers a collector asks for, `name=value,name=value`                       |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`        | `10`                    | server, agent | Seconds a try may take                                                      |
+| `OTEL_TRACES_EXPORTER`              | `otlp`                  | server, agent | `none` sends no traces                                                      |
+| `OTEL_METRICS_EXPORTER`             | `otlp`                  | server        | `none` sends no metrics                                                     |
+| `OTEL_TRACES_SAMPLER`, `…_ARG`      | `parentbased_always_on` | server, agent | Which traces are kept: `parentbased_traceidratio` and `0.1` keep one in ten |
+| `OTEL_METRIC_EXPORT_INTERVAL`       | `60000`                 | server        | Milliseconds between two sendings of the metrics, 1000 at least             |
+| `OTEL_RESOURCE_ATTRIBUTES`          | —                       | server, agent | Said of all that is sent, `name=value,name=value`                           |
+| `AGENT_OTEL_EXPORTER_OTLP_ENDPOINT` | the server's            | `compose.yml` | The agent's own collector. Set empty, the agent sends nothing               |
+| `AGENT_OTEL_EXPORTER_OTLP_HEADERS`  | —                       | `compose.yml` | The agent's own headers; the server's are never passed to it                |
+
+The two `AGENT_` names are `compose.yml`'s, for an agent it runs. An agent run any other way takes the `OTEL_` ones.
+
 ### Trusted Proxy Networks — what this controls
 
 When LuxSwirl runs behind a reverse proxy (nginx, traefik, k8s ingress, AWS ALB, …), the direct TCP peer is the proxy — not the real client. `SECURITY__TRUSTED_PROXY_NETWORKS` and `SECURITY__TRUSTED_PROXY_HOSTS` tell LuxSwirl which TCP peers it can trust to set `X-Forwarded-For`; the rightmost untrusted hop in the chain is then used as the real client IP for rate limiting and audit logging.

@@ -16,6 +16,7 @@ A line names the collector by scheme, host and port: its address may carry a cre
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from functools import partial
@@ -27,6 +28,7 @@ import requests
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
 from .logger import get_logger
+from .tracing import MAX_STATEMENT
 
 logger = get_logger("luxswirl.telemetry")
 
@@ -169,9 +171,14 @@ def quiet_exporters() -> None:
 
 
 def bound_exporter(telemetry: ModuleType) -> None:
-    """Have `telemetry.configure_tracing` send by a `CollectorSession`. The module is
-    the fleet's and builds its exporter itself, with no way to be given a session: the
-    exporter it names is given one here, before it is called."""
+    """Bound what `telemetry.configure_tracing` sets up; call it before that.
+
+    It sends by a `CollectorSession`: the module is the fleet's and builds its exporter
+    itself, with no way to be given a session, so the exporter it names is given one here.
+    And a waiting span holds no longer text than a sent one keeps: a report's one
+    statement inserts thousands of rows, and is as long.
+    """
+    os.environ.setdefault("OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT", str(MAX_STATEMENT))
     vars(telemetry)["OTLPSpanExporter"] = partial(
         OTLPSpanExporter, session=CollectorSession("traces")
     )

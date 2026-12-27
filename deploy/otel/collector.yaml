@@ -1,0 +1,37 @@
+# The OpenTelemetry collector of compose.yml's `otel` profile, for trying LuxSwirl's
+# traces and metrics out (docs/user-guide/opentelemetry.md). Traces go to the Jaeger beside
+# it; metrics are kept for a Prometheus to scrape, on port 8889 of the stack's network.
+# With a collector or a vendor of your own, leave the profile off and name that instead.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: luxswirl_jaeger:4317
+    tls:
+      insecure: true
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_grpc/jaeger]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]

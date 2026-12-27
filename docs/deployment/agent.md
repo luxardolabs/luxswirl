@@ -52,6 +52,9 @@ services:
       # Optional: logging level
       # LOG__LEVEL: "INFO"
 
+      # Optional: a collector this machine reaches, for the agent's traces
+      # OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.internal:4318"
+
     volumes:
       # Persistent credential storage
       - agent_data:/app/data

@@ -134,8 +134,7 @@ require_names = [
 #     The `user_id` params on UserCoreService/AuthCoreService are the TARGET of
 #     admin-gated (/users) or self-only (logout-all) routes, not an actor.
 #
-#   obs.* trace rules — luxswirl exports metrics only ([observability] above);
-#     there is no tracing to check. Adding it is a product decision, not drift.
+#   obs.* trace rules — not claimed yet: see [target.observability].
 #
 #   collector.influx_async_client_only (agent) — the agent posts results to the
 #     server over HTTP; there is no InfluxDB client.
@@ -280,10 +279,11 @@ fields = [
 accessors = ["check.{field}", "Check.{field}"]
 
 [target.observability]
-# luxswirl exports Prometheus metrics (the /metrics endpoint and
-# MetricsCollectorCoreService) but ships no tracing — there is no OpenTelemetry
-# dependency or span helper anywhere in the app — so the metrics rules are on
-# and the trace rules are not claimed.
+# luxswirl exports metrics (the /metrics endpoint, and the same registry as OTLP:
+# app/core/otlp_metrics.py) and traces (app/core/telemetry.py): requests, statements,
+# an alert's decision, a notification's delivery, a scheduled job. Not every service
+# method opens a span yet, which the `traces` signal asks for, so it is not claimed
+# until they do.
 enabled = true
 signals = ["metrics"]
 
@@ -375,11 +375,12 @@ app = "apps/agent/app"
 source_client = ["agent/reporter.py"]
 
 [target.observability]
-added = "2026-09-07"
-reviewed = "2026-12-08"
-# The agent emits no telemetry of its own: it reports check results and its own
-# health to the server over HTTP, and the server is what exports Prometheus.
-exempt_reason = "checked at bc48f3c3: agent ships no traces or metrics — it reports results and self-health to the server, which owns the /metrics surface"
+# The agent ships traces (app/core/telemetry.py): a check's run, a report, a heartbeat,
+# and its requests to the server, whose clients app/core/tracing.py instruments one by
+# one, never a check's. It ships no metrics of its own: its figures ride its heartbeats,
+# and the server exports them. The rules are off, not exempt, so the guard says they are
+# not evaluated: the CLIENT-span rule does not read a client instrumented by itself.
+enabled = false
 
 [shared]
 paths = ["apps/shared"]

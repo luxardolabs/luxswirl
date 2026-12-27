@@ -22,7 +22,7 @@ from app.checks._lookups import LookupTimeoutError
 from app.checks._process_limit import NoProcessError
 from app.checks._secrets import given_secrets, without_secrets
 from app.checks.base import BaseCheck, CheckConfigError
-from app.core.telemetry import spanned
+from app.core.telemetry import record_exception_in_span, spanned
 from app.core.tracing import finish_run, name_run
 from app.shared.check_error import CheckFailureKind, result_error_fields
 from app.shared.logger import get_logger
@@ -239,6 +239,7 @@ class CheckExecutor:
             result = self._held_to_limit(check, await self._within(check, timeout))
             self._config_errors.pop(key, None)
         except CheckConfigError as e:
+            record_exception_in_span(e)
             # The same every interval until the check is edited: logged when
             # it first appears or changes, and every run is its failed result.
             if self._config_errors.get(key) != str(e):
@@ -250,7 +251,8 @@ class CheckExecutor:
             result = self._failure(
                 check, f"Invalid configuration: {e}", CheckFailureKind.INVALID_CONFIG
             )
-        except TimeoutError:
+        except TimeoutError as e:
+            record_exception_in_span(e)
             why = check.why_cut_off()
             self.logger.warning(
                 "Check timed out",
@@ -262,6 +264,7 @@ class CheckExecutor:
                 else self._failure(check, "timeout", CheckFailureKind.TIMEOUT_ERROR)
             )
         except (NoProcessError, StillRunningError) as e:
+            record_exception_in_span(e)
             self.logger.warning(
                 "Check could not run",
                 extra={"check_name": check.name, "reason": e},
@@ -274,6 +277,7 @@ class CheckExecutor:
                 else CheckFailureKind.UNKNOWN_ERROR,
             )
         except LookupTimeoutError as e:
+            record_exception_in_span(e)
             # A slow resolver is the target's failure, like an unreachable host.
             self.logger.warning(
                 "Check target lookup timed out",
@@ -281,6 +285,7 @@ class CheckExecutor:
             )
             result = self._failure(check, str(e), CheckFailureKind.NAME_UNRESOLVED)
         except SsrfBlockedError as e:
+            record_exception_in_span(e)
             # The policy refusing the target is the check's result, not a fault:
             # the refusal itself is already logged, with the address and range.
             self.logger.warning(
@@ -289,6 +294,7 @@ class CheckExecutor:
             )
             result = self._failure(check, str(e), CheckFailureKind.BLOCKED)
         except Exception as e:
+            record_exception_in_span(e)
             self.logger.exception(
                 "Check failed with exception",
                 extra={"check_name": check.name},

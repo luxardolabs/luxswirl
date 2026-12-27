@@ -35,7 +35,11 @@ from app.agent.dead_letter import (
 )
 from app.agent.report_storage import ReportStorage, StorageUnavailableError
 from app.agent.result_limits import fit_result, json_body
-from app.core.telemetry import set_span_attribute, spanned
+from app.core.telemetry import (
+    record_exception_in_span,
+    set_span_attribute,
+    spanned,
+)
 from app.core.tracing import finish_report, link_runs, traced
 from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
@@ -787,13 +791,15 @@ class Reporter:
                     content=body,
                     headers={"Content-Type": "application/json"},
                 )
-            except httpx.RequestError:
+            except httpx.RequestError as error:
+                record_exception_in_span(error)
                 self.logger.warning(
                     "Connection error while sending results", exc_info=True
                 )
                 status_code, detail = None, ""
             # swallowed-exceptions: the reporter retries and spools to disk; raising would drop results already collected
-            except Exception:
+            except Exception as error:
+                record_exception_in_span(error)
                 self.logger.exception("Unexpected error while sending results")
                 status_code, detail = None, ""
             else:
