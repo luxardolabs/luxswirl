@@ -31,7 +31,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.liveness import GRACE_SECONDS
-from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alert_decision_crud import AgentResult, AlertDecisionCRUD
 from app.crud.check_crud import CheckCRUD
@@ -40,7 +39,7 @@ from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import AssignmentMode, CheckType
+from app.models.enum_model import AssignmentMode
 from app.models.maintenance_window_model import MaintenanceHold
 from app.schemas.check_outage_schema import CutOff
 from app.schemas.check_result_schema import ReportDelivery
@@ -245,6 +244,7 @@ class AlertDecisionCoreService:
                             of_agents.before(check_result), holds
                         ),
                         cover=cover,
+                        settling=MaintenanceHoldCoreService.settling(holds, running),
                     )
                 if cover:
                     holds = await MaintenanceHoldCoreService.of_check(db, check_id)
@@ -299,6 +299,8 @@ class AlertDecisionCoreService:
                 db, {check_id}
             )
             or await AlertDecisionCRUD.queued_for_check(db, check_id, 1)
+            # `judge_released` has the say of what a maintenance window held.
+            or await MaintenanceHoldCoreService.of_check(db, check_id)
         ):
             return False
         newest = await CheckResultCRUD.newest_result_times(db, [check_id])
@@ -358,16 +360,16 @@ class AlertDecisionCoreService:
         if not due:
             return False
         await MaintenanceHoldCoreService.release(db, due, now)
-        if (
-            not check.enabled
-            or not await AlertDecisionCoreService._still_run(db, check)
-            or not await AlertCoverageCoreService.checks_with_result_alerts(
-                db, {check_id}
-            )
+        if not await MaintenanceHoldCoreService.still_run(
+            db, check_id
+        ) or not await AlertCoverageCoreService.checks_with_result_alerts(
+            db, {check_id}
         ):
             return False
-        results = await AlertDecisionCoreService._newest_of_each(db, check, now)
+        since = min(hold.since for hold in due)
+        results = await AlertDecisionCoreService._newest_of_each(db, check, now, since)
         cover = await AlertDecisionCoreService._cover(db, check_id, results)
+        # Oldest first, so each agent's newest is what is kept.
         known = {result.agent_id: result.timestamp for result in results}
         for result in results:
             await AlertEvaluationCoreService.evaluate_check_result(
@@ -395,37 +397,42 @@ class AlertDecisionCoreService:
         return replace(cut_off, since=min(since, cut_off.since))
 
     @staticmethod
-    async def _still_run(db: AsyncSession, check: Check) -> bool:
-        """Whether anything can say how the check is now: an active agent runs it, or
-        its job calls the server."""
-        if check.check_type == CheckType.HEARTBEAT:
-            return True
-        running = await AgentAssignmentCoreService.agents_running(db, check)
-        active = {agent.id for agent in await AgentCRUD.list_active_unloaded(db)}
-        return not active.isdisjoint(running)
-
-    @staticmethod
     async def _newest_of_each(
-        db: AsyncSession, check: Check, now: datetime
+        db: AsyncSession, check: Check, now: datetime, since: datetime
     ) -> list[CheckResult]:
         """What says how the check is now, oldest first: the newest result of each
-        agent that runs a replicate check, and the newest of any other."""
+        agent that runs a replicate check, and the newest of any other. Where that is a
+        timeout, which says nothing of a latency or a certificate, the newest that got
+        an answer after `since` goes before it."""
         if check.assignment_mode == AssignmentMode.REPLICATE:
-            running = await AgentAssignmentCoreService.agents_running(db, check)
-            results = await AlertCRUD.latest_results_by_agent(
-                db, check.id, running, at_or_before=now + RESULT_CLOCK_TOLERANCE
+            speaking = await AgentAssignmentCoreService.agents_running(db, check)
+            newest = await AlertCRUD.latest_results_by_agent(
+                db, check.id, speaking, at_or_before=now + RESULT_CLOCK_TOLERANCE
             )
-            return sorted(results, key=lambda result: result.timestamp)
-        newest = await CheckResultCRUD.newest_result_times(db, [check.id])
-        results = await CheckResultCRUD.list_for_check_at(
-            db, check.id, list(newest.values())
+        else:
+            times = await CheckResultCRUD.newest_result_times(db, [check.id])
+            newest = await CheckResultCRUD.list_for_check_at(
+                db, check.id, list(times.values())
+            )
+            if not newest:
+                standing = await AlertDecisionCoreService._as_it_stands(db, check)
+                return [standing] if standing is not None else []
+        silent = [result.agent_id for result in newest if result.latency_ms is None]
+        answered = (
+            await AlertCRUD.latest_results_by_agent(
+                db,
+                check.id,
+                silent,
+                at_or_before=now + RESULT_CLOCK_TOLERANCE,
+                with_latency=True,
+            )
+            if silent
+            else []
         )
-        standing = (
-            results[-1]
-            if results
-            else await AlertDecisionCoreService._as_it_stands(db, check)
+        return sorted(
+            [*newest, *(result for result in answered if result.timestamp > since)],
+            key=lambda result: result.timestamp,
         )
-        return [standing] if standing is not None else []
 
     @staticmethod
     async def _cover(
@@ -490,6 +497,7 @@ class AlertDecisionCoreService:
             )
         }
         known = {who: result.timestamp for who, result in newest.items()}
+        holds = await MaintenanceHoldCoreService.of_check(db, check.id)
         cover = await AlertDecisionCoreService._cover(
             db, check.id, list(newest.values())
         )
@@ -512,9 +520,10 @@ class AlertDecisionCoreService:
                         db,
                         result,
                         decided=known,
-                        cut_off=cut_off,
+                        cut_off=AlertDecisionCoreService._with_held(cut_off, holds),
                         again=True,
                         cover=cover,
+                        settling=MaintenanceHoldCoreService.settling(holds, running),
                     )
             except Exception:
                 logger.exception(

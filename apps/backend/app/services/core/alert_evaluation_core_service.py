@@ -101,6 +101,7 @@ class AlertEvaluationCoreService:
         again: bool = False,
         cover: Cover | None = None,
         as_measured: bool = True,
+        settling: frozenset[UUID] = frozenset(),
     ) -> None:
         """
         Evaluate a check result against all applicable alerts.
@@ -120,6 +121,8 @@ class AlertEvaluationCoreService:
             cover: What maintenance windows cover, now and when the result was
                 measured: a notification one holds is recorded as held, not sent
             as_measured: Whether a window open when it was measured holds it too
+            settling: The agents whose last failure a window held, not judged since
+                (`MaintenanceHoldCoreService.settling`)
         """
         # Load the check with agent
         await AlertCRUD.load_result_check_and_agent(db, check_result)
@@ -152,6 +155,8 @@ class AlertEvaluationCoreService:
         held, away = AlertEvaluationCoreService._in_maintenance(
             cover, check_result, as_measured=as_measured
         )
+        if held is None or held.agent_id is not None:
+            away |= settling - {check_result.agent_id}
         view = (
             await CheckOutageCoreService.view(
                 db, check, check_result, decided, waiting, away
@@ -203,7 +208,7 @@ class AlertEvaluationCoreService:
                     )
                     if cover:
                         await AlertEvaluationCoreService._note_maintenance(
-                            db, alert, check, check_result, view, cover, held
+                            db, alert, check, check_result, view, cover, held, decided
                         )
             except Exception:
                 logger.exception(
@@ -236,6 +241,25 @@ class AlertEvaluationCoreService:
         return held, cover.away(check_result.check_id, now) - {check_result.agent_id}
 
     @staticmethod
+    async def _certificate_safe_everywhere(
+        db: AsyncSession,
+        alert: Alert,
+        check: Check,
+        check_result: CheckResult,
+        decided: Mapping[UUID, datetime] | None,
+    ) -> bool:
+        """Whether the result's certificate is outside every band, and no agent that
+        runs the check last saw one that is not."""
+        if not AlertEvaluationCoreService._certificate_safe(alert, check_result):
+            return False
+        seen = await CheckOutageCoreService.view(db, check, check_result, decided)
+        return all(
+            AlertEvaluationCoreService._certificate_safe(alert, result)
+            for result in seen.results
+            if AlertEvaluationCoreService._certificate(result)
+        )
+
+    @staticmethod
     async def _note_maintenance(
         db: AsyncSession,
         alert: Alert,
@@ -244,6 +268,7 @@ class AlertEvaluationCoreService:
         view: CheckView,
         cover: Cover,
         held: HeldBy | None,
+        decided: Mapping[UUID, datetime] | None,
     ) -> None:
         """Keep the record of what maintenance holds in step with a result that sent
         nothing: what it held is over, with nobody owed its end; or the end of an
@@ -251,7 +276,12 @@ class AlertEvaluationCoreService:
         by_latency = alert.trigger_type == AlertTriggerType.THRESHOLD
         config = alert.trigger_config
         if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
-            over = AlertEvaluationCoreService._certificate_safe(alert, check_result)
+            over = (
+                held is not None
+                and await AlertEvaluationCoreService._certificate_safe_everywhere(
+                    db, alert, check, check_result, decided
+                )
+            )
         else:
             over = view.clear(config) if by_latency else view.up
         if over:

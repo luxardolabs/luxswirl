@@ -314,6 +314,7 @@ class MaintenanceWindowCoreService:
         before = schedule_of(window)
         MaintenanceWindowCoreService._write(window, data, now)
         rescheduled = schedule_of(window) != before
+        window.ended_at = schedule_of(window).ended_like(before)
         if rescheduled:
             if window.ends_at is not None and window.ends_at <= now:
                 raise ValidationException(

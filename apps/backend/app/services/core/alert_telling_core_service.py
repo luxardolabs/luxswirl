@@ -14,6 +14,7 @@ never announced late, and nothing has to notice that a provider works again: the
 announcement is tried, at a pace that never floods a provider.
 """
 
+from collections.abc import Collection
 from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -108,10 +109,17 @@ class AlertTellingCoreService:
         before it (its rows purged) is delivered. The outage is the one the row's
         own state ends, whatever the alert's trigger was changed to since."""
         outage = ENDED_OUTAGES.get(recovery.notification_hash or "")
-        if outage is None:
+        if recovery.notification_hash == CERTIFICATE_SAFE:
+            # Each band warned of is a state of its own.
+            states: Collection[str] = await NotificationLogCRUD.certificate_warnings(
+                db, recovery.alert_id, recovery.check_id
+            )
+        else:
+            states = told_as(outage) if outage is not None else ()
+        if not states:
             return False
         delivery = await NotificationLogCRUD.outage_delivery(
-            db, recovery, told_as(outage), before=recovery.decision_seq
+            db, recovery, states, before=recovery.decision_seq
         )
         return bool(delivery.ended or delivery.awaiting) and not delivery.reached
 

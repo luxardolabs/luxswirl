@@ -23,7 +23,13 @@ from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.services.core.silence_alert_core_service import SilenceAlertCoreService
 from fixtures.alert_scene import Scene, Wire, make_scene, open_wire
 from fixtures.heartbeats import make_heartbeat, watch_all
-from fixtures.maintenance import close_window, holds, open_window, release_in
+from fixtures.maintenance import (
+    close_window,
+    holds,
+    open_window,
+    release_in,
+    wait_out,
+)
 from fixtures.outbox import deliver_in
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -156,6 +162,8 @@ async def test_a_silence_inside_is_never_told_and_one_at_the_end_is_once(
         await _silence(scene, kind, 30)
         await _pass(db)
     await close_window(db, window)
+    await _pass(db)
+    await wait_out(db, heard=kind == "check")
     await _pass(db)
     await _pass(db)
     assert wire.told() == ["down"]

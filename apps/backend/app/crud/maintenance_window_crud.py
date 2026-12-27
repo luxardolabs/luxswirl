@@ -14,6 +14,7 @@ from sqlalchemy.sql import ColumnElement
 from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
 from app.models.enum_model import (
     AgentApprovalStatus,
     AlertTriggerType,
@@ -266,14 +267,29 @@ class MaintenanceWindowCRUD:
 
     @staticmethod
     async def reporting_agents(
-        db: AsyncSession, agent_ids: Collection[UUID]
+        db: AsyncSession, agent_ids: Collection[UUID], *, since: datetime
     ) -> dict[UUID, tuple[datetime | None, int | None]]:
-        """Of these agents, those that may report: when each was last heard, and how
-        often it reports. The server's own row, which runs no check, is not one."""
+        """Of these agents, those that may report: when each was last heard, by a
+        heartbeat or by a result measured after `since`, and how often it reports. The
+        server's own row, which runs no check, is not one."""
         if not agent_ids:
             return {}
         rows = await db.execute(
-            select(Agent.id, Agent.last_seen, Agent.report_interval).where(
+            select(
+                Agent.id,
+                func.greatest(
+                    Agent.last_seen,
+                    select(CheckResult.timestamp)
+                    .where(
+                        CheckResult.agent_id == Agent.id,
+                        CheckResult.timestamp > since,
+                    )
+                    .order_by(CheckResult.timestamp.desc())
+                    .limit(1)
+                    .scalar_subquery(),
+                ),
+                Agent.report_interval,
+            ).where(
                 Agent.id.in_(list(agent_ids)),
                 Agent.is_server.is_(False),
                 Agent.approval_status == AgentApprovalStatus.ACTIVE,

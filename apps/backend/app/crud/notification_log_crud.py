@@ -29,6 +29,7 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.sql import ColumnElement
 
 from app.core.alert_state import (
+    CERTIFICATE_SAFE,
     CHECK_UP,
     OUTAGE_NEWS,
     OUTAGE_TRIGGERS,
@@ -75,6 +76,15 @@ _AWAITING = (
 _REACHED = or_(
     NotificationLog.status == NotificationStatus.SENT,
     NotificationLog.reached.is_(True),
+)
+
+
+# A notification a maintenance window puts off.
+_PUT_OFF = and_(
+    NotificationLog.held_by.is_not(None),
+    NotificationLog.status.in_(
+        [NotificationStatus.PENDING, NotificationStatus.RETRYING]
+    ),
 )
 
 
@@ -392,13 +402,7 @@ class NotificationLogCRUD:
                 func.bool_or(_REACHED).over(),
                 func.bool_or(NotificationLog.status.in_(_AWAITING)).over(),
                 func.bool_and(
-                    or_(
-                        NotificationLog.status.not_in(_AWAITING),
-                        and_(
-                            NotificationLog.held_by.is_not(None),
-                            NotificationLog.status != NotificationStatus.SENDING,
-                        ),
-                    )
+                    or_(NotificationLog.status.not_in(_AWAITING), _PUT_OFF)
                 ).over(),
             )
             .where(in_state, seq <= last, seq > before_it)
@@ -429,13 +433,27 @@ class NotificationLogCRUD:
                 NotificationLog.alert_id == alert_id,
                 NotificationLog.check_id.is_not_distinct_from(check_id),
                 NotificationLog.agent_id.is_not_distinct_from(agent_id),
-                NotificationLog.held_by.is_not(None),
-                NotificationLog.status.in_(
-                    [NotificationStatus.PENDING, NotificationStatus.RETRYING]
-                ),
+                _PUT_OFF,
             )
             .values(next_attempt_at=func.now())
         )
+
+    @staticmethod
+    async def certificate_warnings(
+        db: AsyncSession, alert_id: UUID, check_id: UUID | None
+    ) -> set[str]:
+        """The states an alert has recorded a warning of the check's certificate in."""
+        rows = await db.scalars(
+            select(NotificationLog.notification_hash)
+            .where(
+                NotificationLog.alert_id == alert_id,
+                NotificationLog.check_id == check_id,
+                NotificationLog.notification_hash.contains("ssl:"),
+                NotificationLog.notification_hash != CERTIFICATE_SAFE,
+            )
+            .distinct()
+        )
+        return {state for state in rows if state is not None}
 
     @staticmethod
     async def followed(db: AsyncSession, row: NotificationLog) -> bool:
@@ -515,14 +533,15 @@ class NotificationLogCRUD:
         db: AsyncSession, provider_id: UUID, since: datetime
     ) -> int:
         """How many notifications of a provider reached somebody, or may have,
-        at `since` or later, and all that await their delivery to it."""
+        at `since` or later, and all that await their delivery to it, but those a
+        maintenance window puts off: they may never be sent."""
         count = await db.scalar(
             select(func.count())
             .select_from(NotificationLog)
             .where(
                 NotificationLog.notification_provider_id == provider_id,
                 or_(
-                    NotificationLog.status.in_(_AWAITING),
+                    and_(NotificationLog.status.in_(_AWAITING), ~_PUT_OFF),
                     and_(
                         _REACHED,
                         func.coalesce(

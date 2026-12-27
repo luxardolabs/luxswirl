@@ -74,10 +74,9 @@ async def look_in(db: AsyncSession) -> int:
     return judged
 
 
-async def release_in(db: AsyncSession, *, heard: bool = True, waited: float = 2) -> int:
-    """`look_in`, and again `waited` minutes later: long enough for the results measured
-    in the window to be in, from agents `heard` since. How many checks were judged."""
-    judged = await look_in(db)
+async def wait_out(db: AsyncSession, *, heard: bool = True, waited: float = 2) -> None:
+    """As if `waited` minutes had passed since what a window held was first seen free,
+    the agents `heard` since."""
     fresh = {"populate_existing": True}
     for hold in await db.scalars(select(MaintenanceHold).execution_options(**fresh)):
         if hold.uncovered_at is not None:
@@ -86,6 +85,13 @@ async def release_in(db: AsyncSession, *, heard: bool = True, waited: float = 2)
         if heard and agent.last_seen is not None:
             agent.last_seen = utc_now()
     await db.flush()
+
+
+async def release_in(db: AsyncSession, *, heard: bool = True, waited: float = 2) -> int:
+    """`look_in`, and again `waited` minutes later (`wait_out`): long enough for the
+    results measured in the window to be in. How many checks were judged."""
+    judged = await look_in(db)
+    await wait_out(db, heard=heard, waited=waited)
     return judged + await look_in(db)
 
 

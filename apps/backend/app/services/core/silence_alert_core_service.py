@@ -32,7 +32,7 @@ notification: the pass notes that it was held (`MaintenanceHold`), and the first
 after the window tells what still is.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -108,6 +108,15 @@ class _Notice:
     held: HeldBy | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _HeldBefore:
+    """What maintenance windows held at the last pass, by alert and subject, and those
+    of it whose wait for the results measured inside the window is not over."""
+
+    subjects: frozenset[tuple[UUID, UUID | None]]
+    settling: Mapping[tuple[UUID, UUID | None], HeldBy]
+
+
 def _missed_intervals(alert: Alert) -> int:
     """The alert's `missed_intervals`, or the default when unset or unusable."""
     value = (alert.trigger_config or {}).get("missed_intervals")
@@ -170,7 +179,7 @@ class SilenceAlertCoreService:
         now = utc_now()
         assigned = await AgentAssignmentCoreService.assigned_agents_by_check(db)
         cover = await MaintenanceCoverCoreService.cover(db, [now])
-        was_held = await SilenceAlertCoreService._was_held(db)
+        before = await SilenceAlertCoreService._held_before(db, now)
         notices: list[_Notice] = []
         for alert in alerts:
             try:
@@ -182,11 +191,11 @@ class SilenceAlertCoreService:
                     counts.alerts += 1
                     if alert.trigger_type == AlertTriggerType.NO_DATA:
                         notices += await SilenceAlertCoreService._decide_no_data(
-                            db, alert, assigned, now, counts, cover, was_held
+                            db, alert, assigned, now, counts, cover, before
                         )
                     else:
                         notices += await SilenceAlertCoreService._decide_agent_offline(
-                            db, alert, assigned, now, counts, cover, was_held
+                            db, alert, assigned, now, counts, cover, before
                         )
             except Exception:
                 counts.failed += 1
@@ -197,12 +206,22 @@ class SilenceAlertCoreService:
         return notices
 
     @staticmethod
-    async def _was_held(db: AsyncSession) -> set[tuple[UUID, UUID | None]]:
-        """The alert and subject of each silence a window held at the last pass."""
-        return {
-            (hold.alert_id, hold.check_id or hold.agent_id)
-            for hold in await MaintenanceHoldCoreService.of_silences(db)
-        }
+    async def _held_before(db: AsyncSession, now: datetime) -> _HeldBefore:
+        """What windows held at the last pass."""
+        holds = await MaintenanceHoldCoreService.of_silences(db)
+        due = {hold.id for hold in await MaintenanceHoldCoreService.due(db, holds, now)}
+        return _HeldBefore(
+            subjects=frozenset(
+                (hold.alert_id, hold.check_id or hold.agent_id) for hold in holds
+            ),
+            settling={
+                (hold.alert_id, hold.check_id or hold.agent_id): HeldBy(
+                    hold.window_id, hold.window_name, now, hold.agent_id
+                )
+                for hold in holds
+                if hold.id not in due
+            },
+        )
 
     @staticmethod
     async def _end_holds(db: AsyncSession, notices: Sequence[_Notice]) -> None:
@@ -309,7 +328,7 @@ class SilenceAlertCoreService:
         now: datetime,
         counts: SilencePassCounts,
         cover: Cover,
-        was_held: Collection[tuple[UUID, UUID | None]],
+        before: _HeldBefore,
     ) -> list[_Notice]:
         pairs = AlertCoverageCoreService.pairs_among(
             alert, [check for check, _, _ in assigned]
@@ -369,7 +388,8 @@ class SilenceAlertCoreService:
             last_result = latest.get(check.id)
             last_row = last_rows.get(check.id)
             threshold = silent_after(check.interval_seconds, missed)
-            held_by = cover.holds_check(check.id, now)
+            covered_by = cover.holds_check(check.id, now)
+            held_by = covered_by or before.settling.get((alert.id, check.id))
             recovery = _Notice(
                 alert_id=alert.id,
                 state_key=CHECK_REPORTING,
@@ -398,7 +418,7 @@ class SilenceAlertCoreService:
                 ):
                     notices.append(
                         await SilenceAlertCoreService._end_of(
-                            db, alert, last_row, recovery, held_by
+                            db, alert, last_row, recovery, covered_by
                         )
                     )
                 continue
@@ -418,6 +438,18 @@ class SilenceAlertCoreService:
             in_episode = await SilenceAlertCoreService._episode_open(
                 db, check, last_row, last_result
             )
+            if (
+                last_row is not None
+                and not in_episode
+                and (alert.id, check.id) in before.subjects
+                and last_row.notification_hash in told_as(CHECK_SILENT)
+            ):
+                # It reported inside the window, and is silent again.
+                notices.append(
+                    await SilenceAlertCoreService._end_of(
+                        db, alert, last_row, recovery, covered_by
+                    )
+                )
             offline = [
                 a for a in agents if agent_offline(a, now, DEFAULT_MISSED_INTERVALS)
             ]
@@ -460,18 +492,6 @@ class SilenceAlertCoreService:
                     )
                 )
                 continue
-            if (
-                last_row is not None
-                and not in_episode
-                and (alert.id, check.id) in was_held
-                and last_row.notification_hash in told_as(CHECK_SILENT)
-            ):
-                # It reported inside the window, and is silent again.
-                notices.append(
-                    await SilenceAlertCoreService._end_of(
-                        db, alert, last_row, recovery, None
-                    )
-                )
             silent.append((check, agents, decision, untold, last_result))
 
         # A first notice for a check silent longer than the look-back window
@@ -593,7 +613,7 @@ class SilenceAlertCoreService:
         now: datetime,
         counts: SilencePassCounts,
         cover: Cover,
-        was_held: Collection[tuple[UUID, UUID | None]],
+        before: _HeldBefore,
     ) -> list[_Notice]:
         """The agents this alert covers: every active agent any of its checks
         may run on, so an agent whose distributed checks moved to another
@@ -625,7 +645,8 @@ class SilenceAlertCoreService:
         for agent in agents.values():
             last_row = last_rows.get(agent.id)
             last = agent.last_seen
-            held_by = cover.holds_agent(agent.id, now)
+            covered_by = cover.holds_agent(agent.id, now)
+            held_by = covered_by or before.settling.get((alert.id, agent.id))
             told_offline = (
                 last_row
                 if last_row is not None
@@ -647,7 +668,7 @@ class SilenceAlertCoreService:
                 if told_offline is not None:
                     notices.append(
                         await SilenceAlertCoreService._end_of(
-                            db, alert, told_offline, recovery, held_by
+                            db, alert, told_offline, recovery, covered_by
                         )
                     )
                 continue
@@ -682,7 +703,7 @@ class SilenceAlertCoreService:
                     )
                 )
                 continue
-            if told_offline is not None and (alert.id, agent.id) in was_held:
+            if told_offline is not None and (alert.id, agent.id) in before.subjects:
                 # It was back inside the window, and is offline again.
                 notices.append(
                     await SilenceAlertCoreService._end_of(

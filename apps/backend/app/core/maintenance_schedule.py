@@ -67,7 +67,8 @@ class WindowSchedule:
         return [
             opening
             for opening in map(self._cut, found)
-            if opening.opens_at <= until and opening.closes_at > since
+            if opening.opens_at <= until
+            and opening.closes_at > max(since, opening.opens_at)
         ]
 
     def open_at(self, at: datetime) -> Opening | None:
@@ -90,6 +91,22 @@ class WindowSchedule:
             ),
             None,
         )
+
+    def ended_like(self, before: WindowSchedule) -> datetime | None:
+        """When a weekly window that `before` was is ended, once it is this one. The
+        opening somebody ended stays ended for its day, though it now begins later."""
+        ended_at = before.ended_at
+        if ended_at is None or self.start_time is None or before.start_time is None:
+            return ended_at
+        zone = read_time_zone(before.time_zone)
+        days = {
+            opening.opens_at.astimezone(zone).date()
+            for opening in before._weekly(ended_at, ended_at)
+            if opening.holds(ended_at)
+        }
+        own = read_time_zone(self.time_zone)
+        later = (self._opens_on(day, own) for day in days)
+        return max([ended_at, *later])
 
     def _once(self) -> Iterable[Opening]:
         if self.starts_at is not None and self.ends_at is not None:

@@ -52,7 +52,8 @@ class Reach:
 class HeldBy:
     """The window that holds a notification."""
 
-    window_id: UUID
+    # None for one deleted since it held this.
+    window_id: UUID | None
     name: str
     until: datetime
     # The agent it covers, when it covers the check through that one alone.
