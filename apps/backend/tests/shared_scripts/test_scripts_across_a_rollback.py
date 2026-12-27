@@ -15,6 +15,7 @@ from app.core.rate_limit import limiter
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.schemas.check_schema import CheckUpdate
+from app.schemas.shared_script_schema import LONGEST_SCRIPT
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.shared_script_core_service import SharedScriptCoreService
@@ -143,6 +144,38 @@ async def test_a_stale_script_form_does_not_undo_a_fix(
         assert now["script_code"] == fixed
     else:
         assert now["description"] == "what it does"
+
+
+@pytest.mark.parametrize(
+    "description", [None, "", "  spaced  ", "é漢 \r\n two", "None"]
+)
+@pytest.mark.parametrize(
+    "code",
+    [
+        CODE.replace("\n", "\r\n"),
+        "\n\n" + CODE + "  \n\n   ",
+        CODE + "  # é漢 <b>&amp;</textarea>",
+        (CODE + "\n" + "# filler line 0123456789\n" * 8_000)[: LONGEST_SCRIPT - 9],
+    ],
+    ids=["crlf", "blank-ends", "non-ascii", "longest"],
+)
+async def test_a_form_of_any_script_saves(
+    db: AsyncSession, code: str, description: str | None
+) -> None:
+    admin = await caller(db)
+    sent = {"name": "f", "script_code": code, "description": description}
+    made = await admin.post(SCRIPTS, json=sent)
+    assert made.status_code == 201, made.text
+    url = f"/settings/scripts/{api_body(made)['id']}"
+    async with await _signed_in(db, "admin") as web:
+        for n in range(2):
+            fields = dict(_posted((await web.get(f"{url}/edit")).text))
+            typed = fields["script_code"].replace("\r\n", "\n") + f"# {n}"
+            fields["script_code"] = typed.replace("\n", "\r\n")
+            saved = await web.post(url, data=fields, headers={"HX-Request": "true"})
+            assert saved.status_code < 300, saved.text[:300]
+    longer = {"name": "g", "script_code": "#" * (LONGEST_SCRIPT + 1)}
+    assert (await admin.post(SCRIPTS, json=longer)).status_code == 422
 
 
 # ── bulk move with a script ──────────────────────────────────────────────

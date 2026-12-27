@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.core.exceptions import CheckBusyException, DuplicateResourceException
 from app.crud._request_wait import within_request_wait
@@ -125,10 +126,10 @@ class SharedScriptCRUD:
         return {row[0]: row[1] for row in rows}
 
     @staticmethod
-    async def unlink_replaced(db: AsyncSession) -> int:
+    async def unlink_replaced(db: AsyncSession) -> None:
         """Unlink each check that has a script of its own, or runs none, from the shared
-        one it is linked to; how many there were."""
-        result = await db.execute(
+        one it is linked to."""
+        await db.execute(
             update(Check)
             .where(
                 Check.script_id.is_not(None),
@@ -138,9 +139,19 @@ class SharedScriptCRUD:
                 ),
             )
             .values(script_id=None)
-            .returning(Check.id)
         )
-        return len(result.all())
+
+    @staticmethod
+    async def checks_unlinked(db: AsyncSession) -> list[Check]:
+        """The synthetic checks that run no shared script, their own loaded."""
+        # unbounded-reads: once, at a server's start
+        rows = await db.scalars(
+            select(Check)
+            .where(Check.check_type == CheckType.SYNTHETIC, Check.script_id.is_(None))
+            .options(undefer(Check.script_code))
+            .order_by(Check.id)
+        )
+        return list(rows)
 
     @staticmethod
     async def checks_running(

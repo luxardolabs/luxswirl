@@ -66,7 +66,7 @@ def sendable(value: object, depth: int = 0) -> Any:
             return "[nested too deep]"
         if isinstance(value, dict):
             return {
-                sendable(str(key)): sendable(item, depth + 1)
+                sendable(_text_of(key)): sendable(item, depth + 1)
                 for key, item in value.items()
             }
         return [sendable(item, depth + 1) for item in value]

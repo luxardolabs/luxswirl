@@ -139,7 +139,7 @@ class SecretMask:
 
     def value(self, value: Any) -> Any:
         """`value`, which JSON carries as it is, without the values: in every string and
-        key of it, and in a whole number that is one."""
+        key of it, and in a figure that holds one."""
         if not self._forms:
             return value
         if isinstance(value, str):
@@ -149,8 +149,9 @@ class SecretMask:
         if isinstance(value, list | tuple):
             return [self.value(item) for item in value]
         if isinstance(value, int | float):
-            whole = str(value).removesuffix(".0")
-            return MASK if self.text(whole) == MASK else value
+            # A figure that holds one, longer or below zero too, is hidden whole.
+            said = str(value)
+            return value if self.text(said) == said else MASK
         return value
 
     def byte_forms(self, charset: str) -> list[tuple[bytes, bytes]]:

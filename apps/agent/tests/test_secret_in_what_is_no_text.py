@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -96,6 +97,7 @@ def _loop() -> list[Any]:
         pytest.param(_Says(f"typed {VALUE}"), id="object"),
         pytest.param({_Says(VALUE): 1}, id="object-as-a-key"),
         pytest.param({("key", VALUE): 1}, id="tuple-as-a-key"),
+        pytest.param([{_CannotSay(): 1}, VALUE], id="a-key-that-cannot-say"),
         pytest.param(_loop(), id="a-list-that-holds-itself"),
     ],
 )
@@ -115,7 +117,9 @@ async def test_an_object_that_cannot_say_what_it_is_costs_no_result(
     assert VALUE not in json.dumps(sent)
 
 
-@pytest.mark.parametrize("figure", [12345678, 12345678.0])
+@pytest.mark.parametrize(
+    "figure", [12345678, 12345678.0, -12345678, 1234567800, 12345678.5]
+)
 async def test_a_secret_of_digits_returned_as_a_figure_is_masked(figure: float) -> None:
     sent = await _sent({"pin": figure}, value="12345678")
     assert sent["metrics"]["synthetic"]["page"]["deep"] == [{"pin": "***"}]
@@ -126,3 +130,29 @@ async def test_figures_stay_what_they_are() -> None:
     assert sent["metrics"]["synthetic"]["page"]["deep"] == [
         {"count": 3, "ok": True, "ratio": 0.5, "none": None}
     ]
+
+
+async def test_masking_a_large_result_holds_up_no_other_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A site can fill the console: the agent's other checks go on meanwhile."""
+    real = CheckExecutor._masked
+
+    def slow(result: dict[str, Any], mask: Any) -> dict[str, Any]:
+        time.sleep(0.5)
+        return real(result, mask)
+
+    monkeypatch.setattr(CheckExecutor, "_masked", staticmethod(slow))
+    longest, last, done = 0.0, time.monotonic(), asyncio.Event()
+
+    async def others() -> None:
+        nonlocal longest, last
+        while not done.is_set():
+            await asyncio.sleep(0.01)
+            longest, last = max(longest, time.monotonic() - last), time.monotonic()
+
+    beside = asyncio.create_task(others())
+    await _sent("a page")
+    done.set()
+    await beside
+    assert longest < 0.4

@@ -290,7 +290,9 @@ class CheckExecutor:
             )
             result = self._failure(check, str(e), CheckFailureKind.UNKNOWN_ERROR)
         if mask := given_secrets(check.config).mask:
-            result = self._masked(result, mask)
+            # In a thread: a site can fill the console with more than a loop should wait
+            # for, once for each secret.
+            result = await asyncio.to_thread(self._masked, result, mask)
         # A cancelled check's cleanup counts: this is how long an attempt
         # really holds the check.
         return result, max(longest, timeout, time.monotonic() - begun)

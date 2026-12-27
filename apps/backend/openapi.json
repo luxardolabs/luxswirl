@@ -1374,7 +1374,6 @@
           "script_ref": {
             "anyOf": [
               {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                 "type": "string"
               },
               {
@@ -1914,7 +1913,6 @@
           "script_ref": {
             "anyOf": [
               {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                 "type": "string"
               },
               {
@@ -1928,7 +1926,6 @@
             "anyOf": [
               {
                 "items": {
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                   "type": "string"
                 },
                 "maxItems": 20,
@@ -2500,7 +2497,6 @@
           "script_ref": {
             "anyOf": [
               {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                 "type": "string"
               },
               {
@@ -2514,7 +2510,6 @@
             "anyOf": [
               {
                 "items": {
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                   "type": "string"
                 },
                 "maxItems": 20,
@@ -3538,7 +3533,6 @@
           "script_ref": {
             "anyOf": [
               {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                 "type": "string"
               },
               {
@@ -3552,7 +3546,6 @@
             "anyOf": [
               {
                 "items": {
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                   "type": "string"
                 },
                 "maxItems": 20,
@@ -8169,7 +8162,6 @@
           "script_ref": {
             "anyOf": [
               {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                 "type": "string"
               },
               {
@@ -8183,7 +8175,6 @@
             "anyOf": [
               {
                 "items": {
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
                   "type": "string"
                 },
                 "maxItems": 20,
@@ -14473,6 +14464,7 @@
           },
           "script_code": {
             "description": "Python (Playwright async): `async def run_check(page, target, params)`, where `target` is the check's own and `params` its script_params",
+            "maxLength": 200000,
             "minLength": 1,
             "title": "Script Code",
             "type": "string"
@@ -14549,6 +14541,7 @@
             "anyOf": [
               {
                 "description": "Python (Playwright async): `async def run_check(page, target, params)`, where `target` is the check's own and `params` its script_params",
+                "maxLength": 200000,
                 "minLength": 1,
                 "type": "string"
               },

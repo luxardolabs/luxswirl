@@ -39,6 +39,7 @@ from app.schemas.shared_script_schema import (
     SharedScriptUpdate,
     SharedScriptView,
 )
+from app.services.core._check_script import settle_script
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 from app.shared.secret_reference import names_secret
@@ -122,12 +123,20 @@ class SharedScriptCoreService:
     @staticmethod
     async def settle_links(db: AsyncSession) -> None:
         """At a start: a check changed on an earlier release, which knows no shared
-        script and leaves the link, runs what it was given there."""
-        if changed := await SharedScriptCRUD.unlink_replaced(db):
+        script and leaves the link, runs what it was given there; and one that a
+        rollback gave a shared script's code names that script no more."""
+        await SharedScriptCRUD.unlink_replaced(db)
+        settled = [
+            check.id
+            for check in await SharedScriptCRUD.checks_unlinked(db)
+            if await settle_script(db, check)
+        ]
+        if settled:
+            await db.flush()
             logger.warning(
-                "Checks given a script of their own on an earlier release run it, not "
-                "the shared one they were linked to",
-                extra={"check_count": changed},
+                "Checks left on an earlier release with a script of their own run it, "
+                "not the shared one they name",
+                extra={"check_count": len(settled)},
             )
 
     @staticmethod
@@ -147,7 +156,7 @@ class SharedScriptCoreService:
     @staticmethod
     def shown(script_code: str, description: str | None) -> str:
         """The digest of what a form of the script shows."""
-        return shown_digest([f"code {script_code}", f"description {description}"])
+        return shown_digest([f"code {script_code}", f"description {description!r}"])
 
     @staticmethod
     async def create_script(

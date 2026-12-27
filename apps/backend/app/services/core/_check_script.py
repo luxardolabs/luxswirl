@@ -54,15 +54,26 @@ def script_of(changes: CheckUpdate) -> CheckUpdate | None:
     return CheckUpdate(**named) if named else None
 
 
-def _without_a_lost_script(check: Check) -> None:
-    """Drop a shared script's name from a check that is linked to none: a rollback wrote
-    the script's code into the check and took the link, and the name says nothing now."""
-    if check.script_id is None and "script_ref" in (check.check_config or {}):
-        check.check_config = {
-            key: value
-            for key, value in (check.check_config or {}).items()
-            if key != "script_ref"
-        }
+def _without_a_lost_script(check: Check) -> dict[str, Any] | None:
+    """The settings of a check that names a shared script it is linked to no more,
+    without the name; None for any other. A rollback wrote the script's code into the
+    check and took the link, or an earlier release gave it a script of its own."""
+    config = check.check_config or {}
+    if check.script_id is not None or "script_ref" not in config:
+        return None
+    return {key: value for key, value in config.items() if key != "script_ref"}
+
+
+async def settle_script(db: AsyncSession, check: Check) -> bool:
+    """Have a check that names a lost shared script say what its own takes instead, so
+    that every agent able to run it is given it; whether it named one."""
+    config = _without_a_lost_script(check)
+    if config is None:
+        return False
+    _, check.check_config = await scripted_config(
+        db, SYNTHETIC, config, check.script_code
+    )
+    return True
 
 
 def take_one_script(check: Check, changes: MutableMapping[str, Any]) -> None:
@@ -72,7 +83,8 @@ def take_one_script(check: Check, changes: MutableMapping[str, Any]) -> None:
     Raises:
         ValidationException: It takes the shared one away and gives none.
     """
-    _without_a_lost_script(check)
+    if (config := _without_a_lost_script(check)) is not None:
+        check.check_config = config
     if changes.get("script_ref"):
         changes["script_code"] = None
     elif changes.get("script_code"):

@@ -12,10 +12,14 @@ from app.schemas.base_schema import BaseSchema, StorableText
 from app.schemas.paginated_response_schema import PaginatedResponse
 from app.shared.secret_reference import NAME_PATTERN
 
+# Far past any script, and within what a page's form can post.
+LONGEST_SCRIPT = 200_000
+
 ScriptCode = Annotated[
     StorableText,
     Field(
         min_length=1,
+        max_length=LONGEST_SCRIPT,
         description="Python (Playwright async): `async def run_check(page, target, "
         "params)`, where `target` is the check's own and `params` its script_params",
     ),

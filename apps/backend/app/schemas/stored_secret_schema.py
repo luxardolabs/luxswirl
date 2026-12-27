@@ -155,7 +155,7 @@ class StoredSecretView(BaseSchema):
         return shown_digest(
             [
                 f"value {self.value_set_at.isoformat()}",
-                f"description {self.description}",
+                f"description {self.description!r}",
                 f"tls {self.allow_unverified_tls}",
                 f"scripts {self.allow_scripts}",
                 f"editors {self.editors_may_use}",
