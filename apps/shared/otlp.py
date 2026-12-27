@@ -1,14 +1,17 @@
 """How LuxSwirl talks to an OpenTelemetry collector: at arm's length.
 
 The OpenTelemetry exporters send from a thread of their own, retry within their timeout
-and drop what does not fit their queue. Two things they do not do, and this does:
+and drop what does not fit their queue. What they do not do, and this does:
 
-- They read a collector's whole answer, however long, and look at none of it.
-  `CollectorSession` reads the start of one, so an address that answers without end costs
-  neither memory nor the exporter's thread.
+- They read a collector's whole answer, however long and however slow, and look at none
+  of it. `CollectorSession` reads the start of one and gives a try its timeout in all, so
+  an address that answers without end costs neither memory nor the exporter's thread.
 - They log each failed try, every second or two for as long as a collector is down.
   `CollectorSession` says once that the collector takes nothing and why, once more an hour,
   and when it takes something again; `quiet_exporters` keeps the exporters' own lines back.
+- They log a header they cannot read whole, the collector's key in it. Said without it.
+- They raise on a setting they refuse, as the app starts. `refused_settings_said` has it
+  start without traces.
 
 A line names the collector by scheme, host and port: its address may carry a credential.
 """
@@ -17,14 +20,19 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 import threading
 import time
-from functools import partial
+from collections.abc import Iterator
+from concurrent.futures import Future
+from contextlib import contextmanager, suppress
+from functools import cache, partial
 from types import ModuleType
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
+import requests.adapters
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
 from .logger import get_logger
@@ -40,14 +48,31 @@ _READ_CHUNK = 8_192
 _SAY_AGAIN_SECONDS = 3600.0
 # The exporters' own timeout, when a request comes without one.
 _TIMEOUT_SECONDS = 10.0
+# The longest one try takes, whatever the timeout says: OpenTelemetry counts it in
+# milliseconds and its Python exporter in seconds, so 10000 is easily written.
+_LONGEST_TRY_SECONDS = 60.0
+# What a try has past its timeout to say itself that it ran out.
+_GRACE_SECONDS = 0.5
+
+# Where the exporters say which header they cannot read, with its value.
+_HEADERS_LOGGER = "opentelemetry.util.re"
 
 _EXPORTER_LOGGERS = (
     "opentelemetry.exporter.otlp.proto.http.trace_exporter",
     "opentelemetry.exporter.otlp.proto.http.metric_exporter",
     "opentelemetry.sdk._shared_internal",
+    _HEADERS_LOGGER,
+    # Its lines hold the whole address, and only the exporters use it.
+    "urllib3.connection",
+    "urllib3.connectionpool",
 )
 # What the exporters say of a failed try, which `CollectorSession` says once.
-_SAID_ONCE = ("Transient error", "Failed to export", "Shutdown in progress")
+_SAID_ONCE = (
+    "Transient error",
+    "Failed to export",
+    "Shutdown in progress",
+    "Failed to parse headers",
+)
 
 
 def _origin(url: str) -> str:
@@ -58,6 +83,36 @@ def _origin(url: str) -> str:
     except ValueError:
         return "?"
     return f"{parts.scheme}://{host}{port}"
+
+
+class _Connections(requests.adapters.HTTPAdapter):
+    """`requests`' own adapter, which knows the connection it opened last: the one its
+    session's request is on, since a session sends one at a time."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._last: Any = None
+
+    def get_connection_with_tls_context(self, *args: Any, **options: Any) -> Any:
+        pool: Any = super().get_connection_with_tls_context(*args, **options)
+        kept = vars(pool)
+        if "ConnectionCls" not in kept:
+            opens = pool.ConnectionCls
+
+            def opened(*args: Any, **options: Any) -> Any:
+                self._last = opens(*args, **options)
+                return self._last
+
+            kept["ConnectionCls"] = opened
+        return pool
+
+    def cut(self) -> None:
+        """End the connection opened last, and with it whatever waits on it."""
+        held = getattr(self._last, "sock", None)
+        if held is not None:
+            # swallowed-exceptions: it has ended by itself.
+            with suppress(OSError):
+                held.shutdown(socket.SHUT_RDWR)
 
 
 class CollectorSession(requests.Session):
@@ -74,20 +129,59 @@ class CollectorSession(requests.Session):
         self._failed = 0
         self._said_at: float | None = None
         self._told = False
+        # A try that outlived its time, until it ends: one at most.
+        self._left_behind: threading.Thread | None = None
+        self._connections = _Connections()
+        self.mount("http://", self._connections)
+        self.mount("https://", self._connections)
 
     def request(self, *args: Any, **options: Any) -> requests.Response:
-        """One request, its answer's body read no further than `_READ_AT_MOST`."""
-        deadline = time.monotonic() + (options.get("timeout") or _TIMEOUT_SECONDS)
+        """One request, its answer's body read no further than `_READ_AT_MOST`, over
+        within its timeout.
+
+        `requests` counts its timeout from each byte, so an answer that comes a byte at
+        a time never runs out of it. The request is made in a thread of its own, whose
+        connection is cut once its time is up; until it ends, nothing more is sent.
+
+        Raises:
+            requests.exceptions.ReadTimeout: No answer within the timeout.
+        """
+        seconds = min(options.get("timeout") or _TIMEOUT_SECONDS, _LONGEST_TRY_SECONDS)
         url = str(options.get("url") or "")
+        answer: Future[requests.Response] = Future()
+
+        def ask() -> None:
+            try:
+                answer.set_result(
+                    self._ask(*args, **{**options, "timeout": seconds, "stream": True})
+                )
+            except Exception as error:
+                answer.set_exception(error)
+
         try:
-            response = super().request(*args, **{**options, "stream": True})
+            if self._left_behind is not None and self._left_behind.is_alive():
+                raise requests.exceptions.ReadTimeout("the last try is not over")
+            asking = threading.Thread(target=ask, name="otlp-request", daemon=True)
+            asking.start()
+            asking.join(seconds + _GRACE_SECONDS)
+            if not answer.done():
+                self._left_behind = asking
+                self._connections.cut()
+                raise requests.exceptions.ReadTimeout("no answer in time")
+            response = answer.result()
         except Exception as error:
             self._note(url, type(error).__name__)
             raise
-        self._read_the_start(response, deadline)
         # A redirect is not followed, so what was sent is nowhere.
         taken = 200 <= response.status_code < 300
         self._note(url, None if taken else f"HTTP {response.status_code}")
+        return response
+
+    def _ask(self, *args: Any, **options: Any) -> requests.Response:
+        """The request itself, in its thread."""
+        deadline = time.monotonic() + options["timeout"]
+        response = super().request(*args, **options)
+        self._read_the_start(response, deadline)
         return response
 
     @staticmethod
@@ -149,6 +243,15 @@ class CollectorSession(requests.Session):
             )
 
 
+@cache
+def _say_a_header_is_unreadable() -> None:
+    """Once, and without it: what is wrong with it may be all of the collector's key."""
+    logger.warning(
+        "OTEL_EXPORTER_OTLP_HEADERS holds a header that cannot be read, which is not "
+        "sent: write name=value,name=value, without quotes"
+    )
+
+
 class _SaidEnough(logging.Filter):
     """Drops what the exporters say of a failed try, and says anything else once an
     hour (a full queue is told of at every span)."""
@@ -159,6 +262,9 @@ class _SaidEnough(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         template = str(record.msg)
+        if record.name == _HEADERS_LOGGER:
+            _say_a_header_is_unreadable()
+            return False
         if template.startswith(_SAID_ONCE):
             return False
         now = time.monotonic()
@@ -190,3 +296,18 @@ def bound_exporter(telemetry: ModuleType) -> None:
         OTLPSpanExporter, session=CollectorSession("traces")
     )
     quiet_exporters()
+
+
+@contextmanager
+def refused_settings_said(signal: str) -> Iterator[None]:
+    """Set up the export of `signal` inside this: OpenTelemetry raises on a setting it
+    refuses (a queue smaller than a batch), and no such setting is worth a server that
+    does not start, or an agent that checks nothing. It goes on without, and says so."""
+    # swallowed-exceptions: said at ERROR, with the setting named; the app runs without.
+    try:
+        yield
+    except ValueError as error:
+        logger.exception(
+            "OpenTelemetry refuses an OTEL_ setting: nothing is sent",
+            extra={"signal": signal, "error_type": type(error).__name__},
+        )

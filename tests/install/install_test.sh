@@ -652,6 +652,9 @@ settings)
   printf 'POSTGRES_PASSWORD=p@ss/word\n' > .env
   refuses "took a password that breaks the database's address" example.com
   cp .env.example .env; settle c.example.com
+  echo 'OTEL_EXPORTER_OTLP_ENDPOINT=https://me:mine@otlp.example.com' >> .env
+  refuses "took a collector's login that the agent would be given too" c.example.com
+  sed -i '/^OTEL_EXPORTER_OTLP_ENDPOINT=/d' .env
   [ -z "$(find .env -perm /077)" ] || fail "other users can read .env"
 
   # An image built in an install's directory is sent none of its secrets or data. (`tar` prints

@@ -17,7 +17,7 @@
 #   docker compose --profile dev-edge up -d               # the dev host's front (no host port)
 #   docker compose --profile test up -d timescaledb-test  # make test
 #   docker compose --profile standalone-agent up -d luxswirl_agent_standalone  # an agent-only node
-#   docker compose --profile otel up -d                   # a collector and a viewer, to try OpenTelemetry
+#   otel, added to COMPOSE_PROFILES                        # a collector and a viewer, to try OpenTelemetry
 #
 # setup.sh writes COMPOSE_PROFILES to .env, so a plain `docker compose up -d` there
 # starts the right front. Every value is documented in .env.example.
@@ -391,7 +391,6 @@ services:
   # A collector and a trace viewer, for trying OpenTelemetry out
   # (docs/user-guide/opentelemetry.md). Nothing waits for either, and neither keeps
   # anything: a restart empties the viewer. Both are reached from this machine alone.
-  # `docker compose --profile otel up -d`
   luxswirl_otel_collector:
     logging: *logging
     profiles: ["otel"]

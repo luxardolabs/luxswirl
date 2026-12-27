@@ -43,7 +43,7 @@ from app.shared.jobs.network_discover import NetworkDiscoverJob
 from app.shared.jobs.network_scan import NetworkScanJob
 from app.shared.log_redaction import scrub
 from app.shared.logger import THIRD_PARTY_LEVELS, get_logger
-from app.shared.otlp import bound_exporter
+from app.shared.otlp import bound_exporter, refused_settings_said
 from app.shared.tracing import exported_attributes
 
 
@@ -82,17 +82,16 @@ configure_logging(
 # Traces, while OTEL_EXPORTER_OTLP_ENDPOINT names a collector; nothing otherwise
 # (docs/user-guide/opentelemetry.md). What they may carry: app/shared/tracing.py.
 bound_exporter(telemetry)
-if (
-    configure_tracing(
+with refused_settings_said("traces"):
+    tracer_provider = configure_tracing(
         "luxswirl-agent",
         version=__version__,
         namespace="luxswirl",
         redact=exported_attributes,
         exception_text="withhold",
     )
-    is not None
-):
-    name_traces_to_the_server()
+    if tracer_provider is not None:
+        name_traces_to_the_server()
 
 # How long the last spans may take to go: a stop has Docker's 10 s in all, and the
 # results come first (`SEND_WITHIN_SECONDS`).

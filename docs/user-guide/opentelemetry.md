@@ -10,16 +10,23 @@ ______________________________________________________________________
 
 `compose.yml` holds a collector and a trace viewer, [Jaeger](https://www.jaegertracing.io/), for this.
 
-1. Add the collector's address to `.env`:
+1. In `.env`, add `otel` to the profiles there, and the collector's address:
 
    ```bash
+   COMPOSE_PROFILES=nginx,otel
    OTEL_EXPORTER_OTLP_ENDPOINT=http://luxswirl_otel_collector:4318
    ```
 
-1. Start both, and LuxSwirl with its new setting:
+   Where the agent runs on the machine's own network (`standalone-agent` among the profiles), it reaches the collector by another address. Add that too:
 
    ```bash
-   docker compose --profile otel up -d
+   AGENT_OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+   ```
+
+1. Start both, and LuxSwirl with its new settings:
+
+   ```bash
+   docker compose up -d
    ```
 
 1. Open `http://127.0.0.1:16686` on that machine, choose the service **luxswirl-agent** and **Find Traces**.
@@ -35,11 +42,11 @@ luxswirl-server        SELECT, INSERT ...
 luxswirl-server        NotificationDeliveryCoreService.deliver   email, attempt 1, sent
 ```
 
-The metrics wait for a Prometheus on port 8889 of the stack's network. The viewer keeps traces in memory, so a restart empties it. `docker compose --profile otel down luxswirl_otel_collector luxswirl_jaeger` takes both away; remove the line from `.env` too.
+The metrics wait for a Prometheus on port 8889 of the stack's network. The viewer keeps traces in memory, so a restart empties it. `docker compose rm -sf luxswirl_otel_collector luxswirl_jaeger` takes both away. Then take the lines out of `.env` and run `docker compose up -d` again.
 
 ## With a collector of your own
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to its address, with no path, and run `./setup.sh`. LuxSwirl speaks OTLP over HTTP, which collectors take on port 4318, and most tracing vendors take directly. What a vendor asks for by way of a key goes in `OTEL_EXPORTER_OTLP_HEADERS`. Use `https://` for anything outside your own network.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to its address, with no path, and run `./setup.sh`. LuxSwirl speaks OTLP over HTTP, which collectors take on port 4318, and most tracing vendors take directly. A key or a login goes in `OTEL_EXPORTER_OTLP_HEADERS`, written `name=value`, never in the address: the agent is given the address too. Use `https://` for anything outside your own network.
 
 The other settings are in the [settings reference](../reference/settings-reference.md#opentelemetry-otel_).
 

@@ -121,6 +121,9 @@ if has_profile standalone-agent; then
 else
   [ -z "$(value BUNDLED_AGENT)" ] || die "BUNDLED_AGENT=0 in .env turns the agent off, and COMPOSE_PROFILES there does not name the one that takes its place: add ,standalone-agent to it, or remove BUNDLED_AGENT"
 fi
+# The agent runs scripts, and is given this address: a login in it belongs in a header, which
+# the agent is not given.
+case "$(value OTEL_EXPORTER_OTLP_ENDPOINT)" in *@*) die "OTEL_EXPORTER_OTLP_ENDPOINT in .env holds a login, and the agent is given that address too. Leave it out there, and send it as a header: OTEL_EXPORTER_OTLP_HEADERS=authorization=Basic%20<base64 of user:password>";; esac
 # One started by hand beside this install's server, before .env could name it: its container has the
 # bundled one's name. Starting the bundled agent would put that in its place, off this machine's network.
 spare_agent_by_hand() {

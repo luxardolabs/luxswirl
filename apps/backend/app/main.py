@@ -96,7 +96,7 @@ from app.services.core.schema_revision_core_service import SchemaRevisionCoreSer
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.shared_script_core_service import SharedScriptCoreService
 from app.shared.logger import get_logger
-from app.shared.otlp import bound_exporter
+from app.shared.otlp import bound_exporter, refused_settings_said
 from app.shared.tracing import exported_attributes
 from app.web.exception_handlers import (
     general_exception_handler,
@@ -144,14 +144,16 @@ configure_logging(**logging_options())
 # instrumentation is installed (docs/user-guide/opentelemetry.md). What they may carry:
 # app/shared/tracing.py.
 bound_exporter(telemetry)
-tracer_provider = configure_tracing(
-    "luxswirl-server",
-    version=settings.app_version,
-    environment=settings.server.environment,
-    namespace="luxswirl",
-    redact=exported_attributes,
-    exception_text="withhold",
-)
+tracer_provider = None
+with refused_settings_said("traces"):
+    tracer_provider = configure_tracing(
+        "luxswirl-server",
+        version=settings.app_version,
+        environment=settings.server.environment,
+        namespace="luxswirl",
+        redact=exported_attributes,
+        exception_text="withhold",
+    )
 if tracer_provider is not None:
     propagate.set_global_textmap(IncomingTraceContext())
     # Every request the server makes (a webhook, Home Assistant) is a span.

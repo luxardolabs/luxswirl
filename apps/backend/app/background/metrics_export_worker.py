@@ -17,6 +17,7 @@ from app.core.otlp_metrics import MetricsExport, export_interval, off_reason
 from app.db import worker_session
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.shared.logger import get_logger
+from app.shared.otlp import refused_settings_said
 
 logger = get_logger("luxswirl.background.metrics_export_worker")
 
@@ -51,14 +52,19 @@ async def _metrics_export_loop(export: MetricsExport, interval: float) -> None:
 def start_metrics_export() -> None:
     """Start the loop (once), if a collector is named."""
     global _worker_task
-    if off_reason() is not None or _worker_task is not None:
+    if _worker_task is not None:
         return
-    export = MetricsExport(
-        version=settings.app_version, environment=settings.server.environment
-    )
-    _worker_task = asyncio.create_task(
-        _metrics_export_loop(export, export_interval()), name="metrics_export"
-    )
+    reason = off_reason()
+    if reason is not None:
+        logger.info("Metrics export off", extra={"reason": reason})
+        return
+    with refused_settings_said("metrics"):
+        export = MetricsExport(
+            version=settings.app_version, environment=settings.server.environment
+        )
+        _worker_task = asyncio.create_task(
+            _metrics_export_loop(export, export_interval()), name="metrics_export"
+        )
 
 
 async def stop_metrics_export() -> None:
