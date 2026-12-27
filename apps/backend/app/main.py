@@ -342,6 +342,8 @@ app = FastAPI(
     ),
     # Every 4XX/5XX answer of the JSON API is the one error model (ErrorResponse).
     responses=ERROR_RESPONSES,
+    # A later FastAPI exports traces by itself unless told not to, past our redactor.
+    telemetry={"auto_configure": False},
 )
 
 

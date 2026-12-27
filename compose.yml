@@ -407,6 +407,7 @@ services:
       - "127.0.0.1:${OTEL_COLLECTOR_PORT:-4318}:4318"
     mem_limit: 512m
     restart: unless-stopped
+    oom_score_adj: -500
     networks:
       - luxswirl-network
     depends_on:
@@ -422,6 +423,7 @@ services:
       - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
     mem_limit: 1g
     restart: unless-stopped
+    oom_score_adj: -500
     networks:
       - luxswirl-network
 

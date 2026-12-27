@@ -127,18 +127,25 @@ class CollectorSession(requests.Session):
                 ):
                     return
                 self._said_at, self._told = now, True
-        about = {
-            "signal": self._signal,
-            "collector": _origin(url),
-            "failed_tries": failed,
-        }
         if failure is None:
-            logger.info("The OpenTelemetry collector takes what is sent", extra=about)
+            logger.info(
+                "The OpenTelemetry collector takes what is sent",
+                extra={
+                    "signal": self._signal,
+                    "collector": _origin(url),
+                    "failed_tries": failed,
+                },
+            )
         else:
             logger.warning(
                 "The OpenTelemetry collector takes nothing: what does not fit the "
                 "queue meanwhile is dropped",
-                extra={**about, "reason": failure},
+                extra={
+                    "signal": self._signal,
+                    "collector": _origin(url),
+                    "failed_tries": failed,
+                    "reason": failure,
+                },
             )
 
 
