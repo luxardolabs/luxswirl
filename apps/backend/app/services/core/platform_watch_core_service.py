@@ -398,7 +398,8 @@ class PlatformWatchCoreService:
             context=NotificationContext(
                 check_name=problem.subject_name,
                 check_type="platform",
-                target=problem.subject_name,
+                # It connects to nothing: there is no address to show, or to mask.
+                target="",
                 agent_id=agent_id,
                 status="success" if over else "problem",
                 news=AlertNews.PROBLEM_OVER if over else AlertNews.PROBLEM,

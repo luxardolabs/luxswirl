@@ -28,7 +28,10 @@ from app.main import app
 from app.models.job_model import Job
 from app.models.status_page_model import StatusPage
 from app.services.core.auth_core_service import AuthCoreService
-from app.web.deps import require_editor_in_own_session
+from app.web.deps import (
+    require_admin_in_own_session,
+    require_editor_in_own_session,
+)
 from fastapi.dependencies.models import Dependant
 from fixtures.factories import make_agent, make_check, make_user
 from fixtures.web_client import web_client_as
@@ -42,6 +45,7 @@ NEEDS = {
     require_editor_web: "editor",
     require_editor_in_own_session: "editor",
     require_admin_web: "admin",
+    require_admin_in_own_session: "admin",
 }
 # Finished jobs whose panels offer to make checks, and to scan, from what they found.
 SCAN_PARAMS = {

@@ -31,6 +31,9 @@ ROLES: tuple[str, ...] = ("viewer", "editor", "admin")
 EDITORS = ("editor", "admin")
 ADMINS = ("admin",)
 PAGES_FOR: dict[str, tuple[str, ...]] = {
+    "/alerting/outside-watch": ADMINS,
+    "/alerting/platform-alerts/new": EDITORS,
+    "/alerting/starter-alerts": EDITORS,
     "/checks/assignment-mode-selector": EDITORS,
     "/checks/create-form": EDITORS,
     "/heartbeats/new": EDITORS,
@@ -88,6 +91,9 @@ FORWARDS_SIGNED_IN: dict[str, str] = {
 
 # What htmx swaps into a page, not whole pages.
 FRAGMENTS: dict[str, str] = {
+    "/alerting/outside-watch": "the outside watch panel",
+    "/alerting/platform-alerts/new": "the new platform alert panel",
+    "/alerting/starter-alerts": "the missing alerts panel",
     "/alerts/create-form": "the new-alert panel",
     "/checks/assignment-mode-selector": "the check form's agents field",
     "/checks/create-form": "the new-check panel",
