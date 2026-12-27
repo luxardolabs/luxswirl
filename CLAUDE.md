@@ -458,6 +458,17 @@ The `/metrics` endpoint exposes:
 
 All metrics include labels: `agent`, `check`, `type`, `target` (the target's scheme, host and port alone, `core/target_origin.py`). An agent's `luxswirl_agent_checks_{executed,succeeded,failed}_total` are the running totals its heartbeats carry, set and never summed, so they restart with the agent. A series belongs to the agent and the check that wrote it: each scrape drops every series of an agent archived, deleted or renamed (whoever has its name now), and of a check deleted, renamed, retyped or no longer run by that agent (`MetricsCollectorCoreService.refresh_agent_status`; for one placed by selector, by `AgentAssignmentCoreService.placement`, five statements a scrape at most). `luxswirl_check_http_status_code` holds the last run's code alone, and a figure that is no number is skipped.
 
+### OpenTelemetry
+
+Off until `OTEL_EXPORTER_OTLP_ENDPOINT` names a collector (OTLP over HTTP; `docs/user-guide/opentelemetry.md`). Each app carries the emitted `app/core/telemetry.py` (`luxarch --emit telemetry`, never hand-edited), set up in its entry point with the instrumentors, which are installed only while it exports.
+
+- **What may leave** is one list, `apps/shared/tracing.py` (`exported_attributes`, the `redact=` of both): each attribute by name, held to a shape. A new span attribute is exported only once it is listed there. No target, header, body, script, answer or error text is; a statement goes without its values; `exception_text="withhold"`. The tests send to a collector of their own and search every byte for planted values (`apps/backend/tests/telemetry/`, `apps/agent/tests/test_agent_process_traces.py`).
+- **One trace from a check's run to its notification.** The agent's run is a trace (`CheckExecutor.run_check`); its place (`traceparent`) goes in the result, onto the agent's disk too. The server keeps it beside the row each worker takes, `alert_decision_queue.traceparent` and `notification_logs.traceparent` (a column default, so every path that writes a row keeps it), and `following` (`app/core/tracing.py`) goes on with it: in the same trace, since a decision has one result and a delivery one decision. A report holds many runs, so it is a trace of its own, linked. An agent that sends no traces has its story begin with the report.
+- **Whose trace a request joins:** an agent's, on `/api/v1/agent/` alone (`IncomingTraceContext`); a stranger's `traceparent` is not read, and `tracestate` and `baggage` never are. The server names no trace in what it sends. The agent instruments its clients to the server one by one (`traced`), never a check's.
+- **A statement is a step** (`StatementsInATrace`): outside a trace it is not recorded, or each poll of a worker would be a trace.
+- **Metrics** are the Prometheus registry turned into OTLP as it is sent (`app/core/otlp_metrics.py`, `app/background/metrics_export_worker.py`): add a figure to `MetricsCollectorCoreService` and both have it. The agent sends none: its figures ride its heartbeats.
+- **A collector that is no help** costs nothing (`apps/shared/otlp.py`): the exporters send from threads no stop waits for, read the start of an answer, and the log says once an hour that it is down.
+
 ## Security
 
 ### Agent-Server Communication

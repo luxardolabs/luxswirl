@@ -131,7 +131,8 @@ class MetricsExport:
             "deployment.environment.name": environment,
         }
         resource = Resource.create(attributes)
-        if resource.attributes.get("service.name") in (None, "", "unknown_service"):
+        # What the SDK calls a service nobody named.
+        if str(resource.attributes["service.name"]).startswith("unknown_service"):
             resource = resource.merge(Resource({"service.name": "luxswirl-server"}))
         self._resource = resource
         self._scope = InstrumentationScope("luxswirl.metrics", version)

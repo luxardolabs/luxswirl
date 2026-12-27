@@ -88,6 +88,24 @@ async def test_what_arrives_is_what_the_metrics_page_shows(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("named", "service"), [("", "luxswirl-server"), ("mine", "mine")]
+)
+async def test_whose_figures_they_are(
+    collector: Collector, monkeypatch: pytest.MonkeyPatch, named: str, service: str
+) -> None:
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.url)
+    if named:
+        monkeypatch.setenv("OTEL_SERVICE_NAME", named)
+    export = MetricsExport(version="9.9", environment="testing")
+    await export.send(MetricsCollectorCoreService.families())
+    [request] = collector.metric_requests
+    said = attributes_of(request.resource_metrics[0].resource.attributes)
+    assert said["service.name"] == service
+    assert said["service.version"] == "9.9"
+
+
+@pytest.mark.unit
 async def test_a_counter_is_a_running_sum_and_a_gauge_is_not(
     collector: Collector, export: MetricsExport
 ) -> None:
