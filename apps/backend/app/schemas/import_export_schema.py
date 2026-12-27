@@ -5,8 +5,7 @@ Pydantic models for the bulk import/export endpoints. Lives in schemas/ per
 the layered architecture standard (no BaseModel subclasses inside routers).
 """
 
-from collections.abc import Mapping
-from typing import Annotated, Any, Self
+from typing import TYPE_CHECKING, Annotated, Any, Self
 from uuid import UUID
 
 import httpx
@@ -35,7 +34,10 @@ from app.schemas.check_schema import (
     TcpTls,
 )
 from app.schemas.check_type_schema import AgentCheckType
-from app.shared.secret_reference import Origin
+from app.shared.secret_reference import Origin, refers_alone
+
+if TYPE_CHECKING:
+    from app.models.check_model import Check
 
 # The settings an entry may leave out, kept as they are when it does: an export
 # made before they were in it still imports, and changes only what it names. One it
@@ -271,50 +273,70 @@ class CheckExport(BaseModel):
             given.add("body")
         return [what for what in self.left_out or () if what.lower() not in given]
 
-    def _asks_elsewhere(
-        self, target: str, connect_to: str | None, verify_ssl: bool | None
-    ) -> bool:
+    def _asks_elsewhere(self, stored: Check) -> bool:
         """Whether the entry has the check it replaces connect somewhere else, or to
-        whoever answers there."""
+        whoever answers there, or run on other agents, which are then sent what it
+        sends."""
         named = self.model_fields_set
+        mode = stored.assignment_mode or AssignmentMode.MANUAL
+        placed = self.assignment_mode is not None and (
+            self.assignment_mode != mode
+            or (
+                mode != AssignmentMode.MANUAL
+                and self.agent_selector != stored.agent_selector
+            )
+        )
         return (
-            _origin(self.target) != _origin(target)
-            or ("connect_to" in named and (self.connect_to or None) != connect_to)
-            or (self.verify_ssl is False and verify_ssl is not False)
+            placed
+            or _origin(self.target) != _origin(stored.target)
+            or (
+                "connect_to" in named and (self.connect_to or None) != stored.connect_to
+            )
+            or (self.verify_ssl is False and stored.verify_ssl is not False)
         )
 
-    def with_kept(
-        self,
-        headers: Mapping[str, str] | None,
-        body: str | None,
-        *,
-        target: str,
-        connect_to: str | None,
-        verify_ssl: bool | None,
-    ) -> CheckExport:
-        """The entry with what its export left out filled in from the check it replaces,
-        whose settings these are: for the address that check asks alone, since whoever
-        wrote another into the file was not shown the credential.
+    def _kept_unsaid(self, stored: Check) -> list[str]:
+        """The credentials of `stored` that replacing it keeps because the entry names
+        neither them nor that they were left out. A reference to a secret is none: the
+        secret's own rules say where it goes."""
+        if self.check_type not in ("http", "json"):
+            return []
+        unsaid = []
+        if "headers" not in self.model_fields_set:
+            unsaid = [
+                f"headers.{name}"
+                for name, value in (stored.headers or {}).items()
+                if not refers_alone(value)
+            ]
+        body = stored.body if "body" not in self.model_fields_set else None
+        return [*unsaid, "body"] if body and not refers_alone(body) else unsaid
+
+    def with_kept(self, stored: Check) -> CheckExport:
+        """The entry with what its export left out filled in from `stored`, the check it
+        replaces: for the address and the agents that check has alone, since whoever
+        wrote others into the file was not shown the credential.
 
         Raises:
             ValueError: The check has none of one, or the entry asks elsewhere. What is
                 missing is named, never quoted.
         """
         missing = self._still_out()
+        if self._asks_elsewhere(stored) and (
+            unsaid := [*missing, *self._kept_unsaid(stored)]
+        ):
+            raise ValueError(
+                f"{unsaid[0]} is kept only for the address and the agents the check has "
+                "now, and this entry changes its target, connect_to, verify_ssl or "
+                "agents: write the value into the entry, or null to clear it"
+            )
         if not missing:
             return self
-        if self._asks_elsewhere(target, connect_to, verify_ssl):
-            raise ValueError(
-                f"{missing[0]} is kept only for the address the check has now, and this "
-                "entry changes its target, connect_to or verify_ssl: write the value "
-                "into the entry"
-            )
         kept: dict[str, Any] = {"left_out": None}
-        had = {name.lower(): value for name, value in (headers or {}).items()}
+        had = {name.lower(): value for name, value in (stored.headers or {}).items()}
         for what in missing:
             name = what.removeprefix("headers.")
-            if what == "body" and body:
-                kept["body"] = body
+            if what == "body" and stored.body:
+                kept["body"] = stored.body
             elif what != "body" and name.lower() in had:
                 kept.setdefault("headers", dict(self.headers or {}))
                 kept["headers"][name] = had[name.lower()]

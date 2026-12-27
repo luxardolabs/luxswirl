@@ -190,6 +190,19 @@ def _kept_header(name: str) -> str:
     return f"<{len(name)} characters>"
 
 
+def _kept_left_out(item: object) -> str:
+    """What an entry says its export left out, as a row keeps it."""
+    text = item if isinstance(item, str) else str(item)
+    if text == "body" or _SCRIPT_SIZE.fullmatch(text):
+        return text
+    header = text.removeprefix("headers.")
+    return f"headers.{_kept_header(header)}" if header != text else _sized(text)
+
+
+def _sized(text: str) -> str:
+    return f"<{len(text)} characters>"
+
+
 def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object:
     if is_size_alone(value):
         return value
@@ -221,6 +234,9 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
             names.of(str(k), keep(str(k))): _masked(k, v, names, hidden)
             for k, v in value.items()
         }
+    if name == "left_out" and isinstance(value, list):
+        # Names alone: a line typed as one holds the value.
+        return [_kept_left_out(item) for item in value]
     if isinstance(value, list):
         return [_masked(None, item, names, hidden) for item in value]
     if isinstance(value, str):

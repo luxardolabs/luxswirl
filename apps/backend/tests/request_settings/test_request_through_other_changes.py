@@ -14,7 +14,7 @@ from app.models.check_model import Check
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_REQUEST, FEATURE_TCP_TLS
-from app.web.check_form import _headers
+from checks.test_check_forms_save_what_they_show import _posted, _save, _signed_in
 from fixtures.envelope import api_body
 from fixtures.factories import make_check
 from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
@@ -247,7 +247,17 @@ async def test_a_leaked_secret_is_rotated_after_a_script_arrived(
 
 
 async def test_two_cookie_lines_in_the_form_stay_two_cookies(db: AsyncSession) -> None:
-    assert _headers("Cookie: a=1\r\nCookie: b=2") == {"Cookie": "a=1; b=2"}
+    admin, agent = await caller(db), await holder(db)
+    made = await _create(admin, agent, headers={"Cookie": "a=1"})
+    check = await db.get(Check, UUID(api_body(made)["id"]))
+    assert check is not None
+    typed = {"headers": "Cookie: a=1\r\nCookie: b=2\r\nX-A: 1\r\nX-A: 2"}
+    async with await _signed_in(db, "admin") as web:
+        page = await web.get(f"/checks/{check.id}/edit-form")
+        fields = [(n, typed.get(n, v)) for n, v in _posted(page.text)]
+        assert await _save(web, check, "update", fields) == 200
+    await db.refresh(check)
+    assert check.headers == {"Cookie": "a=1; b=2", "X-A": "1, 2"}
 
 
 @pytest.mark.parametrize(

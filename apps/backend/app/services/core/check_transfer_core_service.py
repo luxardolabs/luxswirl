@@ -544,13 +544,7 @@ class CheckTransferCoreService:
             if not overwrite:
                 return "skipped"
             stored = await CheckCoreService.get_check_by_id(db, existing_id)
-            check_data = check_data.with_kept(
-                stored.headers,
-                stored.body,
-                target=stored.target,
-                connect_to=stored.connect_to,
-                verify_ssl=stored.verify_ssl,
-            )
+            check_data = check_data.with_kept(stored)
             settings = check_data.settings(named_only=True)
             if check_data.asks_own_interval() and stored.interval_seconds is None:
                 settings["interval_seconds"] = check_data.interval
