@@ -275,14 +275,19 @@ class CheckDependencyCoreService:
         )
 
     @staticmethod
-    async def spared_by_delete(
+    async def counted_by_delete(
         db: AsyncSession, check_ids: Collection[UUID], *, actor_is_admin: bool
-    ) -> int:
-        """How many of `check_ids` a bulk delete leaves alone: the synthetic ones,
-        for anyone but an admin."""
-        if actor_is_admin:
-            return 0
-        return len(await CheckDependencyCRUD.synthetic_among(db, check_ids))
+    ) -> tuple[int, int]:
+        """How many of `check_ids` a bulk delete removes, and how many it leaves
+        alone: the synthetic ones, for anyone but an admin. One that is gone
+        already is neither."""
+        there = len(await CheckDependencyCRUD.names_of(db, check_ids))
+        spared = (
+            0
+            if actor_is_admin
+            else len(await CheckDependencyCRUD.synthetic_among(db, check_ids))
+        )
+        return there - spared, spared
 
     @staticmethod
     async def told_delete(

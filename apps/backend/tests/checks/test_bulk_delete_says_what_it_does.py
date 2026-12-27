@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import AsyncIterator
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -64,6 +65,25 @@ async def test_the_count_it_says_is_the_count_it_deletes(
     deleted = job.progress["message"]
     assert f"Deleted {3 - synthetic} of 3" in deleted
     assert f"Deletes {3 - synthetic} check" in said, (said, deleted)
+
+
+@pytest.mark.parametrize("role", ["editor", "admin"])
+async def test_a_check_already_gone_is_not_counted(db: AsyncSession, role: str) -> None:
+    """Deleted by somebody else since the page with its box was drawn."""
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    checks = [make_check(agent_id=agent.id, display_name=f"c{n}") for n in range(2)]
+    db.add_all(checks)
+    await db.flush()
+    form = {
+        "action": "delete",
+        "select_all": "false",
+        "check_ids": [str(uuid4()), *(str(c.id) for c in checks)],
+    }
+    async with await _client(db, role) as web:
+        page = await web.post("/checks/bulk-delete-impact", data=form)
+    assert "Deletes 2 checks and their history." in " ".join(page.text.split())
 
 
 async def test_a_viewer_learns_nothing_from_it(db: AsyncSession) -> None:

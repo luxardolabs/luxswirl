@@ -33,7 +33,17 @@ def test_the_status_page_script_holds_no_element_of_the_page_it_loaded_with() ->
     an element is gone with it, and a figure read at load is of the old list."""
     script = _scripts()["status-bulk.js"]
     assert re.findall(r"getElementById\([^)]*\)\??\.addEventListener", script) == []
-    assert re.findall(r"^(?:let|var) (\w+)", script, re.MULTILINE) == ["deleteDisarm"]
+    assert re.findall(r"^(?:let|var) (\w+)", script, re.MULTILINE) == ["deleteAsked"]
+
+
+def test_a_bulk_delete_is_armed_only_by_the_answer_to_its_first_click() -> None:
+    """A double click asks once and deletes nothing: the timer that stands for an
+    armed button is set in the answer's own callback alone."""
+    script = _scripts()["status-bulk.js"]
+    asked, answered = script.split("function askDelete")[1].split("}).then(() => {")
+    assert "setTimeout" not in asked
+    assert "asked.timer = setTimeout(disarmDelete" in answered.split("\n}\n")[0]
+    assert script.count("setTimeout(disarmDelete") == 1
 
 
 def test_every_swap_target_a_script_waits_for_is_in_a_template() -> None:

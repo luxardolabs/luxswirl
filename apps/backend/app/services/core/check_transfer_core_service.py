@@ -416,17 +416,27 @@ class CheckTransferCoreService:
         # And on every existing entry it will link or unlink (an overwritten
         # entry that names its parent, or none): a delete or edit of that
         # entry takes the lock before its row, so the import never holds the
-        # row while it waits for the lock.
+        # row while it waits for the lock. And on every one it overwrites that
+        # is in a chain, whatever the entry names, as a delete takes it: one
+        # holds a check, then those that depend on it, in no order of ids.
+        overwritten: set[UUID] = set()
+        if overwrite:
+            names = CheckTransferCoreService._entry_names(checks)
+            overwritten = {existing_map[name] for name in names & existing_map.keys()}
         if not await CheckCRUD.hold_dependency(
             db,
             CheckTransferCoreService._named_parent_ids(checks, existing_map)
             | (
                 CheckTransferCoreService._linked_entry_ids(checks, existing_map)
-                if overwrite
+                | (await CheckDependencyCRUD.links(db)).linked(overwritten)
+                if overwritten
                 else set()
             ),
         ):
             raise CheckBusyException()
+        # Every row it overwrites is held at once, in id order as every writer of
+        # many checks holds them: the file's own order is any.
+        await CheckCRUD.get_locked_by_ids(db, overwritten)
         # Entries that name a parent, linked once every entry is made.
         to_link: list[CheckExport] = []
 

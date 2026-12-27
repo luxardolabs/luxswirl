@@ -16,14 +16,38 @@ function setSelectAll(on) {
     document.getElementById('status-bulk-config').dataset.selectAll = String(on);
 }
 
-// A delete's first click arms it for this long, and asks the server what it does.
+// A delete's first click asks the server what it does. The answer, once shown, arms
+// the button for this long; a click before it does nothing.
 const DELETE_ARMED_MS = 10000;
-let deleteDisarm = null; // the timer that disarms it; null while it is not armed
+// null until the first click; then its `timer`, which disarms it, is null until the
+// answer is shown.
+let deleteAsked = null;
 
 function disarmDelete() {
-    clearTimeout(deleteDisarm);
-    deleteDisarm = null;
+    // An answer still on its way is of a selection there no longer is.
+    if (deleteAsked && deleteAsked.timer === null) {
+        htmx.trigger(document.getElementById('bulk-action-form'), 'htmx:abort');
+    }
+    clearTimeout(deleteAsked?.timer);
+    deleteAsked = null;
     document.getElementById('bulk-delete-impact')?.replaceChildren();
+}
+
+// Ask what the delete `form` holds would do, and arm the button once that is shown.
+function askDelete(form) {
+    const asked = deleteAsked = { timer: null };
+    htmx.ajax('POST', form.dataset.deleteImpact, {
+        source: form, target: '#bulk-delete-impact', swap: 'innerHTML',
+    }).then(() => {
+        if (deleteAsked !== asked) return;
+        if (document.getElementById('bulk-delete-impact')?.childElementCount) {
+            asked.timer = setTimeout(disarmDelete, DELETE_ARMED_MS);
+        } else {
+            deleteAsked = null; // Refused: the next click asks again.
+        }
+    }, () => {
+        if (deleteAsked === asked) deleteAsked = null;
+    });
 }
 
 // Toggle selection mode
@@ -157,7 +181,10 @@ function bulkAction(action) {
         return;
     }
 
-    const confirmed = action !== 'delete' || deleteDisarm !== null;
+    if (action === 'delete' && deleteAsked && deleteAsked.timer === null) {
+        return;
+    }
+    const confirmed = action !== 'delete' || deleteAsked !== null;
     disarmDelete();
 
     // Populate hidden form and submit via HTMX
@@ -179,10 +206,7 @@ function bulkAction(action) {
     }
 
     if (!confirmed) {
-        deleteDisarm = setTimeout(disarmDelete, DELETE_ARMED_MS);
-        htmx.ajax('POST', form.dataset.deleteImpact, {
-            source: form, target: '#bulk-delete-impact', swap: 'innerHTML',
-        });
+        askDelete(form);
         return;
     }
 

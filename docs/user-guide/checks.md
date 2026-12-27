@@ -334,7 +334,7 @@ Select checks with the row checkboxes; when every check on the page is selected 
 
 - **Enable** / **Disable** — run as background maintenance jobs (not instant); agents start/stop the checks on their next sync once the job completes.
 - **Modify** — opens a panel to change interval, timeout, retries and agent for all selected checks; blank fields mean no change. Queues a background bulk-modify job.
-- **Delete** — confirmation required; queues a background bulk-delete job that removes the checks and cascades through their results.
+- **Delete** — the first click says what the delete does (how many checks go, how many synthetic ones stay, where the checks that depend on them move); a second one within 10 seconds of that confirms it and queues a background bulk-delete job that removes the checks and cascades through their results.
 
 **Select all N checks** acts on those N or on nothing: when other checks match by the time you act, even as many (a status filter, or someone else's change), the action is refused and says so; reload the page, look again and select again. One action takes at most 10,000 checks; a larger selection is refused, so narrow the filters.
 
