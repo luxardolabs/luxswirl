@@ -58,8 +58,10 @@ class _ClosedOnCancelStream(httpcore.AsyncNetworkStream):
         server_hostname: str | None = None,
         timeout: float | None = None,
     ) -> httpcore.AsyncNetworkStream:
+        # A certificate has no name that ends in a dot, as a fully qualified one may.
+        name = server_hostname and server_hostname.rstrip(".")
         try:
-            return await self._stream.start_tls(ssl_context, server_hostname, timeout)
+            return await self._stream.start_tls(ssl_context, name, timeout)
         except asyncio.CancelledError:
             with anyio.CancelScope(shield=True):
                 await self._stream.aclose()

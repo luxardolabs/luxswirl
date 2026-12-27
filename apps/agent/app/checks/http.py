@@ -416,7 +416,9 @@ class HTTPCheck(BaseCheck):
             ) as sock:
                 # The handshake gets what is left, not a fresh `timeout`.
                 sock.settimeout(HTTPCheck._seconds_left(timeout, deadline))
-                with context.wrap_socket(sock, server_hostname=hostname) as ssock:
+                # A certificate has no name that ends in a dot, as a fully qualified one may.
+                name = hostname.rstrip(".")
+                with context.wrap_socket(sock, server_hostname=name) as ssock:
                     # Get cert in binary form (works even with CERT_NONE)
                     der_cert = ssock.getpeercert(binary_form=True)
 
