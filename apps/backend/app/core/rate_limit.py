@@ -251,9 +251,10 @@ def _reserve_refusal_count(keys: tuple[str, ...]) -> CredentialAttempt | int:
 # that is let through, or leaves, wakes the next.
 _waiting: dict[tuple[str, ...], deque[asyncio.Future[None]]] = {}
 
-# How long a request waits for that room: past the time a check's statements are
-# cut at, so only a database that answers nobody makes it run out.
-CREDENTIAL_WAIT_SECONDS = 15.0
+# How long a request waits for that room: longer than a check waits for a database
+# connection (30 s) and runs its statements, each cut at 5 s. A database slower than
+# that for several rounds of checks can still make it run out.
+CREDENTIAL_WAIT_SECONDS = 60.0
 
 
 def _wake_next(keys: tuple[str, ...]) -> None:
