@@ -245,6 +245,7 @@ The names are OpenTelemetry's own, read by its SDK as it documents them. Nothing
 | `OTEL_EXPORTER_OTLP_ENDPOINT`       | —                       | server, agent | The collector's address, with no path: OTLP over HTTP, port 4318 as a rule  |
 | `OTEL_EXPORTER_OTLP_HEADERS`        | —                       | server        | Headers a collector asks for, `name=value,name=value`                       |
 | `OTEL_EXPORTER_OTLP_TIMEOUT`        | `10`                    | server, agent | Seconds a try may take                                                      |
+| `OTEL_EXPORTER_OTLP_COMPRESSION`    | `none`                  | server, agent | `gzip` sends less                                                           |
 | `OTEL_TRACES_EXPORTER`              | `otlp`                  | server, agent | `none` sends no traces                                                      |
 | `OTEL_METRICS_EXPORTER`             | `otlp`                  | server        | `none` sends no metrics                                                     |
 | `OTEL_TRACES_SAMPLER`, `…_ARG`      | `parentbased_always_on` | server, agent | Which traces are kept: `parentbased_traceidratio` and `0.1` keep one in ten |
