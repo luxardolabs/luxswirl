@@ -100,6 +100,12 @@ def forms_of(value: str) -> frozenset[str]:
     return frozenset(form for form in forms if len(form) >= SHORTEST)
 
 
+def _encoded(text: str, charset: str) -> bytes:
+    """`text` as it stands inside a longer one, without the mark a charset starts with."""
+    start = "".encode(charset)
+    return text.encode(charset).removeprefix(start)
+
+
 class SecretMask:
     """Replaces each form of some values."""
 
@@ -107,11 +113,6 @@ class SecretMask:
         found = {form for value in values for form in forms_of(value)}
         # The longest first: a form inside another would leave the rest of it.
         self._forms = sorted(found, key=lambda form: (-len(form), form))
-        self._bytes = [
-            form.encode(charset)
-            for charset in ("utf-8", "utf-16-le", "utf-16-be")
-            for form in self._forms
-        ]
 
     def __bool__(self) -> bool:
         return bool(self._forms)
@@ -135,7 +136,16 @@ class SecretMask:
             return [self.value(item) for item in value]
         return value
 
-    @property
-    def byte_forms(self) -> list[bytes]:
-        """The forms as an answer's bytes hold them."""
-        return self._bytes
+    def byte_forms(self, charset: str) -> list[tuple[bytes, bytes]]:
+        """The forms as an answer's bytes hold them, each with the mask in the same
+        charset, so that what follows still reads: in the answer's own `charset`, and in
+        those a page is written in without saying so."""
+        found: dict[bytes, bytes] = {}
+        for each in ("utf-8", "utf-16-le", "utf-16-be", charset):
+            for form in self._forms:
+                # swallowed-exceptions: a page cannot hold in its charset what that charset has no letters for
+                try:
+                    found.setdefault(_encoded(form, each), _encoded(MASK, each))
+                except UnicodeError:
+                    continue
+        return sorted(found.items(), key=lambda pair: -len(pair[0]))

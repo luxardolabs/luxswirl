@@ -114,6 +114,10 @@ HTTP and JSON checks can say more than a plain request does.
 
 **Redirects.** The headers are sent to the target's own address, and to the same host moved from `http` to `https`. A redirect to any other address is followed without them. One that would take the body there, or a request that carries a secret, is not followed: the check fails and says so. Give the address it ends at as the target.
 
+**What takes precedence.** An `Authorization` header is sent as written, whatever user the target's URL names. A `Cookie` header is sent on each redirect the headers go along with, and a cookie an answer sets replaces the header's own of that name. A check that uses a secret sends no `Range`, `If-Range` or `Accept-Encoding` of its own: the secret could not be found in such an answer to hide it.
+
+**A body** is sent exactly as typed, a line break at its end included, as Elasticsearch's `_bulk` needs.
+
 **Connecting elsewhere.** With **Connect to**, the agent dials that address and still asks for the target by name: the `Host` header, the TLS name and the certificate check all keep it. Use it to test an origin behind a CDN, or a site whose public address the agent cannot reach from inside its own network. The certificate shown, and its expiry, are the ones that address presents. The address is held to the same network rules as a target. A redirect to another address is looked up as usual.
 
 An agent of an earlier release cannot send these, so a check that has one is refused while such an agent would run it, and is never sent to it.

@@ -37,7 +37,9 @@ def origin_of(url: httpx.URL) -> Origin:
         CheckConfigError: It names no host a client can be sent to.
     """
     try:
-        return Origin.of(url.scheme, url.host, url.port)
+        # The name asked for, never as `url.host` reads it back: that is another name
+        # once it is put in letters.
+        return Origin.of(url.scheme, url.raw_host.decode("ascii"), url.port)
     except ValueError:
         raise CheckConfigError("The target's host cannot be read") from None
 

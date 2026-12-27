@@ -173,7 +173,9 @@
 
 {# Multi-line text field. `value` is the content; pass the body via value= rather than
    a call-block so a caller can't accidentally inject unescaped markup. None is empty,
-   as for input() and checkbox(): the text "None" would be saved back as the value. #}
+   as for input() and checkbox(): the text "None" would be saved back as the value. A
+   browser drops a line break right after the tag, so a value that starts with one is
+   given another. #}
 {% macro textarea(name='', value='', rows=3, placeholder='', required=false, id=none,
                   class='input w-full', hx_get='', hx_post='', hx_target='', hx_trigger='',
                   hx_select='', hx_include='', hx_swap='', extra_attrs='', attrs={}) %}
@@ -192,7 +194,7 @@
         {%- if hx_include %} hx-include="{{ hx_include }}"{% endif %}
         {%- if hx_swap %} hx-swap="{{ hx_swap }}"{% endif %}
         class="{{ class }}"
-        {{ attrs | xmlattr }} {{ extra_attrs | safe }}>{{ value if value is not none else '' }}</textarea>
+        {{ attrs | xmlattr }} {{ extra_attrs | safe }}>{% if ((value or '') | string)[:1] in ("\n", "\r") %}{{ "\n" }}{% endif %}{{ value if value is not none else '' }}</textarea>
 {% endmacro %}
 
 {# Select wrapper — the page supplies the <option> loop as the macro body:

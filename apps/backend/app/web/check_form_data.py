@@ -56,9 +56,13 @@ def created_check(form_kwargs: dict[str, Any]) -> CheckCreate:
     )
 
 
+def _one_line_break(text: str | None) -> str:
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _as_stored_text(sent: str | None, stored: str | None) -> str | None:
     """The text a form sent, or the one stored when only their line breaks differ."""
-    same = (sent or "").splitlines() == (stored or "").splitlines()
+    same = _one_line_break(sent) == _one_line_break(stored)
     return stored if same else sent
 
 

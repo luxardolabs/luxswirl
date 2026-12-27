@@ -36,9 +36,9 @@ _THE_CLIENTS = frozenset(
         "upgrade",
     }
 )
-# They ask for a piece of the page: a page that repeats what it is sent would give a
-# secret piece by piece, and no mask knows a piece.
-_ASK_FOR_A_PIECE = frozenset({"range", "if-range"})
+# They ask for a piece of the page, or one packed as the agent does not unpack it: no
+# mask finds a secret in either.
+_HIDE_FROM_THE_MASK = frozenset({"range", "if-range", "accept-encoding"})
 # The methods whose request has no body.
 BODILESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -60,6 +60,8 @@ def headers_refusal(
         return f"A check sends at most {MAX_HEADERS} headers"
     seen: set[str] = set()
     for name, value in headers.items():
+        if not name:
+            return "A header is written Name: value, each on one line"
         if not _TOKEN.fullmatch(name):
             return "A header's name holds only letters, digits and dashes"
         lowered = name.lower()
@@ -73,7 +75,7 @@ def headers_refusal(
             )
         if lowered in _THE_CLIENTS:
             return f"The header {name} is the agent's to write"
-        if uses_secrets and lowered in _ASK_FOR_A_PIECE:
+        if uses_secrets and lowered in _HIDE_FROM_THE_MASK:
             return f"A check that uses a secret sends no {name} header"
         if len(value) > MAX_HEADER_VALUE:
             return f"The header {name} is longer than {MAX_HEADER_VALUE} characters"

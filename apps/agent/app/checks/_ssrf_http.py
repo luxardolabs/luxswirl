@@ -24,7 +24,7 @@ from typing import Any
 import httpcore
 import httpx
 
-from app.checks._charset import reads_as_text
+from app.checks._charset import declared_charset, header_charset, reads_as_text
 from app.checks._request import RequestSettings
 from app.checks._ssrf_policy import (
     allowed_addresses,
@@ -32,7 +32,7 @@ from app.checks._ssrf_policy import (
     lookup_allowed_addresses,
 )
 from app.shared import ssrf_http
-from app.shared.secret_mask import MASK, SecretMask
+from app.shared.secret_mask import SecretMask
 
 # The most of an answer a check reads, counted as unpacked. Far past what an
 # API's status answer holds, and small enough for many checks at once.
@@ -229,9 +229,18 @@ async def _read(response: httpx.Response) -> httpx.Response:
 CERTIFICATE = "luxswirl_certificate"
 
 
-async def _send(client: httpx.AsyncClient, request: httpx.Request) -> httpx.Response:
-    """One request's answer, read within the limit and its connection released."""
-    response = await client.send(request, follow_redirects=False, stream=True)
+async def _send(
+    client: httpx.AsyncClient, request: httpx.Request, *, authorized: bool
+) -> httpx.Response:
+    """One request's answer, read within the limit and its connection released.
+    `authorized`: it carries an `Authorization` of the check's own, which a user in its
+    URL would replace."""
+    response = await client.send(
+        request,
+        auth=httpx.Auth() if authorized else httpx.USE_CLIENT_DEFAULT,
+        follow_redirects=False,
+        stream=True,
+    )
     try:
         stream = response.extensions.get("network_stream")
         tls = stream.get_extra_info("ssl_object") if stream is not None else None
@@ -247,9 +256,10 @@ async def _masked(response: httpx.Response, mask: SecretMask) -> httpx.Response:
     """`response` without the secrets its request carried, before anything reads it: a
     page that repeats them would tell an assertion what they are."""
     body = response.content
-    for form in mask.byte_forms:
+    charset = header_charset(response) or declared_charset(body)
+    for form, hidden in mask.byte_forms(charset):
         if form in body:
-            body = body.replace(form, MASK.encode())
+            body = body.replace(form, hidden)
         # A form is looked for through the whole answer: every other task gets its turn.
         await asyncio.sleep(0)
     masked = httpx.Response(
@@ -264,7 +274,9 @@ async def _masked(response: httpx.Response, mask: SecretMask) -> httpx.Response:
             (mask.text(name), mask.text(value))
             for name, value in response.headers.multi_items()
             if name.lower() != "content-length"
-        ]
+        ],
+        # As they were read: a name in a site's own letters is no ASCII.
+        encoding=response.headers.encoding,
     )
     masked.next_request = response.next_request
     if masked.charset_encoding and not reads_as_text(masked.charset_encoding):
@@ -368,6 +380,16 @@ async def ssrf_guarded_send(
     return response
 
 
+def _cookies(own: str, given: str) -> str:
+    """A check's own `Cookie` value, and after it those answers `given` since, which
+    replace its own of the same name."""
+    names = {each.partition("=")[0].strip() for each in given.split(";")}
+    kept = [
+        e.strip() for e in own.split(";") if e.partition("=")[0].strip() not in names
+    ]
+    return "; ".join([*filter(None, kept), *filter(None, [given])])
+
+
 async def _follow(
     client: httpx.AsyncClient,
     method: str,
@@ -388,7 +410,9 @@ async def _follow(
         timeout=timeout,
     )
     first, carries = request.url, True
-    response = await _send(client, request)
+    own = {name.lower(): value for name, value in headers.items()}
+    authorized = "authorization" in own
+    response = await _send(client, request, authorized=authorized)
     certificate = response.extensions[CERTIFICATE]
     for _ in range(limit):
         if not response.is_redirect or response.next_request is None:
@@ -400,10 +424,16 @@ async def _follow(
         ):
             carries = False
         if not carries:
-            for name in headers:
+            for name in own:
                 request.headers.pop(name, None)
+                if name in client.headers:
+                    request.headers[name] = client.headers[name]
         cookies.set_cookie_header(request)
+        if carries and "cookie" in own:
+            request.headers["cookie"] = _cookies(
+                own["cookie"], request.headers.get("cookie", "")
+            )
         request.extensions["timeout"] = httpx.Timeout(timeout).as_dict()
-        response = await _send(client, request)
+        response = await _send(client, request, authorized=carries and authorized)
     response.extensions[CERTIFICATE] = certificate
     return response

@@ -99,7 +99,7 @@ def _request_uses(target: str, config: Mapping[str, Any]) -> tuple[SecretUse, ..
         url = httpx.URL(target)
     except httpx.InvalidURL:
         raise ValueError("The target's host cannot be read") from None
-    origins = [Origin.of(url.scheme, url.host, url.port)]
+    origins = [Origin.of(url.scheme, url.raw_host.decode("ascii"), url.port)]
     if config.get("connect_to"):
         address = ConnectTo.parse(str(config["connect_to"]))
         origins.append(Origin.of(url.scheme, address.host, address.port))

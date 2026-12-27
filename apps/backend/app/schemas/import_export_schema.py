@@ -84,8 +84,8 @@ LeftOut = Annotated[
 
 
 _WAS_LEFT_OUT = (
-    "was left out of the export, since it holds a credential: write it into the entry "
-    "and remove left_out, or export with credentials"
+    "was left out of the export, since it holds a credential: write it into the "
+    "entry, or export with credentials"
 )
 
 
@@ -243,6 +243,13 @@ class CheckExport(BaseModel):
                 settings[name] = value
         return settings
 
+    def _still_out(self) -> list[str]:
+        """What the export left out and nobody has written into the entry since."""
+        given = {f"headers.{name}".lower() for name in self.headers or {}}
+        if self.body:
+            given.add("body")
+        return [what for what in self.left_out or () if what.lower() not in given]
+
     def with_kept(
         self, headers: Mapping[str, str] | None, body: str | None
     ) -> CheckExport:
@@ -251,11 +258,12 @@ class CheckExport(BaseModel):
         Raises:
             ValueError: The check has none of one. It is named, never quoted.
         """
-        if not self.left_out:
+        missing = self._still_out()
+        if not missing:
             return self
         kept: dict[str, Any] = {"left_out": None}
         had = {name.lower(): value for name, value in (headers or {}).items()}
-        for what in self.left_out:
+        for what in missing:
             name = what.removeprefix("headers.")
             if what == "body" and body:
                 kept["body"] = body
@@ -273,8 +281,8 @@ class CheckExport(BaseModel):
             ValueError: What its export left out is not given (`ValidationError`: a
                 setting is outside what a check takes).
         """
-        if self.left_out:
-            raise ValueError(f"{', '.join(self.left_out)} {_WAS_LEFT_OUT}")
+        if missing := self._still_out():
+            raise ValueError(f"{', '.join(missing)} {_WAS_LEFT_OUT}")
         return CheckCreate.model_validate(
             {"display_name": self.name, **self.settings()}
         )

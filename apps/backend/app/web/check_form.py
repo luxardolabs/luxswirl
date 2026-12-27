@@ -51,11 +51,13 @@ def _assertions(
 
 def _headers(typed: str | None) -> dict[str, str] | None:
     """The Headers field's lines, each a header; None for none. One with no colon goes
-    on as a name alone, for the check's schema to refuse, and one named twice as its
+    on as a header with no name, for the check's schema to refuse: it may be the rest of
+    a value, which a name would show to viewers. One named twice goes on as its
     values joined, which is what HTTP reads it as."""
     found: dict[str, str] = {}
     for line in filter(str.strip, (typed or "").splitlines()):
-        name, _, value = (part.strip() for part in line.partition(":"))
+        name, colon, value = (part.strip() for part in line.partition(":"))
+        name = name if colon else ""
         found[name] = f"{found[name]}, {value}" if name in found else value
     return found or None
 

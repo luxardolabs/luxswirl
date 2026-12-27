@@ -11,7 +11,9 @@ from pydantic import (
     AfterValidator,
     BeforeValidator,
     Field,
+    ValidatorFunctionWrapHandler,
     WithJsonSchema,
+    WrapValidator,
     model_validator,
 )
 
@@ -92,6 +94,15 @@ HeadersField = Annotated[
         "never sent on to another host by a redirect",
     ),
 ]
+
+
+def _as_sent(value: Any, judged: ValidatorFunctionWrapHandler) -> Any:
+    """A body with the spaces and line breaks at its ends, which the schemas take off
+    every text: they can be part of what it says. A blank one is none, as elsewhere."""
+    read = judged(value)
+    return value if read and isinstance(value, str) else read
+
+
 BodyField = Annotated[
     StorableText | None,
     Field(
@@ -100,6 +111,7 @@ BodyField = Annotated[
         "(POST, PUT, PATCH, DELETE). It is kept from viewers, and may refer to a stored "
         "secret: in a JSON or form body the value is escaped as that needs",
     ),
+    WrapValidator(_as_sent),
 ]
 ConnectToField = Annotated[
     StorableText | None,
@@ -378,7 +390,7 @@ class CheckInDB(CheckBase, TimestampSchema):
     assertions: StoredAssertions = None
     keep_failed_answer: KeepFailedAnswer = None
     headers: dict[str, str] | None = None
-    body: str | None = None
+    body: Annotated[str | None, WrapValidator(_as_sent)] = None
     connect_to: str | None = None
     tls: TcpTls = None
     enabled: bool = True

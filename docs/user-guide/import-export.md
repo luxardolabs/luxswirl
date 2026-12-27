@@ -187,7 +187,7 @@ An export carries every secret its checks hold: database connection strings and 
 ```
 
 - **Secrets:** a password kept as a [secret](secrets.md) is exported as its reference, `{{secret:name}}`, never as its value. Make a secret of that name before importing onto another server.
-- **Headers and bodies** hold credentials more often than not, so an export leaves out each value but one that is only a reference to a secret, and names it in `left_out`. Importing over the check it came from keeps what that check has. A new check is refused until the entry gives the values and drops `left_out`. To export them in plain text, choose **Download them too**, or send `with_credentials=true`.
+- **Headers and bodies** hold credentials more often than not, so an export leaves out each value but one that is only a reference to a secret, and names it in `left_out`. Importing over the check it came from keeps what that check has. A value written into the entry is used in place of the one kept, and a new check is refused until every value is written in. To export them in plain text, choose **Download them too**, or send `with_credentials=true`.
 - **Secure storage:** keep exports in encrypted locations; use git-crypt/git-secret for version control; never commit unencrypted files to public repos.
 - **Credential scrubbing:** before sharing, replace passwords with placeholders — `sed -i 's/password:[^@]*/password:****/g' export.json`.
 - **Access control:** restrict import/export to admins; keep dev/staging/prod on separate agents so their secrets stay separate.
