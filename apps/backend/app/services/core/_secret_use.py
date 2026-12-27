@@ -123,6 +123,29 @@ async def _require_agents(
             )
 
 
+async def _approved(
+    db: AsyncSession,
+    used: Collection[SecretUse],
+    secrets: Mapping[str, StoredSecret],
+    check_id: UUID,
+) -> JudgedUse:
+    """What an admin's save of a check that changes nothing of its use says of it. A use
+    withheld until an admin has read it becomes the admin's; any other keeps its record,
+    since the form posts every setting whatever the save was for, and one that may not
+    be served all the same is left as it is."""
+    if any(
+        use.name not in secrets or _place_refusal(use, secrets[use.name])
+        for use in used
+    ):
+        return JudgedUse()
+    judged = (await StoredSecretCRUD.judged(db, [check_id])).get(check_id, {})
+    after = {
+        secret.id: judged.get(secret.id, True) or not secret.editors_may_use
+        for secret in (secrets[use.name] for use in used)
+    }
+    return JudgedUse() if after == judged else JudgedUse(after)
+
+
 async def _judge_use(
     db: AsyncSession,
     after: CheckUse,
@@ -138,7 +161,8 @@ async def _judge_use(
     setting that decides the use, so an admin's says the use is theirs.
 
     A save that changes nothing of the use is not judged by it, so an editor still
-    renames, schedules or pauses a check whose secret is closed to them.
+    renames, schedules or pauses a check whose secret is closed to them, and an admin
+    one whose address the secret no longer names.
 
     Raises:
         AuthorizationException: A secret closed to editors, and the actor is one.
@@ -173,8 +197,10 @@ async def _judge_use(
         )
     referred = [secrets[use.name] for use in used if use.name in secrets]
     await _require_agents(db, referred, agents)
-    if not changes and not (names_use and actor_is_admin):
-        return JudgedUse()
+    if not changes:
+        if check_id is None or not (names_use and actor_is_admin):
+            return JudgedUse()
+        return await _approved(db, used, secrets, check_id)
     for use in used:
         refusal = _place_refusal(use, secrets[use.name])
         if refusal:
@@ -390,8 +416,9 @@ async def given_to_try(
 
 
 async def require_scripts_may_run(db: AsyncSession, agent: Agent) -> None:
-    """Refuse to try a script on an agent that holds a secret no script may read: a
-    saved one withholds the secret first, and a script tried would find it there.
+    """Refuse to run a script when asked on an agent that holds a secret no script may
+    read. A saved check has the secret withheld from the agent's next list on, but a run
+    that is asked for goes before it, and would find the value there.
 
     Raises:
         ValidationException: It names the secrets' setting, and none of them.
@@ -399,6 +426,6 @@ async def require_scripts_may_run(db: AsyncSession, agent: Agent) -> None:
     if await StoredSecretCRUD.any_kept_from_scripts(db, agent.id):
         raise ValidationException(
             "This agent is given secrets that scripts may not read, so no script is "
-            "tried on it: use an agent of its own for synthetic checks, or allow "
+            "run on it when asked: use an agent of its own for synthetic checks, or allow "
             "scripts on those secrets"
         )

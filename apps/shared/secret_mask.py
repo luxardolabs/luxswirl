@@ -50,13 +50,33 @@ def _decoded(value: str) -> set[str]:
     return {text, text.partition(":")[2]}
 
 
+def _by_number(text: str, signs: str) -> set[str]:
+    """JSON's text with each of `signs` written as its number, as Go, .NET and PHP do
+    so that a page can hold it."""
+    lower = re.sub(f"[{re.escape(signs)}]", lambda hit: f"\\u{ord(hit[0]):04x}", text)
+    upper = re.sub(f"[{re.escape(signs)}]", lambda hit: f"\\u{ord(hit[0]):04X}", text)
+    return {lower, upper}
+
+
 def _written(text: str) -> set[str]:
     """`text` as a URL, JSON, HTML and Python write it."""
-    quoted = {quote(text, safe=""), quote(text), quote_plus(text)}
+    quoted = {quote(text, safe=kept) for kept in ("", "/", "!*'()", "!*'();/?:@&=+$,#")}
+    quoted.add(quote_plus(text))
     escaped = html.escape(text)
     as_json = {json.dumps(text)[1:-1], json.dumps(text, ensure_ascii=False)[1:-1]}
+    as_json |= {
+        form
+        for each in as_json
+        for s in ("&<>", "&<>'+`")
+        for form in _by_number(each, s)
+    }
+    # What Python writes of a longer text that holds both kinds of quotation mark.
+    both = "'\""
     return {
         text,
+        html.escape(text, quote=False),
+        repr(text + both)[1:-4],
+        repr((text + both).encode())[2:-4],
         *quoted,
         *(re.sub(r"%[0-9A-F]{2}", lambda hit: hit[0].lower(), each) for each in quoted),
         *as_json,

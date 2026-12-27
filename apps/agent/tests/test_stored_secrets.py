@@ -299,3 +299,18 @@ def test_origins_compare_as_a_client_connects() -> None:
     assert Origin.parse("http://[::1]:80") == Origin.of("http", "0:0:0:0:0:0:0:1", 80)
     assert Origin.parse("mariadb://db") == Origin.parse("mysql://db:3306")
     assert str(Origin.parse("http://[::1]:8080")) == "http://[::1]:8080"
+
+
+def test_a_host_that_reads_as_two_names_is_neither() -> None:
+    """`straße.example` is `strasse.example` to one rule and another name to the next,
+    and two people can own the two."""
+    for scheme in ("https", "postgresql"):
+        with pytest.raises(
+            ValueError, match="xn--strae-oqa.example or strasse.example"
+        ):
+            Origin.parse(f"{scheme}://stra\u00dfe.example")
+    meant = Origin.parse("https://xn--strae-oqa.example")
+    assert meant != Origin.parse("https://strasse.example")
+    assert Origin.parse("https://b\u00fccher.example") == Origin.parse(
+        "https://xn--bcher-kva.example"
+    )

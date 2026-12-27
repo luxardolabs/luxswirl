@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from typing import Self
 from urllib.parse import urlsplit
 
+import httpx
+
 # A name an environment variable, a URL and a log line can all hold.
 NAME_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
 _NAME = re.compile(NAME_PATTERN)
@@ -82,6 +84,29 @@ def filled(
     return _REFERENCE.sub(lambda found: put(values[found.group(1)]), text)
 
 
+def _in_ascii(name: str) -> str:
+    """`name`, in letters of its own, as DNS holds it.
+
+    Two rules write it, the older one the system resolver's and the newer one the HTTP
+    client's, and of some names (`straße`) they make two, which two people can own.
+    Such a name is refused: its owner writes the one meant.
+
+    Raises:
+        ValueError: It is no name, or two.
+    """
+    try:
+        older = name.encode("idna").decode().lower()
+        newer = httpx.URL(scheme="http", host=name).raw_host.decode("ascii").lower()
+    except UnicodeError, httpx.InvalidURL:
+        raise ValueError(ORIGIN_FORM) from None
+    if older != newer:
+        raise ValueError(
+            "This host can be read as two names: write the one meant as DNS holds it, "
+            f"{newer} or {older}"
+        )
+    return newer
+
+
 def _host(host: str) -> str:
     """`host` as it is compared.
 
@@ -94,10 +119,9 @@ def _host(host: str) -> str:
         pass
     if "%" in host or ":" in host:
         raise ValueError(ORIGIN_FORM)
-    try:
-        name = host.rstrip(".").encode("idna").decode().lower()
-    except UnicodeError:
-        raise ValueError(ORIGIN_FORM) from None
+    name = host.rstrip(".").lower()
+    if not name.isascii():
+        name = _in_ascii(name)
     if not name or not all(_HOST.fullmatch(label) for label in name.split(".")):
         raise ValueError(ORIGIN_FORM)
     return name

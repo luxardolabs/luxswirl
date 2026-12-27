@@ -42,7 +42,7 @@ The check runs and fails, and its error says why. A secret is withheld when:
 - the secret no longer names the check's address or its agent;
 - the agent runs synthetic checks, and the secret does not allow that;
 - a person was shown the agent's key (**Generate** or **Regenerate** on the Agents page). Whoever has that key can ask for what the agent is given. The agent replaces a regenerated key by itself at its next heartbeat; one whose key was revoked registers again and is approved as a new agent;
-- an editor set how the check uses it, and an admin has closed it to editors since. An admin opens the check, reads it and saves it.
+- an editor set how the check uses it, and an admin has closed it to editors since. An admin opens the check, reads it and saves it. A check an admin makes, or clones from an editor's, counts as the admin's.
 
 An agent of an earlier release takes no secrets, and a check that needs one is refused for it. So is an agent whose server address is plain `http://` to another machine: the value would cross the network readable. Give the agent an `https://` address, or, on a network of your own, set `LUXSWIRL_ALLOW_SECRETS_OVER_HTTP=true` on the agent. The bundled agent needs neither.
 
@@ -67,4 +67,4 @@ An agent removes a secret's value from a result before it sends it, and from eve
 
 ## Scripts
 
-A synthetic check's script runs inside the agent, and can read every secret that agent was given, whichever check it was for. It can send one anywhere. So a secret is not given to an agent that has a synthetic check, enabled or not, unless the secret allows it. For the same reason no script is tried on an agent that such a secret names. Run synthetic checks on an agent of their own where you can.
+A synthetic check's script runs inside the agent, and can read every secret that agent was given, whichever check it was for. It can send one anywhere. So a secret is not given to an agent that has a synthetic check, enabled or not, unless the secret allows it. For the same reason no synthetic check is tried, or run with **Run now**, on an agent that such a secret names. An agent that was given a secret keeps it in memory until it restarts: restart it before its first synthetic check. Run synthetic checks on an agent of their own where you can.

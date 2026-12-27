@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 def _one_line_break(value: object) -> object:
     """`value` with each line break written one way, at any depth."""
     if isinstance(value, str):
-        return value.replace("\r\n", "\n")
+        return value.replace("\r\n", "\n").replace("\r", "\n")
     if isinstance(value, Mapping):
         return {key: _one_line_break(item) for key, item in value.items()}
     if isinstance(value, list):

@@ -10,6 +10,7 @@ import json
 import logging
 import ssl
 import struct
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -20,6 +21,7 @@ from app.agent.check_manager import CheckManager
 from app.agent.check_slots import CheckSlots
 from app.agent.credentials import AgentCredentials
 from app.checks import _ssrf_policy
+from app.checks._secret_login import _verifying
 from app.checks._secrets import GivenSecrets
 from app.checks.mysql import MySQLCheck
 from app.checks.postgres import PostgreSQLCheck
@@ -28,6 +30,15 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+
+
+@pytest.fixture(autouse=True)
+def _own_trust() -> Iterator[None]:
+    """The context a login is verified with is kept for the process: none of another
+    test's authorities is trusted here, nor one of these afterwards."""
+    _verifying.cache_clear()
+    yield
+    _verifying.cache_clear()
 
 
 @pytest.fixture(autouse=True)

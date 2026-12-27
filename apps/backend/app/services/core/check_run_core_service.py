@@ -296,6 +296,8 @@ class CheckRunCoreService:
         await CheckRunCoreService._require_ready(
             db, agent, check.needed_features, asker_id
         )
+        if check.check_type == SYNTHETIC:
+            await require_scripts_may_run(db, agent)
         return await CheckRunCoreService._ask(
             db,
             agent,
@@ -630,13 +632,20 @@ class CheckRunCoreService:
             if await CheckRunCoreService._still_allowed(db, run):
                 refusal = LOST if run.check_id is None else CHANGED
                 # One that does not decrypt is this run's failure alone.
-                with contextlib.suppress(DatabaseException):
+                try:
                     body = (
                         await CheckRunCoreService._tried_form(db, run)
                         if run.check_id is None
                         else await CheckRunCoreService._saved_form(
                             db, run, run.check_id
                         )
+                    )
+                except ValidationException as e:
+                    refusal = f"Not run: {e.message}"
+                except DatabaseException as e:
+                    logger.warning(
+                        "A check run could not be read",
+                        extra={"run_id": str(run.id), "error_type": type(e).__name__},
                     )
             run.body = None
             if body is None:
@@ -660,7 +669,11 @@ class CheckRunCoreService:
         """The saved check as it is now, for the agent to run, and in `run.stored`
         whether its result is the check's own; None when this agent no longer runs it
         or cannot judge it, or it became synthetic, which who asked was not judged
-        for."""
+        for.
+
+        Raises:
+            ValidationException: The agent may not be handed it any more.
+        """
         check = await CheckCRUD.get_as_stored(db, check_id, include_script_code=True)
         if check is None or (check.check_type == SYNTHETIC) != run.is_synthetic:
             return None
@@ -671,6 +684,8 @@ class CheckRunCoreService:
         agent = await AgentCoreService.get_agent_by_id(db, run.agent_id)
         if not can_judge(agent.features, check.needed_features):
             return None
+        if run.is_synthetic:
+            await require_scripts_may_run(db, agent)
         run.stored = check.enabled
         run.timeout_seconds = check.timeout_seconds or DEFAULT_TIMEOUT_SECONDS
         given = await given_secrets(db, agent, [check])
@@ -679,19 +694,18 @@ class CheckRunCoreService:
     @staticmethod
     async def _tried_form(db: AsyncSession, run: CheckRun) -> dict[str, Any] | None:
         """The body that was asked for, for the agent to run, with the secrets it refers
-        to as they may be given now; None when there is no such body, or a script that
-        this agent may no longer be given."""
+        to as they may be given now; None when there is no such body.
+
+        Raises:
+            ValidationException: The agent may not be handed it any more.
+        """
         body = await CheckRunCRUD.body_of(db, run.id)
         if body is None:
             return None
         as_admin = body.pop(_AS_ADMIN, False) is True
         agent = await AgentCoreService.get_agent_by_id(db, run.agent_id)
         if run.is_synthetic:
-            try:
-                await require_scripts_may_run(db, agent)
-            except ValidationException as e:
-                logger.warning("Script not tried", extra={"reason": e.message})
-                return None
+            await require_scripts_may_run(db, agent)
         try:
             check_type = CheckType(body["check_type"])
             use = CheckUse(
@@ -704,10 +718,12 @@ class CheckRunCoreService:
                 },
                 body.get("script_code"),
             )
-            use.uses()
+            refers = bool(use.uses())
         # swallowed-exceptions: a body nobody can read is this run's failure (LOST), which its caller says
         except KeyError, ValueError:
             return None
+        if refers and not can_judge(agent.features, frozenset({FEATURE_SECRETS})):
+            raise ValidationException(f"Agent {_name(agent)} takes no secrets now")
         if as_admin:
             as_admin = await UserCoreService.is_active_admin(db, run.requested_by)
         given = await given_to_try(db, agent, run.id, use, by_admin=as_admin)

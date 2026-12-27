@@ -6,14 +6,25 @@ import asyncio
 import contextlib
 import json
 import struct
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from app.checks import _ssrf_policy
+from app.checks._secret_login import _verifying
 from app.checks.mysql import MySQLCheck
 from test_mysql_tls import BASE_CAPABILITIES, CLIENT_SSL, _handshake
 from test_secret_results_and_cache import _ca_and_server, _config, _executor
+
+
+@pytest.fixture(autouse=True)
+def _own_trust() -> Iterator[None]:
+    """The context a login is verified with is kept for the process: none of another
+    test's authorities is trusted here, nor one of these afterwards."""
+    _verifying.cache_clear()
+    yield
+    _verifying.cache_clear()
 
 
 @pytest.fixture(autouse=True)
