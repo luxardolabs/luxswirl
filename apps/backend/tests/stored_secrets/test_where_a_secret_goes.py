@@ -149,7 +149,7 @@ async def test_an_agent_whose_key_a_person_saw_is_given_nothing(
     agent.approval_status = "active"
     await db.flush()
     await AgentCoreService.recover_agent_key(
-        db, agent.id, SECRET, CredentialAttempt((), (), 0)
+        db, agent.id, SECRET, CredentialAttempt((), (), 0, limiter.limiter)
     )
     await db.flush()
     assert (await given(db, agent))["value"] == VALUE
