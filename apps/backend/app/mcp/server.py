@@ -427,25 +427,31 @@ class MCPAuthMiddleware:
         # A client that has presented too many refused tokens this minute is refused
         # before its token is looked up; only a refused token counts against it, so
         # valid tokens from a shared address never do (FLEET-RATE-LIMIT-STANDARD §3).
+        # The lookup holds room in the limit until it is answered, so wrong tokens
+        # sent at once are held to it as those sent in turn are.
         client_ip = client_ip_from_request(request)
-        retry_after = rate_limit.credential_attempts.over_limit(
+        attempt = await rate_limit.credential_attempts.reserve(
             _MCP_AUTH_SURFACE, client_ip
         )
-        if retry_after is not None:
+        if isinstance(attempt, int):
             response = JSONResponse(
                 {"error": "Too many authentication attempts"},
                 status_code=429,
-                headers={"Retry-After": str(retry_after)},
+                headers={"Retry-After": str(attempt)},
             )
             await response(scope, receive, send)
             return
 
         # Its own short transaction: the last_used_at stamp is committed now, so no
         # row lock on the token outlives authentication.
-        async with worker_session() as db:
-            principal = await ApiTokenCoreService.authenticate(db, token)
+        refused = False
+        try:
+            async with worker_session() as db:
+                principal = await ApiTokenCoreService.authenticate(db, token)
+            refused = principal is None
+        finally:
+            attempt.settle(refused=refused)
         if principal is None:
-            rate_limit.credential_attempts.count(_MCP_AUTH_SURFACE, client_ip)
             # Deliberately indistinguishable across unknown/revoked/expired/inactive
             # user — don't help an attacker enumerate valid tokens.
             await _unauthorized(request)(scope, receive, send)

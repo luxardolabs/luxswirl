@@ -7,15 +7,17 @@ ingress without exposing rate-limit bypass via attacker-supplied X-Forwarded-For
 See core.request_helpers.client_ip_from_request for the trust model.
 """
 
+import asyncio
 import hashlib
 import itertools
 import time
+from collections import deque
 from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 from limits import RateLimitItem, parse_many
 from limits.storage import MemoryStorage
-from limits.strategies import FixedWindowRateLimiter
+from limits.strategies import FixedWindowRateLimiter, RateLimiter
 from slowapi import Limiter
 from starlette.requests import Request
 
@@ -185,6 +187,7 @@ class CredentialAttempt:
     limits: tuple[RateLimitItem, ...]
     keys: tuple[str, ...]
     number: int
+    strategy: RateLimiter
     settled: bool = field(default=False, init=False)
 
     def settle(self, *, refused: bool) -> None:
@@ -200,25 +203,27 @@ class CredentialAttempt:
             _in_flight.pop(self.keys, None)
         if refused:
             for limit in self.limits:
-                limiter.limiter.hit(limit, *self.keys)
+                self.strategy.hit(limit, *self.keys)
+        _wake_next(self.keys)
 
 
-def _reserve_refusal_count(keys: tuple[str, ...]) -> CredentialAttempt | int:
-    """Hold room for one credential check under `keys`, in every part of the
-    registration limit, before the credential is read.
+def _reserve(
+    keys: tuple[str, ...], limits: tuple[RateLimitItem, ...], strategy: RateLimiter
+) -> CredentialAttempt | int:
+    """Hold room for one credential check under `keys`, in every part of
+    `limits`, before the credential is read.
 
     Returns the attempt, to `settle()` once the credential is checked, or the
     seconds to wait (holding nothing): until the window ends when its refusals
     alone spend a part of the limit, else BUSY_RETRY_AFTER_SECONDS when checks
     in flight fill the room left.
     """
-    limits = tuple(parse_many(registration_rate_limit()))
     now = time.monotonic()
     held = _held(keys, now)
     spent: list[int] = []
     busy = False
     for limit in limits:
-        reset_time, remaining = limiter.limiter.get_window_stats(limit, *keys)
+        reset_time, remaining = strategy.get_window_stats(limit, *keys)
         if remaining <= 0:
             # A window that ended since the last refusal has a reset time
             # already past, so the wait is at least a second.
@@ -232,7 +237,31 @@ def _reserve_refusal_count(keys: tuple[str, ...]) -> CredentialAttempt | int:
     number = next(_next_attempt)
     held[number] = now
     _in_flight[keys] = held
-    return CredentialAttempt(limits=limits, keys=keys, number=number)
+    return CredentialAttempt(limits=limits, keys=keys, number=number, strategy=strategy)
+
+
+def _reserve_refusal_count(keys: tuple[str, ...]) -> CredentialAttempt | int:
+    """Hold room for one credential check under `keys` in the registration limit
+    (see `_reserve`)."""
+    return _reserve(keys, tuple(parse_many(registration_rate_limit())), limiter.limiter)
+
+
+# Requests waiting for room held by checks in flight, per bucket, first come
+# first served (`KeyedLimiter.reserve`). A settled check wakes the first; one
+# that is let through, or leaves, wakes the next.
+_waiting: dict[tuple[str, ...], deque[asyncio.Future[None]]] = {}
+
+# How long a request waits for that room: past the time a check's statements are
+# cut at, so only a database that answers nobody makes it run out.
+CREDENTIAL_WAIT_SECONDS = 15.0
+
+
+def _wake_next(keys: tuple[str, ...]) -> None:
+    """Wake the first request waiting on the bucket, if any."""
+    for turn in _waiting.get(keys, ()):
+        if not turn.done():
+            turn.set_result(None)
+            return
 
 
 def reserve_pending_heartbeat_attempt(
@@ -257,6 +286,7 @@ def buckets_in_flight() -> int:
 def reset_in_flight() -> None:
     """Forget every check in flight, as `limiter.reset()` forgets the counts."""
     _in_flight.clear()
+    _waiting.clear()
 
 
 class KeyedLimiter:
@@ -310,9 +340,7 @@ class KeyedLimiter:
 
     def over_limit(self, surface: str, client: str) -> int | None:
         """Seconds to wait when `client` is already at the limit of any part;
-        None while under every part.
-
-        Counts nothing: for a limit on failures, counted with `count` once one fails.
+        None while under every part. Counts nothing.
         """
         spent = [
             limit
@@ -323,8 +351,59 @@ class KeyedLimiter:
             return None
         return self._wait(spent, surface, client)
 
+    async def reserve(self, surface: str, client: str) -> CredentialAttempt | int:
+        """Hold room for one of `client`'s credential checks before the credential
+        is read, for a limit on refused credentials: checks sent at once cannot all
+        pass a count none of them has made yet.
+
+        Returns the attempt, to `settle()` once the credential is checked (only a
+        refusal is counted), or the seconds to wait when `client` is at the limit.
+        While checks in flight fill the room left, the request waits for them
+        instead of being refused, so right credentials sent at once are all let
+        through; past CREDENTIAL_WAIT_SECONDS it is told BUSY_RETRY_AFTER_SECONDS.
+        """
+        keys = (surface, client)
+        answer = self._judge(keys, queued=False)
+        if answer is not None:
+            return answer
+        turns = _waiting.setdefault(keys, deque())
+        turn = asyncio.get_running_loop().create_future()
+        turns.append(turn)
+        try:
+            async with asyncio.timeout(CREDENTIAL_WAIT_SECONDS):
+                while True:
+                    await turn
+                    answer = self._judge(keys, queued=True)
+                    if answer is not None:
+                        return answer
+                    # Still held: wait again, in the same place.
+                    again = asyncio.get_running_loop().create_future()
+                    turns[turns.index(turn)] = again
+                    turn = again
+        except TimeoutError:
+            return BUSY_RETRY_AFTER_SECONDS
+        finally:
+            turns.remove(turn)
+            if not turns and _waiting.get(keys) is turns:
+                del _waiting[keys]
+            _wake_next(keys)
+
+    def _judge(
+        self, keys: tuple[str, str], *, queued: bool
+    ) -> CredentialAttempt | int | None:
+        """The room held, the seconds to wait when the limit is spent, or None while
+        checks in flight hold the room left, or others wait for it already."""
+        spent = self.over_limit(*keys)
+        if spent is not None:
+            return spent
+        if not queued and _waiting.get(keys):
+            return None
+        held = _reserve(keys, self.limits, self.strategy)
+        return held if isinstance(held, CredentialAttempt) else None
+
     def count(self, surface: str, client: str) -> None:
-        """Count one event (a failure) against `client`, in every part."""
+        """Count one failure against `client`, in every part, when no attempt was
+        reserved for it."""
         for limit in self.limits:
             self.strategy.hit(limit, surface, client)
 
@@ -336,7 +415,7 @@ class KeyedLimiter:
 # Failed credentials one client may present per minute on a credential surface that is
 # not a route this limiter can decorate (the /mcp mount authenticates in its own ASGI
 # middleware). Only a refused token counts; a client at the limit is refused before
-# its token is looked up.
+# its token is looked up, and each lookup holds room until it is known (`reserve`).
 credential_attempts = KeyedLimiter("10/minute")
 # Requests one API token may make over the whole admin API, whatever route each names
 # and whatever it is answered. The routes' own decorators count only a request that
