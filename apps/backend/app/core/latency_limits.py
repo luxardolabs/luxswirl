@@ -9,6 +9,7 @@ now, the figure a latency threshold alert goes by.
 """
 
 from collections.abc import Iterable
+from typing import Any
 
 from app.core.exceptions import ValidationException
 
@@ -47,4 +48,16 @@ def require_limits(warn_ms: int | None, fail_ms: int | None) -> None:
         raise ValidationException(
             f"latency_warn_ms ({warn_ms}) must be below latency_fail_ms ({fail_ms}): "
             "a check past the second is down, not degraded"
+        )
+
+
+def require_limits_after(
+    update_data: dict[str, Any], warn_ms: int | None, fail_ms: int | None
+) -> None:
+    """Refuse an edit that leaves a check with such limits; one that names neither is
+    not judged by those stored (`warn_ms`, `fail_ms`)."""
+    if {"latency_warn_ms", "latency_fail_ms"} & update_data.keys():
+        require_limits(
+            update_data.get("latency_warn_ms", warn_ms),
+            update_data.get("latency_fail_ms", fail_ms),
         )

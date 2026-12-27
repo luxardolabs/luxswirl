@@ -31,7 +31,7 @@ from app.core.exceptions import (
     CheckNotFoundException,
     ValidationException,
 )
-from app.core.latency_limits import require_limits
+from app.core.latency_limits import require_limits, require_limits_after
 from app.core.synthetic_guard import (
     SYNTHETIC,
     require_admin_actor,
@@ -744,11 +744,7 @@ class CheckCoreService:
             # written takes its place, and no type change takes it up unjudged.
             check.connection_string_encrypted = None
 
-        if {"latency_warn_ms", "latency_fail_ms"} & update_data.keys():
-            require_limits(
-                update_data.get("latency_warn_ms", check.latency_warn_ms),
-                update_data.get("latency_fail_ms", check.latency_fail_ms),
-            )
+        require_limits_after(update_data, check.latency_warn_ms, check.latency_fail_ms)
         judged_after = judging(check, update_data)
         if (judged_after.mode, judged_after.selector) != (
             judged_before.mode,
