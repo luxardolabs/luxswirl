@@ -24,6 +24,7 @@ from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_TCP_TLS
 from fixtures.alert_scene import Wire, open_wire
+from fixtures.check_runs import add_agent, api, orders, token_of
 from fixtures.envelope import api_body
 from fixtures.factories import (
     make_agent,
@@ -318,3 +319,39 @@ async def test_a_copy_and_the_form_take_up_no_status_left_behind(
     made = api_body(copied)
     assert made["accepted_statuses"] is None
     assert made["expected_status"] != 503
+
+
+async def test_a_try_asks_for_tls_and_an_older_agent_is_told_of_it(
+    db: AsyncSession,
+) -> None:
+    """A check tried before it is saved, or a saved one run now, as it runs later."""
+    agent = await add_agent(db)
+    old = await add_agent(
+        db, features=[f for f in AGENT_FEATURES if f != FEATURE_TCP_TLS]
+    )
+    editor = await token_of(db, "editor")
+    async with api() as client:
+        tried = await client.post(
+            f"{CHECKS}/test", json=_body(agent.id), headers=editor
+        )
+        assert tried.status_code == 202, tried.text
+        refused = await client.post(
+            f"{CHECKS}/test", json=_body(old.id), headers=editor
+        )
+        assert refused.status_code == 422
+        assert "cannot do TLS on a TCP check" in refused.json()["message"]
+        plain = await client.post(
+            f"{CHECKS}/test", json=_body(old.id, tls=False), headers=editor
+        )
+        assert plain.status_code == 202, plain.text
+
+        saved = await client.post(CHECKS, json=_body(agent.id), headers=editor)
+        # Asked by somebody else: the agent takes one of a person's runs at a time.
+        ran = await client.post(
+            f"{CHECKS}/{api_body(saved)['id']}/run",
+            json={},
+            headers=await token_of(db, "editor"),
+        )
+        assert ran.status_code == 202, ran.text
+        asked = [order["check"]["tls"] for order in await orders(client, agent.id)]
+    assert asked == [True, True]
