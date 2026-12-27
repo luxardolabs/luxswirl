@@ -159,6 +159,12 @@ REGISTRY: dict[str, ToolGate] = {
     "list_scheduler_jobs": ToolGate(("scheduler:read",), _ADMIN),
     "reset_scheduler_job": ToolGate(("scheduler:admin",), _ADMIN),
     "run_scheduler_job": ToolGate(("scheduler:admin",), _ADMIN),
+    # --- Secrets (an editor lists them, to refer to one) ---------------------
+    "create_secret": ToolGate(("secrets:admin",), _ADMIN),
+    "delete_secret": ToolGate(("secrets:admin",), _ADMIN),
+    "get_secret": ToolGate(("secrets:read",), _EDITOR),
+    "list_secrets": ToolGate(("secrets:read",), _EDITOR),
+    "update_secret": ToolGate(("secrets:admin",), _ADMIN),
     # --- Settings (an admin's; every change needs the admin action) ----------
     "create_metrics_token": ToolGate(("settings:admin",), _ADMIN),
     "get_setting": ToolGate(("settings:read",), _ADMIN),

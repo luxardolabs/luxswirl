@@ -240,6 +240,26 @@ Each result carries `success`, `latency_ms`, `error`, `error_type`, `error_kind`
 
 A synthetic check's results are read differently, since what its script reports is text about the pages it opened, and a page's URL can carry a credential in its path (a password-reset link) in forms no mask can find. A viewer's token reads its `error` as the type of what failed alone: `Synthetic check failed: Page.goto` (the Playwright call that failed), `Synthetic check failed: TimeoutError` (the exception's class, which the agent reports in the result's `synthetic.error_type`), or `Synthetic check failed`. A name is shown only from a fixed vocabulary (Python's built-in exception classes, Playwright's error classes and calls), never a word read out of the script's text. This holds for every result of a check that is or has ever been synthetic, and for any result whose metrics carry a `synthetic` section or whose error starts as the agent writes a synthetic run's failure (`Script execution failed: `, `Script execution timed out after `, ...), whatever the check's type is now: a check retyped from synthetic keeps its old runs, as does one an agent ran before it reloaded. A result whose metrics the agent cut to its size note (`metrics_truncated`), with nothing left to say what wrote its error, reads as `Check failed` or `Check failed: <type>` from the same vocabulary. The same holds in `/history`. Its `synthetic` metrics are figures alone: `status` (`success`, `failure` or `unknown`), the run's durations (`script_execution_time_ms`, `total_execution_time_ms`, `browser_load_time_ms`), the browser's `browser_timing` marks, and each step's duration and marks under `Step 1`, `Step 2`, ... in `track_durations` and `track_timings`. Errors, console errors, failed requests, step names and the script's own fields are left out. An editor's or an admin's token reads every result as stored.
 
+## Secrets
+
+A [secret](secrets.md) is a credential that checks refer to as `{{secret:name}}`. An editor's token reads them, to refer to one; making and changing them takes an admin's with `secrets:admin`. No answer holds a value.
+
+| Method   | Path                         | Purpose                                                     |
+| -------- | ---------------------------- | ----------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/secrets`      | One page, by name                                           |
+| `GET`    | `/api/v1/admin/secrets/{id}` | One, with its addresses, agents and `check_count`           |
+| `POST`   | `/api/v1/admin/secrets`      | Make one (`201`)                                            |
+| `PATCH`  | `/api/v1/admin/secrets/{id}` | Change the fields sent; `secret_value` gives it a new value |
+| `DELETE` | `/api/v1/admin/secrets/{id}` | Delete it (`204`); one a check refers to is a `409`         |
+
+```bash
+curl -fsS -X POST https://luxswirl.example.com/api/v1/admin/secrets \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "orders-db", "secret_value": "...", "origins": ["postgresql://db.example.com"], "agent_ids": ["<agent id>"]}'
+```
+
+A check that would send a secret where it may not go is a `422`. One that refers to a secret closed to editors is a `403` for an editor, and for an admin's token without `checks:admin`.
+
 ## Heartbeats
 
 A [heartbeat](heartbeats.md) is a check whose job calls the server. It has routes of its own, and the check routes above do not list it, make it or change it: their answers hold the types an agent runs. Its results, history, summary, alerts and status page items are read and set by its `id`, as any check's. Reading needs `checks:read`; the rest needs an editor and `checks:write`.

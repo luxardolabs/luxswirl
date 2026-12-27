@@ -1,0 +1,117 @@
+"""A secret's value cut out of text, in the forms something it was sent to echoes.
+
+A target can quote what it was sent, as it came or written another way: in a URL, in
+JSON or HTML, in base64. Each value is known here in those forms, and each is replaced
+by `***`. Another encoding, or a piece of a value, is not known: a mask limits what an
+honest target gives away, and stops nobody who may choose what the target answers.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import html
+import json
+import re
+from collections.abc import Iterable, Mapping
+from typing import Any
+from urllib.parse import quote, quote_plus
+
+MASK = "***"
+# Shorter than this, a form is found in ordinary text.
+SHORTEST = 8
+
+
+def _in_base64(raw: bytes) -> set[str]:
+    """What `raw` reads as inside a longer base64 text, wherever in it `raw` starts."""
+    found: set[str] = set()
+    for before in range(3):
+        encoded = base64.b64encode(b"\0" * before + raw).decode()
+        whole = encoded[(before * 8 + 5) // 6 : (before + len(raw)) * 8 // 6]
+        found |= {whole, whole.replace("+", "-").replace("/", "_")}
+    return found
+
+
+def _decoded(value: str) -> set[str]:
+    """What a base64 `value` says, when that is text, and the password of a
+    `user:password` in it."""
+    padded = value.rstrip("=") + "=" * (-len(value.rstrip("=")) % 4)
+    try:
+        said = base64.b64decode(
+            padded.replace("-", "+").replace("_", "/"), validate=True
+        )
+        text = said.decode()
+    except binascii.Error, ValueError:
+        return set()
+    if not text.isprintable():
+        return set()
+    return {text, text.partition(":")[2]}
+
+
+def _written(text: str) -> set[str]:
+    """`text` as a URL, JSON, HTML and Python write it."""
+    quoted = {quote(text, safe=""), quote(text), quote_plus(text)}
+    escaped = html.escape(text)
+    as_json = {json.dumps(text)[1:-1], json.dumps(text, ensure_ascii=False)[1:-1]}
+    return {
+        text,
+        *quoted,
+        *(re.sub(r"%[0-9A-F]{2}", lambda hit: hit[0].lower(), each) for each in quoted),
+        *as_json,
+        *(each.replace("/", "\\/") for each in as_json),
+        escaped,
+        escaped.replace("&#x27;", "&#39;").replace("&quot;", "&#34;"),
+        repr(text)[1:-1],
+        repr(text.encode())[2:-1],
+    }
+
+
+def forms_of(value: str) -> frozenset[str]:
+    """Every form of `value` a mask looks for."""
+    # `Bearer abc`, `Basic abc`: the credential without its scheme.
+    parts = {value, *value.split()}
+    said = {text for part in parts for text in _decoded(part)}
+    forms = {form for part in parts | said for form in _written(part)}
+    forms |= {form for part in parts | said for form in _in_base64(part.encode())}
+    return frozenset(form for form in forms if len(form) >= SHORTEST)
+
+
+class SecretMask:
+    """Replaces each form of some values."""
+
+    def __init__(self, values: Iterable[str]) -> None:
+        found = {form for value in values for form in forms_of(value)}
+        # The longest first: a form inside another would leave the rest of it.
+        self._forms = sorted(found, key=lambda form: (-len(form), form))
+        self._bytes = [
+            form.encode(charset)
+            for charset in ("utf-8", "utf-16-le", "utf-16-be")
+            for form in self._forms
+        ]
+
+    def __bool__(self) -> bool:
+        return bool(self._forms)
+
+    def text(self, text: str) -> str:
+        """`text` without the values."""
+        for form in self._forms:
+            if form in text:
+                text = text.replace(form, MASK)
+        return text
+
+    def value(self, value: Any) -> Any:
+        """`value` without the values, in every string and key of it."""
+        if not self._forms:
+            return value
+        if isinstance(value, str):
+            return self.text(value)
+        if isinstance(value, Mapping):
+            return {self.value(key): self.value(item) for key, item in value.items()}
+        if isinstance(value, list | tuple):
+            return [self.value(item) for item in value]
+        return value
+
+    @property
+    def byte_forms(self) -> list[bytes]:
+        """The forms as an answer's bytes hold them."""
+        return self._bytes

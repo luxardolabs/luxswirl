@@ -23,7 +23,11 @@ from app.models.check_model import Check
 from app.models.enum_model import FEATURED_CHECK_TYPES, AssignmentMode
 from app.schemas.check_judging_schema import Judging, judging_rules
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
-from app.shared.agent_protocol import FEATURE_ASSERTIONS, FEATURE_TCP_TLS
+from app.shared.agent_protocol import (
+    FEATURE_ASSERTIONS,
+    FEATURE_SECRETS,
+    FEATURE_TCP_TLS,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.agent_features")
@@ -43,16 +47,17 @@ def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
         if check_type in FEATURED_CHECK_TYPES
         else None
     )
+    needed = needed_features(check_type, config)
     return Judging(
-        rules=judging_rules(config),
-        needed=needed_features(check_type, config),
+        rules=judging_rules(config) | (needed & {FEATURE_SECRETS}),
+        needed=needed,
         agent=check.agent,
         mode=changes.get("assignment_mode", check.assignment_mode),
         selector=changes.get("agent_selector", check.agent_selector),
     )
 
 
-async def _judges(db: AsyncSession, judged: Judging) -> Sequence[Agent]:
+async def judges(db: AsyncSession, judged: Judging) -> Sequence[Agent]:
     """The agents that would run the check: its own for a manual one, each active
     agent its selector matches for another."""
     if judged.mode in (None, AssignmentMode.MANUAL):
@@ -83,13 +88,13 @@ async def require_judged(
     """
     if not after.needed or after == before:
         return
-    judges = await _judges(db, after)
+    asked = await judges(db, after)
     if before is not None and before.rules == after.rules:
-        known = await _judges(db, before)
-        if _any_able(judges, after) or not _any_able(known, after):
+        known = await judges(db, before)
+        if _any_able(asked, after) or not _any_able(known, after):
             known_ids = {agent.id for agent in known}
-            judges = [agent for agent in judges if agent.id not in known_ids]
-    old = [a for a in judges if not can_judge(a.features, after.needed)]
+            asked = [agent for agent in asked if agent.id not in known_ids]
+    old = [a for a in asked if not can_judge(a.features, after.needed)]
     if not old:
         return
     names = ", ".join(a.agent_name or a.hostname or str(a.id) for a in old[:_NAMED])
@@ -98,6 +103,13 @@ async def require_judged(
         raise ValidationException(
             "TLS on a TCP check needs an agent that can do it. Update these agents: "
             f"{names}{more}"
+        )
+    if FEATURE_SECRETS in after.needed and any(
+        not can_judge(agent.features, {FEATURE_SECRETS}) for agent in old
+    ):
+        raise ValidationException(
+            "These agents take no secrets: update them, and give each its server's "
+            f"address as https (see the docs on secrets): {names}{more}"
         )
     # An agent that has the later feature has the earlier one.
     if FEATURE_ASSERTIONS in after.needed:
@@ -119,7 +131,7 @@ def judged_by(
     kept = [check for check in checks if can_judge(features, check.needed_features)]
     if len(kept) < len(checks):
         logger.warning(
-            "Checks not served: the agent cannot judge by their settings",
+            "Checks not served: the agent lacks a feature they need",
             extra={"agent_id": str(agent_id), "check_count": len(checks) - len(kept)},
         )
     return kept

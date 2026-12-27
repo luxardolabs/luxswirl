@@ -79,6 +79,30 @@ class StatusPageNotFoundException(NotFoundException):
         )
 
 
+class SecretNotFoundException(NotFoundException):
+    """Raised when no stored secret has the id."""
+
+    def __init__(self, secret_id: object):
+        super().__init__(
+            message=f"Secret not found: {secret_id}",
+            details={"secret_id": str(secret_id)},
+        )
+
+
+class SecretInUseException(LuxSwirlException):
+    """Raised when a stored secret that checks refer to is asked to be deleted."""
+
+    status_code = 409
+    error_code = "SECRET_IN_USE"
+
+    def __init__(self, name: str, check_count: int):
+        checks = "1 check refers" if check_count == 1 else f"{check_count} checks refer"
+        super().__init__(
+            message=f"{checks} to the secret {name}: change them first",
+            details={"check_count": check_count},
+        )
+
+
 class SchedulerJobNotFoundException(NotFoundException):
     """Raised when no scheduled job has the key."""
 

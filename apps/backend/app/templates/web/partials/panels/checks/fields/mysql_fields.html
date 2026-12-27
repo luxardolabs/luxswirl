@@ -5,6 +5,7 @@
         <label class="label" for="mysql-connection-string">Connection String</label>
         {{ input(id="mysql-connection-string", name="connection_string", value=check.connection_string if check and check.connection_string is not none else '', placeholder="mysql://username:password@host:3306/database", class="input") }}
         <p class="text-xs text-dark-text-muted mt-1">MySQL connection string (format: mysql://user:pass@host:port/db). Add ?ssl=true for TLS; no other option is read</p>
+        <p class="text-xs text-dark-text-muted mt-1">The password can be a stored secret: <code>mysql://user:{{ '{{secret:name}}' }}@host/database</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}</p>
     </div>
     <div>
         <label class="label" for="mysql-query">Query (optional)</label>

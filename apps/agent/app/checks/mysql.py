@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.checks._answer_limit import AnswerTooLargeError, limited_answer
+from app.checks._secret_login import secret_login
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind, error_category
@@ -186,8 +187,20 @@ class MySQLCheck(BaseCheck):
         # Parse connection string
         if not isinstance(connection_string, str):
             raise ValueError("Connection string must be provided")
-        tls = tls_context(connection_string)
-        conn_params = self._parse_connection_string(connection_string)
+        by_secret = secret_login(connection_string, self.config)
+        if by_secret is None:
+            tls = tls_context(connection_string)
+            conn_params = self._parse_connection_string(connection_string)
+        else:
+            tls = by_secret.tls
+            conn_params = {
+                "host": by_secret.login.origin.host,
+                "port": by_secret.login.origin.port,
+                "user": by_secret.login.user,
+                "password": by_secret.password,
+                "database": by_secret.login.database,
+            }
+            connection_string = by_secret.address
         host = conn_params["host"]
         port = conn_params["port"]
         database = conn_params["database"]

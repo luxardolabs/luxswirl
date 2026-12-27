@@ -237,16 +237,17 @@ volumes:
 
 ### Environment Variables
 
-| Variable                                 | Required | Default                       | Description                                                     |
-| ---------------------------------------- | -------- | ----------------------------- | --------------------------------------------------------------- |
-| `LUXSWIRL_SERVER_URL`                    | **Yes**  | `http://luxswirl_server:9000` | The server's address, with no path (HTTPS for external servers) |
-| `LUXSWIRL_AUTH_KEY`                      | **Yes**  | -                             | Registration key from server (agent will not start without it)  |
-| `LUXSWIRL_AGENT_ID`                      | No       | `<hostname>-agent`            | Agent id / display name                                         |
-| `LUXSWIRL_IP_ADDRESS`                    | No       | where its requests come from  | IP address the server shows for the agent                       |
-| `LOG__LEVEL`                             | No       | `INFO`                        | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`)             |
-| `LOG_FORMAT`                             | No       | `json`                        | `text` for plain log lines                                      |
-| `LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION` | No       | `false`                       | Disable credential encryption (testing only)                    |
-| `LUXSWIRL_ALLOW_INSECURE_HTTP`           | No       | `false`                       | Allow HTTP for external servers (testing only)                  |
+| Variable                                 | Required | Default                       | Description                                                                    |
+| ---------------------------------------- | -------- | ----------------------------- | ------------------------------------------------------------------------------ |
+| `LUXSWIRL_SERVER_URL`                    | **Yes**  | `http://luxswirl_server:9000` | The server's address, with no path (HTTPS for external servers)                |
+| `LUXSWIRL_AUTH_KEY`                      | **Yes**  | -                             | Registration key from server (agent will not start without it)                 |
+| `LUXSWIRL_AGENT_ID`                      | No       | `<hostname>-agent`            | Agent id / display name                                                        |
+| `LUXSWIRL_IP_ADDRESS`                    | No       | where its requests come from  | IP address the server shows for the agent                                      |
+| `LOG__LEVEL`                             | No       | `INFO`                        | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`)                            |
+| `LOG_FORMAT`                             | No       | `json`                        | `text` for plain log lines                                                     |
+| `LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION` | No       | `false`                       | Disable credential encryption (testing only)                                   |
+| `LUXSWIRL_ALLOW_INSECURE_HTTP`           | No       | `false`                       | Allow HTTP for external servers (testing only)                                 |
+| `LUXSWIRL_ALLOW_SECRETS_OVER_HTTP`       | No       | `false`                       | Take [secrets](../user-guide/secrets.md) from a server reached over plain HTTP |
 
 ### Volume Mounts
 

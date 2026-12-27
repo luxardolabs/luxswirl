@@ -63,6 +63,7 @@ from app.schemas.check_schema import (
     CheckView,
 )
 from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
+from app.schemas.secret_use_schema import CheckUse
 from app.services.core._agent_features import judging, require_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_request import bulk_check_create, names_host_and_port
@@ -77,6 +78,12 @@ from app.services.core._check_series_names import (
     require_own_series_for_create,
     require_own_series_for_move,
     require_own_series_for_update,
+)
+from app.services.core._secret_use import (
+    judge_change,
+    judge_move,
+    judge_new,
+    record_use,
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
@@ -344,15 +351,16 @@ class CheckCoreService:
 
         require_selector(data.assignment_mode, data.agent_selector)
         check_config = pack_config(data, data.check_type)
-        await require_judged(
-            db,
-            Judging(
-                rules=judging_rules(check_config),
-                needed=needed_features(data.check_type, check_config),
-                agent=agent,
-                mode=data.assignment_mode,
-                selector=data.agent_selector,
-            ),
+        judged = Judging(
+            rules=judging_rules(check_config),
+            needed=needed_features(data.check_type, check_config),
+            agent=agent,
+            mode=data.assignment_mode,
+            selector=data.agent_selector,
+        )
+        await require_judged(db, judged)
+        secret_use = await judge_new(
+            db, data, check_config, judged, actor_is_admin=actor_is_admin
         )
 
         if data.check_type == SYNTHETIC:
@@ -403,6 +411,7 @@ class CheckCoreService:
         )
 
         check = await CheckCRUD.add_check(db, check)
+        await record_use(db, check.id, secret_use)
         # Linked once its row is written: a name another write is taking is waited
         # for before the chain lock, never under it.
         if parent_id is not None:
@@ -699,6 +708,7 @@ class CheckCoreService:
             # What one type asserts of its answer another cannot judge.
             config_updates.setdefault("assertions", None)
         judged_before = judging(check)
+        used_before = CheckUse.of(check)
         if config_updates or type_changes:
             # Merge into existing check_config; a new type drops the old one's fields,
             # and takes up none a release that did not know them left there: nobody
@@ -725,6 +735,15 @@ class CheckCoreService:
         ):
             require_selector(judged_after.mode, judged_after.selector)
         await require_judged(db, judged_after, judged_before)
+        secret_use = await judge_change(
+            db,
+            check,
+            update_data,
+            used_before,
+            (judged_before, judged_after),
+            actor_is_admin=actor_is_admin,
+            names_config=bool(config_updates),
+        )
 
         # A script is validated when it is set, and when a check becomes synthetic
         # with the script it already holds. A change that leaves a synthetic
@@ -758,6 +777,7 @@ class CheckCoreService:
         check.updated_at = utc_now()
 
         check = await CheckCRUD.save_check(db, check)
+        await record_use(db, check.id, secret_use)
         if relinked and new_parent is not None:
             await CheckDependencyCoreService.link(db, check, new_parent)
 
@@ -1247,7 +1267,9 @@ class CheckCoreService:
                     )
                     await require_own_series_for_move(db, check, new_agent.id)
                     judged = judging(check)
-                    await require_judged(db, replace(judged, agent=new_agent), judged)
+                    moved = replace(judged, agent=new_agent)
+                    await require_judged(db, moved, judged)
+                    await judge_move(db, check, moved)
                     old_agent = check.agent
                     tags = tag_edit.after(check) if tag_edit else check.tags
                     # Each check is written in its own savepoint, so a name the

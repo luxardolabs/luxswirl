@@ -4474,6 +4474,569 @@
         "title": "AgentApprovalStatus",
         "type": "string"
       },
+      "AgentCheck": {
+        "description": "A check as the agent that runs it reads it. The one answer that holds a stored\nsecret's value: no other is made from this.",
+        "example": {
+          "agent_id": "550e8400-e29b-41d4-a716-446655440001",
+          "check_type": "http",
+          "created_at": "2024-01-01T00:00:00Z",
+          "description": "Check API health endpoint",
+          "display_name": "api_health",
+          "enabled": true,
+          "expected_status": 200,
+          "fully_qualified_name": "prod-web-01:api_health",
+          "id": "550e8400-e29b-41d4-a716-446655440000",
+          "interval_seconds": 60,
+          "latest_latency_ms": 45.2,
+          "latest_status": "up",
+          "success_rate_24h": 99.5,
+          "target": "https://api.example.com/health",
+          "timeout_seconds": 10,
+          "updated_at": "2024-01-01T12:00:00Z"
+        },
+        "properties": {
+          "accepted_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Statuses"
+          },
+          "agent_id": {
+            "description": "Foreign key to agent (UUID)",
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_selector": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Selector"
+          },
+          "assertions": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "description": "What an http check asserts of the page",
+                      "properties": {
+                        "on": {
+                          "description": "The page's title, or its whole body as sent",
+                          "enum": [
+                            "title",
+                            "body"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "description": "`matches` finds a Python regular expression. Each is case-sensitive",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "on",
+                        "op",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "description": "What a json check asserts of what a query finds",
+                      "properties": {
+                        "op": {
+                          "description": "`matches` finds a Python regular expression; `age_lt` holds for a time (ISO 8601, or Unix seconds or milliseconds) less than `value` ago; `exists` and `not_empty` take no value",
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "exists",
+                            "not_empty",
+                            "gt",
+                            "lt",
+                            "between",
+                            "contains",
+                            "matches",
+                            "age_lt"
+                          ],
+                          "type": "string"
+                        },
+                        "query": {
+                          "description": "A JSONata expression",
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "maxLength": 500,
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array"
+                            }
+                          ],
+                          "description": "Compared as the type the query finds. `between` takes two numbers, the lower first; `age_lt` a time such as `90s`, `10m`, `2h`, `1d`"
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "op"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer must hold, beside its status: every entry, or the check fails and names each that does not hold",
+            "title": "Assertions"
+          },
+          "assignment_mode": {
+            "$ref": "#/components/schemas/AssignmentMode",
+            "default": "manual"
+          },
+          "check_type": {
+            "description": "Type of check",
+            "enum": [
+              "ping",
+              "http",
+              "tcp",
+              "json",
+              "dns",
+              "mysql",
+              "postgres",
+              "synthetic"
+            ],
+            "title": "CheckType",
+            "type": "string"
+          },
+          "connection_string": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection String"
+          },
+          "created_at": {
+            "description": "When the record was created",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depends On Check Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Check description",
+            "title": "Description"
+          },
+          "display_name": {
+            "description": "Display name of the check",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "expect_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expect Value"
+          },
+          "expected_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Status"
+          },
+          "expected_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Value"
+          },
+          "fully_qualified_name": {
+            "description": "Fully qualified check name (agent:check)",
+            "title": "Fully Qualified Name",
+            "type": "string"
+          },
+          "http_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HttpMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "description": "Check UUID",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "interval_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Seconds"
+          },
+          "json_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Json Path"
+          },
+          "keep_failed_answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep the first 4 KB of the answer when an http or json check fails, for editors and admins to read (`response_data` of a result). Off unless set: an answer can hold personal data or a credential, and is stored unencrypted for as long as raw results are",
+            "title": "Keep Failed Answer"
+          },
+          "latest_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest latency in milliseconds",
+            "title": "Latest Latency Ms"
+          },
+          "latest_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckHealthStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest check status"
+          },
+          "nameserver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nameserver"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "record_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DnsRecordType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resend_notification_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resend Notification After"
+          },
+          "retry_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Attempts"
+          },
+          "retry_interval_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Interval Seconds"
+          },
+          "script_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Code"
+          },
+          "secrets": {
+            "description": "The stored secrets the check refers to",
+            "items": {
+              "$ref": "#/components/schemas/AgentSecret"
+            },
+            "title": "Secrets",
+            "type": "array"
+          },
+          "success_rate_24h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "24-hour success rate percentage",
+            "title": "Success Rate 24H"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "target": {
+            "description": "Check target",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "updated_at": {
+            "description": "When the record was last updated",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verify_ssl": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verify Ssl"
+          }
+        },
+        "required": [
+          "created_at",
+          "updated_at",
+          "display_name",
+          "check_type",
+          "target",
+          "id",
+          "agent_id",
+          "fully_qualified_name"
+        ],
+        "title": "AgentCheck",
+        "type": "object"
+      },
+      "AgentCheckList": {
+        "description": "The checks one agent runs, as it reads them.",
+        "example": {},
+        "properties": {
+          "block_private_networks": {
+            "default": false,
+            "description": "Whether the agent refuses private-network addresses when it connects (Settings > Security). It always refuses cloud-metadata addresses",
+            "title": "Block Private Networks",
+            "type": "boolean"
+          },
+          "checks": {
+            "description": "List of checks",
+            "items": {
+              "$ref": "#/components/schemas/AgentCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "disabled_count": {
+            "description": "Number of disabled checks",
+            "title": "Disabled Count",
+            "type": "integer"
+          },
+          "enabled_count": {
+            "description": "Number of enabled checks",
+            "title": "Enabled Count",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Total number of checks",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks",
+          "total",
+          "enabled_count",
+          "disabled_count"
+        ],
+        "title": "AgentCheckList",
+        "type": "object"
+      },
       "AgentErrorResponse": {
         "description": "The error body the agent-protocol routes document (their 401/404 answers).",
         "example": {},
@@ -6046,6 +6609,60 @@
           "is_online"
         ],
         "title": "AgentResponse",
+        "type": "object"
+      },
+      "AgentSecret": {
+        "description": "A stored secret as the agent that runs a check is given it: its value and where\nthat may go, or why it is withheld.",
+        "example": {},
+        "properties": {
+          "allow_unverified_tls": {
+            "default": false,
+            "description": "Whether it may go where TLS does not prove who answers",
+            "title": "Allow Unverified Tls",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The name the check refers to it by",
+            "title": "Name",
+            "type": "string"
+          },
+          "origins": {
+            "description": "Each scheme, host and port the value may be sent to",
+            "items": {
+              "type": "string"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the value is withheld, which the check reports",
+            "title": "Refused"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value; null when it is withheld",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AgentSecret",
         "type": "object"
       },
       "AgentStatus": {
@@ -7840,49 +8457,6 @@
         "title": "CheckItem",
         "type": "object"
       },
-      "CheckListResponse": {
-        "description": "Schema for listing checks.",
-        "example": {},
-        "properties": {
-          "block_private_networks": {
-            "default": false,
-            "description": "Whether the agent refuses private-network addresses when it connects (Settings > Security). It always refuses cloud-metadata addresses",
-            "title": "Block Private Networks",
-            "type": "boolean"
-          },
-          "checks": {
-            "description": "List of checks",
-            "items": {
-              "$ref": "#/components/schemas/CheckResponse"
-            },
-            "title": "Checks",
-            "type": "array"
-          },
-          "disabled_count": {
-            "description": "Number of disabled checks",
-            "title": "Disabled Count",
-            "type": "integer"
-          },
-          "enabled_count": {
-            "description": "Number of enabled checks",
-            "title": "Enabled Count",
-            "type": "integer"
-          },
-          "total": {
-            "description": "Total number of checks",
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "checks",
-          "total",
-          "enabled_count",
-          "disabled_count"
-        ],
-        "title": "CheckListResponse",
-        "type": "object"
-      },
       "CheckPage": {
         "description": "One page of checks.",
         "properties": {
@@ -9034,6 +9608,18 @@
         "title": "DataResponse[AdminStatusPage]",
         "type": "object"
       },
+      "DataResponse_AgentCheckList_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AgentCheckList"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[AgentCheckList]",
+        "type": "object"
+      },
       "DataResponse_AgentHeartbeatResponse_": {
         "properties": {
           "data": {
@@ -9224,18 +9810,6 @@
           "data"
         ],
         "title": "DataResponse[CheckHistory]",
-        "type": "object"
-      },
-      "DataResponse_CheckListResponse_": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/CheckListResponse"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "DataResponse[CheckListResponse]",
         "type": "object"
       },
       "DataResponse_CheckPage_": {
@@ -9584,6 +10158,30 @@
           "data"
         ],
         "title": "DataResponse[StatusPagePage]",
+        "type": "object"
+      },
+      "DataResponse_StoredSecretPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StoredSecretPage"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[StoredSecretPage]",
+        "type": "object"
+      },
+      "DataResponse_StoredSecretView_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StoredSecretView"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[StoredSecretView]",
         "type": "object"
       },
       "DataResponse_UserPage_": {
@@ -13282,6 +13880,350 @@
           "has_next"
         ],
         "title": "StatusPagePage",
+        "type": "object"
+      },
+      "StoredSecretCreate": {
+        "additionalProperties": false,
+        "description": "A new secret.",
+        "example": {},
+        "properties": {
+          "agent_ids": {
+            "description": "The agents it may be given to, by id",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Agent Ids",
+            "type": "array"
+          },
+          "allow_scripts": {
+            "default": false,
+            "description": "Let it be on an agent that runs synthetic checks. Any script on that agent can read it and send it anywhere, whatever its addresses",
+            "title": "Allow Scripts",
+            "type": "boolean"
+          },
+          "allow_unverified_tls": {
+            "default": false,
+            "description": "Let it go where TLS does not prove who answers: a database login with TLS off or unverified, an https check that does not verify the certificate",
+            "title": "Allow Unverified Tls",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is for",
+            "title": "Description"
+          },
+          "editors_may_use": {
+            "default": false,
+            "description": "Let editors set how a check uses it. An editor can then act as it at its addresses, and can learn it from one that repeats what it is sent",
+            "title": "Editors May Use",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What checks refer to it by, as {{secret:name}}. It cannot change",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "origins": {
+            "description": "Each address it may be sent to: a scheme, a host and, unless it is the scheme's own, a port (`https://api.example.com`, `http://10.0.0.5:8123`, `postgresql://db.example.com`, `mysql://db.example.com`)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Origins",
+            "type": "array"
+          },
+          "secret_value": {
+            "description": "The value. It is never answered again",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 8,
+            "title": "Secret Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "name",
+          "secret_value",
+          "agent_ids"
+        ],
+        "title": "StoredSecretCreate",
+        "type": "object"
+      },
+      "StoredSecretPage": {
+        "description": "One page of secrets, by name.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoredSecretView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "StoredSecretPage",
+        "type": "object"
+      },
+      "StoredSecretUpdate": {
+        "additionalProperties": false,
+        "description": "A change of a secret. A field left out stays as it is; adding an address, or\nallowing unverified TLS or scripts, needs `secret_value` again.",
+        "example": {},
+        "properties": {
+          "agent_ids": {
+            "anyOf": [
+              {
+                "description": "The agents it may be given to, by id",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Ids"
+          },
+          "allow_scripts": {
+            "anyOf": [
+              {
+                "description": "Let it be on an agent that runs synthetic checks. Any script on that agent can read it and send it anywhere, whatever its addresses",
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Scripts"
+          },
+          "allow_unverified_tls": {
+            "anyOf": [
+              {
+                "description": "Let it go where TLS does not prove who answers: a database login with TLS off or unverified, an https check that does not verify the certificate",
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Unverified Tls"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is for",
+            "title": "Description"
+          },
+          "editors_may_use": {
+            "anyOf": [
+              {
+                "description": "Let editors set how a check uses it. An editor can then act as it at its addresses, and can learn it from one that repeats what it is sent",
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editors May Use"
+          },
+          "origins": {
+            "anyOf": [
+              {
+                "description": "Each address it may be sent to: a scheme, a host and, unless it is the scheme's own, a port (`https://api.example.com`, `http://10.0.0.5:8123`, `postgresql://db.example.com`, `mysql://db.example.com`)",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origins"
+          },
+          "secret_value": {
+            "anyOf": [
+              {
+                "description": "The value. It is never answered again",
+                "format": "password",
+                "maxLength": 4096,
+                "minLength": 8,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Value"
+          }
+        },
+        "title": "StoredSecretUpdate",
+        "type": "object"
+      },
+      "StoredSecretView": {
+        "description": "A secret as it is answered: everything but its value.",
+        "example": {},
+        "properties": {
+          "agent_ids": {
+            "description": "The agents it may be given to",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Agent Ids",
+            "type": "array"
+          },
+          "allow_scripts": {
+            "title": "Allow Scripts",
+            "type": "boolean"
+          },
+          "allow_unverified_tls": {
+            "title": "Allow Unverified Tls",
+            "type": "boolean"
+          },
+          "check_count": {
+            "description": "How many checks refer to it",
+            "title": "Check Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "editors_may_use": {
+            "title": "Editors May Use",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Checks refer to it as {{secret:name}}",
+            "title": "Name",
+            "type": "string"
+          },
+          "origins": {
+            "description": "Each address it may be sent to",
+            "items": {
+              "type": "string"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "value_set_at": {
+            "description": "When its value was last set",
+            "format": "date-time",
+            "title": "Value Set At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "origins",
+          "agent_ids",
+          "allow_unverified_tls",
+          "allow_scripts",
+          "editors_may_use",
+          "check_count",
+          "value_set_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "StoredSecretView",
         "type": "object"
       },
       "TagCount": {
@@ -21412,6 +22354,367 @@
         ]
       }
     },
+    "/api/v1/admin/secrets": {
+      "get": {
+        "description": "One page of secrets, by name, without their values.",
+        "operationId": "admin_list_secrets_api_v1_admin_secrets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_StoredSecretPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Secrets",
+        "tags": [
+          "Admin API: Secrets"
+        ]
+      },
+      "post": {
+        "description": "Keep a new secret. Its value is not in this answer, nor in any other.",
+        "operationId": "admin_create_secret_api_v1_admin_secrets_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoredSecretCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_StoredSecretView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Create Secret",
+        "tags": [
+          "Admin API: Secrets"
+        ]
+      }
+    },
+    "/api/v1/admin/secrets/{secret_id}": {
+      "delete": {
+        "description": "Delete a secret no check refers to; one in use is refused (409).",
+        "operationId": "admin_delete_secret_api_v1_admin_secrets__secret_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Secret Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Delete Secret",
+        "tags": [
+          "Admin API: Secrets"
+        ]
+      },
+      "get": {
+        "description": "One secret, without its value.",
+        "operationId": "admin_get_secret_api_v1_admin_secrets__secret_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Secret Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_StoredSecretView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Secret",
+        "tags": [
+          "Admin API: Secrets"
+        ]
+      },
+      "patch": {
+        "description": "Change a secret, or give it a new value: its checks use it from their agent's\nnext heartbeat.",
+        "operationId": "admin_update_secret_api_v1_admin_secrets__secret_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Secret Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoredSecretUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_StoredSecretView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Update Secret",
+        "tags": [
+          "Admin API: Secrets"
+        ]
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "description": "Every setting by key, or one `category`'s.",
@@ -23152,7 +24455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataResponse_CheckListResponse_"
+                  "$ref": "#/components/schemas/DataResponse_AgentCheckList_"
                 }
               }
             },

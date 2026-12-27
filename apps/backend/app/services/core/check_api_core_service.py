@@ -15,11 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import CheckNotFoundException
 from app.models.check_model import Check
 from app.schemas.check_schema import (
+    AgentCheck,
+    AgentCheckList,
     CheckListResponse,
     CheckResponse,
     CheckView,
 )
 from app.services.core._agent_features import judged_by
+from app.services.core._secret_use import given_secrets
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -138,9 +141,10 @@ class CheckApiCoreService:
         *,
         verified_key_hash: str | None,
         features: Collection[str] = (),
-    ) -> CheckListResponse:
+    ) -> AgentCheckList:
         """The checks `agent_id` should run and, by the `features` it names, can
-        judge, as the agent's check-list response.
+        judge, as the agent's check-list response, each with the stored secrets it
+        refers to (`given_secrets`).
 
         The list carries the checks' decrypted configs, so once it is built the
         agent is judged again against `verified_key_hash`, the key hash its key
@@ -158,9 +162,17 @@ class CheckApiCoreService:
             features,
         )
         protection = await SettingsCoreService.get_network_protection(db)
-        response = CheckApiCoreService.build_check_list_response(
-            checks, agent.agent_name
+        listed = CheckApiCoreService.build_check_list_response(checks, agent.agent_name)
+        given = await given_secrets(db, agent, checks)
+        response = AgentCheckList(
+            checks=[
+                AgentCheck(**dict(check), secrets=given.get(check.id, []))
+                for check in listed.checks
+            ],
+            total=listed.total,
+            enabled_count=listed.enabled_count,
+            disabled_count=listed.disabled_count,
+            block_private_networks=protection.block_private_networks,
         )
-        response.block_private_networks = protection.block_private_networks
         await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
         return response

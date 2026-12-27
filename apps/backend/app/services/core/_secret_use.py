@@ -1,0 +1,348 @@
+"""Whether a check may use the stored secrets it refers to.
+
+One judgement, asked twice. As a check is saved (`judge_use`), by whom it is and what
+the check would do: a refusal says why, and what is allowed is recorded for the check.
+As an agent is served (`given_secrets`), by what the check, the secret and the agent are
+by then: a value is sent only for a use that was judged, to an agent only itself can
+speak for, and one withheld carries the reason, which is what the check then reports.
+"""
+
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.exceptions import AuthorizationException, ValidationException
+from app.core.secret_use import (
+    SecretUse,
+    require_references_placed,
+    secret_uses,
+)
+from app.crud.stored_secret_crud import StoredSecretCRUD
+from app.models.agent_model import Agent
+from app.models.check_model import Check
+from app.models.stored_secret_model import StoredSecret
+from app.schemas.check_judging_schema import Judging
+from app.schemas.check_schema import AgentSecret, CheckCreate
+from app.schemas.secret_use_schema import CheckUse, JudgedUse
+from app.services.core._agent_features import judges
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+from app.shared.agent_protocol import FEATURE_SECRETS
+from app.shared.logger import get_logger
+from app.shared.secret_reference import Origin
+
+logger = get_logger("luxswirl.services.secret_use")
+
+# How many agents a refusal names.
+_NAMED = 5
+
+AUTH_OFF = "Secrets are kept only while the server checks who is asking: turn authentication on"
+
+
+def _place_refusal(use: SecretUse, secret: StoredSecret) -> str | None:
+    """Why `secret` may not go where a check would send it, or None."""
+    allowed = {Origin.parse(origin) for origin in secret.origins}
+    for origin in use.origins:
+        if origin not in allowed:
+            return (
+                f"The secret {secret.name} may not be sent to {origin}: it goes only to "
+                f"{', '.join(secret.origins) or 'no address'}"
+            )
+    if use.unverified and not secret.allow_unverified_tls:
+        return (
+            f"The secret {secret.name} is sent only over TLS that proves who answers, "
+            "and this check asks for less"
+        )
+    return None
+
+
+def agent_refusal(agent: Agent) -> str | None:
+    """Why no secret is given to `agent`, whatever the secret says, or None."""
+    if not settings.security.auth_enabled:
+        return AUTH_OFF
+    if agent.recovery_secret_hash is None:
+        return (
+            "This agent cannot prove its key is its own (it registered with an early "
+            "release, or its key was revoked): let it register again, and approve it"
+        )
+    if agent.api_key_shown_at is not None:
+        return (
+            "A person was shown this agent's key, and whoever has it reads what the "
+            "agent is given: the agent gets a key of its own at its next heartbeat"
+        )
+    return None
+
+
+async def _named_secrets(
+    db: AsyncSession, before: Collection[SecretUse], after: Collection[SecretUse]
+) -> dict[str, StoredSecret]:
+    """The secrets named, held as they are until the save ends.
+
+    Raises:
+        ValidationException: There is none of a name the check would refer to.
+    """
+    secrets = await StoredSecretCRUD.hold_named(
+        db, {use.name for use in (*before, *after)}
+    )
+    missing = [use.name for use in after if use.name not in secrets]
+    if missing:
+        raise ValidationException(
+            f"There is no secret named {', '.join(missing)}: an admin makes it first"
+        )
+    return secrets
+
+
+async def _require_agents(
+    db: AsyncSession, secrets: Collection[StoredSecret], agents: Sequence[Agent]
+) -> None:
+    """Refuse a check that would run where a secret of it may not be.
+
+    Raises:
+        ValidationException: It names the agents.
+    """
+    named = await StoredSecretCRUD.agent_ids(db, [secret.id for secret in secrets])
+    for secret in secrets:
+        others = [agent for agent in agents if agent.id not in named[secret.id]]
+        if others:
+            names = ", ".join(a.agent_name or str(a.id) for a in others[:_NAMED])
+            more = f" and {len(others) - _NAMED} more" if len(others) > _NAMED else ""
+            raise ValidationException(
+                f"The secret {secret.name} is not given to these agents, which would "
+                f"run the check: {names}{more}"
+            )
+
+
+async def _judge_use(
+    db: AsyncSession,
+    after: CheckUse,
+    *,
+    before: CheckUse | None,
+    agents: Sequence[Agent],
+    actor_is_admin: bool,
+    names_use: bool,
+    check_id: UUID | None = None,
+) -> JudgedUse:
+    """Judge a save of a check that refers, or referred, to a secret, by the check as
+    it would be stored. `agents` would run it. `names_use`: the save itself names a
+    setting that decides the use, so an admin's says the use is theirs.
+
+    A save that changes nothing of the use is not judged by it, so an editor still
+    renames, schedules or pauses a check whose secret is closed to them.
+
+    Raises:
+        AuthorizationException: A secret closed to editors, and the actor is one.
+        ValidationException: A secret that is missing, a place or an agent it may not
+            go to, or a reference where none may be.
+    """
+    changes = before != after
+    try:
+        if changes:
+            require_references_placed(after.check_type, after.target, after.config)
+        used = after.uses()
+    except ValueError as e:
+        if not changes:
+            return JudgedUse()
+        raise ValidationException(str(e)) from e
+    try:
+        had = before.uses() if before else ()
+    except ValueError:
+        had = ()
+    if not used and not had:
+        return JudgedUse()
+    if used and not settings.security.auth_enabled:
+        raise ValidationException(AUTH_OFF)
+    secrets = await _named_secrets(db, had, used if changes else ())
+    closed = sorted(name for name, s in secrets.items() if not s.editors_may_use)
+    if changes and closed and not actor_is_admin:
+        raise AuthorizationException(
+            "Only an admin sets how a check uses the secret "
+            f"{', '.join(closed)}: an editor may change its name, schedule and tags"
+        )
+    referred = [secrets[use.name] for use in used if use.name in secrets]
+    await _require_agents(db, referred, agents)
+    if not changes and not (names_use and actor_is_admin):
+        return JudgedUse()
+    for use in used:
+        refusal = _place_refusal(use, secrets[use.name])
+        if refusal:
+            raise ValidationException(refusal)
+    logger.info(
+        "SECURITY AUDIT: A check's use of stored secrets was set",
+        extra={
+            "event": "check_secret_use_set",
+            "check_id": str(check_id) if check_id else None,
+            "names": sorted(use.name for use in used),
+            "by_admin": actor_is_admin,
+        },
+    )
+    return JudgedUse({secret.id: actor_is_admin for secret in referred})
+
+
+async def _runners(db: AsyncSession, judged: Judging) -> Sequence[Agent]:
+    """The agents a check would run on, when it needs any to hold a secret."""
+    return await judges(db, judged) if FEATURE_SECRETS in judged.needed else ()
+
+
+async def judge_new(
+    db: AsyncSession,
+    data: CheckCreate,
+    config: Mapping[str, Any],
+    judged: Judging,
+    *,
+    actor_is_admin: bool,
+) -> JudgedUse:
+    """Judge a new check of this `check_config`. Raises as `_judge_use` does."""
+    return await _judge_use(
+        db,
+        CheckUse(data.check_type, data.target, config, data.script_code),
+        before=None,
+        agents=await _runners(db, judged),
+        actor_is_admin=actor_is_admin,
+        names_use=True,
+    )
+
+
+async def judge_change(
+    db: AsyncSession,
+    check: Check,
+    changes: Mapping[str, Any],
+    before: CheckUse,
+    placed: tuple[Judging, Judging],
+    *,
+    actor_is_admin: bool,
+    names_config: bool,
+) -> JudgedUse:
+    """Judge a change of a held `check` whose `check_config` is changed already, and its
+    columns not yet; `placed` is where it ran and would run. Raises as `_judge_use`
+    does."""
+    ran, runs = placed
+    return await _judge_use(
+        db,
+        CheckUse(
+            changes.get("check_type", check.check_type),
+            changes.get("target", check.target),
+            dict(check.check_config or {}),
+            changes.get("script_code", check.script_code),
+        ),
+        before=before,
+        agents=await _runners(db, runs) if runs != ran else (),
+        actor_is_admin=actor_is_admin,
+        names_use=names_config or bool({"target", "check_type"} & changes.keys()),
+        check_id=check.id,
+    )
+
+
+async def judge_move(db: AsyncSession, check: Check, moved: Judging) -> None:
+    """Judge a check moved to another agent and otherwise as it is.
+
+    Raises:
+        ValidationException: A secret of it is not given to the agent.
+    """
+    use = CheckUse.of(check)
+    await _judge_use(
+        db,
+        use,
+        before=use,
+        agents=await _runners(db, moved),
+        actor_is_admin=False,
+        names_use=False,
+    )
+
+
+async def record_use(db: AsyncSession, check_id: UUID, judged: JudgedUse) -> None:
+    """Record what a save was judged to do, once its check is written."""
+    if judged.references is not None:
+        await StoredSecretCRUD.set_judged(db, check_id, judged.references)
+
+
+def _refusal_for(
+    use: SecretUse,
+    secret: StoredSecret | None,
+    judged: Mapping[UUID, bool],
+    holds: bool,
+    runs_scripts: bool,
+) -> str | None:
+    """Why the agent being served is not given the secret of `use`, or None."""
+    if secret is None:
+        return f"There is no secret named {use.name}"
+    if secret.id not in judged:
+        return (
+            f"This check's use of the secret {use.name} was never judged. Save the "
+            "check again"
+        )
+    if not judged[secret.id] and not secret.editors_may_use:
+        return (
+            f"The secret {use.name} is closed to editors, and one set how this check "
+            "uses it: an admin saves the check to allow it"
+        )
+    if not holds:
+        return f"The secret {use.name} is not given to this agent"
+    if runs_scripts and not secret.allow_scripts:
+        return (
+            f"The secret {use.name} is not given to an agent that runs synthetic "
+            "checks, whose scripts could read it"
+        )
+    return _place_refusal(use, secret)
+
+
+async def given_secrets(
+    db: AsyncSession, agent: Agent, checks: Sequence[Check]
+) -> dict[UUID, list[AgentSecret]]:
+    """What `agent` is given of the secrets `checks` refer to, by check: each value, or
+    why it is withheld."""
+    uses: dict[UUID, tuple[SecretUse, ...]] = {}
+    unreadable: set[UUID] = set()
+    for check in checks:
+        try:
+            found = secret_uses(check.check_type, check.check_config)
+        except ValueError:
+            unreadable.add(check.id)
+            continue
+        if found:
+            uses[check.id] = found
+    if not uses and not unreadable:
+        return {}
+    secrets = await StoredSecretCRUD.named(
+        db, {use.name for found in uses.values() for use in found}
+    )
+    judged = await StoredSecretCRUD.judged(db, uses)
+    named = await StoredSecretCRUD.agent_ids(db, [s.id for s in secrets.values()])
+    whole = agent_refusal(agent)
+    runs_scripts = any(not s.allow_scripts for s in secrets.values()) and bool(
+        await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent)
+    )
+    given: dict[UUID, list[AgentSecret]] = {check_id: [] for check_id in unreadable}
+    for check_id, found in uses.items():
+        given[check_id] = []
+        for use in found:
+            secret = secrets.get(use.name)
+            refused = whole or _refusal_for(
+                use,
+                secret,
+                judged.get(check_id, {}),
+                secret is not None and agent.id in named[secret.id],
+                runs_scripts,
+            )
+            if refused or secret is None:
+                logger.warning(
+                    "A stored secret was withheld from an agent",
+                    extra={
+                        "agent_id": str(agent.id),
+                        "check_id": str(check_id),
+                        "secret_name": use.name,
+                        "reason": refused,
+                    },
+                )
+                given[check_id].append(AgentSecret(name=use.name, refused=refused))
+                continue
+            given[check_id].append(
+                AgentSecret(
+                    name=use.name,
+                    value=secret.value,
+                    origins=secret.origins,
+                    allow_unverified_tls=secret.allow_unverified_tls,
+                )
+            )
+    return given

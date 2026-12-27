@@ -3,10 +3,12 @@
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from app.core.secret_use import refers_to_secrets
 from app.shared.agent_protocol import (
     FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
     FEATURE_CHECK_RUNS,
+    FEATURE_SECRETS,
     FEATURE_TCP_TLS,
 )
 
@@ -17,8 +19,13 @@ FEATURE_OF = {
     "assertions": FEATURE_ASSERTIONS,
     "tls": FEATURE_TCP_TLS,
 }
+# The types judged by the HTTP answer they get, by name: the check model imports this
+# module, so it imports no model.
+_ANSWERED = frozenset({"http", "json"})
+# The type judged by an open port, and by the TLS handshake on it.
+_CONNECTED = frozenset({"tcp"})
 # Every feature a check can need.
-CHECK_FEATURES = frozenset(FEATURE_OF.values())
+CHECK_FEATURES = frozenset(FEATURE_OF.values()) | {FEATURE_SECRETS}
 
 
 def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
@@ -36,15 +43,20 @@ def listed(config: Mapping[str, Any] | None, field: str) -> list[Any]:
 def needed_features(
     check_type: str | None, config: Mapping[str, Any] | None
 ) -> frozenset[str]:
-    """The features an agent must name to judge a check of this type and
-    `check_config`. A setting of another type, which a release that did not know it
-    kept through a change of type, asks for nothing: `tls` is a tcp check's, and the
-    rest are not."""
-    return frozenset(
+    """The features an agent must name to run a check of this type and `check_config`.
+    A setting of another type, which a release that did not know it kept through a
+    change of type, asks for nothing: `tls` is a tcp check's, and the rest are of the
+    types judged by an answer."""
+    needed = {
         feature
         for field, feature in FEATURE_OF.items()
-        if (field == "tls") == (check_type == "tcp") and listed(config, field)
-    )
+        if check_type in (_CONNECTED if field == "tls" else _ANSWERED)
+        and listed(config, field)
+    }
+    if check_type and refers_to_secrets(check_type, config):
+        # One that knows of none would send the reference as it is written.
+        needed.add(FEATURE_SECRETS)
+    return frozenset(needed)
 
 
 def can_judge(features: Collection[str] | None, needed: Collection[str]) -> bool:

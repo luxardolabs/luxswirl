@@ -379,6 +379,8 @@ class AgentCoreService:
                     f"Current status: {agent.approval_status}"
                 )
             _, new_key = await AgentCoreService.regenerate_agent_key(db, agent_id)
+            # Fetched by the install itself: no person has seen it.
+            agent.api_key_shown_at = None
         finally:
             attempt.settle(refused=refused)
         logger.warning(
@@ -999,6 +1001,7 @@ class AgentCoreService:
         # Revoke old key and set new one
         agent.api_key_hash = key_hash
         agent.api_key_created_at = utc_now()
+        agent.api_key_shown_at = agent.api_key_created_at
         agent.api_key_last_used = None  # Reset last used
 
         await JobCoreService.fail_jobs_of_held_agent(db, agent_id)
@@ -1139,6 +1142,8 @@ class AgentCoreService:
         agent.status_reason = None
         agent.api_key_hash = key_hash
         agent.api_key_created_at = utc_now()
+        # Answered to no one: the agent recovers a key of its own.
+        agent.api_key_shown_at = None
         agent.approved_at = utc_now()
         agent.status_changed_at = utc_now()
 

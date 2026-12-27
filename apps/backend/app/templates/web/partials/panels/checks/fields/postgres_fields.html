@@ -5,6 +5,7 @@
         <label class="label" for="postgres-connection-string">Connection String</label>
         {{ input(id="postgres-connection-string", name="connection_string", value=check.connection_string if check and check.connection_string is not none else '', placeholder="postgres://username:password@host:5432/database", class="input") }}
         <p class="text-xs text-dark-text-muted mt-1">PostgreSQL connection string (format: postgres://user:pass@host:port/db)</p>
+        <p class="text-xs text-dark-text-muted mt-1">The password can be a stored secret: <code>postgresql://user:{{ '{{secret:name}}' }}@host/database</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}</p>
     </div>
     <div>
         <label class="label" for="postgres-query">Query (optional)</label>

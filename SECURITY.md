@@ -89,11 +89,22 @@ Public status pages take no custom CSS. A page's stored `config` is never writte
 **At Rest**:
 
 - ✅ Password hashing (bcrypt)
+
 - ✅ Admin-API tokens stored as SHA-256 hashes only, shown once at creation
+
 - ✅ Check credentials kept from viewers: the check forms (which edit the stored connection string and synthetic script) are editor-only, a viewer, and the `/metrics` `target` label, read a check's target as its scheme, host and port alone (`app/core/target_origin.py`, a parser rather than a list of credential forms, which never ends), an editor's pages and alert notifications (every provider's) mask any credential in it, and a notification any in the error it quotes; a viewer reads a result's error with its credentials masked and the check's own target and DNS nameserver cut the same way, and a synthetic run's error as the type of what failed alone (`Synthetic check failed: TimeoutError`, a name only from a fixed vocabulary) with its metrics as figures alone, since what a script reports quotes the pages it opened, whose paths can carry a credential (`app/core/synthetic_result.py`); a run is synthetic when its check is or ever was synthetic, its metrics carry a synthetic section, or its error starts as the agent writes a synthetic failure, so retyping a synthetic check does not reveal its old runs, and a run whose metrics were cut to the size note reads as `Check failed` with at most its type; the per-agent check export, which keeps every stored value so an import recreates the checks, is admin-only (`app/core/credential_mask.py`)
+
 - ✅ Credential encryption (Fernet AES-128)
+
 - ⚠️ A failed HTTP or JSON check can keep the first 4 KB of the answer, switched on per check by an editor and off by default. It is stored unencrypted for as long as raw results are, and read by editors and admins, never viewers
 - ⚠️ The last 4 KB a heartbeat's job sends with a failure are stored too, unencrypted, for the same time, and go out with its alert. Credentials of the forms LuxSwirl knows are masked first; editors and admins read it, never viewers
+
+- ✅ Stored secrets (`docs/user-guide/secrets.md`): a value is encrypted as the check credentials are, and no page, API, MCP or export answer has a field for it. It is sent only to an agent the secret names, for a check whose use of it was judged when it was saved, and the agent sends it only to an address the secret names, judged on the address its client connects to
+
+  - An agent is given none while a person has been shown its key (`agents.api_key_shown_at`), while authentication is off, or while its server's address is plain HTTP to another machine
+  - **A synthetic script can read every secret its agent holds**, since it runs in the agent's process, and can send it anywhere. A secret is withheld from an agent that has a synthetic check unless its `allow_scripts` is on
+  - **An editor who may use a secret can act as it** at its addresses, and can learn it from one that repeats what it is sent. Off by default
+  - The agent masks a value in results and log lines, in the encodings a server commonly repeats. That is for accidents: it does not stop someone who chooses what the server answers
 
 **In Transit**:
 

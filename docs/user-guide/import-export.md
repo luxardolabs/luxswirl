@@ -182,6 +182,7 @@ An export carries every secret its checks hold: database connection strings and 
 { "name": "database_check", "connection_string": "mysql://dbuser:secretpassword@db.example.com:3306/appdb" }
 ```
 
+- **Secrets:** a password kept as a [secret](secrets.md) is exported as its reference, `{{secret:name}}`, never as its value. Make a secret of that name before importing onto another server.
 - **Secure storage:** keep exports in encrypted locations; use git-crypt/git-secret for version control; never commit unencrypted files to public repos.
 - **Credential scrubbing:** before sharing, replace passwords with placeholders — `sed -i 's/password:[^@]*/password:****/g' export.json`.
 - **Access control:** restrict import/export to admins; keep dev/staging/prod on separate agents so their secrets stay separate.

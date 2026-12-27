@@ -58,6 +58,14 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 | `bulk_delete_checks` ⚠                                                            | `checks:write`                | editor      | Delete many checks                                                                                                                                                                    |
 | `export_checks`, `import_checks` ⚠                                                | `checks:read`, `checks:admin` | admin       | Copy an agent's checks to another agent or server, whole                                                                                                                              |
 
+**Secrets** (credentials checks refer to by name; see [Secrets](secrets.md))
+
+| Tool                               | Scope           | Role   | What it does                                                                                   |
+| ---------------------------------- | --------------- | ------ | ---------------------------------------------------------------------------------------------- |
+| `list_secrets`, `get_secret`       | `secrets:read`  | editor | Each secret's addresses, agents and use, never its value                                       |
+| `create_secret`, `update_secret` ⚠ | `secrets:admin` | admin  | Make one, or change it. A value sent here stays in the conversation: set it on the web instead |
+| `delete_secret` ⚠                  | `secrets:admin` | admin  | Delete one no check refers to                                                                  |
+
 **Heartbeats** (checks whose job calls the server; see [Heartbeats](heartbeats.md))
 
 | Tool                                   | Scope          | Role   | Does                                                                                                                                                |

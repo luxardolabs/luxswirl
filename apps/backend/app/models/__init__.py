@@ -53,6 +53,11 @@ from app.models.scheduler_model import JobConfiguration, JobExecution
 from app.models.session_model import Session
 from app.models.setting_model import Setting
 from app.models.status_page_model import StatusPage
+from app.models.stored_secret_model import (
+    CheckSecret,
+    StoredSecret,
+    StoredSecretAgent,
+)
 from app.models.user_model import User
 
 __all__ = [
@@ -91,6 +96,9 @@ __all__ = [
     "User",
     "Session",
     "ApiToken",
+    "StoredSecret",
+    "StoredSecretAgent",
+    "CheckSecret",
     # Enums
     "AgentApprovalStatus",
     "AgentStatus",

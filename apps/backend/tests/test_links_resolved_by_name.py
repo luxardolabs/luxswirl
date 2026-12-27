@@ -118,6 +118,7 @@ async def test_settings_tabs_render_the_resolved_links(
         "settings.notifications",
         "settings.alerts",
         "settings.registration_keys",
+        "secrets.index",
         "settings.defaults",
         "users.index",
         "settings.components",

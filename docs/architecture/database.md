@@ -98,6 +98,20 @@ Stores health-check definitions. Defined by the `Check` model (`check_model.py`)
 
 Note: there is no unique constraint on `(agent_id, display_name)` — checks are identified by their UUID `id`.
 
+### stored_secrets
+
+A credential checks refer to by name (`stored_secret_model.py`). `value` is encrypted at rest. `stored_secret_agents` (`secret_id`, `agent_id`) lists the agents it may be given to, and `check_secrets` (`check_id`, `secret_id`, `by_admin`) the checks whose use of it was judged: a reference with no row there is given nothing. A secret with a row there cannot be deleted (`ON DELETE RESTRICT`).
+
+| Column                                               | Type                   | Notes                                        |
+| ---------------------------------------------------- | ---------------------- | -------------------------------------------- |
+| id                                                   | UUID, PK               |                                              |
+| name                                                 | VARCHAR(64), UNIQUE    | Never changed                                |
+| value                                                | EncryptedString(24000) | **Encrypted at rest**                        |
+| value_set_at                                         | TIMESTAMPTZ            |                                              |
+| origins                                              | VARCHAR[]              | Each scheme, host and port it may be sent to |
+| allow_unverified_tls, allow_scripts, editors_may_use | BOOLEAN                | All off by default                           |
+| description, created_by, updated_by                  | VARCHAR, NULL          |                                              |
+
 ### check_results (TimescaleDB Hypertable)
 
 Stores time-series check results. Defined by the `CheckResult` model (`check_result_model.py`). Partitioned by `timestamp` into 1-day chunks.

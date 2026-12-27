@@ -15,7 +15,7 @@ from app.core.agent_refusals import AgentProtocolRoute
 from app.db import get_db
 from app.schemas.agent_schema import AgentFeatures
 from app.schemas.base_schema import AgentErrorResponse
-from app.schemas.check_schema import CheckListResponse
+from app.schemas.check_schema import AgentCheckList
 from app.schemas.envelope_schema import DataResponse
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.shared.logger import get_logger
@@ -29,7 +29,7 @@ logger = get_logger("luxswirl.api.checks")
 
 @router.get(
     "/checks",
-    response_model=DataResponse[CheckListResponse],
+    response_model=DataResponse[AgentCheckList],
     summary="List checks for an agent",
     description="Get all checks configured for a specific agent",
     responses={
@@ -44,7 +44,7 @@ async def list_checks(
         AgentFeatures | None,
         Query(description="What the agent can do that not every agent can"),
     ] = None,
-) -> DataResponse[CheckListResponse]:
+) -> DataResponse[AgentCheckList]:
     """
     List all checks for an agent.
 

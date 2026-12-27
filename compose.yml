@@ -39,6 +39,9 @@ x-agent-environment: &agent-environment
   # Testing only (SECURITY.md): "true" lets the agent use plain HTTP to a public
   # server, or store its credentials unencrypted. Unset, both stay off.
   LUXSWIRL_ALLOW_INSECURE_HTTP: ${LUXSWIRL_ALLOW_INSECURE_HTTP:-}
+  # "true" lets an agent be given stored secrets over plain HTTP from another machine
+  # (docs/user-guide/secrets.md). The bundled agent needs no such thing.
+  LUXSWIRL_ALLOW_SECRETS_OVER_HTTP: ${LUXSWIRL_ALLOW_SECRETS_OVER_HTTP:-}
   LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION: ${LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION:-}
 
 # ── the agent's container hardening (SECURITY.md, "Recommended deployment

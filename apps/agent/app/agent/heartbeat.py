@@ -24,6 +24,7 @@ import psutil
 
 from app.agent import server_api
 from app.agent.admission import Admission
+from app.agent.features import agent_features
 from app.agent.http_client import (
     is_marked_refusal,
     names_agent_unknown,
@@ -35,7 +36,6 @@ from app.agent.http_client import (
 )
 from app.checks._process_limit import processes
 from app.checks._ssrf_policy import apply_server_policy
-from app.shared.agent_protocol import AGENT_FEATURES
 from app.shared.agent_protocol import response_data as protocol_response_data
 from app.shared.logger import get_logger
 
@@ -272,7 +272,7 @@ class HeartbeatSender:
                         # credentials from before recovery secrets) gives the
                         # agent a new id while this loop runs.
                         "agent_id": str(self.config.get("agent_id") or agent_id),
-                        "features": list(AGENT_FEATURES),
+                        "features": agent_features(self.config),
                         # Told apart from the run after it: one the server
                         # reads only after this run's stop changes nothing.
                         "agent_run_id": self.run_id,
@@ -855,7 +855,7 @@ class HeartbeatSender:
             # Build shutdown heartbeat payload
             heartbeat = {
                 "agent_id": str(agent_id),
-                "features": list(AGENT_FEATURES),
+                "features": agent_features(self.config),
                 "timestamp": datetime.now(UTC).isoformat(),
                 "hostname": self.hostname,
                 "ip_address": self.ip_address,

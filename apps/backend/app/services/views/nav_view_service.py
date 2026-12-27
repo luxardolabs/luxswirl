@@ -52,6 +52,7 @@ class NavViewService:
             settings_notifications=u("settings.notifications"),
             settings_alerts=u("settings.alerts"),
             settings_registration_keys=u("settings.registration_keys"),
+            settings_secrets=u("secrets.index"),
             settings_defaults=u("settings.defaults"),
             settings_users=u("users.index"),
             settings_api_activity=u("api_activity.index"),

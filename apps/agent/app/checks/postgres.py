@@ -11,6 +11,7 @@ from app.checks._answer_limit import (
     PostgresRows,
     limited_answer,
 )
+from app.checks._secret_login import secret_login
 from app.checks._ssrf_policy import target_allowed
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared import ssrf
@@ -96,6 +97,23 @@ class PostgreSQLCheck(BaseCheck):
 
         # Parse connection string to get host/database info for result data
         parsed = urlparse(connection_string)
+        by_secret = secret_login(connection_string, self.config)
+        driver_args: dict[str, Any] = {"dsn": connection_string}
+        if by_secret is not None:
+            # Part by part, never in a URL: a password holding an `@` or a `/` would
+            # name another host, which the driver would look up and log in to.
+            login = by_secret.login
+            driver_args = {
+                "host": login.origin.host,
+                "port": login.origin.port,
+                "user": login.user,
+                "password": by_secret.password,
+                "database": login.database or login.user,
+                "ssl": by_secret.tls or login.options.get("sslmode", "prefer"),
+            }
+            if name := login.options.get("application_name"):
+                driver_args["server_settings"] = {"application_name": name}
+            connection_string = by_secret.address
         host, port = self._endpoint(connection_string)
         where = host if port is None else f"{host}:{port}"
         database = str(parsed.path).lstrip("/") if parsed.path else "unknown"
@@ -125,7 +143,7 @@ class PostgreSQLCheck(BaseCheck):
 
                 # Establish connection
                 conn = await asyncpg.connect(
-                    dsn=connection_string,
+                    **driver_args,
                     timeout=timeout,
                 )
 

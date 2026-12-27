@@ -410,6 +410,14 @@ class Agent(UUIDBaseModel):
         comment="When the API key was created/last regenerated",
     )
 
+    # Whoever saw the key can fetch what the agent is served: while this is set the
+    # agent is given no secret. Set with the key by a generate or a regenerate, and
+    # cleared when the agent is given one only it holds.
+    api_key_shown_at: Mapped[datetime | None] = mapped_column(
+        nullable=True,
+        comment="When a person was shown the current key (NULL = only the agent has it)",
+    )
+
     api_key_last_used: Mapped[datetime | None] = mapped_column(
         nullable=True,
         comment="When the API key was last used for authentication",

@@ -25,13 +25,16 @@ from cryptography.fernet import Fernet, InvalidToken
 from app.agent import server_api
 from app.agent.admission import Admission
 from app.agent.credentials import AgentCredentials
+from app.agent.features import agent_features
 from app.agent.http_client import names_agent_unknown, server_client, server_refused
 from app.agent.install_key import legacy_key
+from app.checks._secrets import GivenSecrets
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck, CheckConfigError
 from app.checks.unloadable import UnloadableCheck
-from app.shared.agent_protocol import AGENT_FEATURES, response_data
+from app.shared.agent_protocol import response_data
 from app.shared.check_error import CheckFailureKind
+from app.shared.log_redaction import hide_in_logs
 from app.shared.logger import get_logger
 from app.shared.tcp_target import split_stored
 
@@ -309,7 +312,10 @@ class CheckManager:
             client = server_client()
             response = await client.get(
                 api_url,
-                params={"agent_id": str(agent_id), "features": list(AGENT_FEATURES)},
+                params={
+                    "agent_id": str(agent_id),
+                    "features": agent_features(self.config),
+                },
                 headers=headers,
                 timeout=10.0,
             )
@@ -434,6 +440,12 @@ class CheckManager:
                 )
                 check_configs = []
 
+        # Before any check is built or run: a library's error can quote a value.
+        hide_in_logs(
+            value
+            for check_cfg in check_configs
+            for value in GivenSecrets(check_cfg.get("secrets")).values
+        )
         for check_cfg in check_configs:
             check = self._load_check(check_cfg)
             if check is None:
@@ -554,6 +566,8 @@ class CheckManager:
             # Read by the executor: retries after a failed attempt, and the wait between.
             "retry_attempts": check_cfg.get("retry_attempts") or 0,
             "retry_interval": check_cfg.get("retry_interval_seconds") or 30,
+            # The stored secrets the check refers to (`app.checks._secrets`).
+            "secrets": GivenSecrets(check_cfg.get("secrets")),
         }
 
         # Only add type-specific fields if they exist (not None)

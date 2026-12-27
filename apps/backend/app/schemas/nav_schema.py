@@ -33,6 +33,7 @@ class NavUrls:
     settings_notifications: str
     settings_alerts: str
     settings_registration_keys: str
+    settings_secrets: str
     settings_defaults: str
     settings_users: str
     settings_api_activity: str

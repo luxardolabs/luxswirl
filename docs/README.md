@@ -16,6 +16,7 @@ The user guide covers every UI feature, one document per area:
 - [Checks](user-guide/checks.md)
 - [Heartbeats](user-guide/heartbeats.md)
 - [Maintenance windows](user-guide/maintenance.md)
+- [Secrets](user-guide/secrets.md)
 - [Jobs](user-guide/jobs.md)
 - [Status Pages](user-guide/status-pages.md)
 - [Alerts](user-guide/alerts.md)

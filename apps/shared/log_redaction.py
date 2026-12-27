@@ -17,10 +17,11 @@ writes (`repo.log_fields_explicit`), and logs identifiers, never credentials.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .own_credential import mask_own_credentials
+from .secret_mask import SecretMask
 
 _MASK = "***"
 
@@ -63,6 +64,22 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 _SENSITIVE_KEYS = ("password", "api_key", "auth_key", "bearer", "token", "secret")
 
 
+# The stored secrets this process has been given (`hide_in_logs`). Added to, never
+# taken from: a run still going may hold a value that has since been replaced.
+_hidden: set[str] = set()
+_hidden_mask = SecretMask(())
+
+
+def hide_in_logs(values: Iterable[str]) -> None:
+    """Mask `values` in every line logged from now on, in the forms a target or a
+    library quotes them (`secret_mask`)."""
+    global _hidden_mask
+    new = set(values) - _hidden
+    if new:
+        _hidden.update(new)
+        _hidden_mask = SecretMask(_hidden)
+
+
 def _sensitive(key: str) -> bool:
     lowered = key.lower()
     return any(word in lowered for word in _SENSITIVE_KEYS)
@@ -70,6 +87,7 @@ def _sensitive(key: str) -> bool:
 
 def scrub_text(value: str) -> str:
     """`value` with every credential pattern masked."""
+    value = _hidden_mask.text(value)
     for pattern, replacement in _PATTERNS:
         value = pattern.sub(replacement, value)
     return mask_own_credentials(value)

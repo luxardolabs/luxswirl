@@ -443,6 +443,51 @@ class CheckListResponse(BaseSchema):
     )
 
 
+class AgentSecret(BaseSchema):
+    """A stored secret as the agent that runs a check is given it: its value and where
+    that may go, or why it is withheld."""
+
+    name: str = Field(..., description="The name the check refers to it by")
+    value: str | None = Field(
+        None, description="The value; null when it is withheld", repr=False
+    )
+    origins: list[str] = Field(
+        default_factory=list,
+        description="Each scheme, host and port the value may be sent to",
+    )
+    allow_unverified_tls: bool = Field(
+        False, description="Whether it may go where TLS does not prove who answers"
+    )
+    refused: str | None = Field(
+        None, description="Why the value is withheld, which the check reports"
+    )
+
+
+class AgentCheck(CheckResponse):
+    """A check as the agent that runs it reads it. The one answer that holds a stored
+    secret's value: no other is made from this."""
+
+    secrets: list[AgentSecret] = Field(
+        default_factory=list, description="The stored secrets the check refers to"
+    )
+
+
+class AgentCheckList(BaseSchema):
+    """The checks one agent runs, as it reads them."""
+
+    checks: list[AgentCheck] = Field(..., description="List of checks")
+    total: int = Field(..., description="Total number of checks")
+    enabled_count: int = Field(..., description="Number of enabled checks")
+    disabled_count: int = Field(..., description="Number of disabled checks")
+    block_private_networks: bool = Field(
+        False,
+        description=(
+            "Whether the agent refuses private-network addresses when it connects "
+            "(Settings > Security). It always refuses cloud-metadata addresses"
+        ),
+    )
+
+
 class BulkCheckCreateRequest(OneStatusRule):
     """Schema for bulk check creation request (single item)."""
 

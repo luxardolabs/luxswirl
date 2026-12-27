@@ -57,12 +57,17 @@ FEATURE_ASSERTIONS = "assertions"
 FEATURE_CHECK_RUNS = "check-runs"
 # Finishes a TLS handshake on a tcp check, and reports the certificate (`tls`).
 FEATURE_TCP_TLS = "tcp-tls"
+# Puts a stored secret in place of a reference to it (app.shared.secret_reference). An
+# agent names it only when what the server sends it is not read on the way
+# (app.agent.features).
+FEATURE_SECRETS = "secrets"
 # What an agent of this release can do.
 AGENT_FEATURES = (
     FEATURE_ACCEPTED_STATUSES,
     FEATURE_ASSERTIONS,
     FEATURE_CHECK_RUNS,
     FEATURE_TCP_TLS,
+    FEATURE_SECRETS,
 )
 
 

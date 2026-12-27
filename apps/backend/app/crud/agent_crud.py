@@ -167,10 +167,27 @@ class AgentCRUD:
                 Agent.api_key_hash.is_(None),
                 Agent.approval_status.not_in(APPROVABLE_STATUSES),
             )
-            .values(api_key_hash=key_hash, api_key_created_at=created_at)
+            .values(
+                api_key_hash=key_hash,
+                api_key_created_at=created_at,
+                api_key_shown_at=created_at,
+            )
             .returning(Agent)
             .execution_options(populate_existing=True)
         )
+
+    @staticmethod
+    async def hold_many(db: AsyncSession, agent_ids: Collection[UUID]) -> list[Agent]:
+        """Those of `agent_ids` there are, as stored now, held in id order until the
+        transaction ends (a write of their checks is not held up)."""
+        rows = await db.scalars(
+            select(Agent)
+            .where(Agent.id.in_(agent_ids))
+            .order_by(Agent.id)
+            .with_for_update(key_share=True, of=Agent)
+            .execution_options(populate_existing=True)
+        )
+        return list(rows)
 
     @staticmethod
     async def set_clock_ahead(

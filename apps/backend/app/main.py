@@ -113,6 +113,7 @@ from app.web.routers.scheduler_router import router as scheduler_router
 from app.web.routers.settings_router import router as settings_router
 from app.web.routers.status_pages_router import router as status_pages_router
 from app.web.routers.status_router import router as status_router
+from app.web.routers.stored_secrets_router import router as stored_secrets_router
 from app.web.routers.users_router import router as web_users_router
 from app.web.templates import templates
 
@@ -440,6 +441,7 @@ app.include_router(database_health_router)  # Web UI - database health
 app.include_router(web_users_router)  # Web UI - user management
 app.include_router(notification_providers_router)  # Web UI - notification providers
 app.include_router(registration_keys_router)  # Web UI - registration keys
+app.include_router(stored_secrets_router)  # Web UI - stored secrets
 app.include_router(alerts_router)  # Web UI - alerts
 app.include_router(maintenance_windows_router)  # Web UI - maintenance windows
 app.include_router(notification_logs_router)  # Web UI - notification logs

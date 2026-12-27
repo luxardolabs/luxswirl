@@ -30,12 +30,14 @@ from app.models.check_model import Check
 from app.models.check_run_model import CheckRun
 from app.models.heartbeat_model import Heartbeat
 from app.models.maintenance_job_model import MaintenanceJob
+from app.models.stored_secret_model import StoredSecret
 
 # The columns stored encrypted, by table, in the order a refusal names them.
 CHECK_COLUMNS = ("target", "check_config", "connection_string_encrypted")
 MAINTENANCE_JOB_COLUMNS = ("params",)
 HEARTBEAT_COLUMNS = ("token",)
 CHECK_RUN_COLUMNS = ("body", "result")
+SECRET_COLUMNS = ("value",)
 
 # Every table with encrypted columns, those columns, and the column a row is named by
 # (a heartbeat has its check's id).
@@ -44,12 +46,14 @@ ENCRYPTED_TABLES: dict[str, tuple[str, ...]] = {
     "maintenance_jobs": MAINTENANCE_JOB_COLUMNS,
     "heartbeats": HEARTBEAT_COLUMNS,
     "check_runs": CHECK_RUN_COLUMNS,
+    "stored_secrets": SECRET_COLUMNS,
 }
 _ROW_KEY = {
     "checks": "id",
     "maintenance_jobs": "id",
     "heartbeats": "check_id",
     "check_runs": "id",
+    "stored_secrets": "id",
 }
 
 
@@ -71,6 +75,9 @@ COLUMN_LIMITS: dict[str, dict[str, int | None]] = {
     },
     "check_runs": {
         name: _limit(CheckRun.__table__.c[name]) for name in CHECK_RUN_COLUMNS
+    },
+    "stored_secrets": {
+        name: _limit(StoredSecret.__table__.c[name]) for name in SECRET_COLUMNS
     },
 }
 
@@ -188,6 +195,20 @@ class EncryptedValueCRUD:
             stmt = stmt.where(CheckRun.id > skip)
         result = await db.execute(stmt.limit(limit))
         return [StoredRow(row[0], tuple(row[1:])) for row in result.all()]
+
+    @staticmethod
+    async def secret_page(
+        db: AsyncSession, *, skip: UUID | None, limit: int
+    ) -> Sequence[StoredRow]:
+        """Up to ``limit`` stored secrets after the id ``skip``, by it, each with
+        ``SECRET_COLUMNS`` as stored."""
+        stmt = select(StoredSecret.id, cast(StoredSecret.value, Text)).order_by(
+            StoredSecret.id
+        )
+        if skip is not None:
+            stmt = stmt.where(StoredSecret.id > skip)
+        result = await db.execute(stmt.limit(limit))
+        return [StoredRow(row[0], (row[1],)) for row in result.all()]
 
     @staticmethod
     async def write_stored(

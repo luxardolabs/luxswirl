@@ -26,6 +26,7 @@ from app.mcp.tools import (
     scheduler,
     settings,
     status_pages,
+    stored_secrets,
     users,
 )
 from app.mcp.tools._base import ToolError
@@ -46,6 +47,7 @@ _MODULES = [
     users,
     settings,
     registration_keys,
+    stored_secrets,
     scheduler,
 ]
 

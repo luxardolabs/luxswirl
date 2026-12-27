@@ -347,7 +347,7 @@ class Check(UUIDBaseModel):
 
     @property
     def needed_features(self) -> frozenset[str]:
-        """What an agent needs to judge this check."""
+        """What an agent needs to run this check."""
         if self.check_type not in FEATURED_CHECK_TYPES:
             return frozenset()
         return needed_features(self.check_type, self.check_config)

@@ -29,6 +29,7 @@ FAMILIES: frozenset[str] = frozenset(
         "notifications",
         "registration_keys",
         "scheduler",
+        "secrets",
         "settings",
         "status_pages",
         "users",
