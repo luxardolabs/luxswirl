@@ -16,7 +16,7 @@ from app.models.check_run_model import CheckRun
 from app.models.enum_model import CheckRunStatus
 
 # The first key of the advisory lock an ask of an agent takes.
-_CHECK_RUN_LOCK_CLASS = 1_826_301_572
+_CHECK_RUN_LOCK_CLASS = 1_826_301_573
 
 _OPEN = (CheckRunStatus.WAITING, CheckRunStatus.RUNNING)
 
