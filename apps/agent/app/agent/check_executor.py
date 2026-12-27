@@ -17,12 +17,14 @@ from typing import Any
 from uuid_extensions import uuid7
 
 from app.agent.check_slots import CheckSlots
+from app.agent.result_limits import sendable
 from app.checks._lookups import LookupTimeoutError
 from app.checks._process_limit import NoProcessError
 from app.checks._secrets import given_secrets, without_secrets
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind, result_error_fields
 from app.shared.logger import get_logger
+from app.shared.secret_mask import SecretMask
 from app.shared.ssrf import SsrfBlockedError
 
 logger = get_logger("luxswirl.agent.check_executor")
@@ -287,10 +289,22 @@ class CheckExecutor:
                 extra={"check_name": check.name},
             )
             result = self._failure(check, str(e), CheckFailureKind.UNKNOWN_ERROR)
-        result = without_secrets(result, given_secrets(check.config).mask)
+        if mask := given_secrets(check.config).mask:
+            result = self._masked(result, mask)
         # A cancelled check's cleanup counts: this is how long an attempt
         # really holds the check.
         return result, max(longest, timeout, time.monotonic() - begun)
+
+    @staticmethod
+    def _masked(result: dict[str, Any], mask: SecretMask) -> dict[str, Any]:
+        """`result` with no value of a secret, in the text it is sent as. A script can
+        return what is no text yet (an exception, a page's bytes): masked as it stands,
+        it would be written out, value and all, after the mask."""
+        said = sendable({k: v for k, v in result.items() if k != "artifacts"})
+        # No file is kept of such a run, one its script made included: a picture shows
+        # what was typed, and no mask reads one.
+        none = {"artifacts": []} if "artifacts" in result else {}
+        return without_secrets(said, mask) | none
 
     async def _within(self, check: BaseCheck, timeout: float) -> dict[str, Any]:
         """The result of `check.run()`, whatever its target does: a run past

@@ -26,6 +26,10 @@ from test_mysql_tls import _handshake
         pytest.param("pa&ss<word1", '"pa\\u0026ss\\u003cword1"', id="go-json"),
         pytest.param("pa&ss-word1", "<b>pa&amp;ss-word1</b>", id="control-html"),
         pytest.param('pa"ss&word1', '<b>pa"ss&amp;word1</b>', id="html-text-node"),
+        pytest.param('pa"ss+word1', '"pa\\u0022ss\\u002Bword1"', id="dotnet-json"),
+        pytest.param("pa's+s-word1", "<b>pa&#39;s&#43;s-word1</b>", id="go-template"),
+        pytest.param("pa's-word1", "<b>pa&#039;s-word1</b>", id="php-html"),
+        pytest.param("pa~ss word1", "p=pa%7Ess+word1", id="java-url"),
     ],
 )
 def test_a_form_the_docs_name_is_masked(value: str, written: str) -> None:

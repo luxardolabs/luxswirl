@@ -70,7 +70,16 @@ def sendable(value: object, depth: int = 0) -> Any:
                 for key, item in value.items()
             }
         return [sendable(item, depth + 1) for item in value]
-    return sendable(str(value))
+    return sendable(_text_of(value))
+
+
+def _text_of(value: object) -> str:
+    """What `value` says of itself; its type for one that cannot say."""
+    try:
+        return str(value)
+    # swallowed-exceptions: an object a script returned whose own text fails is named by its type in the result
+    except Exception:
+        return f"[{type(value).__name__}]"
 
 
 def json_body(value: object) -> bytes:

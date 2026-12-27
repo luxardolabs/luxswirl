@@ -58,11 +58,23 @@ def _by_number(text: str, signs: str) -> set[str]:
     return {lower, upper}
 
 
+def _in_html(text: str) -> set[str]:
+    """`text` as Python, Go, PHP and .NET write it into a page: they differ on the
+    quotation marks, and Go's templates write a plus sign by its number."""
+    base = html.escape(text, quote=False)
+    return {
+        base.replace('"', double).replace("'", single).replace("+", plus)
+        for double in ("&quot;", "&#34;")
+        for single in ("&#x27;", "&#39;", "&#039;", "'")
+        for plus in ("+", "&#43;")
+    }
+
+
 def _written(text: str) -> set[str]:
     """`text` as a URL, JSON, HTML and Python write it."""
     quoted = {quote(text, safe=kept) for kept in ("", "/", "!*'()", "!*'();/?:@&=+$,#")}
-    quoted.add(quote_plus(text))
-    escaped = html.escape(text)
+    # The second as Java and a browser's form write it.
+    quoted |= {quote_plus(text), quote_plus(text, safe="*").replace("~", "%7E")}
     as_json = {json.dumps(text)[1:-1], json.dumps(text, ensure_ascii=False)[1:-1]}
     as_json |= {
         form
@@ -70,6 +82,8 @@ def _written(text: str) -> set[str]:
         for s in ("&<>", "&<>'+`")
         for form in _by_number(each, s)
     }
+    # .NET writes a quotation mark by its number too.
+    as_json |= {each.replace('\\"', "\\u0022") for each in as_json}
     # What Python writes of a longer text that holds both kinds of quotation mark.
     both = "'\""
     return {
@@ -81,8 +95,7 @@ def _written(text: str) -> set[str]:
         *(re.sub(r"%[0-9A-F]{2}", lambda hit: hit[0].lower(), each) for each in quoted),
         *as_json,
         *(each.replace("/", "\\/") for each in as_json),
-        escaped,
-        escaped.replace("&#x27;", "&#39;").replace("&quot;", "&#34;"),
+        *_in_html(text),
         repr(text)[1:-1],
         repr(text.encode())[2:-1],
     }
@@ -125,7 +138,8 @@ class SecretMask:
         return text
 
     def value(self, value: Any) -> Any:
-        """`value` without the values, in every string and key of it."""
+        """`value`, which JSON carries as it is, without the values: in every string and
+        key of it, and in a whole number that is one."""
         if not self._forms:
             return value
         if isinstance(value, str):
@@ -134,6 +148,8 @@ class SecretMask:
             return {self.value(key): self.value(item) for key, item in value.items()}
         if isinstance(value, list | tuple):
             return [self.value(item) for item in value]
+        if isinstance(value, int) and self.text(str(value)) == MASK:
+            return MASK
         return value
 
     def byte_forms(self, charset: str) -> list[tuple[bytes, bytes]]:
