@@ -4,6 +4,7 @@ stops asking for it."""
 from __future__ import annotations
 
 import asyncio
+import socket
 import time
 from typing import Any
 from uuid import UUID
@@ -13,7 +14,6 @@ from app.core.datetime_utils import utc_now
 from app.models.api_token_model import ApiToken
 from app.models.check_model import Check
 from app.models.user_model import User
-from app.services.core import _check_endpoints
 from fixtures.check_runs import (
     CHECKS,
     FAILED,
@@ -117,15 +117,23 @@ async def test_the_wait_counts_from_the_call(
 ) -> None:
     """Its longest wait is under the 60 s many clients and proxies give a call."""
 
-    def slow(*_: Any, **__: Any) -> None:
-        time.sleep(lookup)
+    real = socket.getaddrinfo
 
-    monkeypatch.setattr(_check_endpoints, "validate_check_target", slow)
+    def slow(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host != "slow.example.com":
+            return real(host, *args, **kwargs)
+        time.sleep(lookup)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
     agent = await add_agent(db)
     _, token = await make_mcp_token(db, "editor", ["*"])
     async with mcp_client(token) as mcp:
         began = time.monotonic()
-        await mcp.call("test_check", http_body(agent.id, wait_seconds=4))
+        await mcp.call(
+            "test_check",
+            http_body(agent.id, target="https://slow.example.com/", wait_seconds=4),
+        )
         took = time.monotonic() - began
     assert 3.5 < took < 6, took
 

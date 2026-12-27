@@ -489,7 +489,7 @@ class CheckRunCoreService:
         )
         if not (
             await holds_role(db, reader_id)
-            and await ApiTokenCoreService.is_live(db, token_id)
+            and await ApiTokenCoreService.is_live(db, token_id, reader_id)
         ):
             raise AuthorizationException("You may no longer read this check run")
 
@@ -628,7 +628,7 @@ class CheckRunCoreService:
     async def _still_allowed(db: AsyncSession, run: CheckRun) -> bool:
         """Whether who asked could ask again: their role, and the token they used."""
         if run.token_id is not None and not await ApiTokenCoreService.is_live(
-            db, run.token_id
+            db, run.token_id, run.requested_by
         ):
             return False
         if run.is_synthetic:

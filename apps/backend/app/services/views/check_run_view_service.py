@@ -23,12 +23,12 @@ from app.services.views._check_run import (
     refusal_response,
     run_response,
 )
+from app.web.check_form_data import as_shown, created_check
 
 _GONE = (
     "This run is no longer kept: it ended over an hour ago, or its check or agent was "
     "deleted"
 )
-from app.web.check_form_data import as_shown, created_check
 
 
 class CheckRunViewService:
