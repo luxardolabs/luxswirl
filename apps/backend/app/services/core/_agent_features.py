@@ -60,6 +60,25 @@ def judging(check: Check, changes: Mapping[str, Any] | None = None) -> Judging:
     )
 
 
+def secrets_refusal(agents: Sequence[Agent]) -> str:
+    """What to change on `agents`, one of which takes no secrets."""
+    say = []
+    if any(FEATURE_REQUEST not in (agent.features or ()) for agent in agents):
+        say.append("An agent of an earlier release takes no secrets: update it.")
+    if any(
+        FEATURE_REQUEST in (agent.features or ())
+        and FEATURE_SECRETS not in (agent.features or ())
+        for agent in agents
+    ):
+        # It knows of them, and does not ask for what would be read on its way.
+        say.append(
+            "An agent that reaches its server over plain http takes no secrets: set its "
+            "LUXSWIRL_SERVER_URL to an https address, or, on a network of your own, "
+            "LUXSWIRL_ALLOW_SECRETS_OVER_HTTP=true on the agent, and restart it."
+        )
+    return " ".join(say)
+
+
 async def judges(db: AsyncSession, judged: Judging) -> Sequence[Agent]:
     """The agents that would run the check: its own for a manual one, each active
     agent its selector matches for another."""
@@ -110,10 +129,7 @@ async def require_judged(
     if FEATURE_SECRETS in after.needed and any(
         not can_judge(agent.features, {FEATURE_SECRETS}) for agent in old
     ):
-        raise ValidationException(
-            "These agents take no secrets: update them, and give each its server's "
-            f"address as https (see the docs on secrets): {names}{more}"
-        )
+        raise ValidationException(f"{secrets_refusal(old)} The agents: {names}{more}")
     if FEATURE_SCRIPT_PARAMS in after.needed:
         raise ValidationException(
             "A shared script, or one given its target, parameters or secrets, needs an "

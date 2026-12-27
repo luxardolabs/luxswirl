@@ -34,7 +34,7 @@ from app.schemas.stored_secret_schema import (
     StoredSecretUpdate,
     StoredSecretView,
 )
-from app.services.core._secret_use import AUTH_OFF, agent_refusal
+from app.services.core._secret_use import AUTH_OFF, agent_refusal, scripts_refusal
 from app.services.core.agent_core_service import AgentCoreService
 from app.shared.logger import get_logger
 from app.shared.secret_reference import Origin
@@ -153,14 +153,18 @@ class StoredSecretCoreService:
 
     @staticmethod
     async def _hold_agents(
-        db: AsyncSession, named: Collection[UUID], others: Collection[UUID] = ()
+        db: AsyncSession,
+        named: Collection[UUID],
+        others: Collection[UUID] = (),
+        *,
+        allow_scripts: bool,
     ) -> None:
         """Hold the agents a secret names, and `others` it named, and have each load
         its checks again.
 
         Raises:
             ValidationException: One of `named` is no agent, takes no checks, or cannot
-                be given a secret.
+                be given a secret, or this one, which is kept from scripts.
         """
         agents = {
             agent.id: agent
@@ -179,6 +183,11 @@ class StoredSecretCoreService:
                 raise ValidationException(
                     f"The agent {agent.agent_name or agent_id} cannot be given a "
                     f"secret. {refused}"
+                )
+            if not allow_scripts and (runs := await scripts_refusal(db, agent)):
+                raise ValidationException(
+                    f"{runs}. Turn on allow_scripts (on the form, Allow on agents that "
+                    "run synthetic checks), or name an agent that runs none"
                 )
         now = utc_now()
         for agent in agents.values():
@@ -215,7 +224,9 @@ class StoredSecretCoreService:
             ),
         )
         agent_ids = set(data.agent_ids)
-        await StoredSecretCoreService._hold_agents(db, agent_ids)
+        await StoredSecretCoreService._hold_agents(
+            db, agent_ids, allow_scripts=data.allow_scripts
+        )
         await StoredSecretCRUD.set_agents(db, secret.id, agent_ids)
         await StoredSecretCRUD.save(db, secret)
         StoredSecretCoreService._log("created", secret, username)
@@ -276,7 +287,9 @@ class StoredSecretCoreService:
         secret.updated_by = username
         had = (await StoredSecretCRUD.agent_ids(db, [secret_id]))[secret_id]
         named = had if agent_ids is None else set(agent_ids)
-        await StoredSecretCoreService._hold_agents(db, named, had)
+        await StoredSecretCoreService._hold_agents(
+            db, named, had, allow_scripts=secret.allow_scripts
+        )
         await StoredSecretCRUD.set_agents(db, secret_id, named)
         await StoredSecretCRUD.save(db, secret)
         StoredSecretCoreService._log("changed", secret, username)

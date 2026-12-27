@@ -25,8 +25,11 @@ from app.services.core.stored_secret_core_service import StoredSecretCoreService
 
 _WHAT_IT_IS = (
     "A secret is a credential kept once, which a check refers to as {{secret:name}} "
-    "instead of holding it: as the password of a mysql or postgres check's "
-    "connection_string. It goes only to the agents and the addresses it names."
+    "instead of holding it: in a header (`Authorization: Bearer {{secret:name}}`) or the "
+    "body of an http or json check, or as the password of a mysql or postgres check's "
+    "connection_string. A synthetic check names it in script_secrets. It goes only to "
+    "the agents and the addresses it names, and to an agent that runs synthetic checks "
+    "only with allow_scripts on."
 )
 # Named so that the audit log, which hides what sits under a secret's name, says which.
 _ENTRY_ID = {

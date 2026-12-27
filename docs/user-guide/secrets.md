@@ -6,6 +6,51 @@ A secret is a credential kept once, in **Settings → Secrets**, that checks ref
 
 ______________________________________________________________________
 
+## The usual case: a Bearer token for an API
+
+Home Assistant answers at `https://ha.example.com`, and the agent `edge` watches it. It takes two steps, as an admin, on the web or over MCP.
+
+**1. Keep the token.** Settings → Secrets → **New Secret**, or `create_secret`:
+
+```json
+{
+  "name": "home-assistant",
+  "secret_value": "<the long-lived token>",
+  "origins": ["https://ha.example.com"],
+  "agent_ids": ["<edge's id, from list_agents>"],
+  "allow_scripts": true
+}
+```
+
+- `origins` is the scheme, host and port of the check's target, and nothing after it: `http://10.0.0.5:8123` for a site without TLS.
+- `allow_scripts` (**Allow on agents that run synthetic checks**) is needed only when `edge` also runs a synthetic check. Without it the secret is refused for that agent, and the refusal says so. With it, any script on that agent could read the token. To keep the token from scripts, leave it off and run the check on an agent that has no synthetic check.
+
+A token typed over MCP stays in that conversation. Typed on the web, it does not.
+
+**2. Name it in the check's header.** The check form's **Headers**, or `create_check` and `update_check`:
+
+```json
+{
+  "agent_id": "<edge's id>",
+  "display_name": "Home Assistant API",
+  "check_type": "json",
+  "target": "https://ha.example.com/api/",
+  "headers": {"Authorization": "Bearer {{secret:home-assistant}}"},
+  "json_path": "message",
+  "expected_value": "API running."
+}
+```
+
+A refusal says what to change. The usual ones:
+
+| It says                                         | Do this                                                                                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The agent runs synthetic checks                 | Turn on `allow_scripts`, or choose another agent                                                                                                       |
+| The secret may not be sent to an address        | Add that address to `origins`, with the value again                                                                                                    |
+| An agent reaching its server over plain http    | Give the agent an `https://` server address. On a network of your own, set `LUXSWIRL_ALLOW_SECRETS_OVER_HTTP=true` on the agent. Restart it either way |
+| Sent only over TLS that proves who answers      | Leave **Verify SSL** on. For a self-signed certificate, turn on `allow_unverified_tls` for the secret, with the value again                            |
+| An agent of an earlier release takes no secrets | Update the agent                                                                                                                                       |
+
 ## Making one
 
 | Field                                         | Notes                                                                                                                                                              |
@@ -42,7 +87,7 @@ mysql://monitor:{{secret:orders-db}}@db.example.com/orders
 - The password is typed into the secret as it is: a `/`, `@` or `%` in it needs no encoding.
 - The login is sent only over TLS with the server's certificate verified, whether or not the string asks for it. With **Allow unverified TLS** on, the string's own option decides.
 
-Saving refuses a check that would send a secret to an address it does not name, or that would run on an agent it is not given to, and says which.
+Saving refuses a check that would send a secret to an address it does not name, or that would run on an agent it is not given to or whose synthetic checks could read it, and says what to change.
 
 Trying a check before it is saved is held to the same rules, and so is running a saved one now.
 
@@ -51,7 +96,7 @@ Trying a check before it is saved is held to the same rules, and so is running a
 The check runs and fails, and its error says why. A secret is withheld when:
 
 - the secret no longer names the check's address or its agent;
-- the agent runs synthetic checks, and the secret does not allow that;
+- the agent was given its first synthetic check since, and the secret does not allow that;
 - a person was shown the agent's key (**Generate** or **Regenerate** on the Agents page). Whoever has that key can ask for what the agent is given. The agent replaces a regenerated key by itself at its next heartbeat; one whose key was revoked registers again and is approved as a new agent;
 - an editor set how the check uses it, and an admin has closed it to editors since. An admin opens the check, reads it and saves it. A check an admin makes, or clones from an editor's, counts as the admin's.
 

@@ -70,6 +70,7 @@ from app.schemas.check_run_schema import (
 )
 from app.schemas.check_schema import AgentSecret, CheckCreate
 from app.schemas.secret_use_schema import CheckUse
+from app.services.core._agent_features import secrets_refusal
 from app.services.core._check_endpoints import vetted_create
 from app.services.core._check_script import scripted_config
 from app.services.core._secret_use import (
@@ -122,7 +123,7 @@ DEFAULT_TIMEOUT_SECONDS = 5
 # What an agent that lacks a feature cannot do, and what to do about it. One that has a
 # later feature has the earlier ones, but for the secrets, which its address decides.
 _LACKS = {
-    FEATURE_SECRETS: "takes no secrets: update it, and give it its server's address as https",
+    FEATURE_SECRETS: "takes no secrets",
     FEATURE_SCRIPT_PARAMS: "cannot hand a script its target or parameters: update it",
     FEATURE_REQUEST: "cannot send headers or a body, nor connect elsewhere: update it",
     FEATURE_TCP_TLS: "cannot do TLS on a TCP check: update it",
@@ -402,6 +403,8 @@ class CheckRunCoreService:
         if not can_judge(agent.features, needed):
             missing = needed - set(agent.features or ())
             why = next(text for each, text in _LACKS.items() if each in missing)
+            if FEATURE_SECRETS in missing:
+                why = f"{why}. {secrets_refusal([agent])}"
             raise ValidationException(f"Agent {name} {why}")
         await CheckRunCRUD.hold_asks(db, agent.id)
         every, own = await CheckRunCRUD.count_open(db, agent.id, asker_id, now)

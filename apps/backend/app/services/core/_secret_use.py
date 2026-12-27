@@ -62,12 +62,13 @@ def _place_refusal(use: SecretUse, secret: StoredSecret) -> str | None:
         if origin not in allowed:
             return (
                 f"The secret {secret.name} may not be sent to {origin}: an admin adds "
-                "the address to the secret"
+                "that to the secret's addresses, sending its value again"
             )
     if use.unverified and not secret.allow_unverified_tls:
         return (
             f"The secret {secret.name} is sent only over TLS that proves who answers, "
-            "and this check asks for less"
+            "and this check asks for less: have the check verify the certificate, or an "
+            "admin allows unverified TLS on the secret, sending its value again"
         )
     return None
 
@@ -87,6 +88,17 @@ def agent_refusal(agent: Agent) -> str | None:
             "agent is given: the agent gets a key of its own at its next heartbeat"
         )
     return None
+
+
+async def scripts_refusal(db: AsyncSession, agent: Agent) -> str | None:
+    """Why a secret kept from scripts is not given to `agent`, or None: one that runs a
+    synthetic check, whose script reads whatever the agent holds."""
+    if not await AgentAssignmentCoreService.synthetic_checks_reaching(db, agent):
+        return None
+    return (
+        f"The agent {agent.agent_name or agent.id} runs synthetic checks, whose scripts "
+        "could read the secret and send it anywhere"
+    )
 
 
 async def _named_secrets(
@@ -114,7 +126,7 @@ async def _require_agents(
     """Refuse a check that would run where a secret of it may not be.
 
     Raises:
-        ValidationException: It names the agents.
+        ValidationException: It names the agents, and says what to change.
     """
     named = await StoredSecretCRUD.agent_ids(db, [secret.id for secret in secrets])
     for secret in secrets:
@@ -124,7 +136,17 @@ async def _require_agents(
             more = f" and {len(others) - _NAMED} more" if len(others) > _NAMED else ""
             raise ValidationException(
                 f"The secret {secret.name} is not given to these agents, which would "
-                f"run the check: {names}{more}"
+                f"run the check: {names}{more}. An admin adds them to the secret's "
+                "agents, or the check runs on another"
+            )
+    kept = [secret.name for secret in secrets if not secret.allow_scripts]
+    for agent in agents if kept else ():
+        if refused := await scripts_refusal(db, agent):
+            raise ValidationException(
+                f"The secret {kept[0]} is kept from scripts. {refused}. An admin turns "
+                "on allow_scripts for the secret (on its form, Allow on agents that run "
+                "synthetic checks), sending its value again, or the check runs on "
+                "another agent"
             )
 
 
@@ -331,7 +353,8 @@ def _refusal_for(
     if runs_scripts and not secret.allow_scripts:
         return (
             f"The secret {use.name} is not given to an agent that runs synthetic "
-            "checks, whose scripts could read it"
+            "checks, whose scripts could read it: an admin turns on allow_scripts for "
+            "the secret, sending its value again, or the check runs on another agent"
         )
     return _place_refusal(use, secret)
 
