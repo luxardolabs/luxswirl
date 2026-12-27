@@ -76,7 +76,7 @@ class AlertTellingCoreService:
             NotificationStatus.SUPPRESSED,
             NotificationStatus.FAILED,
             NotificationStatus.RATE_LIMITED,
-        ) and not (outage.held_by is not None and outage.status in waits):
+        ) and not (outage.status in waits and outage.held_by is not None):
             return False
         delivery = await AlertTellingCoreService._delivery(db, alert, outage)
         if delivery is None or delivery.reached:
