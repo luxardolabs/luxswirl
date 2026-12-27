@@ -133,9 +133,8 @@ class AlertDecisionCoreService:
             db, {check_id for check_id, _ in result_keys}
         )
         keys = [key for key in result_keys if key[0] in alerted]
-        follow = taken_over(keys, traces or {})
         if delivery is None or agent is None:
-            await AlertDecisionCRUD.enqueue(db, keys, follow)
+            await AlertDecisionCRUD.enqueue(db, keys, taken_over(keys, traces or {}))
             return len(keys)
         late: dict[UUID, list[datetime]] = {}
         in_time: list[tuple[UUID, datetime]] = []
@@ -165,14 +164,16 @@ class AlertDecisionCoreService:
             await AlertDecisionCRUD.enqueue_of_agent(
                 db,
                 [(check_id, AgentResult(at, agent.id)) for check_id, at in in_time],
-                follow,
+                taken_over(in_time, traces or {}),
             )
         else:
             if late or delivery.stored_left is False:
                 await AlertDecisionCRUD.all_sent(
                     db, agent.id, now, wait, late=bool(late)
                 )
-            await AlertDecisionCRUD.enqueue(db, in_time, follow)
+            await AlertDecisionCRUD.enqueue(
+                db, in_time, taken_over(in_time, traces or {})
+            )
         if late:
             sent = await AlertDecisionCRUD.take_late(db, agent.id, late)
             newest = []
@@ -183,7 +184,14 @@ class AlertDecisionCoreService:
                 newest.append(
                     (check_id, AgentResult(max(stamps), agent.id, min(stamps)))
                 )
-            await AlertDecisionCRUD.enqueue_of_agent(db, newest, follow)
+            await AlertDecisionCRUD.enqueue_of_agent(
+                db,
+                newest,
+                taken_over(
+                    [(check_id, each.timestamp) for check_id, each in newest],
+                    traces or {},
+                ),
+            )
         return len(in_time) + len(late)
 
     @staticmethod

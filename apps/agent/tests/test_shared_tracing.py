@@ -120,7 +120,7 @@ def test_a_stack_names_no_code_made_at_run_time() -> None:
     """A check's script is such code: its writer named its functions."""
     stack = "\n".join(
         [
-            "builtins.ValueError",
+            "ValueError",
             '  File "/app/app/checks/synthetic.py", line 10, in run',
             f'  File "<string>", line 2, in {PLANT}',
             f'  File "<{PLANT}>", line 2, in login',
@@ -128,6 +128,26 @@ def test_a_stack_names_no_code_made_at_run_time() -> None:
     )
     [left] = exported_attributes({"exception.stacktrace": stack}).values()
     assert left == "\n".join(stack.split("\n")[:2])
+
+
+@pytest.mark.parametrize(
+    ("line", "kept"),
+    [
+        ("ValueError", True),
+        ("caused by: asyncpg.exceptions.DataError", True),
+        ("in group: TimeoutError", True),
+        (PLANT, False),
+        (f"during handling of: {PLANT}", False),
+        (f"app.checks.synthetic.run.<locals>.{PLANT}", False),
+        (f"__main__.{PLANT}", False),
+        (f"ValueError: {PLANT}", False),
+        (f"caused by: could not reach {PLANT}", False),
+    ],
+)
+def test_a_stack_names_no_type_a_script_made(line: str, kept: bool) -> None:
+    left = exported_attributes({"exception.stacktrace": f"ValueError\n{line}"})
+    assert left == {"exception.stacktrace": f"ValueError\n{line}" if kept else "ValueError"}
+    assert (PLANT in str(exported_attributes({"exception.type": line}))) is False
 
 
 def test_a_place_in_a_trace_reads_back() -> None:

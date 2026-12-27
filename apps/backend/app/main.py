@@ -168,7 +168,7 @@ if tracer_provider is not None:
 # then the workers (STOP_WORKER_SECONDS).
 STOP_REQUESTS_SECONDS = 4
 # What is left of it for the last spans, once everything else has stopped.
-STOP_TRACING_MILLIS = 800
+STOP_TRACING_MILLIS = 500
 
 # Create module-level logger for middleware (before lifespan)
 logger = get_logger("luxswirl.server")

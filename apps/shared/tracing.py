@@ -17,6 +17,7 @@ The tracing setup itself is the fleet module each service carries
 
 from __future__ import annotations
 
+import builtins
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -97,8 +98,8 @@ def _number_or_status(value: object) -> int | float | str | None:
 
 
 _STATUS = _matching(r"\d{3}")
-# A type, a function, a word of a fixed set: `asyncpg.exceptions.DataError`, `timeout`.
-_WORD = _matching(r"[A-Za-z_][\w.\-<>]{0,150}")
+# A function, a word of a fixed set: `CheckExecutor.run_check`, `timeout`.
+_WORD = _matching(r"[A-Za-z_][\w.\-]{0,150}")
 _UUID = _matching(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _HOST = _matching(r"[\w.\-:\[\]]{1,255}")
 _METHOD = _matching(
@@ -109,6 +110,18 @@ _ROUTE = _matching(r"/[\w/{}.:\-]{0,255}")
 # A frame of a file on the disk. One of code made at run time (`<string>`, as a check's
 # script is) names what its writer called things.
 _FRAME = re.compile(r'  File "[^"<>\n]+", line \d+, in [\w<>]+')
+# What the telemetry module writes before the type of an exception behind another.
+_BEHIND = re.compile(r"(?:caused by|during handling of|in group): ")
+
+
+def _exception_type(value: object) -> str | None:
+    """The type of an exception, as the telemetry module writes it: Python's own by its
+    name, any other by its module's too. One a check's script made has no module, or a
+    place inside the function the script ran as, and its writer named it."""
+    kept = _WORD(value)
+    if kept is None or kept.startswith("__main__."):
+        return None
+    return kept if "." in kept or hasattr(builtins, kept) else None
 
 
 def _stacktrace(value: object) -> str | None:
@@ -119,7 +132,7 @@ def _stacktrace(value: object) -> str | None:
     return "\n".join(
         line
         for line in value.split("\n")
-        if not line.startswith("  ") or _FRAME.fullmatch(line)
+        if _FRAME.fullmatch(line) or _exception_type(_BEHIND.sub("", line, count=1))
     )
 
 
@@ -164,8 +177,8 @@ _EXPORTED: dict[str, Callable[[object], Any]] = {
     "job.key": _WORD,
     # What failed: types and frames, never a message
     "error.type": lambda value: _WORD(value) or _STATUS(value),
-    "exception.type": _WORD,
-    "exception.message": _WORD,
+    "exception.type": _exception_type,
+    "exception.message": _exception_type,
     "exception.stacktrace": _stacktrace,
     "exception.escaped": lambda value: _number(value) or _WORD(value),
     "status.description": _WORD,
