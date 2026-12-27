@@ -55,9 +55,11 @@ class _Script(BaseCheck):
         )
 
 
-async def _sent(returns: Any, *, given: bool = True) -> dict[str, Any]:
+async def _sent(
+    returns: Any, *, given: bool = True, value: str = VALUE
+) -> dict[str, Any]:
     """The run's result as the reporter sends it."""
-    secret = {"name": "login", "value": VALUE, "origins": []}
+    secret = {"name": "login", "value": value, "origins": []}
     check = _Script(
         {
             "check_id": str(uuid4()),
@@ -111,6 +113,12 @@ async def test_an_object_that_cannot_say_what_it_is_costs_no_result(
     assert sent["success"] is True
     assert sent["metrics"]["synthetic"]["steps"] == ["[_CannotSay]"]
     assert VALUE not in json.dumps(sent)
+
+
+@pytest.mark.parametrize("figure", [12345678, 12345678.0])
+async def test_a_secret_of_digits_returned_as_a_figure_is_masked(figure: float) -> None:
+    sent = await _sent({"pin": figure}, value="12345678")
+    assert sent["metrics"]["synthetic"]["page"]["deep"] == [{"pin": "***"}]
 
 
 async def test_figures_stay_what_they_are() -> None:

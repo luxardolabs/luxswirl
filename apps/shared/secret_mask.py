@@ -148,8 +148,9 @@ class SecretMask:
             return {self.value(key): self.value(item) for key, item in value.items()}
         if isinstance(value, list | tuple):
             return [self.value(item) for item in value]
-        if isinstance(value, int) and self.text(str(value)) == MASK:
-            return MASK
+        if isinstance(value, int | float):
+            whole = str(value).removesuffix(".0")
+            return MASK if self.text(whole) == MASK else value
         return value
 
     def byte_forms(self, charset: str) -> list[tuple[bytes, bytes]]:
