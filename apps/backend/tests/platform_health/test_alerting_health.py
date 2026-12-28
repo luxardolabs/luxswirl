@@ -117,7 +117,9 @@ async def test_a_provider_that_fails_is_no_health_and_would_tell_nobody(
     # A token that may not read of providers learns that one fails, not which or why.
     short = await InsightCoreService.fleet_health(db, reads_notifications=False)
     assert "Email" not in short.model_dump_json()
-    assert "401" not in short.model_dump_json()
+    # The status with its words: an id in the answer can hold the digits.
+    assert "HTTP 401" not in short.model_dump_json()
+    assert "Unauthorized" not in short.model_dump_json()
     assert not short.healthy
 
 
