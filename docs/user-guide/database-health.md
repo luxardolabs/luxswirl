@@ -214,7 +214,7 @@ ______________________________________________________________________
 
 ## Table row counts and sizes
 
-Not shown in the UI but available through direct database queries, for key tables (`check_results`, `checks`, `agents`, `check_artifacts`): row count, oldest record, newest record, raw size (bytes), and a human-readable size.
+Not shown in the UI but available through direct database queries, for key tables (`check_results`, `checks`, `agents`, `check_artifacts`, `latest_pass_artifacts`): row count, oldest record, newest record, raw size (bytes), and a human-readable size.
 
 ```
 check_results:

@@ -54,6 +54,9 @@ class ArtifactCRUD:
 
         One an upload is replacing is left to it, so the two never wait for each
         other's rows."""
+        # `check_artifacts` first, as a delete of a check empties the two: the other
+        # way round, each would hold what the other waits for.
+        deleted = await _delete_counted(db, CheckArtifact.created_at < cutoff)
         old = (
             select(LatestPassArtifact.id)
             .where(LatestPassArtifact.created_at < cutoff)
@@ -64,9 +67,7 @@ class ArtifactCRUD:
             .where(LatestPassArtifact.id.in_(old))
             .returning(LatestPassArtifact.id)
         )
-        return len(latest.all()) + await _delete_counted(
-            db, CheckArtifact.created_at < cutoff
-        )
+        return deleted + len(latest.all())
 
     # ── The newest passing run of each check ──────────────────────────────────
 

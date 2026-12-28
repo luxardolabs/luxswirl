@@ -4,8 +4,9 @@ A passing run's screenshot and trace are kept for its check's newest one alone. 
 go here, where a newer run's take their place; `check_artifacts` holds a failed run's.
 What was stored there before is left to the retention.
 
-The downgrade drops the table: a passing run's recordings go with it, and the earlier
-release stores every run's again.
+The downgrade drops the table: each check's newest passing run's recordings go with it,
+those of any run stored before its result was among them, and the earlier release
+stores every run's again.
 
 Revision ID: 9b27e4d1a6c3
 Revises: c41d7e92a6b5

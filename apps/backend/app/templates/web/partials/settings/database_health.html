@@ -26,17 +26,17 @@
         </div>
         {% endfor %}
 
-        <!-- Check Artifacts (regular table) -->
+        <!-- What each check's newest passing run recorded (check_artifacts is a hypertable, above) -->
         <div class="card p-4">
             <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-500/20 to-purple-600/20 border border-purple-500/30 flex items-center justify-center">
                     <span class="w-5 h-5 text-purple-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/photo.svg" %}</span>
                 </div>
                 <div class="flex-1 min-w-0">
-                    <div class="text-xs text-dark-text-muted uppercase tracking-wide">check_artifacts</div>
+                    <div class="text-xs text-dark-text-muted uppercase tracking-wide">latest_pass_artifacts</div>
                     <div class="text-xl font-bold text-dark-text-primary">
                         {# undefined-guards: row_counts only carries the tables that exist #}
-                        {% set artifacts_size = health.row_counts.get('check_artifacts', {}) %}
+                        {% set artifacts_size = health.row_counts.get('latest_pass_artifacts', {}) %}
                         {% if artifacts_size %}
                         {{ artifacts_size.get('size_pretty', '0 kB') }}
                         {% else %}

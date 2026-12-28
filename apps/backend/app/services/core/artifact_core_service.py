@@ -115,13 +115,6 @@ class ArtifactCoreService:
         passed = (
             await CheckResultCRUD.which_passed(db, data.check_id, {run: ran_at})
         ).get(run)
-        if passed is False:
-            return ArtifactCoreService._stored(
-                await ArtifactCRUD.add_artifact(
-                    db, ArtifactCoreService._artifact(CheckArtifact, data)
-                ),
-                data.agent_id,
-            )
         if passed is None and ran_at > utc_now() + RESULT_CLOCK_TOLERANCE:
             return ArtifactCoreService._not_kept(data)
 
@@ -136,13 +129,19 @@ class ArtifactCoreService:
         if passed:
             passes[run] = ran_at
         newest = max(passes, key=lambda each: (passes[each], each), default=None)
-        if passed and run != newest:
-            return ArtifactCoreService._not_kept(data)
-        artifact = ArtifactCoreService._artifact(LatestPassArtifact, data)
-        artifact.run_passed = passed
-        artifact = await ArtifactCRUD.add_artifact(db, artifact)
         if newest is not None:
             await ArtifactCRUD.delete_passes_but(db, data.check_id, newest)
+        if passed and run != newest:
+            return ArtifactCoreService._not_kept(data)
+        artifact: CheckArtifact | LatestPassArtifact
+        if passed is False:
+            artifact = await ArtifactCRUD.add_artifact(
+                db, ArtifactCoreService._artifact(CheckArtifact, data)
+            )
+        else:
+            latest = ArtifactCoreService._artifact(LatestPassArtifact, data)
+            latest.run_passed = passed
+            artifact = await ArtifactCRUD.add_artifact(db, latest)
         return ArtifactCoreService._stored(artifact, data.agent_id)
 
     @staticmethod

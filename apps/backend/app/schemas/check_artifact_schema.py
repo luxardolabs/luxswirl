@@ -3,7 +3,7 @@ CheckArtifact Pydantic schemas for validation and serialization.
 """
 
 import base64
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -12,14 +12,21 @@ from pydantic import AfterValidator, Field
 from app.models.enum_model import ArtifactContentType, CheckArtifactType
 from app.schemas.base_schema import BaseSchema, StorableText
 
+# More than a lookup of the run's result looks to either side of its time.
+_LOOKUP_ROOM = timedelta(minutes=1)
+
 
 def _utc_time(value: datetime) -> datetime:
-    """Refuse a time that is none in UTC (year 1 at +14:00): no column holds it."""
+    """The time in UTC, one with no zone read as UTC. Refuse one that is none there
+    (year 1 at +14:00), which no column holds, and the range's last seconds, which
+    leave a lookup around it no room."""
     try:
-        value.astimezone(UTC)
+        utc = value.replace(tzinfo=UTC) if value.tzinfo is None else value
+        utc = utc.astimezone(UTC)
+        _ = utc - _LOOKUP_ROOM, utc + _LOOKUP_ROOM
     except OverflowError:
         raise ValueError("is outside the range of times UTC can hold") from None
-    return value
+    return utc
 
 
 class CheckArtifactCreate(BaseSchema):

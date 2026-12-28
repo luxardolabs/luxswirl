@@ -18,14 +18,19 @@ import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import CheckBusyException, CheckNotFoundException
 from app.core.rate_limit import limiter
+from app.crud import artifact_crud
 from app.crud.artifact_crud import ArtifactCRUD
+from app.crud.check_crud import CheckCRUD
 from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
 from app.models.enum_model import CheckArtifactType
 from app.models.latest_pass_artifact_model import LatestPassArtifact
+from app.schemas.check_artifact_schema import CheckArtifactCreate
+from app.services.core.artifact_core_service import ArtifactCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -35,7 +40,7 @@ from fixtures.envelope import api_body
 from fixtures.factories import make_check, make_check_result, make_user
 from fixtures.mcp_wire import user_with_token
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -256,6 +261,163 @@ async def test_a_failure_settles_nothing_away_that_it_should_not(
         await _run(client, db, check, elsewhere, 5 - n, passed=False) for n in range(3)
     ]
     assert await _kept(db, check.id) == dict.fromkeys([passed, *failed], 2)
+
+
+@pytest.mark.parametrize("next_passes", [True, False])
+async def test_the_next_run_settles_them_however_it_ends(
+    client: AsyncClient, db: AsyncSession, next_passes: bool
+) -> None:
+    agent, check = await _check(db)
+    now = utc_now()
+    waiting = [(uuid4(), now - timedelta(minutes=20 - n)) for n in range(4)]
+    for run, at in waiting:
+        await _upload(client, check.id, agent.id, run, at)
+        await _result(db, check.id, agent.id, run, at, passed=True)
+    following = await _run(client, db, check, agent, 1, passed=next_passes)
+    kept = [following] if next_passes else [waiting[-1][0], following]
+    assert await _kept(db, check.id) == dict.fromkeys(kept, 2)
+
+
+async def test_a_late_run_leaves_nothing_of_what_it_sent_before(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Its screenshot came before its result, and its trace after a newer run passed."""
+    agent, check = await _check(db)
+    late, at = uuid4(), utc_now() - timedelta(minutes=5)
+    await _upload(client, check.id, agent.id, late, at, ["screenshot"])
+    newest = await _run(client, db, check, agent, 1, passed=True)
+    await _result(db, check.id, agent.id, late, at, passed=True)
+    await _upload(client, check.id, agent.id, late, at, ["trace"])
+    assert await _kept(db, check.id) == {newest: 2}
+
+
+@pytest.mark.parametrize(
+    ("stamp", "status"),
+    [
+        ("2026-12-01T10:00:00", 201),
+        ("0001-01-01T00:00:00+00:00", 422),
+        ("9999-12-31T23:59:59.999999+00:00", 422),
+    ],
+)
+async def test_an_odd_stamp_is_answered_and_never_an_error(
+    client: AsyncClient, db: AsyncSession, stamp: str, status: int
+) -> None:
+    agent, check = await _check(db)
+    answered = await client.post(
+        "/api/v1/agent/artifacts",
+        json={
+            "agent_id": str(agent.id),
+            "check_id": str(check.id),
+            "check_result_id": str(uuid4()),
+            "check_result_timestamp": stamp,
+            "artifact_type": "trace",
+            "content_type": "application/zip",
+            "filename": "t.zip",
+            "data_base64": "eA==",
+        },
+        headers={"Authorization": f"Bearer {KEY}"},
+    )
+    assert answered.status_code == status, answered.text
+
+
+@pytest.mark.parametrize("passed", [True, False])
+@pytest.mark.parametrize("deleted", [True, False])
+async def test_an_upload_beside_a_delete_of_its_check_is_answered_in_time(
+    worker_db: Any, client: AsyncClient, passed: bool, deleted: bool
+) -> None:
+    run, at = uuid4(), utc_now()
+    async with worker_db() as s:
+        agent, check = await _check(s)
+        await _result(s, check.id, agent.id, run, at, passed=passed)
+        await s.commit()
+        check_id, agent_id = check.id, agent.id
+    body = CheckArtifactCreate(
+        agent_id=agent_id,
+        check_id=check_id,
+        check_result_id=run,
+        check_result_timestamp=at,
+        artifact_type="trace",
+        content_type="application/zip",
+        filename="t.zip",
+        data_base64="eA==",
+    )
+
+    async def upload() -> type[Exception] | None:
+        async with worker_db() as s:
+            await s.execute(text("SET LOCAL statement_timeout = '2s'"))
+            try:
+                await ArtifactCoreService.create_artifact(
+                    s, agent_id, body, verified_key_hash=None
+                )
+            except Exception as exc:  # what it is, is what the test asserts
+                return type(exc)
+            finally:
+                await s.rollback()
+        return None
+
+    async with worker_db() as deleting:
+        await CheckCRUD.lock_for_delete(deleting, check_ids=[check_id])
+        asked = asyncio.create_task(upload())
+        if deleted:
+            await asyncio.sleep(0.5)
+            await deleting.execute(delete(Check).where(Check.id == check_id))
+            await deleting.commit()
+        told = await asked
+        await deleting.rollback()
+    assert told is (CheckNotFoundException if deleted else CheckBusyException)
+
+
+@pytest.mark.parametrize("first", ["the delete", "the cleanup"])
+async def test_the_cleanup_and_a_delete_of_a_check_never_cross(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """The check has expired rows in both tables, and is deleted while the cleanup
+    runs: before or after it has emptied `check_artifacts`."""
+    long_ago = utc_now() - timedelta(days=60)
+    async with worker_db() as s:
+        _, check = await _check(s)
+        for model in (CheckArtifact, LatestPassArtifact):
+            s.add(
+                model(
+                    check_id=check.id,
+                    check_result_id=uuid4(),
+                    check_result_timestamp=long_ago,
+                    artifact_type=CheckArtifactType.TRACE,
+                    content_type="application/zip",
+                    filename="t.zip",
+                    size_bytes=1,
+                    data=b"x",
+                    created_at=long_ago,
+                )
+            )
+        await s.commit()
+        check_id = check.id
+
+    reached = asyncio.Event()
+    counted = artifact_crud._delete_counted
+
+    async def slowly(db: AsyncSession, criteria: Any) -> int:
+        if first == "the delete":
+            reached.set()
+            await asyncio.sleep(1)
+        gone = await counted(db, criteria)
+        if first == "the cleanup":
+            reached.set()
+            await asyncio.sleep(1)
+        return gone
+
+    monkeypatch.setattr(artifact_crud, "_delete_counted", slowly)
+    cleaning = asyncio.create_task(cleanup_check_artifacts())
+    await asyncio.wait_for(reached.wait(), 5)
+    async with worker_db() as s:
+        # What a delete of a check does, in its order.
+        await CheckCRUD.lock_for_delete(s, check_ids=[check_id])
+        await s.execute(delete(CheckArtifact).where(CheckArtifact.check_id == check_id))
+        await s.execute(delete(Check).where(Check.id == check_id))
+        await s.commit()
+    await cleaning
+    async with worker_db() as s:
+        assert await _kept(s, check_id) == {}
 
 
 async def test_one_stamped_too_far_ahead_for_its_result_is_not_stored(

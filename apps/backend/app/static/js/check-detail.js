@@ -74,6 +74,7 @@ function openImageModal(src, filename) {
     img.src = src;
     img.alt = filename;
     img.className = 'max-w-full max-h-[90vh] rounded-lg shadow-2xl';
+    img.addEventListener('error', () => sayImageIsGone(img));
 
     // Create download link
     const downloadBtn = document.createElement('a');

@@ -380,6 +380,14 @@ class TimescaleCRUD:
                     (SELECT MAX(created_at) FROM check_artifacts) as newest_record,
                     pg_total_relation_size('check_artifacts') as size_bytes,
                     pg_size_pretty(pg_total_relation_size('check_artifacts')) as size_pretty
+                UNION ALL
+                SELECT
+                    'latest_pass_artifacts' as table_name,
+                    approximate_row_count('latest_pass_artifacts') as row_count,
+                    (SELECT MIN(created_at) FROM latest_pass_artifacts) as oldest_record,
+                    (SELECT MAX(created_at) FROM latest_pass_artifacts) as newest_record,
+                    pg_total_relation_size('latest_pass_artifacts') as size_bytes,
+                    pg_size_pretty(pg_total_relation_size('latest_pass_artifacts')) as size_pretty
                 """
             )
         )
