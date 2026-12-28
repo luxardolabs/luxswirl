@@ -65,6 +65,7 @@ from app.services.core._alert_certificate import certificate_detail
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_hold_core_service import AlertHoldCoreService
+from app.services.core.alert_resend_core_service import AlertResendCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.certificate_alert_core_service import (
     CertificateAlertCoreService,
@@ -1303,9 +1304,9 @@ class AlertEvaluationCoreService:
 
         Returned `SendDecision` carries:
         - `send`: True to proceed, False to skip
-        - `is_resend`: True only when this fire is a same-state resend after the
-          configured `resend_interval_minutes`. False on first contact and state
-          transitions. Written through to `notification_logs.is_resend`.
+        - `is_resend`: True only when this fire is a same-state resend. False on
+          first contact and state transitions. Written through to
+          `notification_logs.is_resend`.
         - `resend_count`: 0 on fresh fires, `prior_count + 1` on resends, the
           prior count on an outage told late. Written
           through to `notification_logs.resend_count`. If `alert.max_resends` is
@@ -1315,8 +1316,8 @@ class AlertEvaluationCoreService:
         - Snoozed alert-check pair → skip
         - Hash key changed (or legacy `check_result.success` changed) → fresh send
         - Same state, an outage that reached nobody, and now can → told late
-        - Same state, no resend interval configured → skip
-        - Same state, resend interval elapsed, under max_resends → resend
+        - Same state, no resend due (`AlertResendCoreService`) → skip
+        - Same state, a resend due, under max_resends → resend
         """
         if await AlertEvaluationCoreService._is_snoozed(db, alert, check):
             return SendDecision(send=False, is_resend=False, resend_count=0)
@@ -1342,23 +1343,30 @@ class AlertEvaluationCoreService:
             return SendDecision(send=True, is_resend=False, resend_count=0)
 
         return await AlertEvaluationCoreService.same_state_decision(
-            db, alert, last_notification
+            db, alert, last_notification, check, check_result
         )
 
     @staticmethod
     async def same_state_decision(
-        db: AsyncSession, alert: Alert, last_notification: NotificationLog
+        db: AsyncSession,
+        alert: Alert,
+        last_notification: NotificationLog,
+        check: Check | None = None,
+        check_result: CheckResult | None = None,
     ) -> SendDecision:
         """Same state as last time: announced as new when it is an outage nobody
-        was told of and someone now can be, else resent as the alert asks. The
-        resends counted so far stay counted: `max_resends` is the outage's."""
+        was told of and someone now can be, else resent as the alert asks, or, of
+        a result of a check, as the check does. The resends counted so far stay
+        counted: `max_resends` is the outage's."""
         if await AlertTellingCoreService.due_again(db, alert, last_notification):
             return SendDecision(
                 send=True,
                 is_resend=False,
                 resend_count=last_notification.resend_count or 0,
             )
-        return AlertEvaluationCoreService.resend_decision(alert, last_notification)
+        return await AlertResendCoreService.decide(
+            db, alert, last_notification, check, check_result
+        )
 
     @staticmethod
     async def _is_snoozed(db: AsyncSession, alert: Alert, check: Check) -> bool:
@@ -1450,50 +1458,3 @@ class AlertEvaluationCoreService:
             )
             return True
         return False
-
-    @staticmethod
-    def resend_decision(
-        alert: Alert, last_notification: NotificationLog
-    ) -> SendDecision:
-        """Same state as last time: resend only once the alert's interval has
-        elapsed, and never past `max_resends`."""
-        if alert.resend_interval_minutes is None:
-            # No resend configured - don't send duplicate
-            logger.debug("Resend not configured - skipping duplicate notification")
-            return SendDecision(send=False, is_resend=False, resend_count=0)
-
-        # Check if enough time has passed
-        time_since_last = utc_now() - last_notification.sent_at
-        minutes_since_last = time_since_last.total_seconds() / 60
-
-        if minutes_since_last < alert.resend_interval_minutes:
-            logger.debug(
-                "Within resend interval - skipping notification",
-                extra={
-                    "minutes_since_last": round(minutes_since_last, 1),
-                    "resend_interval_minutes": alert.resend_interval_minutes,
-                },
-            )
-            return SendDecision(send=False, is_resend=False, resend_count=0)
-
-        logger.debug(
-            "Resend interval passed - sending notification",
-            extra={
-                "minutes_since_last": round(minutes_since_last, 1),
-                "resend_interval_minutes": alert.resend_interval_minutes,
-            },
-        )
-        # Same state, interval elapsed — this IS a resend.
-        # Increment from the prior row's count; if max_resends configured, gate it.
-        prior_count = last_notification.resend_count or 0
-        next_count = prior_count + 1
-        if alert.max_resends is not None and next_count > alert.max_resends:
-            logger.debug(
-                "Max resends reached - skipping notification",
-                extra={
-                    "max_resends": alert.max_resends,
-                    "prior_count": prior_count,
-                },
-            )
-            return SendDecision(send=False, is_resend=True, resend_count=prior_count)
-        return SendDecision(send=True, is_resend=True, resend_count=next_count)

@@ -40,13 +40,13 @@ Inherited from `UUIDBaseModel` (`UUIDPrimaryKeyMixin` + `TimestampMixin`).
 
 ### Retry and notification policy
 
-| Column                      | Type    | Nullable | Default              | Purpose                                                                                                      |
-| --------------------------- | ------- | -------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `retry_attempts`            | INTEGER | NULL     | `2` (server default) | Retries of a failed execution before it counts as failed. A create fills it; NULL (cleared) runs none.       |
-| `retry_interval_seconds`    | INTEGER | NOT NULL | `30`                 | Delay between retries, in seconds (heartbeat retry interval).                                                |
-| `resend_notification_after` | INTEGER | NULL     | —                    | Resend a down notification after the check has been down this many consecutive times. NULL disables resends. |
-| `latency_warn_ms`           | INTEGER | NULL     | —                    | Latency past which the check, though up, is degraded.                                                        |
-| `latency_fail_ms`           | INTEGER | NULL     | —                    | Latency past which the agent reports a run as failed.                                                        |
+| Column                      | Type    | Nullable | Default              | Purpose                                                                                                                                                                    |
+| --------------------------- | ------- | -------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `retry_attempts`            | INTEGER | NULL     | `2` (server default) | Retries of a failed execution before it counts as failed. A create fills it; NULL (cleared) runs none.                                                                     |
+| `retry_interval_seconds`    | INTEGER | NOT NULL | `30`                 | Delay between retries, in seconds (heartbeat retry interval).                                                                                                              |
+| `resend_notification_after` | INTEGER | NULL     | —                    | Resend a down notification after this many failures in a row since the last one, beside the alert's interval and within its max resends. NULL leaves resends to the alert. |
+| `latency_warn_ms`           | INTEGER | NULL     | —                    | Latency past which the check, though up, is degraded.                                                                                                                      |
+| `latency_fail_ms`           | INTEGER | NULL     | —                    | Latency past which the agent reports a run as failed.                                                                                                                      |
 
 ### Configuration (encrypted / type-specific)
 

@@ -42,7 +42,9 @@ def _alert(
 
 
 def _check():
-    return SimpleNamespace(id=uuid4(), display_name="test-check")
+    return SimpleNamespace(
+        id=uuid4(), display_name="test-check", resend_notification_after=None
+    )
 
 
 def _result(success: bool = False):

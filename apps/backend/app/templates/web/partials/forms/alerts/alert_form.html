@@ -213,6 +213,7 @@
                 <div>
                     <label class="label">Resend Interval (min)</label>
                     {{ input(id=false, name="resend_interval_minutes", type="number", value=alert.resend_interval_minutes if alert else '', placeholder="Optional", min="1", class="input") }}
+                    <p class="text-xs text-dark-text-muted mt-1">A check with its own Resend Notification After is sent again by that too</p>
                 </div>
 
                 <div>

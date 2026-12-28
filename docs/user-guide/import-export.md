@@ -68,7 +68,7 @@ Open the panel and click **Download JSON** — a one-click operation that includ
 | `expected_value`                     | string | No (JSON only)            | —       | Expected value for comparison                                                   |
 | `tags`                               | list   | No                        | —       | Up to 100 strings, each one line of at most 100 characters                      |
 | `retry_interval_seconds`             | int    | No                        | 30      | Seconds between retries                                                         |
-| `resend_notification_after`          | int    | No                        | —       | Failures before a notification is sent again                                    |
+| `resend_notification_after`          | int    | No                        | —       | Failures in a row since the last notification before it is sent again           |
 | `verify_ssl`                         | bool   | No (HTTP, JSON)           | —       | `false` skips certificate verification                                          |
 | `record_type`                        | string | No (DNS only)             | —       | A, AAAA, MX, TXT, …                                                             |
 | `nameserver`                         | string | No (DNS only)             | —       | The IP address of the resolver to ask                                           |

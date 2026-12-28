@@ -55,6 +55,13 @@ from app.shared.request_settings import (
 from app.shared.script_params import MAX_PARAMS_CHARS, MAX_SCRIPT_SECRETS
 from app.shared.secret_reference import NAME_PATTERN
 
+# What `resend_notification_after` asks for, wherever it is set.
+RESEND_AFTER_MEANING = (
+    "Send a down notification again after this many failures in a row since the "
+    "last one, beside the alert's own resend interval and within its max resends. "
+    "Null: by the alert's interval alone"
+)
+
 # Accept the case a client sent (`get`, `aaaa`) and an empty form value.
 HttpMethodField = Annotated[HttpMethod | None, BeforeValidator(upper_or_none)]
 DnsRecordTypeField = Annotated[DnsRecordType | None, BeforeValidator(upper_or_none)]
@@ -304,7 +311,7 @@ class CheckCreate(CheckBase, OneStatusRule, OneScript):
         None,
         ge=1,
         le=100,
-        description="Resend notification if down X times consecutively (NULL = disabled)",
+        description=RESEND_AFTER_MEANING,
     )
     latency_warn_ms: LatencyWarnMs = None
     latency_fail_ms: LatencyFailMs = None
@@ -411,7 +418,9 @@ class CheckUpdate(OneStatusRule, OneScript):
     enabled: bool | None = None
     retry_attempts: int | None = Field(None, ge=0, le=10)
     retry_interval_seconds: int | None = Field(None, ge=1, le=300)
-    resend_notification_after: int | None = Field(None, ge=1, le=100)
+    resend_notification_after: int | None = Field(
+        None, ge=1, le=100, description=RESEND_AFTER_MEANING
+    )
     latency_warn_ms: LatencyWarnMs = None
     latency_fail_ms: LatencyFailMs = None
     tags: CheckTagList | None = None
@@ -668,7 +677,7 @@ class BulkCheckCreateRequest(OneStatusRule):
         None,
         ge=1,
         le=100,
-        description="Resend notification if down X times consecutively (NULL = disabled)",
+        description=RESEND_AFTER_MEANING,
     )
     retry_attempts: int | None = Field(
         None,

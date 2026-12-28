@@ -271,8 +271,8 @@
                 <!-- Notification Resend Configuration -->
                 <div>
                     <label class="label" for="check-resend-notification-after">Resend Notification After</label>
-                    {{ input(id="check-resend-notification-after", name="resend_notification_after", type="number", value=check.resend_notification_after if check and check.resend_notification_after else '', placeholder="Leave empty to disable", min="1", max="100", class="input") }}
-                    <p class="text-xs text-dark-text-muted mt-1">Resend notification if down X times consecutively (leave empty to disable)</p>
+                    {{ input(id="check-resend-notification-after", name="resend_notification_after", type="number", value=check.resend_notification_after if check and check.resend_notification_after else '', placeholder="By the alert alone", min="1", max="100", class="input") }}
+                    <p class="text-xs text-dark-text-muted mt-1">Failures in a row since the last notification after which it is sent again, 1 to 100. The alert's Resend Interval goes on beside it: whichever is due first sends it, and its Max Resends counts both</p>
                 </div>
             </div>
         </div>

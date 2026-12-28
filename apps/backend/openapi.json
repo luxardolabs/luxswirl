@@ -1319,7 +1319,7 @@
                 "type": "null"
               }
             ],
-            "description": "Resend notification if down X times consecutively (NULL = disabled)",
+            "description": "Send a down notification again after this many failures in a row since the last one, beside the alert's own resend interval and within its max resends. Null: by the alert's interval alone",
             "title": "Resend Notification After"
           },
           "retry_attempts": {
@@ -2068,6 +2068,7 @@
                 "type": "null"
               }
             ],
+            "description": "Send a down notification again after this many failures in a row since the last one, beside the alert's own resend interval and within its max resends. Null: by the alert's interval alone",
             "title": "Resend Notification After"
           },
           "retry_attempts": {
@@ -2682,7 +2683,7 @@
                 "type": "null"
               }
             ],
-            "description": "Resend notification if down X times consecutively (NULL = disabled)",
+            "description": "Send a down notification again after this many failures in a row since the last one, beside the alert's own resend interval and within its max resends. Null: by the alert's interval alone",
             "title": "Resend Notification After"
           },
           "retry_attempts": {
@@ -3755,6 +3756,7 @@
                 "type": "null"
               }
             ],
+            "description": "Send a down notification again after this many failures in a row since the last one, beside the alert's own resend interval and within its max resends. Null: by the alert's interval alone",
             "title": "Resend Notification After"
           },
           "retry_attempts": {

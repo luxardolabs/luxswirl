@@ -57,6 +57,15 @@ class AlertTellingCoreService:
         return delivery.reached or delivery.awaiting
 
     @staticmethod
+    async def has_reached(
+        db: AsyncSession, alert: Alert, outage: NotificationLog
+    ) -> bool:
+        """Whether the outage `outage` is the newest row of reached somebody
+        already, or may have."""
+        delivery = await AlertTellingCoreService._delivery(db, alert, outage)
+        return delivery is not None and delivery.reached
+
+    @staticmethod
     async def due_again(
         db: AsyncSession, alert: Alert, outage: NotificationLog
     ) -> bool:
