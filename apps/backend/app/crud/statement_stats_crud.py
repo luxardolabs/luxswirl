@@ -22,7 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.schemas.statement_stats_schema import StatementSort
+from app.models.enum_model import StatementSort
 
 # A generated statement can be megabytes long.
 _TEXT_LENGTH = 10_000

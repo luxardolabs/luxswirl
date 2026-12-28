@@ -1,32 +1,11 @@
 """The slowest statements of this database (`StatementStatsCoreService`)."""
 
 from datetime import datetime
-from enum import StrEnum
 
 from pydantic import Field
 
+from app.models.enum_model import StatementStatsState
 from app.schemas.base_schema import BaseSchema
-
-
-class StatementSort(StrEnum):
-    """Which statements come first."""
-
-    TOTAL = "total"
-    MEAN = "mean"
-
-
-class StatementStatsState(StrEnum):
-    """Whether the database can say how long its statements took."""
-
-    READY = "ready"
-    # The server does not load the module, which takes a restart.
-    NOT_LOADED = "not_loaded"
-    # Loaded, and the extension is not created in this database.
-    NOT_CREATED = "not_created"
-    # Created by a PostgreSQL too old for the columns read here, and never updated.
-    OUTDATED = "outdated"
-    # There, and the database refused the read; the log says why.
-    REFUSED = "refused"
 
 
 class StatementFigures(BaseSchema):

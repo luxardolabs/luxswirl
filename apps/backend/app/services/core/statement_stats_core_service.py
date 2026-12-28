@@ -19,13 +19,8 @@ from app.crud.statement_stats_crud import (
     StatementStatsCRUD,
     StatementSupport,
 )
-from app.models.enum_model import SettingCategory
-from app.schemas.statement_stats_schema import (
-    StatementFigures,
-    StatementSort,
-    StatementStats,
-    StatementStatsState,
-)
+from app.models.enum_model import SettingCategory, StatementSort, StatementStatsState
+from app.schemas.statement_stats_schema import StatementFigures, StatementStats
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.statement_stats")

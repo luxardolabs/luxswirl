@@ -16,7 +16,7 @@ from app.core.config import settings
 from app.core.default_settings import STATEMENTS_COUNTED_SINCE
 from app.crud.statement_stats_crud import StatementStatsCRUD, StatementSupport
 from app.main import app
-from app.schemas.statement_stats_schema import StatementSort
+from app.models.enum_model import StatementSort
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.statement_stats_core_service import StatementStatsCoreService

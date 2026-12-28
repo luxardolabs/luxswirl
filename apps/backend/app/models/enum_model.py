@@ -555,6 +555,27 @@ class SettingValueType(StrEnum):
     DICT = "dict"
 
 
+class StatementSort(StrEnum):
+    """Which statements come first."""
+
+    TOTAL = "total"
+    MEAN = "mean"
+
+
+class StatementStatsState(StrEnum):
+    """Whether the database can say how long its statements took."""
+
+    READY = "ready"
+    # The server does not load the module, which takes a restart.
+    NOT_LOADED = "not_loaded"
+    # Loaded, and the extension is not created in this database.
+    NOT_CREATED = "not_created"
+    # Created by a PostgreSQL too old for the columns read here, and never updated.
+    OUTDATED = "outdated"
+    # There, and the database refused the read; the log says why.
+    REFUSED = "refused"
+
+
 class MCPDenialCode(StrEnum):
     """Why the MCP gate refused a tool call (ported from LuxPM's AuthorizationErrorCode)."""
 
@@ -621,9 +642,15 @@ _CHECK_TYPE_LABELS: dict[CheckType, str] = {
     CheckType.HEARTBEAT: "Heartbeat",
 }
 
+_STATEMENT_SORT_LABELS: dict[StatementSort, str] = {
+    StatementSort.TOTAL: "Most time in total",
+    StatementSort.MEAN: "Slowest on average",
+}
+
 _ENUM_LABEL_REGISTRY: dict[type[Enum], dict[Any, str]] = {
     UserRole: _USER_ROLE_LABELS,
     CheckType: _CHECK_TYPE_LABELS,
+    StatementSort: _STATEMENT_SORT_LABELS,
 }
 
 

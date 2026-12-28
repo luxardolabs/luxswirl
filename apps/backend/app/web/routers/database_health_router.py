@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import StatementStatsUnavailableException
 from app.db import get_db
-from app.schemas.statement_stats_schema import StatementSort
+from app.models.enum_model import StatementSort
 from app.services.views.database_health_view_service import DatabaseHealthViewService
 from app.shared.logger import get_logger
 from app.web.deps import AdminUserWeb

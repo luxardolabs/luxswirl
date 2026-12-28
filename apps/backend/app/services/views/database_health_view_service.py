@@ -8,10 +8,10 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.enum_model import StatementSort, options_for
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.database_maintenance_schema import MaintenanceTrend
 from app.schemas.setting_schema import DatabaseGrowthResponse
-from app.schemas.statement_stats_schema import StatementSort
 from app.services.core.maintenance_trend_core_service import (
     MaintenanceTrendCoreService,
 )
@@ -21,10 +21,6 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.database_health")
 
-_SORT_LABELS = {
-    StatementSort.TOTAL: "Most time in total",
-    StatementSort.MEAN: "Slowest on average",
-}
 # A statement longer than this is cut, and opens whole on a click.
 _SUMMARY_LENGTH = 160
 
@@ -162,10 +158,8 @@ class DatabaseHealthViewService:
                 }
                 for row in stats.statements
             ],
-            "sort_options": [
-                {"value": option.value, "label": label, "selected": option is sort}
-                for option, label in _SORT_LABELS.items()
-            ],
+            "sort": sort,
+            "sort_options": options_for(StatementSort),
             "statements_url": _statements_url(request),
             "reset_url": f"{reset_url}?sort={sort.value}",
         }
