@@ -664,18 +664,14 @@ ______________________________________________________________________
 
 **Diagnosis**:
 
-```bash
-# Once: load pg_stat_statements, which records each query's time (this restarts the database)
-docker compose exec timescaledb psql -U luxswirl -d luxswirl \
-  -c "ALTER SYSTEM SET shared_preload_libraries = 'timescaledb', 'pg_stat_statements'"
-docker compose restart timescaledb
-docker compose exec timescaledb psql -U luxswirl -d luxswirl -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
+**Database Health** (admin) lists the [slowest statements](../user-guide/database-health.md#slowest-statements) and what each costs. When no page loads, ask the database itself:
 
-# The slowest queries since then
+```bash
+# The slowest statements
 docker compose exec timescaledb psql -U luxswirl -d luxswirl -c "
-  SELECT query, calls, total_exec_time, mean_exec_time
+  SELECT left(query, 200) AS query, calls, total_exec_time, mean_exec_time
   FROM pg_stat_statements
-  ORDER BY mean_exec_time DESC
+  ORDER BY total_exec_time DESC
   LIMIT 10;
 "
 

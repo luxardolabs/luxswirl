@@ -253,6 +253,7 @@ readme)
   held_still
   drive survives
   in_a_chunk
+  [ "$(query -c 'SELECT count(*) > 0 FROM pg_stat_statements' </dev/null)" = t ] || fail "the database does not count its statements"
   again
   clients
   echo "PASS  the README installs LuxSwirl, its first check reports, and a backup restores"

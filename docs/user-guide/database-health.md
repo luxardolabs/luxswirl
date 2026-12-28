@@ -4,7 +4,7 @@ The Database Health page provides monitoring and metrics for TimescaleDB perform
 
 **Access:** **Database Health** in the sidebar, or `/database-health`. Requires an **admin** account.
 
-The page has four parts: a **Storage Breakdown** grid (a card per hypertable/table with size, chunk count, and compression status — `check_results`, `check_results_hourly`/`_daily`, `agent_metrics`, `check_artifacts`, and a Total Database summary), an **Active Retention Policies** section, a **Data Growth Over Time** chart, and a **Refresh** button (top-right) to re-pull all metrics after maintenance.
+The page has five parts: a **Storage Breakdown** grid (a card per hypertable/table with size, chunk count, and compression status — `check_results`, `check_results_hourly`/`_daily`, `agent_metrics`, `check_artifacts`, and a Total Database summary), an **Active Retention Policies** section, a **Data Growth Over Time** chart, the [**Slowest Statements**](#slowest-statements), and a **Refresh** button (top-right) to re-pull all metrics after maintenance.
 
 ______________________________________________________________________
 
@@ -121,6 +121,34 @@ Project:
 ```
 
 If growth is too fast, reduce the retention period (Settings → Defaults → Database Settings → Check Results Retention Days) or lengthen check intervals.
+
+______________________________________________________________________
+
+## Slowest statements
+
+The 20 statements that cost the database most, from PostgreSQL's own [pg_stat_statements](https://www.postgresql.org/docs/16/pgstatstatements.html). Look here when pages are slow.
+
+| Column         | What it says                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| **Statement**  | The SQL. A long one opens on a click                                                                 |
+| **Calls**      | How often it ran                                                                                     |
+| **Total time** | All its runs together. **Most time in total** sorts by it: what keeps the database busy              |
+| **Mean time**  | One run on average. **Slowest on average** sorts by it: what a person waits for, or a rare heavy job |
+| **Rows**       | The rows all its runs returned or changed                                                            |
+
+- The line under the title says since when the figures count. They last through a restart of the database, but not through a crash of it or a restore.
+- **Start afresh** (click twice) drops them and counts from now: do it before a change, to see what the change did. Another database on the same PostgreSQL server keeps its own.
+- No value is ever shown. PostgreSQL itself writes `$1` for the values of most statements, and every text left in one, such as a password in `ALTER ROLE`, reads `'***'`. A statement of another database on the server is not listed.
+
+**"The database does not count its statements yet"** means PostgreSQL was started without `pg_stat_statements`, or the extension is not in LuxSwirl's database. The page names the steps. Nothing else depends on it. An install made with `setup.sh` has it.
+
+PostgreSQL loads what `compose.yml` names, whatever `ALTER SYSTEM SET shared_preload_libraries` says. To load a library of your own as well, name all of them in a `compose.override.yml` beside it, then run `./setup.sh`:
+
+```yaml
+services:
+  timescaledb:
+    command: ["postgres", "-c", "shared_preload_libraries=timescaledb,pg_stat_statements,auto_explain"]
+```
 
 ______________________________________________________________________
 

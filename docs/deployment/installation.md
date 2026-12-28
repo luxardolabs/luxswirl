@@ -314,8 +314,19 @@ GRANT ALL PRIVILEGES ON DATABASE luxswirl TO luxswirl;
 -- Enable TimescaleDB extension
 CREATE EXTENSION IF NOT EXISTS timescaledb;
 
+-- Count each statement's runs and time, for the Database Health page
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+GRANT EXECUTE ON FUNCTION pg_stat_statements_reset TO luxswirl;
+ALTER SYSTEM SET shared_preload_libraries = 'timescaledb', 'pg_stat_statements';
+
 -- Exit psql
 \q
+```
+
+PostgreSQL loads a library only as it starts:
+
+```bash
+sudo systemctl restart postgresql
 ```
 
 ### Step 3: Create LuxSwirl User
@@ -751,6 +762,75 @@ sudo ./backup.sh restore <backup>
 
 Then point the name's DNS record at it. Agents keep their results while the server is away and send them when it is back.
 
+### Disk snapshots
+
+A copy of the database's whole volume is an alternative to `backup.sh` when the database is so large that a dump and its restore take too long, or when the machine's disks are snapshotted anyway. Otherwise use `backup.sh`: it runs while LuxSwirl does, checks what it wrote, and its dump is smaller than the volume.
+
+A copy is good only when it is of one moment ([PostgreSQL's documentation](https://www.postgresql.org/docs/16/backup-file.html)). There are two ways:
+
+- **Stop the database, then copy.** Any tool will do.
+- **An atomic snapshot of the running database** (ZFS, Btrfs, LVM, a cloud disk). It must take the whole data directory at once, its write-ahead log (`pg_wal`) included. PostgreSQL then starts on it as after a power cut, and replays the log. A data directory spread over several disks needs one snapshot of them all at the same moment.
+
+`tar`, `cp` or `rsync` of the volume while the database runs gives a copy that may not start, or that starts with damaged tables.
+
+The volume is `luxswirl_db_data`, and it is not enough. Keep with it:
+
+| What                                     | Why                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `.env`                                   | Holds `SECURITY__FIELD_ENCRYPTION_KEY`: without it, no stored credential can be read again |
+| `data/`                                  | The bundled agent's credentials and their key                                              |
+| `nginx/`                                 | nginx's site, and the certificate made by `setup.sh`                                       |
+| Your own certificate's directory, if any | `--ssl-dir`, when it is outside `nginx/`                                                   |
+
+**Copy**, with LuxSwirl stopped:
+
+```bash
+cd /opt/luxswirl
+to=/var/backups/luxswirl-volume
+sudo mkdir -m 700 "$to"
+sudo docker compose stop
+sudo docker run --rm --network none -v luxswirl_db_data:/db:ro --user postgres timescale/timescaledb:latest-pg16 \
+  pg_controldata /db | grep 'cluster state'           # must say: shut down
+sudo docker run --rm --network none -v luxswirl_db_data:/db:ro -v "$to:/to" timescale/timescaledb:latest-pg16 \
+  tar -C /db -cf /to/db_data.tar .
+sudo tar -cf "$to/files.tar" .env data nginx
+sudo docker compose start
+```
+
+Agents keep their results while the server is stopped, and send them when it is back. For a state other than `shut down`, run `sudo docker compose start`, then try again.
+
+**Try it**, beside the running LuxSwirl and without touching it. A copy that was never tried is a hope:
+
+```bash
+sudo docker volume create luxswirl_try
+sudo docker run --rm --network none -v luxswirl_try:/db -v "$to:/from:ro" timescale/timescaledb:latest-pg16 \
+  tar -C /db -xpf /from/db_data.tar
+sudo docker run -d --name luxswirl_try --network none -v luxswirl_try:/var/lib/postgresql/data timescale/timescaledb:latest-pg16
+sleep 10
+sudo docker exec luxswirl_try psql -U luxswirl -d luxswirl \
+  -c "SELECT max(timestamp) AS newest_result FROM check_results" \
+  -c "SELECT hypertable_name, num_chunks FROM timescaledb_information.hypertables"
+sudo docker rm -f luxswirl_try
+sudo docker volume rm luxswirl_try
+```
+
+The newest result is from just before the copy, and `check_results`, `agent_metrics` and `check_artifacts` are listed. To try an atomic snapshot, mount it and give its directory in place of the volume, on a writable clone: PostgreSQL writes as it starts.
+
+**Put it back.** This replaces the database that is there:
+
+```bash
+cd /opt/luxswirl
+sudo docker compose stop
+sudo docker run --rm --network none -v luxswirl_db_data:/db -v "$to:/from:ro" timescale/timescaledb:latest-pg16 \
+  sh -c 'tar -tf /from/db_data.tar > /dev/null && find /db -mindepth 1 -delete && tar -C /db -xpf /from/db_data.tar'
+sudo tar -xpf "$to/files.tar"
+sudo docker compose up -d
+```
+
+It goes back on the LuxSwirl release (`TAG` in its `.env`) and the PostgreSQL major version (16) it was made with. On a new machine, first clone LuxSwirl and check that release out, as for a backup above, then `sudo tar -xpf "$to/files.tar"` and `sudo ./setup.sh`, and then the commands above.
+
+### Manual installations
+
 A manual installation backs up with `pg_dump -Fc`, and its `.env`; restoring follows [TimescaleDB's procedure](https://docs.timescale.com/self-hosted/latest/backup-and-restore/logical-backup/).
 
 ______________________________________________________________________
@@ -883,20 +963,7 @@ sudo docker compose exec luxswirl_agent curl http://luxswirl_server:9000/health
 
 ### Database Performance Issues
 
-**Check slow queries**:
-
-```sql
--- In psql: sudo -u postgres psql -d luxswirl
--- Once: load pg_stat_statements beside TimescaleDB, then restart PostgreSQL
-ALTER SYSTEM SET shared_preload_libraries = 'timescaledb', 'pg_stat_statements';
-
--- After the restart
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-SELECT query, calls, total_exec_time, mean_exec_time
-FROM pg_stat_statements
-ORDER BY mean_exec_time DESC
-LIMIT 10;
-```
+**Check slow queries**: **Database Health** in the sidebar lists the [slowest statements](../user-guide/database-health.md#slowest-statements). When it says the database does not count them, it also says what to do.
 
 **Solutions**:
 

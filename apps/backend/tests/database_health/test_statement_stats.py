@@ -6,7 +6,6 @@ import importlib.util
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
-from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -21,11 +20,10 @@ from app.schemas.statement_stats_schema import StatementSort
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.statement_stats_core_service import StatementStatsCoreService
-from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import make_url, text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
@@ -155,11 +153,12 @@ async def test_starting_afresh_empties_the_figures_and_says_since_when(
     before = await StatementStatsCoreService.overview(db, StatementSort.MEAN)
     assert "before_the_reset" in await _shown(db)
     now = await db.scalar(text("SELECT clock_timestamp()"))
-    other = create_async_engine(make_url(WORKER_DATABASE_URL).set(database="postgres"))
-    marker = f"of_another_database_{uuid4().hex}"
-    async with other.connect() as conn:
-        await conn.execute(text(f"CREATE TEMP TABLE {marker} (one int)"))
-    await other.dispose()
+    others = text(
+        "SELECT count(*) FROM pg_stat_statements s JOIN pg_database d ON d.oid = s.dbid "
+        "WHERE d.datname = 'postgres'"
+    )
+    held = await db.scalar(others)
+    assert held, "the server's own start ran statements in another database"
 
     answer = await admin.post(RESET, params={"sort": "mean"})
 
@@ -172,8 +171,7 @@ async def test_starting_afresh_empties_the_figures_and_says_since_when(
     assert after.since is not None
     assert before.since < now <= after.since
     # Another database's figures are not this one's to throw away.
-    kept = "SELECT count(*) FROM pg_stat_statements WHERE query LIKE :kept"
-    assert await db.scalar(text(kept), {"kept": f"%{marker}%"}) == 1
+    assert await db.scalar(others) == held
 
     # A second time moves it on, and the record is no setting.
     await admin.post(RESET)
@@ -296,8 +294,9 @@ async def test_a_role_that_may_not_read_the_text_or_reset_is_told_so(
     assert not stats.reads_all
     assert stats.since is not None
     texts = [row.statement for row in stats.statements]
+    assert "(another role's statement)" in texts
     assert not any("of_another_role" in shown for shown in texts)
-    assert not any("privilege" in shown for shown in texts)
+    assert not any("insufficient" in shown for shown in texts)
 
 
 async def test_a_view_the_database_refuses_costs_the_figures_alone(
