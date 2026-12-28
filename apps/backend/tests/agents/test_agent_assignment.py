@@ -108,7 +108,7 @@ _PROBE = Path(__file__).resolve().parent.parent / "fixtures" / "_assign_probe.py
 _COMPONENT_ROOT = Path(__file__).resolve().parents[2]  # apps/backend (has app/)
 
 
-def _assign_in_subprocess(hashseed: str) -> str:
+def _start_probe(hashseed: str) -> subprocess.Popen[str]:
     env = {
         **os.environ,
         "PYTHONHASHSEED": hashseed,
@@ -116,16 +116,20 @@ def _assign_in_subprocess(hashseed: str) -> str:
         # the overlaid SSOT) and the tests root (for fixtures.*) on the path.
         "PYTHONPATH": os.pathsep.join([str(_COMPONENT_ROOT), _tests_root]),
     }
-    proc = subprocess.run(
+    return subprocess.Popen(
         [sys.executable, str(_PROBE), _CHECK_ID, *_AGENT_IDS],
-        capture_output=True,
+        stdout=subprocess.PIPE,
         text=True,
         env=env,
-        check=True,
     )
+
+
+def _winner(probe: subprocess.Popen[str]) -> str:
+    said, _ = probe.communicate()
+    assert probe.returncode == 0, said
     # The probe imports app, which initializes structured logging to stdout, so
     # the chosen id is the last printed line (it's print()ed after all imports).
-    return proc.stdout.strip().splitlines()[-1].strip()
+    return said.strip().splitlines()[-1].strip()
 
 
 def test_deterministic_across_hash_seeds() -> None:
@@ -135,7 +139,10 @@ def test_deterministic_across_hash_seeds() -> None:
     values and asserts an identical winner. Builtin hash() over a str is
     seed-salted, so a revert would make these diverge; sha256 does not.
     """
-    results = {_assign_in_subprocess(seed) for seed in ("0", "1", "42")}
+    # Side by side: one after another, on a busy machine, they outlast the idle time
+    # the database gives the transaction each test has open.
+    probes = [_start_probe(seed) for seed in ("0", "1", "42")]
+    results = {_winner(probe) for probe in probes}
     assert len(results) == 1, f"assignment varied by hash seed: {results}"
     # ...and it matches the in-process result for the same fixed inputs.
     agents = [make_agent(id=UUID(a), agent_name=a) for a in _AGENT_IDS]

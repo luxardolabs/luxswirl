@@ -75,7 +75,7 @@
                 {% if can_edit %}{{ link_btn('Test', hx_post=provider.test_url, hx_swap='none') }}{% endif %}
             </li>
             {% else %}
-            <li class="text-sm text-yellow-300">No notification provider: nobody is told of anything.{% if is_admin %} <a class="text-brand-400 hover:text-brand-300" href="{{ nav.settings_notifications }}">Add one</a>{% endif %}</li>
+            <li class="text-sm text-yellow-300">No notification provider: nobody is told of anything.{% if is_admin %} <a class="text-brand-400 hover:text-brand-300 underline" href="{{ nav.settings_notifications }}">Add one</a>{% endif %}</li>
             {% endfor %}
         </ul>
         <div class="mt-4 pt-4 border-t border-dark-border" id="outside-watch">
@@ -129,7 +129,7 @@
             <li class="text-sm text-dark-text-secondary">None: nobody is told when an agent runs out of processes, a provider fails or a job stops.</li>
             {% endfor %}
         </ul>
-        {% if is_admin %}<p class="text-xs text-dark-text-muted mt-4">Alerts about checks are in <a class="text-brand-400 hover:text-brand-300" href="{{ nav.settings_alerts }}">Settings, Alerts</a>.</p>{% endif %}
+        {% if is_admin %}<p class="text-xs text-dark-text-muted mt-4">Alerts about checks are in <a class="text-brand-400 hover:text-brand-300 underline" href="{{ nav.settings_alerts }}">Settings, Alerts</a>.</p>{% endif %}
     </section>
 
     <section class="card p-4" aria-labelledby="alerting-uncovered">

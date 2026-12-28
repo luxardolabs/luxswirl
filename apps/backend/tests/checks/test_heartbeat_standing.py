@@ -261,6 +261,14 @@ async def test_calls_edits_misses_and_a_delete_never_deadlock(worker_db: Any) ->
             lambda s: CheckCoreService.delete_check(s, check_id),
         ]
 
+    # Today's results chunk exists before the race, as on a live server: the day's first
+    # result makes it, which locks the checks table whatever the race.
+    async with worker_db() as s:
+        _, token = await make_heartbeat(s, display_name="n-first")
+        assert await HeartbeatCoreService.record_call(s, token, failed=False)
+        await s.execute(delete(Check))
+        await s.commit()
+
     errors: list[BaseException] = []
     for _ in range(8):
         async with worker_db() as s:
