@@ -20,8 +20,9 @@ Ported from LuxWX's app/mcp/server.py (itself LuxPM's), with these adaptations:
    once for every tool; the handlers validate the rest.
 6. A request body is read whole, up to `MCP_MAX_BODY`, before the transport sees it
    (the SDK reads up to 4 MiB, and the audit masks all of it on one thread), and a
-   token has at most `MCP_TOKEN_IN_FLIGHT` requests in flight: one caller's large
-   calls cannot queue without limit behind the audit. A call cancelled before its
+   token has at most `MCP_TOKEN_IN_FLIGHT` requests in flight, counted before the body
+   is read: one caller's large calls are not held in memory, nor queued behind the
+   audit, without limit. A call cancelled before its
    audit row is written (the server stopping) still writes one, shielded, with its
    arguments counted rather than kept.
 
@@ -458,6 +459,39 @@ class MCPAuthMiddleware:
             await response(scope, receive, send)
             return
 
+        # The token's room, taken before any of the body is read: a client may hold a
+        # body back for as long as it likes, and each one held is memory.
+        token_id = principal.token_id
+        if _in_flight[token_id] >= MCP_TOKEN_IN_FLIGHT:
+            logger.info(
+                "MCP request refused: token has too many requests in flight",
+                extra={"token_id": str(token_id)},
+            )
+            response = JSONResponse(
+                {"error": "Too many requests in flight for this API token"},
+                status_code=429,
+                headers={"Retry-After": "1"},
+            )
+            await response(scope, receive, send)
+            return
+        _in_flight[token_id] += 1
+        try:
+            await self._answer(request, token, client_ip, receive, send)
+        finally:
+            _in_flight[token_id] -= 1
+            if _in_flight[token_id] <= 0:
+                del _in_flight[token_id]
+
+    async def _answer(
+        self,
+        request: Request,
+        token: str,
+        client_ip: str,
+        receive: Receive,
+        send: Send,
+    ) -> None:
+        """Read the body, judge the token again, and hand the request on."""
+        scope = request.scope
         # A body is refused by its declared length before any of it is read, and by
         # what arrives past the limit when it declares none or lies.
         declared = request.headers.get("content-length", "")
@@ -478,28 +512,12 @@ class MCPAuthMiddleware:
             await response(scope, receive, send)
             return
 
-        # Judged again now that the body is in: a client may hold it back for as
-        # long as it likes, and the token may have been revoked, or its user
-        # demoted or disabled, meanwhile. Before the in-flight check, never
-        # between it and its count.
+        # Judged again now that the body is in: the token may have been revoked, or
+        # its user demoted or disabled, while the client held it back.
         principal = await self._looked_up(token)
         if principal is None:
             self._refuse_known(token, client_ip)
             await _unauthorized(request)(scope, receive, send)
-            return
-
-        token_id = principal.token_id
-        if _in_flight[token_id] >= MCP_TOKEN_IN_FLIGHT:
-            logger.info(
-                "MCP request refused: token has too many requests in flight",
-                extra={"token_id": str(token_id)},
-            )
-            response = JSONResponse(
-                {"error": "Too many requests in flight for this API token"},
-                status_code=429,
-                headers={"Retry-After": "1"},
-            )
-            await response(scope, receive, send)
             return
 
         set_principal(principal)
@@ -507,13 +525,7 @@ class MCPAuthMiddleware:
         # honored when the peer is a trusted proxy, so a caller cannot forge it.
         set_origin(client_ip, request.headers.get("user-agent"))
         set_base_url(site_url_from_request(request))
-        _in_flight[token_id] += 1
-        try:
-            await self.app(scope, _replaying(messages, receive), send)
-        finally:
-            _in_flight[token_id] -= 1
-            if _in_flight[token_id] <= 0:
-                del _in_flight[token_id]
+        await self.app(scope, _replaying(messages, receive), send)
 
     @staticmethod
     async def _authenticated(token: str, client_ip: str) -> ApiPrincipal | int | None:
