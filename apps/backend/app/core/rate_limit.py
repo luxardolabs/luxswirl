@@ -1,7 +1,7 @@
 """Rate limiting configuration for LuxSwirl Server.
 
 Provides a centralized Limiter instance keyed on the trusted-proxy-aware
-client IP — so per-client buckets work correctly behind nginx / traefik / k8s
+client IP (`rate_limit_client`) — so per-client buckets work correctly behind nginx / traefik / k8s
 ingress without exposing rate-limit bypass via attacker-supplied X-Forwarded-For.
 
 See core.request_helpers.client_ip_from_request for the trust model.
@@ -15,6 +15,7 @@ from collections import OrderedDict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from ipaddress import IPv6Address, IPv6Network, ip_address
 from uuid import UUID
 
 from limits import RateLimitItem, parse_many
@@ -27,10 +28,31 @@ from app.core.config import settings
 from app.core.rate_limit_format import check_rate_limit
 from app.core.request_helpers import client_ip_from_request
 
+# How much of an IPv6 address names one client: a host is given a whole /64, and may
+# take any address in it.
+_IPV6_CLIENT_PREFIX = 64
+
+
+def rate_limit_client(address: str) -> str:
+    """The client a limit counts `address` under: an IPv6 address by its network, so
+    one host cannot open a fresh budget with each of its addresses, one that is an
+    IPv4 address written as IPv6 by the IPv4 one, anything else as it is. Every
+    limit by address keys on this; the audit and the agent's record keep the address."""
+    try:
+        parsed = ip_address(address)
+    except ValueError:
+        return address  # `unknown`, or a client named already
+    if not isinstance(parsed, IPv6Address):
+        return str(parsed)
+    if parsed.ipv4_mapped is not None:
+        return str(parsed.ipv4_mapped)
+    # By its number, which leaves out the zone a link-local address can carry.
+    return str(IPv6Network((int(parsed), _IPV6_CLIENT_PREFIX), strict=False))
+
 
 def _rate_limit_key(request: Request) -> str:
-    """slowapi key function: real client IP, with trusted-proxy XFF handling."""
-    return client_ip_from_request(request)
+    """slowapi key function: the real client, with trusted-proxy XFF handling."""
+    return rate_limit_client(client_ip_from_request(request))
 
 
 def api_token_rate_limit_key(request: Request) -> str:
@@ -273,13 +295,15 @@ def reserve_pending_heartbeat_attempt(
 ) -> CredentialAttempt | int:
     """Hold room for one credential check on pending `agent_id`'s heartbeat
     from `client` (see `_reserve_refusal_count`)."""
-    return _reserve_refusal_count((_HEARTBEAT_PENDING_REFUSALS, client, str(agent_id)))
+    return _reserve_refusal_count(
+        (_HEARTBEAT_PENDING_REFUSALS, rate_limit_client(client), str(agent_id))
+    )
 
 
 def reserve_key_recovery_attempt(client: str) -> CredentialAttempt | int:
     """Hold room for one key recovery's credential checks from `client` (see
     `_reserve_refusal_count`)."""
-    return _reserve_refusal_count((_KEY_RECOVERY_REFUSALS, client))
+    return _reserve_refusal_count((_KEY_RECOVERY_REFUSALS, rate_limit_client(client)))
 
 
 def buckets_in_flight() -> int:
@@ -301,9 +325,12 @@ class KeyedLimiter:
     counts one request in every part and answers in the same step, with no await
     between, so a concurrent burst cannot slip past the limit before it is counted.
     LuxSwirl's limiter keeps its counts in process memory, and so does this.
+
+    `by_address`: its clients are addresses, counted as `rate_limit_client` names them.
     """
 
-    def __init__(self, limit: str) -> None:
+    def __init__(self, limit: str, *, by_address: bool = False) -> None:
+        self._client = rate_limit_client if by_address else str
         self.limits = tuple(parse_many(check_rate_limit(limit)))
         self.storage = MemoryStorage()
         self.strategy = FixedWindowRateLimiter(self.storage)
@@ -329,6 +356,7 @@ class KeyedLimiter:
         """Count one request in every part; seconds to wait when any part is
         over its limit (and then the count is given back), None while all are under.
         """
+        client = self._client(client)
         spent = [
             limit
             for limit in self.limits
@@ -346,6 +374,7 @@ class KeyedLimiter:
         """Seconds to wait when `client` is already at the limit of any part;
         None while under every part. Counts nothing.
         """
+        client = self._client(client)
         spent = [
             limit
             for limit in self.limits
@@ -366,7 +395,7 @@ class KeyedLimiter:
         instead of being refused, so right credentials sent at once are all let
         through; past CREDENTIAL_WAIT_SECONDS it is told BUSY_RETRY_AFTER_SECONDS.
         """
-        keys = (surface, client)
+        keys = (surface, self._client(client))
         answer = self._judge(keys, queued=False)
         if answer is not None:
             return answer
@@ -408,6 +437,7 @@ class KeyedLimiter:
     def count(self, surface: str, client: str) -> None:
         """Count one failure against `client`, in every part, when no attempt was
         reserved for it."""
+        client = self._client(client)
         for limit in self.limits:
             self.strategy.hit(limit, surface, client)
 
@@ -483,7 +513,7 @@ class KnownCredentials:
 # not a route this limiter can decorate (the /mcp mount authenticates in its own ASGI
 # middleware). Only a refused token counts; a client at the limit is refused before
 # its token is looked up, and each lookup holds room until it is known (`reserve`).
-credential_attempts = KeyedLimiter("10/minute")
+credential_attempts = KeyedLimiter("10/minute", by_address=True)
 # The API tokens /mcp has let through since this process started: of each user, more
 # than the live ones they may hold.
 mcp_known_tokens = KnownCredentials(each=50)
@@ -520,7 +550,7 @@ PING_GUESSES = 30
 # 4 KB, one leaked address would fill gigabytes before the results' retention ends.
 PING_OUTPUTS = 60
 _ping_calls = KeyedLimiter(f"{PING_CALLS}/minute")
-_ping_guesses = KeyedLimiter(f"{PING_GUESSES}/minute")
+_ping_guesses = KeyedLimiter(f"{PING_GUESSES}/minute", by_address=True)
 _ping_outputs = KeyedLimiter(f"{PING_OUTPUTS}/hour")
 
 
