@@ -130,7 +130,7 @@ class CheckResultCreate(CheckResultBase):
     error_kind: Annotated[CheckFailureKind | None, BeforeValidator(_known_kind)] = (
         Field(None, description="The failure's kind (CheckFailureKind); the set grows")
     )
-    traceparent: Annotated[str | None, BeforeValidator(_known_trace)] = Field(
+    traceparent: Annotated[StorableText | None, BeforeValidator(_known_trace)] = Field(
         None, description="The trace the check ran in (W3C traceparent)"
     )
     http_status_code: int | None = Field(
