@@ -8,7 +8,8 @@ the check's settings say. It is put into no setting, result or log line.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import asyncio
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -117,6 +118,18 @@ _THE_AGENTS = frozenset(
 )
 # The sections of a result's metrics whose keys the check writes, not its target.
 _FIXED_KEYS = frozenset({"mysql", "postgres"})
+
+
+async def off_the_loop[**P, T](
+    mask: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T:
+    """What `mask` gives, made in a thread: an answer can be more than the agent's loop
+    should wait for. With no thread left it is made here, since a result with a secret
+    in it, or none at all, would be worse."""
+    try:
+        return await asyncio.to_thread(mask, *args, **kwargs)
+    except RuntimeError:
+        return mask(*args, **kwargs)
 
 
 def without_secrets(result: dict[str, Any], mask: SecretMask) -> dict[str, Any]:

@@ -101,6 +101,17 @@ def _written(text: str) -> set[str]:
     }
 
 
+def _quoted_again(form: str) -> set[str]:
+    """`form` as Python or JSON quotes a text that holds it already: an exception with
+    two arguments, a list, a page's bytes made text."""
+    return {
+        repr(form)[1:-1],
+        repr(form + "'\"")[1:-4],
+        repr(form.encode())[2:-1],
+        json.dumps(form)[1:-1],
+    }
+
+
 def forms_of(value: str) -> frozenset[str]:
     """Every form of `value` a mask looks for."""
     # `Bearer abc`, `Basic abc`: the credential without its scheme. Never the words of a
@@ -109,6 +120,7 @@ def forms_of(value: str) -> frozenset[str]:
     parts = {value, scheme[1]} if scheme else {value}
     said = {text for part in parts for text in _decoded(part)}
     forms = {form for part in parts | said for form in _written(part)}
+    forms |= {again for form in forms for again in _quoted_again(form)}
     forms |= {form for part in parts | said for form in _in_base64(part.encode())}
     return frozenset(form for form in forms if len(form) >= SHORTEST)
 

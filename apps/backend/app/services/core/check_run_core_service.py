@@ -814,9 +814,12 @@ class CheckRunCoreService:
                 response.get("ssl_certificate") if isinstance(response, dict) else None
             )
             if isinstance(response, dict) and isinstance(certificate, dict):
-                response[
-                    "ssl_certificate"
-                ] = await CheckResultCoreService.compute_ssl_cert_info(db, certificate)
+                response["ssl_certificate"] = (
+                    CheckResultCoreService.compute_ssl_cert_info(
+                        certificate,
+                        await CheckResultCoreService.certificate_warning_days(db),
+                    )
+                )
             result = read.model_dump(
                 mode="json", include=set(CheckRunResult.model_fields)
             )

@@ -121,7 +121,7 @@ With it on, an editor can do at those addresses whatever the credential allows, 
 
 ## What is kept out of results
 
-An agent removes a secret's value from a page before the check's assertions read it, from a result before it sends it, and from every line it logs: as it is, URL-encoded, as JSON and HTML write it, and in base64. This covers what a server repeats by accident. It does not cover another encoding, part of a value, or what a script itself prints.
+An agent removes a secret's value from a page before the check's assertions read it, from a result before it sends it, and from every line it logs: as it is, URL-encoded, as JSON, HTML and Python write it, those quoted once more, and in base64. This covers what a server repeats by accident. It does not cover another encoding, part of a value, or what a script itself prints.
 
 ## Scripts
 

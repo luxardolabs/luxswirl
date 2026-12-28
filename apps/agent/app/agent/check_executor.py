@@ -20,7 +20,7 @@ from app.agent.check_slots import CheckSlots
 from app.agent.result_limits import sendable
 from app.checks._lookups import LookupTimeoutError
 from app.checks._process_limit import NoProcessError
-from app.checks._secrets import given_secrets, without_secrets
+from app.checks._secrets import given_secrets, off_the_loop, without_secrets
 from app.checks.base import BaseCheck, CheckConfigError
 from app.core.telemetry import record_exception_in_span, spanned
 from app.core.tracing import finish_run, name_run
@@ -303,7 +303,7 @@ class CheckExecutor:
         if mask := given_secrets(check.config).mask:
             # In a thread: a site can fill the console with more than a loop should wait
             # for, once for each secret.
-            result = await asyncio.to_thread(self._masked, result, mask)
+            result = await off_the_loop(self._masked, result, mask)
         # A cancelled check's cleanup counts: this is how long an attempt
         # really holds the check.
         return result, max(longest, timeout, time.monotonic() - begun)

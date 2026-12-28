@@ -75,7 +75,11 @@ def sendable(value: object, depth: int = 0) -> Any:
 
 def _text_of(value: object) -> str:
     """What `value` says of itself; its type for one that cannot say."""
-    if isinstance(value, KeyError) and len(value.args) == 1:
+    if (
+        isinstance(value, KeyError)
+        and type(value).__str__ is KeyError.__str__
+        and len(value.args) == 1
+    ):
         # It quotes its key again, a form in which no mask would find a secret.
         value = value.args[0]
     try:

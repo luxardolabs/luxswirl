@@ -21,7 +21,7 @@ from playwright.async_api import BrowserContext, Page
 from app.agent.result_limits import sendable
 from app.checks._browser_driver import async_playwright
 from app.checks._process_limit import refusals, why_not_started
-from app.checks._secrets import given_secrets
+from app.checks._secrets import given_secrets, off_the_loop
 from app.checks._user_agent import browser_user_agent
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
@@ -264,9 +264,11 @@ class SyntheticCheck(BaseCheck):
                 result_data["errors"].append(traceback.format_exc())
         # Masked before they are made one text, which would quote a secret in them again,
         # in a form no mask looks for.
-        result_data["errors"] = await asyncio.to_thread(
-            given_secrets(cfg).mask.value, sendable(result_data["errors"])
-        )
+        result_data["errors"] = sendable(result_data["errors"])
+        if mask := given_secrets(cfg).mask:
+            result_data["errors"] = await off_the_loop(
+                mask.value, result_data["errors"]
+            )
         if no_process:
             # A script's own error stays beside it, without its traceback.
             result_data["errors"] = [

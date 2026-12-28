@@ -100,34 +100,39 @@ class CheckResultCoreService:
     """Service for check result operations and analytics."""
 
     @staticmethod
-    async def compute_ssl_cert_info(
-        db: AsyncSession, raw_cert_data: dict[str, Any]
+    async def certificate_warning_days(db: AsyncSession) -> tuple[int, int]:
+        """The days before a certificate's expiry at which it is shown as a warning, and
+        as critical, as the operator set them. Read once for a whole report."""
+        return (
+            await SettingsCoreService.get_setting(
+                db, "alert.ssl_cert_warning_days", default=30
+            ),
+            await SettingsCoreService.get_setting(
+                db, "alert.ssl_cert_critical_days", default=14
+            ),
+        )
+
+    @staticmethod
+    def compute_ssl_cert_info(
+        raw_cert_data: dict[str, Any], warning_days: tuple[int, int]
     ) -> dict[str, Any]:
         """
         Compute SSL certificate expiration info from raw cert data.
 
         Args:
-            db: Database session for fetching settings
             raw_cert_data: Raw cert data from check (expiration_date, valid_from, issuer, subject)
+            warning_days: What `certificate_warning_days` read
 
         Returns:
             Dictionary with computed cert info including days_until_expiration, expired, expires_soon
         """
-        # The thresholds are operator-configurable; they live under the
-        # `alert.` prefix, which this lookup used to omit — so a configured
-        # warning/critical window was silently ignored in favour of the default.
-        warning_days = await SettingsCoreService.get_setting(
-            db, "alert.ssl_cert_warning_days", default=30
-        )
-        critical_days = await SettingsCoreService.get_setting(
-            db, "alert.ssl_cert_critical_days", default=14
-        )
+        warning, critical = warning_days
         return {
             **raw_cert_data,
             **ssl_expiry_fields(
                 raw_cert_data.get("expiration_date"),
-                warning_days=warning_days,
-                critical_days=critical_days,
+                warning_days=warning,
+                critical_days=critical,
             ),
         }
 
@@ -308,6 +313,7 @@ class CheckResultCoreService:
         # the run id.
 
         results_failed = 0
+        warning_days: tuple[int, int] | None = None
         check_display_names: list[str] = []
 
         # Batch process: collect all check definitions and results
@@ -397,9 +403,15 @@ class CheckResultCoreService:
                     else None
                 )
                 if isinstance(response, dict) and isinstance(raw_cert, dict):
-                    response[
-                        "ssl_certificate"
-                    ] = await CheckResultCoreService.compute_ssl_cert_info(db, raw_cert)
+                    if warning_days is None:
+                        warning_days = (
+                            await CheckResultCoreService.certificate_warning_days(db)
+                        )
+                    response["ssl_certificate"] = (
+                        CheckResultCoreService.compute_ssl_cert_info(
+                            raw_cert, warning_days
+                        )
+                    )
 
                 # Convert metrics to JSON if present: the form the schema's
                 # metrics limit measured.
