@@ -667,7 +667,7 @@ settings)
   grep -qx apps/backend/app/main.py <<< "$sent" || fail "the build was sent no source, so this shows nothing"
   for f in $private; do ! grep -qx "$f" <<< "$sent" || fail "an image build is sent $f"; done
 
-  stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md docs | grep -v ":$(cat VERSION)\$" || :)
+  stale=$(grep -rnoE 'luxswirl-(agent|backend):[A-Za-z0-9._-]+' README.md SECURITY.md docs | grep -v ":$(cat VERSION)\$" || :)
   [ -z "$stale" ] || { echo "$stale"; fail "the docs name an image of another release than VERSION"; }
   # Each service the docs start, stop or read the log of is one compose.yml has.
   known=" $(TAG=x POSTGRES_PASSWORD=x FRONT_NGINX_ADDRESS=192.0.2.10 docker compose --profile '*' config --services 2>/dev/null | tr '\n' ' ')"

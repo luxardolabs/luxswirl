@@ -9,6 +9,7 @@ For the user-facing view of a release, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## Versions
 
+- [2026.12.7](apps/backend/app/change_logs/2026.12.7.md) — stored secrets, request headers, shared browser scripts, a degraded state, alerts about LuxSwirl itself, and traces and metrics by OpenTelemetry
 - [2026.12.6](apps/backend/app/change_logs/2026.12.6.md) — an agent that clears its dead browser processes, dependency chains, page and JSON assertions, a try before a check is saved, and maintenance windows
 - [2026.12.5](apps/backend/app/change_logs/2026.12.5.md) — heartbeats for jobs that must call in, email subjects that say what happened, and one fixed address the server trusts about a client's
 - [2026.12.4](apps/backend/app/change_logs/2026.12.4.md) — AI assistants answer what happened, how everything is and why an alert would tell; job cancel and delete, changes by filter, and a log of what each notification said

@@ -12,12 +12,18 @@ from app.shared.agent_protocol import RECOVERY_SECRET_REFUSED, REFUSAL_HEADER
 def validation_message(exc: ValidationError) -> str:
     """A schema refusal as `<field>: <reason>` per error, without pydantic's input echo.
 
-    An error on the whole model (no field) is its reason alone.
+    An error on the whole model (no field) is its reason alone. A field left empty is said to
+    be that: pydantic counts its characters.
     """
     parts = []
     for err in exc.errors(include_url=False, include_input=False):
         field = ".".join(str(part) for part in err["loc"])
-        parts.append(f"{field}: {err['msg']}" if field else err["msg"])
+        left_empty = (
+            err["type"] == "string_too_short"
+            and err.get("ctx", {}).get("min_length") == 1
+        )
+        reason = "it is empty, fill it in" if left_empty else err["msg"]
+        parts.append(f"{field}: {reason}" if field else reason)
     return "; ".join(parts)
 
 
