@@ -1,5 +1,6 @@
-"""Migration 043 takes everything it made back, leaves the trigger's comment as the
-model has it, and moves the default no form ever read to the one they all used."""
+"""Migrations 043 and 044 take everything they made back and nothing else, on a database
+in use; 043 leaves the trigger's comment as the model has it, and moves the default no
+form ever read to the one they all used."""
 
 from __future__ import annotations
 
@@ -10,24 +11,28 @@ from typing import Any
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from app.crud.alert_crud import AlertCRUD
+from app.models.agent_model import Agent
 from app.models.alert_model import Alert
+from app.models.notification_log_model import NotificationLog
+from app.models.notification_provider_model import NotificationProvider
+from app.models.outside_watch_model import OutsideWatch
+from app.models.platform_problem_model import PlatformProblem
 from app.services.core.settings_core_service import SettingsCoreService
-from sqlalchemy import inspect, text
+from fixtures.alert_scene import open_wire
+from fixtures.platform import make_platform, platform_alert
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
 KEY = "alert.default_consecutive_failures"
-_REVISION = (
-    Path(__file__).resolve().parents[2]
-    / "alembic"
-    / "versions"
-    / "043_platform_problems.py"
-)
+_VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
+PROBLEMS, OUTSIDE = "043_platform_problems.py", "044_outside_watch.py"
 
 
-async def _run(db: AsyncSession, step: str) -> None:
-    spec = importlib.util.spec_from_file_location("rev043", _REVISION)
+async def _run(db: AsyncSession, step: str, revision: str = PROBLEMS) -> None:
+    spec = importlib.util.spec_from_file_location("rev", _VERSIONS / revision)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -73,3 +78,39 @@ async def test_down_and_up_again(db: AsyncSession, stored: int, after: int) -> N
         )
     )
     assert comment == Alert.__table__.c.trigger_type.comment
+
+
+async def test_down_and_up_again_with_rows_in_every_table(db: AsyncSession) -> None:
+    """An install that used it all goes back a release and comes forward again: it loses
+    the problems and the address, and no agent, provider, alert or log row."""
+    platform = await make_platform(db, container_process_limit=1000)
+    alert, (provider,) = await platform_alert(db, "mail.example.test")
+    provider.last_test_error = "HTTP 401"
+    db.add(OutsideWatch(url="https://hc.example.test/x", interval_minutes=5))
+    for wire in open_wire():
+        for held in (900, 900):
+            await platform.watch(6, container_processes=held)
+        assert wire.told() == ["down"]
+    alert_id, log = alert.id, (await db.scalars(select(NotificationLog))).one().id
+
+    for step, order in (
+        ("downgrade", (OUTSIDE, PROBLEMS)),
+        ("upgrade", (PROBLEMS, OUTSIDE)),
+    ):
+        for revision in order:
+            await _run(db, step, revision)
+    db.expunge_all()
+
+    for model, left in (
+        (Agent, 1),
+        (NotificationProvider, 1),
+        (Alert, 1),
+        (NotificationLog, 1),
+        (PlatformProblem, 0),
+        (OutsideWatch, 0),
+    ):
+        assert await db.scalar(select(func.count()).select_from(model)) == left
+    kept = await db.get(NotificationLog, log)
+    assert kept is not None
+    assert kept.platform_problem_id is None
+    assert [each.id for each in await AlertCRUD.list_platform(db)] == [alert_id]

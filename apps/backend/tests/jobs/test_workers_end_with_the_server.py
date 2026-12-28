@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 from app.background import (
     alert_decision_worker,
+    alive_call_worker,
     database_maintenance,
     job_purge,
     maintenance_worker,
@@ -119,6 +120,7 @@ def _often(monkeypatch: pytest.MonkeyPatch) -> None:
     """The workers that wait their interval out first wait a moment."""
     monkeypatch.setattr(settings.server, "job_purge_interval_hours", 0.00001)
     monkeypatch.setattr(session_cleanup, "CLEANUP_INTERVAL_HOURS", 0.00001)
+    monkeypatch.setattr(alive_call_worker, "_LOOK_SECONDS", 0.01)
 
 
 @pytest.mark.parametrize(
@@ -135,6 +137,12 @@ def _often(monkeypatch: pytest.MonkeyPatch) -> None:
             notification_delivery_worker.stop_notification_delivery_worker,
             "notification_logs",
             id="deliveries",
+        ),
+        pytest.param(
+            alive_call_worker.start_alive_call_worker,
+            alive_call_worker.stop_alive_call_worker,
+            "outside_watches",
+            id="alive-call",
         ),
         pytest.param(
             maintenance_worker.start_maintenance_worker,
