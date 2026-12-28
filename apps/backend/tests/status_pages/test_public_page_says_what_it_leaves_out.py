@@ -215,3 +215,30 @@ async def test_an_outage_with_a_group_past_the_limit_says_some_are_not_shown(
 
     assert "Service Outage" in headline
     assert "1 of 1 services are down; some checks are not shown" in headline
+
+
+async def test_a_slow_page_with_a_group_past_the_limit_says_some_are_not_shown(
+    visitor: AsyncClient, db: AsyncSession, agent: Agent
+) -> None:
+    [check] = await _checks(
+        db, agent, ["payments"], None, tags=["pay"], latency_warn_ms=500
+    )
+    db.add(
+        make_check_result(
+            check_id=check.id,
+            agent_id=agent.id,
+            success=True,
+            timestamp=utc_now(),
+            latency_ms=900.0,
+        )
+    )
+    await db.flush()
+    pay = {"type": "group", "name": "g", "filter": {"tags": ["pay"]}}
+
+    headline = _headline(await _body(visitor, db, [pay] * (FILTER_GROUPS + 1)))
+
+    assert "Degraded Performance" in headline
+    assert (
+        "1 of 1 services slower than expected, none down; some checks are not shown"
+        in headline
+    )
