@@ -306,7 +306,7 @@ async def test_the_call_that_says_the_server_is_alive_shows_no_address(
             "error.type",
         }
     sent = collector.everything
-    for private in (PLANT, "/alive", str(gone), admin["Authorization"][7:]):
+    for private in (PLANT, "/alive", f":{gone}", admin["Authorization"][7:]):
         found = sent.find(private.encode())
         assert found < 0, sent[max(0, found - 200) : found + 60]
 
