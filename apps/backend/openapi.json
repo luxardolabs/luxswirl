@@ -7732,6 +7732,7 @@
                 "type": "null"
               }
             ],
+            "description": "Read by an admin alone; null for anybody else",
             "title": "Database Size Bytes"
           },
           "in_order": {
