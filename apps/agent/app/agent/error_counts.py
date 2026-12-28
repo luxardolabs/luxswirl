@@ -1,14 +1,16 @@
 """How many errors and warnings the agent logged, for its heartbeats.
 
 A handler on the agent's own loggers (`luxswirl.*`) counts what is logged and keeps the
-last error's text, credentials masked as every log line's are. It writes nothing and
-sets no logging up. A heartbeat says what was logged since the one the server last took:
+last error's text, credentials masked as every log line's are and any character the
+server could not store replaced: it would refuse the whole heartbeat for it. It writes
+nothing and sets no logging up. A heartbeat says what was logged since the one the server last took:
 one that fails says nothing, and the next says it all.
 """
 
 import logging
 from typing import NamedTuple
 
+from app.agent.result_limits import sendable
 from app.shared.log_redaction import scrub_text
 
 # The logger every logger of the agent's own is under.
@@ -48,7 +50,7 @@ class ErrorCounts(logging.Handler):
             return
         text = last
         try:
-            text = scrub_text(record.getMessage())[:_LONGEST]
+            text = sendable(scrub_text(record.getMessage())[:_LONGEST])
         # swallowed-exceptions: a record whose own arguments do not fit its message is
         # still an error logged; it is counted without its text.
         except Exception:

@@ -108,6 +108,31 @@ async def test_an_ordinary_agent_and_a_burst_are_not_told(
     assert await platform.problems() == []
 
 
+async def test_one_near_its_limit_for_less_than_five_minutes_is_not_told(
+    db: AsyncSession, wire: Wire
+) -> None:
+    platform = await make_platform(db, container_process_limit=1000)
+    await platform_alert(db, MAIL)
+    for _ in range(5):
+        await platform.watch(1, container_processes=900)
+    assert wire.got == []
+    await platform.watch(1, container_processes=900)
+    assert wire.told() == ["down"]
+
+
+async def test_one_that_drops_far_below_for_a_moment_is_one_problem(
+    db: AsyncSession, wire: Wire
+) -> None:
+    """Browsers that start and end: well below the line every few minutes, and never
+    for ten."""
+    platform = await make_platform(db, container_process_limit=1000)
+    await platform_alert(db, MAIL)
+    for minute in range(90):
+        busy = minute < 10 or minute % 15 < 7
+        await platform.watch(1, container_processes=900 if busy else 100)
+    assert wire.told() == ["down"]
+
+
 async def test_a_figure_that_hovers_at_the_line_is_one_problem(
     db: AsyncSession, wire: Wire
 ) -> None:

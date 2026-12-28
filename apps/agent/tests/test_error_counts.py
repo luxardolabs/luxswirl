@@ -60,6 +60,15 @@ def test_an_errors_text_carries_no_credential(counts: ErrorCounts) -> None:
     assert "hunter2" not in said
 
 
+def test_an_errors_text_is_one_the_server_takes(counts: ErrorCounts) -> None:
+    """A target's answer quoted in it can hold what no column stores, and a heartbeat
+    refused for it would be refused again and again: the agent would read as dead."""
+    odd = ("a\x00b\ud800c",)
+    # Straight to the counter: pytest's own report cannot carry the text.
+    counts.handle(log.makeRecord("n", logging.ERROR, "f", 1, "Bad: %s", odd, None))
+    assert ascii(counts.now().last_error) == ascii("Bad: a\ufffdb\ufffdc")
+
+
 def test_a_message_that_cannot_be_written_is_counted(counts: ErrorCounts) -> None:
     logging.raiseExceptions = False
     try:
