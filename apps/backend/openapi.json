@@ -1,6 +1,43 @@
 {
   "components": {
     "schemas": {
+      "ActiveSnooze": {
+        "description": "An alert held back for one check.",
+        "properties": {
+          "alert_id": {
+            "format": "uuid",
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "alert_name": {
+            "title": "Alert Name",
+            "type": "string"
+          },
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "snoozed_until": {
+            "format": "date-time",
+            "title": "Snoozed Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alert_id",
+          "alert_name",
+          "check_id",
+          "check_name",
+          "snoozed_until"
+        ],
+        "title": "ActiveSnooze",
+        "type": "object"
+      },
       "AdminAgentReason": {
         "additionalProperties": false,
         "description": "Why an agent is rejected, paused or disabled; shown with its status.",
@@ -447,8 +484,17 @@
             "type": "object"
           },
           "trigger_type": {
-            "$ref": "#/components/schemas/AlertTriggerType",
-            "description": "Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)"
+            "description": "Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)",
+            "enum": [
+              "status_change",
+              "threshold",
+              "repeated_failure",
+              "ssl_cert_expiry",
+              "no_data",
+              "agent_offline"
+            ],
+            "title": "AlertTriggerType",
+            "type": "string"
           }
         },
         "required": [
@@ -645,8 +691,17 @@
             "type": "object"
           },
           "trigger_type": {
-            "$ref": "#/components/schemas/AlertTriggerType",
-            "description": "Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)"
+            "description": "Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)",
+            "enum": [
+              "status_change",
+              "threshold",
+              "repeated_failure",
+              "ssl_cert_expiry",
+              "no_data",
+              "agent_offline"
+            ],
+            "title": "AlertTriggerType",
+            "type": "string"
           },
           "updated_at": {
             "description": "When the record was last updated",
@@ -829,7 +884,17 @@
           "trigger_type": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AlertTriggerType"
+                "description": "Condition under which an alert rule fires.",
+                "enum": [
+                  "status_change",
+                  "threshold",
+                  "repeated_failure",
+                  "ssl_cert_expiry",
+                  "no_data",
+                  "agent_offline"
+                ],
+                "title": "AlertTriggerType",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -5774,6 +5839,30 @@
             "description": "Last fetched config version",
             "title": "Config Version"
           },
+          "container_memory_limit_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most memory its container may hold (mem_limit), in MiB",
+            "title": "Container Memory Limit Mb"
+          },
+          "container_memory_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Memory the agent's container holds, in MiB",
+            "title": "Container Memory Mb"
+          },
           "container_process_limit": {
             "anyOf": [
               {
@@ -7564,8 +7653,17 @@
             "type": "object"
           },
           "trigger_type": {
-            "$ref": "#/components/schemas/AlertTriggerType",
-            "description": "Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)"
+            "description": "Type of trigger (status_change, threshold, repeated_failure, ssl_cert_expiry, no_data, agent_offline)",
+            "enum": [
+              "status_change",
+              "threshold",
+              "repeated_failure",
+              "ssl_cert_expiry",
+              "no_data",
+              "agent_offline"
+            ],
+            "title": "AlertTriggerType",
+            "type": "string"
           },
           "updated_at": {
             "description": "When the record was last updated",
@@ -7593,10 +7691,151 @@
           "repeated_failure",
           "ssl_cert_expiry",
           "no_data",
-          "agent_offline"
+          "agent_offline",
+          "platform_health"
         ],
         "title": "AlertTriggerType",
         "type": "string"
+      },
+      "AlertingHealth": {
+        "description": "Whether alerting works. A list names at most 100.",
+        "properties": {
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "agents_live": {
+            "title": "Agents Live",
+            "type": "integer"
+          },
+          "alerts_off": {
+            "items": {
+              "$ref": "#/components/schemas/NamedAlert"
+            },
+            "title": "Alerts Off",
+            "type": "array"
+          },
+          "alerts_without_provider": {
+            "description": "Enabled alerts whose providers are all off or deleted, or that have none: they tell nobody",
+            "items": {
+              "$ref": "#/components/schemas/NamedAlert"
+            },
+            "title": "Alerts Without Provider",
+            "type": "array"
+          },
+          "database_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Size Bytes"
+          },
+          "in_order": {
+            "description": "Nothing needs a look: nothing in `needs_a_look`",
+            "title": "In Order",
+            "type": "boolean"
+          },
+          "last_days": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "The notifications decided in the last 7 days, by what became of them",
+            "title": "Last Days",
+            "type": "object"
+          },
+          "missing_alerts": {
+            "description": "Kinds of alert there is none of; add_starter_alerts makes them",
+            "items": {
+              "$ref": "#/components/schemas/StarterAlert"
+            },
+            "title": "Missing Alerts",
+            "type": "array"
+          },
+          "needs_a_look": {
+            "description": "What keeps somebody from being told, or is wrong with LuxSwirl itself, in words",
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs A Look",
+            "type": "array"
+          },
+          "noisiest": {
+            "description": "The checks most of those were sent about",
+            "items": {
+              "$ref": "#/components/schemas/NoisyCheck"
+            },
+            "title": "Noisiest",
+            "type": "array"
+          },
+          "outside_watch": {
+            "$ref": "#/components/schemas/OutsideWatchState"
+          },
+          "problems": {
+            "description": "What is wrong with LuxSwirl itself now",
+            "items": {
+              "$ref": "#/components/schemas/PlatformProblemShown"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderHealth"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "snoozes": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveSnooze"
+            },
+            "title": "Snoozes",
+            "type": "array"
+          },
+          "uncovered": {
+            "items": {
+              "$ref": "#/components/schemas/NamedCheck"
+            },
+            "title": "Uncovered",
+            "type": "array"
+          },
+          "uncovered_count": {
+            "description": "Enabled checks whose outage no enabled alert would tell",
+            "title": "Uncovered Count",
+            "type": "integer"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/OpenWindow"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "in_order",
+          "needs_a_look",
+          "providers",
+          "problems",
+          "uncovered_count",
+          "uncovered",
+          "missing_alerts",
+          "alerts_off",
+          "alerts_without_provider",
+          "snoozes",
+          "windows",
+          "last_days",
+          "noisiest",
+          "outside_watch",
+          "agents",
+          "agents_live"
+        ],
+        "title": "AlertingHealth",
+        "type": "object"
       },
       "ApiInfoResponse": {
         "description": "`GET /api`: what this API is and where its docs live.",
@@ -10738,6 +10977,18 @@
         "title": "DataResponse[AlertPage]",
         "type": "object"
       },
+      "DataResponse_AlertingHealth_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AlertingHealth"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[AlertingHealth]",
+        "type": "object"
+      },
       "DataResponse_ApiWhoAmIResponse_": {
         "properties": {
           "data": {
@@ -11050,6 +11301,30 @@
         "title": "DataResponse[NotificationLogPage]",
         "type": "object"
       },
+      "DataResponse_OutsideCallResult_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OutsideCallResult"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[OutsideCallResult]",
+        "type": "object"
+      },
+      "DataResponse_OutsideWatchState_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OutsideWatchState"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[OutsideWatchState]",
+        "type": "object"
+      },
       "DataResponse_PingAnswer_": {
         "properties": {
           "data": {
@@ -11060,6 +11335,42 @@
           "data"
         ],
         "title": "DataResponse[PingAnswer]",
+        "type": "object"
+      },
+      "DataResponse_PlatformAlertList_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlatformAlertList"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[PlatformAlertList]",
+        "type": "object"
+      },
+      "DataResponse_PlatformAlertResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlatformAlertResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[PlatformAlertResponse]",
+        "type": "object"
+      },
+      "DataResponse_PlatformProblemShown_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlatformProblemShown"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[PlatformProblemShown]",
         "type": "object"
       },
       "DataResponse_ProviderPage_": {
@@ -11168,6 +11479,18 @@
           "data"
         ],
         "title": "DataResponse[SharedScriptView]",
+        "type": "object"
+      },
+      "DataResponse_StarterAlertsMade_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StarterAlertsMade"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[StarterAlertsMade]",
         "type": "object"
       },
       "DataResponse_StatusPagePage_": {
@@ -11521,7 +11844,17 @@
           "trigger_type": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AlertTriggerType"
+                "description": "Condition under which an alert rule fires.",
+                "enum": [
+                  "status_change",
+                  "threshold",
+                  "repeated_failure",
+                  "ssl_cert_expiry",
+                  "no_data",
+                  "agent_offline"
+                ],
+                "title": "AlertTriggerType",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -11681,6 +12014,14 @@
             "description": "Nothing below needs a look",
             "title": "Healthy",
             "type": "boolean"
+          },
+          "platform_problems": {
+            "description": "What is wrong with LuxSwirl itself now; alerting_health says whether anybody would be told of an outage",
+            "items": {
+              "$ref": "#/components/schemas/PlatformProblemShown"
+            },
+            "title": "Platform Problems",
+            "type": "array"
           },
           "server_version": {
             "title": "Server Version",
@@ -13487,6 +13828,75 @@
         "title": "MetricsToken",
         "type": "object"
       },
+      "NamedAlert": {
+        "properties": {
+          "alert_id": {
+            "format": "uuid",
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "alert_name": {
+            "title": "Alert Name",
+            "type": "string"
+          },
+          "is_platform": {
+            "default": false,
+            "description": "About LuxSwirl itself, no check",
+            "title": "Is Platform",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alert_id",
+          "alert_name"
+        ],
+        "title": "NamedAlert",
+        "type": "object"
+      },
+      "NamedCheck": {
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name"
+        ],
+        "title": "NamedCheck",
+        "type": "object"
+      },
+      "NoisyCheck": {
+        "description": "A check many notifications were about.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "notifications": {
+            "title": "Notifications",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "notifications"
+        ],
+        "title": "NoisyCheck",
+        "type": "object"
+      },
       "NotificationLogPage": {
         "description": "One page of notification attempts, newest first.",
         "properties": {
@@ -13731,6 +14141,44 @@
         "title": "NotifiedProvider",
         "type": "object"
       },
+      "OpenWindow": {
+        "description": "A maintenance window open now.",
+        "properties": {
+          "checks": {
+            "title": "Checks",
+            "type": "integer"
+          },
+          "closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closes At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "uuid",
+            "title": "Window Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_id",
+          "name",
+          "closes_at",
+          "checks"
+        ],
+        "title": "OpenWindow",
+        "type": "object"
+      },
       "Outage": {
         "description": "A check's failing results in a row, across the agents that run it.",
         "properties": {
@@ -13847,6 +14295,182 @@
         "title": "OutageState",
         "type": "string"
       },
+      "OutsideCallResult": {
+        "description": "How a call asked for now went.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "would_be_held_back": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the server would not make this call by itself now",
+            "title": "Would Be Held Back"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "OutsideCallResult",
+        "type": "object"
+      },
+      "OutsideWatchState": {
+        "description": "What is known of the calls that say the server is alive.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its scheme, host and port alone",
+            "title": "Address"
+          },
+          "configured": {
+            "description": "An address is set",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "held_back": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not called now: something keeps LuxSwirl from telling anybody anything, and the silence is what tells of it",
+            "title": "Held Back"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "is_enabled": {
+            "default": false,
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "last_answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a call was last taken",
+            "title": "Last Answered At"
+          },
+          "last_called_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Called At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last call failed",
+            "title": "Last Error"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "OutsideWatchState",
+        "type": "object"
+      },
+      "OutsideWatchUpdate": {
+        "additionalProperties": false,
+        "description": "Set the address, or change how often it is called.",
+        "properties": {
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often to call it; 5 at first",
+            "title": "Interval Minutes"
+          },
+          "is_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether to call it",
+            "title": "Is Enabled"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The http or https address to POST to: a Healthchecks.io check, or a heartbeat of another LuxSwirl. Needed the first time; left out, the one set stays. It is a credential, and is never shown again",
+            "title": "Url"
+          }
+        },
+        "title": "OutsideWatchUpdate",
+        "type": "object"
+      },
       "PingAnswer": {
         "description": "The call was taken.",
         "example": {},
@@ -13859,6 +14483,578 @@
           }
         },
         "title": "PingAnswer",
+        "type": "object"
+      },
+      "PlatformAlertCreate": {
+        "additionalProperties": false,
+        "description": "A new alert about LuxSwirl itself.",
+        "properties": {
+          "conditions": {
+            "description": "What it tells of: agent_near_limit (processes, open files, memory), agent_losing_results (reports refused for good, or stamped ahead of time), agent_backlog (results that stay on its disk), provider_failing (told through the alert's other providers), job_failing (a scheduler job), alerting_stuck (results nobody judges, notifications nobody sends). All of them when left out",
+            "items": {
+              "$ref": "#/components/schemas/PlatformProblemKind"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "custom_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Message"
+          },
+          "custom_subject": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Subject"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_enabled": {
+            "default": true,
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "max_resends": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most reminders of one problem; null: no limit",
+            "title": "Max Resends"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "notification_provider_ids": {
+            "description": "Who it tells; with none, nobody",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Notification Provider Ids",
+            "type": "array"
+          },
+          "notify_on_recovery": {
+            "default": true,
+            "description": "Tell when a problem is over",
+            "title": "Notify On Recovery",
+            "type": "boolean"
+          },
+          "resend_interval_minutes": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Remind this often while a problem goes on",
+            "title": "Resend Interval Minutes"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PlatformAlertCreate",
+        "type": "object"
+      },
+      "PlatformAlertList": {
+        "description": "Every platform alert.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformAlertResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PlatformAlertList",
+        "type": "object"
+      },
+      "PlatformAlertResponse": {
+        "description": "An alert about LuxSwirl itself.",
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformProblemKind"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "custom_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Message"
+          },
+          "custom_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Subject"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "max_resends": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Resends"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notification_provider_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Notification Provider Ids",
+            "type": "array"
+          },
+          "notify_on_recovery": {
+            "title": "Notify On Recovery",
+            "type": "boolean"
+          },
+          "resend_interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resend Interval Minutes"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "conditions",
+          "is_enabled",
+          "notify_on_recovery",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PlatformAlertResponse",
+        "type": "object"
+      },
+      "PlatformAlertUpdate": {
+        "additionalProperties": false,
+        "description": "A change: the fields sent; one left out is unchanged, one sent as null is\ncleared, and a list is replaced whole.",
+        "properties": {
+          "conditions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlatformProblemKind"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it tells of: agent_near_limit (processes, open files, memory), agent_losing_results (reports refused for good, or stamped ahead of time), agent_backlog (results that stay on its disk), provider_failing (told through the alert's other providers), job_failing (a scheduler job), alerting_stuck (results nobody judges, notifications nobody sends)",
+            "title": "Conditions"
+          },
+          "custom_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Message"
+          },
+          "custom_subject": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Subject"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "is_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Enabled"
+          },
+          "max_resends": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Resends"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "notification_provider_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notification Provider Ids"
+          },
+          "notify_on_recovery": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify On Recovery"
+          },
+          "resend_interval_minutes": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resend Interval Minutes"
+          }
+        },
+        "title": "PlatformAlertUpdate",
+        "type": "object"
+      },
+      "PlatformProblemKind": {
+        "description": "What can be wrong with LuxSwirl itself, in the order it is told.",
+        "enum": [
+          "agent_near_limit",
+          "agent_losing_results",
+          "agent_backlog",
+          "provider_failing",
+          "job_failing",
+          "alerting_stuck"
+        ],
+        "title": "PlatformProblemKind",
+        "type": "string"
+      },
+      "PlatformProblemShown": {
+        "description": "Something wrong with LuxSwirl itself, as a person reads it.",
+        "properties": {
+          "began_at": {
+            "format": "date-time",
+            "title": "Began At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while it goes on",
+            "title": "Ended At"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "maintenance: <the window that held a notification of it>",
+            "title": "Held By"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for one just begun, which cannot be snoozed yet",
+            "title": "Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformProblemKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for one this release does not know"
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "subject": {
+            "description": "The agent, provider, job or queue it is about",
+            "title": "Subject",
+            "type": "string"
+          },
+          "subject_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent's or provider's id",
+            "title": "Subject Id"
+          }
+        },
+        "required": [
+          "kind",
+          "subject",
+          "detail",
+          "began_at"
+        ],
+        "title": "PlatformProblemShown",
+        "type": "object"
+      },
+      "ProviderHealth": {
+        "description": "How a provider's sends went last.",
+        "properties": {
+          "failing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That its last sends failed, and why; null when they did not",
+            "title": "Failing"
+          },
+          "failing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failing Since"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "last_received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When somebody last received something through it",
+            "title": "Last Received At"
+          },
+          "last_test_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Test At"
+          },
+          "last_test_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it was sent",
+            "title": "Last Test Error"
+          },
+          "provider_id": {
+            "format": "uuid",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "provider_name",
+          "is_enabled"
+        ],
+        "title": "ProviderHealth",
         "type": "object"
       },
       "ProviderPage": {
@@ -15103,6 +16299,97 @@
         "title": "SlowCheck",
         "type": "object"
       },
+      "SnoozeProblem": {
+        "additionalProperties": false,
+        "description": "How long to tell nobody of a problem of LuxSwirl's own.",
+        "properties": {
+          "minutes": {
+            "default": 60,
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "type": "integer"
+          }
+        },
+        "title": "SnoozeProblem",
+        "type": "object"
+      },
+      "StarterAlert": {
+        "description": "An alert an install should have (`core/starter_alerts.py`). Not stored.",
+        "enum": [
+          "check_down",
+          "agent_offline",
+          "no_data",
+          "certificate",
+          "platform_health"
+        ],
+        "title": "StarterAlert",
+        "type": "string"
+      },
+      "StarterAlertsCreate": {
+        "additionalProperties": false,
+        "description": "Make the alerts an install should have and lacks.",
+        "properties": {
+          "alerts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StarterAlert"
+                },
+                "maxItems": 5,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which to make; every one there is none of when left out",
+            "title": "Alerts"
+          },
+          "notification_provider_ids": {
+            "description": "Who they tell",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Notification Provider Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "notification_provider_ids"
+        ],
+        "title": "StarterAlertsCreate",
+        "type": "object"
+      },
+      "StarterAlertsMade": {
+        "description": "What was made. One there is an alert of already is passed over.",
+        "properties": {
+          "had": {
+            "items": {
+              "$ref": "#/components/schemas/StarterAlert"
+            },
+            "title": "Had",
+            "type": "array"
+          },
+          "made": {
+            "items": {
+              "$ref": "#/components/schemas/NamedAlert"
+            },
+            "title": "Made",
+            "type": "array"
+          }
+        },
+        "required": [
+          "made",
+          "had"
+        ],
+        "title": "StarterAlertsMade",
+        "type": "object"
+      },
       "StatusPagePage": {
         "description": "One page of status pages.",
         "properties": {
@@ -15721,6 +17008,14 @@
               "$ref": "#/components/schemas/Outage"
             },
             "title": "Outages",
+            "type": "array"
+          },
+          "platform_problems": {
+            "description": "What was wrong with LuxSwirl itself: an agent near its limits, a provider that failed",
+            "items": {
+              "$ref": "#/components/schemas/PlatformProblemShown"
+            },
+            "title": "Platform Problems",
             "type": "array"
           },
           "since": {
@@ -17165,6 +18460,465 @@
         "summary": "Admin Resume Agent",
         "tags": [
           "Admin API: Agents"
+        ]
+      }
+    },
+    "/api/v1/admin/alerting": {
+      "get": {
+        "description": "Whether anybody would be told of an outage: what is wrong with LuxSwirl itself,\nthe providers that fail, the checks no alert covers, what is off or held back.",
+        "operationId": "admin_alerting_health_api_v1_admin_alerting_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_AlertingHealth_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Alerting Health",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      }
+    },
+    "/api/v1/admin/alerting/outside-watch": {
+      "delete": {
+        "description": "Forget the address: whatever watches there soon says that the calls stopped.",
+        "operationId": "admin_delete_outside_watch_api_v1_admin_alerting_outside_watch_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Delete Outside Watch",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      },
+      "put": {
+        "description": "Give the address outside this server that is told it is alive, or change how\noften. It is called at once, and shown again by its host alone.",
+        "operationId": "admin_set_outside_watch_api_v1_admin_alerting_outside_watch_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsideWatchUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OutsideWatchState_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Set Outside Watch",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      }
+    },
+    "/api/v1/admin/alerting/outside-watch/call": {
+      "post": {
+        "description": "Call the address now, and say how it went.",
+        "operationId": "admin_call_outside_watch_api_v1_admin_alerting_outside_watch_call_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OutsideCallResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Call Outside Watch",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      }
+    },
+    "/api/v1/admin/alerting/problems/{problem_id}/snooze": {
+      "delete": {
+        "description": "Tell of the problem again.",
+        "operationId": "admin_unsnooze_platform_problem_api_v1_admin_alerting_problems__problem_id__snooze_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "problem_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Problem Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PlatformProblemShown_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Unsnooze Platform Problem",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      },
+      "post": {
+        "description": "Tell nobody of a problem of LuxSwirl's own for a while, a day at most.",
+        "operationId": "admin_snooze_platform_problem_api_v1_admin_alerting_problems__problem_id__snooze_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "problem_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Problem Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnoozeProblem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PlatformProblemShown_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Snooze Platform Problem",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      }
+    },
+    "/api/v1/admin/alerting/starter-alerts": {
+      "post": {
+        "description": "Make the alerts an install should have and has none of: a check down, an agent\noffline, a silent check, a certificate, and LuxSwirl itself.",
+        "operationId": "admin_add_starter_alerts_api_v1_admin_alerting_starter_alerts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StarterAlertsCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_StarterAlertsMade_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Add Starter Alerts",
+        "tags": [
+          "Admin API: Alerting"
         ]
       }
     },
@@ -18798,7 +20552,7 @@
     },
     "/api/v1/admin/checks/fleet-health": {
       "get": {
-        "description": "What needs a look now: the checks down, flapping, slower than usual or silent,\nand the agents in trouble.",
+        "description": "What needs a look now: the checks down, flapping, slower than usual or silent,\nthe agents in trouble, and what is wrong with LuxSwirl itself.",
         "operationId": "admin_fleet_health_api_v1_admin_checks_fleet_health_get",
         "parameters": [
           {
@@ -22920,6 +24674,342 @@
         "summary": "Admin Test Provider",
         "tags": [
           "Admin API: Notification providers"
+        ]
+      }
+    },
+    "/api/v1/admin/platform-alerts": {
+      "get": {
+        "description": "Every alert about LuxSwirl itself, by name.",
+        "operationId": "admin_list_platform_alerts_api_v1_admin_platform_alerts_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PlatformAlertList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Platform Alerts",
+        "tags": [
+          "Admin API: Platform alerts"
+        ]
+      },
+      "post": {
+        "description": "Make one. It tells of a problem that goes on already within a minute.",
+        "operationId": "admin_create_platform_alert_api_v1_admin_platform_alerts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformAlertCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PlatformAlertResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Create Platform Alert",
+        "tags": [
+          "Admin API: Platform alerts"
+        ]
+      }
+    },
+    "/api/v1/admin/platform-alerts/{alert_id}": {
+      "delete": {
+        "description": "Delete it: it tells nobody again.",
+        "operationId": "admin_delete_platform_alert_api_v1_admin_platform_alerts__alert_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Delete Platform Alert",
+        "tags": [
+          "Admin API: Platform alerts"
+        ]
+      },
+      "get": {
+        "operationId": "admin_get_platform_alert_api_v1_admin_platform_alerts__alert_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PlatformAlertResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Platform Alert",
+        "tags": [
+          "Admin API: Platform alerts"
+        ]
+      },
+      "patch": {
+        "description": "Change the fields sent; a field left out is unchanged.",
+        "operationId": "admin_update_platform_alert_api_v1_admin_platform_alerts__alert_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformAlertUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PlatformAlertResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Update Platform Alert",
+        "tags": [
+          "Admin API: Platform alerts"
         ]
       }
     },
