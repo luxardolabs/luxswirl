@@ -1926,8 +1926,8 @@
             "compose.yml",
             "compose.yml",
             "compose.yml",
-            "compose.yml:122",
-            "compose.yml:125"
+            "compose.yml:134",
+            "compose.yml:137"
           ],
           "fix": "",
           "example": ""
@@ -2540,8 +2540,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:365",
-            "apps/backend/app/main.py:399"
+            "apps/backend/app/main.py:420",
+            "apps/backend/app/main.py:454"
           ],
           "fix": "",
           "example": ""
@@ -2775,7 +2775,7 @@
         "XPASS": 0,
         "INERT": 26
       },
-      "unrendered_bodies": 177
+      "unrendered_bodies": 176
     },
     {
       "kind": "collector",
@@ -2936,6 +2936,175 @@
           "unjudged": [],
           "fix": "",
           "example": ""
+        },
+        {
+          "rule": "obs.method_span",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.span_name_matches_class",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.record_exception",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.route_enrich_user",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.no_router_span",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.client_span_kind",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.no_silent_suppress",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.job_root_span",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.record_before_raise",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.enrich_early",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.entity_id_forwarded",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.metric_label_cardinality",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
+        },
+        {
+          "rule": "obs.no_dead_metric",
+          "status": "INERT",
+          "since": "0.10.0",
+          "violations": 0,
+          "crashed": false,
+          "deferred": false,
+          "inert": true,
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "unjudged": [],
+          "fix": "",
+          "example": ""
         }
       ],
       "summary": {
@@ -2943,7 +3112,7 @@
         "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
-        "INERT": 3
+        "INERT": 16
       }
     }
   ],
@@ -3757,13 +3926,13 @@
       },
       {
         "rule": "repo.compose_jaeger_bounded",
-        "status": "INERT",
+        "status": "PASS",
         "since": "0.376.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
-        "inert": true,
-        "inert_reason": "the deployed stack in the committed compose files runs no Jaeger \u2014 nothing to check",
+        "inert": false,
+        "inert_reason": "",
         "unjudged": [],
         "fix": "",
         "example": ""
@@ -4162,20 +4331,20 @@
       }
     ],
     "summary": {
-      "PASS": 87,
+      "PASS": 88,
       "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 6
+      "INERT": 5
     }
   },
   "summary": {
-    "PASS": 281,
+    "PASS": 282,
     "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 35
+    "INERT": 47
   },
-  "commit": "d275e1c3107ea3edf800260599182c23c5d16fd4",
-  "generated_at": "2026-12-27T23:49:47Z"
+  "commit": "db54be1eff2a7926aeca112bf342e83429736f7a",
+  "generated_at": "2026-12-28T02:22:51Z"
 }
