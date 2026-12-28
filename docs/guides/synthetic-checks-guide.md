@@ -147,6 +147,10 @@ They are named and ordered as above: `page`, then `target`, then `params`.
 
 **Secrets.** Tick the [secrets](../user-guide/secrets.md) a script needs (`script_secrets`), and read each as `params.secrets["login"]`. Never write a password into a script or its parameters: every editor reads those, and an export carries them. The secret must allow scripts. A run that is given one keeps no screenshot and no trace, nor any artifact its script returns, since they show what the script typed. LuxSwirl masks the value in what the script returns and logs, as it is and in common encodings, but a script can still send it anywhere: read it before trusting it with one.
 
+### What the Site Sees
+
+The browser keeps its own user agent, with ` LuxSwirl/<version>` at its end, so a site can leave these visits out of its statistics: [What a check calls itself](../user-guide/checks.md#what-a-check-calls-itself). It holds for `page`, the pages it opens and `page.request`. A context the script opens with `browser.new_context()` has the browser's plain one, unless the script passes `user_agent`.
+
 ### Sharing One Script
 
 Keep a script in **Settings → Scripts**, and choose it on each check in place of a script of its own (`script_ref`). The checks then differ only in their targets and parameters, and a correction is made once.

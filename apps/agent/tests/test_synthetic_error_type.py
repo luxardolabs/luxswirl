@@ -44,8 +44,19 @@ class _Context:
         return _Page()
 
 
+class _Session:
+    async def send(self, method: str) -> dict[str, str]:
+        return {"userAgent": "Chrome"}
+
+    async def detach(self) -> None:
+        return None
+
+
 class _Browser:
-    async def new_context(self) -> _Context:
+    async def new_browser_cdp_session(self) -> _Session:
+        return _Session()
+
+    async def new_context(self, user_agent: str) -> _Context:
         return _Context()
 
     async def close(self) -> None:

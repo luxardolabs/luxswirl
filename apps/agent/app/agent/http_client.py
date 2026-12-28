@@ -26,6 +26,7 @@ import httpx
 
 from app.checks._request import RequestSettings
 from app.checks._ssrf_http import VettedTransport
+from app.checks._user_agent import CHECK_USER_AGENT
 from app.core.tracing import traced
 from app.shared.agent_protocol import (
     AGENT_KEY_REFUSED,
@@ -132,6 +133,8 @@ def check_client(*, verify: bool = True, reuse: bool = True) -> httpx.AsyncClien
         client = httpx.AsyncClient(
             transport=VettedTransport(verify=verify, reuse=reuse),
             cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+            # A check's own `User-Agent` takes its place.
+            headers={"User-Agent": CHECK_USER_AGENT},
         )
         _check_clients[verify, reuse] = client
     return client

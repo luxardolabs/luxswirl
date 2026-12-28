@@ -20,6 +20,7 @@ from playwright.async_api import BrowserContext, Page
 from app.checks._browser_driver import async_playwright
 from app.checks._process_limit import refusals, why_not_started
 from app.checks._secrets import given_secrets
+from app.checks._user_agent import browser_user_agent
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind
 from app.shared.logger import get_logger
@@ -113,7 +114,9 @@ class SyntheticCheck(BaseCheck):
             async with async_playwright() as p:
                 # Launch browser (use defaults like in standalone synthetic)
                 browser = await p.chromium.launch(headless=headless)
-                context = await browser.new_context()
+                context = await browser.new_context(
+                    user_agent=await browser_user_agent(browser)
+                )
                 page = await context.new_page()
                 self._starting_from = None
 

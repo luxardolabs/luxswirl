@@ -132,6 +132,35 @@ HTTP and JSON checks can say more than a plain request does.
 
 An agent of an earlier release cannot send these, so a check that has one is refused while such an agent would run it, and is never sent to it.
 
+#### What a check calls itself
+
+A site can tell LuxSwirl's visits from its visitors' by the user agent. `<version>` is the agent's own.
+
+| Check          | `User-Agent`                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| **HTTP, JSON** | `LuxSwirl/<version>`, unless the check's headers set one                                                    |
+| **Synthetic**  | The browser's own with ` LuxSwirl/<version>` at its end: `Mozilla/5.0 ... Safari/537.36 LuxSwirl/<version>` |
+
+A header the check sets goes to the target's own address, as all its headers do: a redirect elsewhere is asked as `LuxSwirl/<version>`. A browser context that a script opens for itself has the browser's plain user agent, unless the script gives it one.
+
+**Leaving the checks out of a site's statistics.** Match `LuxSwirl/` anywhere in the user agent, never the version, which changes with each release:
+
+- **nginx's access log**, which log analysers read:
+
+  ```nginx
+  map $http_user_agent $counted {
+      default       1;
+      "~LuxSwirl/"  0;
+  }
+  access_log /var/log/nginx/access.log combined if=$counted;
+  ```
+
+- **A script in the page**, which a synthetic check's browser runs: load it only when `!navigator.userAgent.includes("LuxSwirl/")`.
+
+- **Matomo:** add `LuxSwirl/` to its list of excluded user agents.
+
+Anybody can send this name, so use it for statistics, never to let a request in. A site or firewall that answers only the user agents it knows must be told of this one, or the check fails, usually with a 403.
+
 #### Page assertions
 
 A page can answer 200 and be the wrong one: a firewall's block page, a login form, a maintenance notice. Each assertion says something of the page's **Title** or **Body**, and every one must hold, beside the status, or the check fails.

@@ -27,7 +27,16 @@ class _Browser:
     async def launch(self, **_: Any) -> _Browser:
         return self
 
-    async def new_context(self) -> _Browser:
+    async def new_browser_cdp_session(self) -> _Browser:
+        return self
+
+    async def send(self, _: str) -> dict[str, str]:
+        return {"userAgent": "Chrome"}
+
+    async def detach(self) -> None:
+        return None
+
+    async def new_context(self, **_: Any) -> _Browser:
         return self
 
     async def new_page(self) -> _Browser:

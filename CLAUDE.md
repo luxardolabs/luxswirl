@@ -213,6 +213,8 @@ Available check types (in `apps/agent/app/checks/`):
 
 **The agent's process limit:** the image's entrypoint is `tini -s`, since a browser's processes are left to the container's first process to clear and Python clears none. `_process_limit.py` reads the container's own figures (`pids.current`, `pids.max`, `pids.events`): the watchdog warns once at 80% (`HealthMonitor._watch_process_limit`), and a check that could start no process or thread fails with the kind `agent_no_process`, in plain words, for a synthetic check too when the limit refused one during its browser's start.
 
+**What a check calls itself** (`checks/_user_agent.py`, the one place): http and json checks send `LuxSwirl/<agent version>`, a default of the checks' shared clients that a `User-Agent` of the check's own replaces; a browser check's context has the browser's own with that at its end, which leaves its client hints as they are.
+
 **JSON Check Details:**
 
 - Uses JSONata (jsonata.org) for querying JSON responses
