@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 from app.core.datetime_utils import utc_now
-from app.models.check_artifact_model import CheckArtifact
+from app.crud.artifact_crud import ArtifactCRUD
 from app.models.session_model import Session
 from app.models.setting_model import Setting
 from app.schemas.check_artifact_schema import CheckArtifactCreate
@@ -118,7 +118,5 @@ async def test_create_artifact_is_committed(worker_db) -> None:
         await s.commit()
 
     async with worker_db() as other:
-        stored = await other.scalar(
-            select(CheckArtifact).where(CheckArtifact.id == created.id)
-        )
+        stored = await ArtifactCRUD.get_by_id(other, created.id)
     assert stored is not None and stored.data == b"png-bytes"
