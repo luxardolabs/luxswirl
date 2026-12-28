@@ -212,7 +212,7 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/partials/job_detail_panel.html": 5,
     "app/templates/web/partials/jobs/network_discover_detail.html": 6,
     "app/templates/web/partials/jobs/network_scan_detail.html": 1,
-    "app/templates/web/partials/notification_logs/log_row.html": 3,
+    "app/templates/web/partials/notification_logs/log_row.html": 2,
     "app/templates/web/partials/panels/agents/fields/actions.html": 2,
     "app/templates/web/partials/panels/agents/fields/delete_impact.html": 1,
     "app/templates/web/partials/panels/agents/fields/performance_config.html": 4,
