@@ -222,11 +222,23 @@ class OutageHistoryCRUD:
                 FROM unnest(:check_ids, :agent_ids, :failed_at)
                     WITH ORDINALITY AS w(check_id, agent_id, failed_at, place)
                 LEFT JOIN LATERAL (
-                    SELECT r.timestamp FROM check_results r
-                    WHERE r.check_id = w.check_id AND r.success
-                        AND (w.agent_id IS NULL OR r.agent_id = w.agent_id)
-                        AND r.timestamp >= :since AND r.timestamp < w.failed_at
-                    ORDER BY r.timestamp DESC LIMIT 1
+                    -- One branch runs for each outage. A named agent has its own, so
+                    -- that its results are read by index, not the whole check's.
+                    (
+                        SELECT r.timestamp FROM check_results r
+                        WHERE w.agent_id IS NULL
+                            AND r.check_id = w.check_id AND r.success
+                            AND r.timestamp >= :since AND r.timestamp < w.failed_at
+                        ORDER BY r.timestamp DESC LIMIT 1
+                    )
+                    UNION ALL
+                    (
+                        SELECT r.timestamp FROM check_results r
+                        WHERE r.agent_id = w.agent_id
+                            AND r.check_id = w.check_id AND r.success
+                            AND r.timestamp >= :since AND r.timestamp < w.failed_at
+                        ORDER BY r.timestamp DESC LIMIT 1
+                    )
                 ) up ON true
                 LEFT JOIN LATERAL (
                     SELECT r.timestamp FROM check_results r

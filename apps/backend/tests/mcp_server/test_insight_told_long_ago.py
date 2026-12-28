@@ -334,11 +334,17 @@ async def test_many_replicate_checks_down_everywhere(
     assert took[0][0] < 5, took[0]
 
 
-@pytest.mark.parametrize("sites", [1, 10], ids=["control", "ten-sites"])
+@pytest.mark.parametrize(
+    ("sites", "by_success"),
+    [(1, True), (10, True), (10, False)],
+    ids=["control", "ten-sites", "ten-sites-not-by-success"],
+)
 async def test_minutely_replicate_checks_down_for_days(
-    db: AsyncSession, sites: int
+    db: AsyncSession, sites: int, by_success: bool
 ) -> None:
-    """Ten checks run each minute, down at every site for twelve days."""
+    """Ten checks run each minute, down at every site for twelve days. The planner may
+    pass over the index on success, by the rows it happened to sample: without that
+    index the answer comes in time too."""
     now = utc_now()
     first, agents = await _replicate(db, 60, sites)
     checks = [first] + [
@@ -370,6 +376,8 @@ async def test_minutely_replicate_checks_down_for_days(
     alert, provider = await _alert(db, first)
     db.add(_down_notice(alert, provider, first, now - 60 * DAY))
     await db.flush()
+    if not by_success:
+        await db.execute(text("DROP INDEX idx_check_results_success"))
     await db.execute(text("ANALYZE check_results"))
 
     answer, took = await _timed(db, hours=24)
