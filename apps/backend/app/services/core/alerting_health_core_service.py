@@ -332,7 +332,10 @@ class AlertingHealthCoreService:
             checks = "1 check is" if uncovered == 1 else f"{uncovered} checks are"
             needs.append(f"{checks} covered by no alert that would tell of an outage")
         if missing:
-            names = ", ".join(STARTER_NAMES[kind].lower() for kind in missing)
+            names = ", ".join(
+                STARTER_NAMES[kind].lower().replace("luxswirl", "LuxSwirl")
+                for kind in missing
+            )
             needs.append(f"There is no alert for: {names}")
         return needs
 

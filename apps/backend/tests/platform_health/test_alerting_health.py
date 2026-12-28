@@ -80,6 +80,7 @@ async def test_an_install_with_nothing_is_told_what_it_lacks(db: AsyncSession) -
     assert not health.in_order
     assert health.missing_alerts == list(StarterAlert)
     assert "No notification provider is on" in health.needs_a_look[0]
+    assert health.needs_a_look[-1].endswith("LuxSwirl itself"), health.needs_a_look[-1]
 
 
 async def test_a_provider_that_fails_is_no_health_and_would_tell_nobody(
