@@ -39,7 +39,7 @@ _TIMED_OUT = "Script execution timed out after "
 SYNTHETIC_ERROR_STARTS = (
     *_AGENT_PREFIXES,
     _TIMED_OUT,
-    "Script must define an async function called 'run_check(page)'",
+    "Script must define an async function called 'run_check(page",
     "run_check() must return a dictionary",
     "Failed to capture screenshot: ",
     "Failed to capture trace: ",

@@ -131,3 +131,56 @@ async def test_a_passing_run_reports_no_exception_class(monkeypatch) -> None:
 
     assert result["success"] is True
     assert result["metrics"]["synthetic"]["error_type"] is None
+
+
+NO_STATUS = "run_check() must return a dictionary with a status"
+
+
+@pytest.mark.parametrize(
+    ("returned", "said"),
+    [
+        ("{'errors': ['no chart']}", f"{NO_STATUS}: add 'status': 'success'"),
+        ("{'steps': ['opened']}", f"{NO_STATUS}: add 'status': 'success'"),
+        ("{'status': None}", f"{NO_STATUS}: add 'status': 'success'"),
+        ("{'errors': [ValueError('odd')]}", f"{NO_STATUS}: add 'status': 'success'"),
+        ("{'status': 'ok'}", f"{NO_STATUS} of 'success' or 'failure'"),
+        ("{'status': True, 'errors': ['x']}", f"{NO_STATUS} of 'success' or 'failure'"),
+        ("{'status': ['success']}", f"{NO_STATUS} of 'success' or 'failure'"),
+    ],
+)
+async def test_a_result_that_does_not_say_how_it_went_fails_saying_what_to_add(
+    monkeypatch, returned: str, said: str
+) -> None:
+    result = await _run(
+        monkeypatch, f"async def run_check(page):\n    return {returned}\n"
+    )
+
+    assert result["success"] is False, "it passed by leaving its status out"
+    assert (result.get("error") or "").startswith(said), result.get("error")
+    assert result["synthetic_status"] == "failure"
+    if "no chart" in returned:
+        assert result["error"].endswith("; no chart")
+
+
+async def test_errors_beside_a_success_are_kept_and_fail_nothing(monkeypatch) -> None:
+    """The status is the script's word on how the run went; what it lists as errors can
+    be what it met on the way."""
+    result = await _run(
+        monkeypatch,
+        "async def run_check(page):\n"
+        "    return {'status': 'success', 'errors': ['a slow widget']}\n",
+    )
+
+    assert result["success"] is True
+    assert "error" not in result
+    assert result["metrics"]["synthetic"]["errors"] == ["a slow widget"]
+
+
+async def test_a_failure_says_what_the_script_said_alone(monkeypatch) -> None:
+    result = await _run(
+        monkeypatch,
+        "async def run_check(page):\n"
+        "    return {'status': 'failure', 'errors': ['no chart']}\n",
+    )
+
+    assert (result["success"], result["error"]) == (False, "no chart")

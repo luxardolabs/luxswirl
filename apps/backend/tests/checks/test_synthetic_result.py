@@ -167,6 +167,22 @@ def test_a_run_whose_error_starts_as_the_agent_writes_a_scripts_is_synthetic(
     assert LINK_ID not in shown
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        "Script must define an async function called 'run_check(page, target, params)'",
+        "run_check() must return a dictionary",
+        "run_check() must return a dictionary with a status: add 'status': 'success'",
+        "run_check() must return a dictionary with a status of 'success' or 'failure'",
+    ],
+)
+def test_the_agents_refusals_of_a_script_read_as_a_synthetic_failure(
+    error: str,
+) -> None:
+    """As it writes them (apps/agent/app/checks/synthetic.py)."""
+    assert is_synthetic_result({"metrics_truncated": True}, error, ran_synthetic=False)
+
+
 def test_an_error_that_quotes_a_script_prefix_later_is_no_synthetic_run() -> None:
     error = "HTTP 500: Script execution failed: upstream"
 

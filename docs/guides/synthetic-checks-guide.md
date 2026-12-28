@@ -177,6 +177,12 @@ An agent of an earlier release cannot hand a script its target or parameters, so
 }
 ```
 
+**`status` is required.** `'success'` passes the run and `'failure'` fails it. A result with no status, or with any other (`'ok'`, `True`), fails the run, and the check's error says what to add. Give one in every `return`, those in an `if` or an `except` too.
+
+**`errors` fail nothing by themselves.** The status alone says how the run went, so `'status': 'success'` with errors listed passes: use that for what the script met and got past. They are kept with the result, in its `synthetic` metrics. To fail the run, return `'failure'` beside them: the first three become the check's error.
+
+An agent before 2027.01.0 passed a result with no status.
+
 ### Optional Return Fields
 
 ```python
@@ -854,7 +860,7 @@ ______________________________________________________________________
 1. Script syntax is valid Python
 1. Function name is exactly `run_check`
 1. Function is async: `async def run_check(page, target, params):`, or with `page` alone
-1. Returns a dictionary with `status` and `steps`
+1. Every `return` gives a dictionary with a `status` of `'success'` or `'failure'`
 
 ### Elements Not Found
 

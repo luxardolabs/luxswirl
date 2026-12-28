@@ -413,7 +413,7 @@ Execute Playwright scripts for browser-based monitoring and user-journey testing
 - **Timeout** (required, default 30s): script execution timeout, separate from Playwright's own timeouts.
 - **Retries** (required, default 2).
 
-**Return dict fields:** `status` (required — `"success"` or `"failure"`); `steps` (optional list of strings); `errors` (optional list); any custom fields (stored in result metadata).
+**Return dict fields:** `status` (required — `"success"` or `"failure"`; a run without one, or with any other, fails); `steps` (optional list of strings); `errors` (optional list, which fails nothing by itself); any custom fields (stored in result metadata).
 
 **Script structure** — the script defines `async def run_check(page)`, given a Playwright Page, which returns the dict; a script without it is refused when saved:
 

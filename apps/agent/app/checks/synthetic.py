@@ -39,6 +39,23 @@ _LOST_A_PROCESS = re.compile(
 _NOT_STARTED = "Playwright initialization failed: "
 
 
+def _status_refusal(status: object) -> str | None:
+    """Why a script's result with this `status` does not say how its run went; None for
+    one that does. A run never passes for want of a word. The status is not quoted: it
+    is the script's own text."""
+    if status is None:
+        return (
+            "run_check() must return a dictionary with a status: add "
+            "'status': 'success' or 'status': 'failure' to every return"
+        )
+    if status not in ("success", "failure"):
+        return (
+            "run_check() must return a dictionary with a status of 'success' or "
+            "'failure', and this one is neither"
+        )
+    return None
+
+
 def _described(error: BaseException) -> str:
     """`error` as `<its class>: <its text>` (`TimeoutError: Page.goto: ...`):
     its text alone names no class (`str(ValueError("x"))` is `x`)."""
@@ -157,7 +174,10 @@ class SyntheticCheck(BaseCheck):
                         script_execution_time_ms = self.stop_timer(script_start)
 
                         # Extract results from user script
-                        result_data["status"] = check_result.get("status", "success")
+                        result_data["status"] = check_result.get("status")
+                        if refusal := _status_refusal(result_data["status"]):
+                            result_data["status"] = "failure"
+                            result_data["errors"].append(refusal)
                         result_data["steps"] = check_result.get("steps", [])
                         result_data["errors"].extend(check_result.get("errors", []))
                         result_data["script_execution_time_ms"] = (
@@ -242,10 +262,10 @@ class SyntheticCheck(BaseCheck):
         # Determine success based on status
         success = result_data["status"] == "success"
 
-        # Create error message if failed
+        # The first three errors, whatever a script listed as one.
         error_message = None
         if not success and result_data["errors"]:
-            error_message = "; ".join(result_data["errors"][:3])  # First 3 errors
+            error_message = "; ".join(map(str, result_data["errors"][:3]))
 
         # Extract artifacts for separate upload (remove from result_data for metrics)
         artifacts = result_data.pop("artifacts", [])
@@ -388,9 +408,9 @@ class SyntheticCheck(BaseCheck):
         The user script must define an async function called `run_check` that takes
         `page`, a Playwright Page object, and may take `target` and `params` after it,
         and returns a dict with:
-            - status: "success" or "failure"
+            - status: "success" or "failure"; the run fails without one
             - steps: List of step descriptions (optional)
-            - errors: List of error messages (optional)
+            - errors: List of error messages (optional); they fail nothing by themselves
             - Any other custom fields
         """
         # Create a restricted globals dict for user script (matching standalone synthetic)
