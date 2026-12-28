@@ -18,7 +18,6 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
 from app.core.liveness import agent_live
 from app.core.starter_alerts import STARTERS, missing_among
-from app.crud.alert_coverage_crud import CheckFacts
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.crud.monitoring_crud import MonitoringCRUD
@@ -40,8 +39,8 @@ from app.schemas.alerting_health_schema import (
     MAX_NOISIEST,
     ActiveSnooze,
     AlertingHealth,
+    Choices,
     NamedAlert,
-    NamedCheck,
     NoisyCheck,
     OpenWindow,
     ProviderHealth,
@@ -54,7 +53,6 @@ from app.schemas.platform_health_schema import Finding, PlatformProblemShown
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.alerting_choice_core_service import (
     AlertingChoiceCoreService,
-    Choices,
     no_alert_for,
 )
 from app.services.core.alive_call_core_service import AliveCallCoreService
@@ -77,13 +75,6 @@ def _named(alert: Alert) -> NamedAlert:
         alert_name=alert.name,
         is_platform=alert.trigger_type == AlertTriggerType.PLATFORM_HEALTH,
     )
-
-
-def _named_checks(checks: Sequence[CheckFacts]) -> list[NamedCheck]:
-    return [
-        NamedCheck(check_id=check.id, check_name=check.display_name)
-        for check in checks[:MAX_NAMED]
-    ]
 
 
 def _shown(problem: PlatformProblem) -> PlatformProblemShown:
@@ -219,9 +210,9 @@ class AlertingHealthCoreService:
             providers=providers,
             problems=problems[:MAX_NAMED],
             uncovered_count=len(coverage.uncovered),
-            uncovered=_named_checks(coverage.uncovered),
+            uncovered=coverage.uncovered[:MAX_NAMED],
             left_out_count=len(coverage.left_out),
-            left_out=_named_checks(coverage.left_out),
+            left_out=coverage.left_out[:MAX_NAMED],
             missing_alerts=missing,
             can_be_accepted=choices.open,
             accepted=choices.accepted,
@@ -383,7 +374,7 @@ class AlertingHealthCoreService:
                 check_ids=(),
             )
             made.append(_named(alert))
-        await AlertingChoiceCoreService.made(db, asked)
+            await AlertingChoiceCoreService.made(db, alert.trigger_type)
         logger.info(
             "Starter alerts made",
             extra={"alerts": [alert.alert_name for alert in made]},

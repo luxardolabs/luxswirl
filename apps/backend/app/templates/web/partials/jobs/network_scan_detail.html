@@ -228,8 +228,8 @@
                         {{ host.ip or 'No address' }}
                     {% endif %}
                 </span>
-                {% if host.get('services') %}
-                <span class="text-xs text-dark-text-secondary truncate">{{ host.services | map(attribute='name') | join(', ') }}</span>
+                {% if host.get('known_as') %}
+                <span class="text-xs text-dark-text-secondary truncate">{{ host.known_as }}</span>
                 {% endif %}
             </div>
 

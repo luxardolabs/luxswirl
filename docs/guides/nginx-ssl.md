@@ -77,13 +77,13 @@ A site that names another container (`proxy_pass http://grafana:3000`) reaches i
 
 ## Troubleshooting
 
-| What you see                                                       | Why                                                                                                                |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `400 The plain HTTP request was sent to HTTPS port`                | The address starts with `http://`. Use `https://`                                                                  |
-| `400 Invalid host header`                                          | The name is not in `ALLOWED_HOSTS`                                                                                 |
-| `502` from your proxy                                              | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env`                  |
-| `502` from LuxSwirl's nginx                                        | The server is down: `docker compose logs luxswirl_server`                                                          |
-| `networks have overlapping IPv4` or `Pool overlaps with other one` | Another network took LuxSwirl's range while it was down: run `./setup.sh`, which takes a free one                  |
-| Links an assistant gives over MCP have no port, and open nothing   | The site sends `Host $host`. Write `proxy_set_header Host $http_host;` in `nginx/conf.d/luxswirl.conf`, and reload |
-| Port already in use                                                | `./setup.sh --port <another>`                                                                                      |
-| An agent logs `certificate verify failed`                          | [Agents and a private certificate](#agents-and-a-private-certificate)                                              |
+| What you see                                                       | Why                                                                                                                                        |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `400 The plain HTTP request was sent to HTTPS port`                | The address starts with `http://`. Use `https://`                                                                                          |
+| `400 Invalid host header`                                          | The name is not in `ALLOWED_HOSTS`                                                                                                         |
+| `502` from your proxy                                              | `--proxy-from` is not the proxy's address: LuxSwirl closes the connection. `PROXY_FROM` in `.env`                                          |
+| `502` from LuxSwirl's nginx                                        | The server is down: `docker compose logs luxswirl_server`                                                                                  |
+| `networks have overlapping IPv4` or `Pool overlaps with other one` | Another network took LuxSwirl's range while it was down: run `./setup.sh`, which takes a free one                                          |
+| Links an assistant gives over MCP have no port, and open nothing   | The site sends `Host $host`. Write `proxy_set_header Host $host$is_request_port$request_port;` in `nginx/conf.d/luxswirl.conf`, and reload |
+| Port already in use                                                | `./setup.sh --port <another>`                                                                                                              |
+| An agent logs `certificate verify failed`                          | [Agents and a private certificate](#agents-and-a-private-certificate)                                                                      |

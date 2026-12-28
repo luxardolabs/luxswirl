@@ -88,10 +88,8 @@ def _filter_text(stored: PageFilter | None) -> tuple[str, str]:
     return str(stored.agent_id or ""), ", ".join(stored.tags)
 
 
-def _posted_filter(agent_id: str, tags: str) -> PageFilter | None:
-    posted = PageFilter.model_validate(
-        {"agent_id": agent_id.strip() or None, "tags": split_csv(tags) or []}
-    )
+def _posted_filter(agent_id: UUID | None, tags: str) -> PageFilter | None:
+    posted = PageFilter(agent_id=agent_id, tags=split_csv(tags) or [])
     return None if posted.says_nothing else posted
 
 
@@ -337,6 +335,7 @@ class StatusPagesViewService:
             "request": request,
             "current_user": current_user,
             "status_page": None,
+            "status_bar_minutes": _normalize_status_bar_minutes(None),
             "create_url": str(request.app.url_path_for("status_pages.create")),
         }
 
@@ -354,6 +353,7 @@ class StatusPagesViewService:
                 await AgentCoreService.get_admitted_agents(db),
                 page_filter(status_page.config),
             ),
+            "status_bar_minutes": _resolve_time_range(None, status_page.config),
             "sp_urls": build_status_page_urls(
                 request, status_page.id, status_page.slug
             ),
@@ -471,7 +471,7 @@ class StatusPagesViewService:
         description: str,
         is_public: bool,
         status_bar_minutes: int,
-        filter_agent_id: str,
+        filter_agent_id: UUID | None,
         filter_tags: str,
     ) -> StatusPageInDB:
         """Create a status page (validates status_bar_minutes)."""
@@ -505,7 +505,7 @@ class StatusPagesViewService:
         description: str,
         is_public: bool,
         status_bar_minutes: int,
-        filter_agent_id: str,
+        filter_agent_id: UUID | None,
         filter_tags: str,
         filter_drawn: str | None,
     ) -> StatusPageInDB:
@@ -520,7 +520,10 @@ class StatusPagesViewService:
         existing_page = await StatusPageCoreService.get_status_page_for_update(
             db, status_page_id
         )
-        edited_filter = filter_drawn not in (None, f"{filter_agent_id}|{filter_tags}")
+        edited_filter = filter_drawn not in (
+            None,
+            f"{filter_agent_id or ''}|{filter_tags}",
+        )
         config = await StatusPageCoreService.config_with(
             db,
             existing_page.config,

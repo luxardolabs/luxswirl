@@ -38,6 +38,7 @@ from app.schemas.alert_schema import (
 from app.schemas.alert_trigger_config_schema import normalized_trigger_config
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
+from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.shared.logger import get_logger
 
@@ -370,6 +371,7 @@ class AlertCoreService:
             provider_ids=data.notification_provider_ids,
             check_ids=data.check_ids,
         )
+        await AlertingChoiceCoreService.made(db, alert.trigger_type)
 
         logger.info(
             "Created alert",
@@ -416,6 +418,7 @@ class AlertCoreService:
             )
 
         alert = await AlertCRUD.save_alert(db, alert)
+        await AlertingChoiceCoreService.made(db, alert.trigger_type)
         if not alert.is_enabled:
             # A disabled alert sees no outage end, so a hold kept through that
             # could hold back a later one.

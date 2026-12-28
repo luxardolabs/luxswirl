@@ -199,11 +199,14 @@ async def test_it_is_changed_and_cleared_and_shows_at_once(
     minutes = api_body(await http.patch(url, json={"status_bar_minutes": 120}))
     unknown = await http.patch(url, json={"filter": {"agent_id": str(uuid4())}})
     search = await http.patch(url, json={"filter": {"search": "x"}})
+    # The form sends tags joined by commas: one in a tag would come back as two tags,
+    # which show more.
+    comma = await http.patch(url, json={"filter": {"tags": ["eu, web"]}})
     cleared = api_body(await http.patch(url, json={"filter": None}))
     assert held["status_bar_minutes"] == 60
     assert narrowed == {"store-web", "store-database"}
     assert minutes["filter"] == held["filter"]
-    assert unknown.status_code == search.status_code == 422
+    assert unknown.status_code == search.status_code == comma.status_code == 422
     assert cleared["filter"] is None
     assert cleared["status_bar_minutes"] == 120
     assert await _shown(db, page) == set(sites.checks)

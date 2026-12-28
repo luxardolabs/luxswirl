@@ -5,7 +5,7 @@ address: `admin <setup token>` prints a registration key; `check` approves the a
 check and waits for a successful result; `survives` waits for a result newer than the call, on
 the check already there; `target <host:port>` points that check elsewhere; `agent` prints the one
 agent's id and status. `links` makes a status page over MCP and opens the address it is
-answered with. `asks <path>` sends one request claiming to come from another address.
+answered with; `nameless` sends a request with no Host. `asks <path>` sends one request claiming to come from another address.
 """
 
 import datetime
@@ -217,6 +217,16 @@ def links() -> None:
         sys.exit(f"FAIL  the address given answered {status}")
 
 
+def nameless() -> None:
+    """A request that names no host is refused, as one that names another is."""
+    connection = Local(str(BASE.hostname), BASE.port, timeout=30)
+    connection.connect()
+    connection.sock.sendall(b"GET /login HTTP/1.0\r\n\r\n")
+    answer = connection.sock.makefile("rb").readline().decode()
+    if " 400 " not in answer:
+        sys.exit(f"FAIL  a request that names no host was answered {answer}")
+
+
 def refused() -> None:
     """A peer that is not the proxy gets no answer at all."""
     try:
@@ -235,5 +245,6 @@ if __name__ == "__main__":
         "asks": asks,
         "target": target,
         "links": links,
+        "nameless": nameless,
         "agent": agent,
     }[sys.argv[1]](*sys.argv[2:])

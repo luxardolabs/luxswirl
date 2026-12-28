@@ -15,7 +15,7 @@ checks. Encodes the domain rules:
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -60,8 +60,6 @@ class BulkCheckParams:
     verify_ssl: bool = True
     # The open ports TCP checks are made for; None for each port no other kind covers.
     ports: list[int] | None = None
-    # The ports of no other kind that TCP checks are not made for.
-    not_ports: frozenset[int] = frozenset()
 
 
 @dataclass
@@ -136,11 +134,9 @@ class JobToCheckCoreService:
         target: Callable[[str, int], str],
         *,
         only: list[int] | None = None,
-        but: frozenset[int] = frozenset(),
     ) -> list[Candidate]:
         """One candidate per (host, port) the scan found open, named for `category`:
-        the ports in it other than `but`, or with `only` those ports, whatever
-        category they are in."""
+        the ports in it, or with `only` those ports, whatever category they are in."""
         prefix = CATEGORY_PREFIX[category]
         candidates: list[Candidate] = []
         for host in NetworkScanCoreService.scan_hosts(result):
@@ -150,7 +146,7 @@ class JobToCheckCoreService:
                 if (
                     port in only
                     if only is not None
-                    else port_category(port) == category and port not in but
+                    else port_category(port) == category
                 )
             ]
             if not ports:
@@ -183,6 +179,39 @@ class JobToCheckCoreService:
                 display_name=name,
                 check_type=CheckType.TCP,
                 target=target,
+                interval_seconds=params.interval,
+                timeout_seconds=params.timeout,
+                retry_attempts=params.retry_attempts,
+                enabled=True,
+                tags=params.tags,
+            )
+
+        return build
+
+    @staticmethod
+    def _dns_candidates(result: dict[str, Any]) -> list[Candidate]:
+        """One candidate per host whose DNS port the scan found open, its target the
+        host's address: a DNS check asks an address, never a name."""
+        return [
+            HostCheck(name, host["ip"], tuple(also)) if host["ip"] else None
+            for host in NetworkScanCoreService.scan_hosts(result)
+            if DNS_PORT in host["open_ports"]
+            for name, *also in [
+                port_check_names(host["hostname"] or host["ip"] or "", DNS_PORT)
+            ]
+        ]
+
+    @staticmethod
+    def _dns_builder(params: BulkCheckParams) -> CheckBuilder:
+        """A DNS check that asks an address for `DNS_ASKED`, from its name and that."""
+
+        def build(name: str, address: str) -> CheckCreate:
+            return CheckCreate(
+                display_name=name,
+                check_type=CheckType.DNS,
+                target=DNS_ASKED,
+                nameserver=address,
+                record_type=DnsRecordType.A,
                 interval_seconds=params.interval,
                 timeout_seconds=params.timeout,
                 retry_attempts=params.retry_attempts,
@@ -393,7 +422,6 @@ class JobToCheckCoreService:
                 OTHER,
                 join_host_port,
                 only=params.ports,
-                but=params.not_ports,
             ),
             JobToCheckCoreService._tcp_builder(params),
             "tcp",
@@ -408,33 +436,13 @@ class JobToCheckCoreService:
         result, error = await JobToCheckCoreService._scan_result(db, job_id)
         if result is None:
             return None, error
-        candidates: list[Candidate] = []
-        for host in NetworkScanCoreService.scan_hosts(result):
-            if DNS_PORT not in host["open_ports"]:
-                continue
-            if not host["ip"]:
-                # A DNS check asks an address, never a name.
-                candidates.append(None)
-                continue
-            name, *also = port_check_names(host["hostname"] or host["ip"], DNS_PORT)
-            candidates.append(HostCheck(name, host["ip"], tuple(also)))
-
-        def build(name: str, address: str) -> CheckCreate:
-            return CheckCreate(
-                display_name=name,
-                check_type=CheckType.DNS,
-                target=DNS_ASKED,
-                nameserver=address,
-                record_type=DnsRecordType.A,
-                interval_seconds=params.interval,
-                timeout_seconds=params.timeout,
-                retry_attempts=params.retry_attempts,
-                enabled=True,
-                tags=params.tags,
-            )
-
         return await JobToCheckCoreService._create_new(
-            db, job_id, params, candidates, build, "dns"
+            db,
+            job_id,
+            params,
+            JobToCheckCoreService._dns_candidates(result),
+            JobToCheckCoreService._dns_builder(params),
+            "dns",
         )
 
     @staticmethod
@@ -442,25 +450,32 @@ class JobToCheckCoreService:
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
         """Create the fitting check of each open port no web, SSH or database check
-        covers: a DNS check for a DNS server, a TCP check for the rest."""
-        dns, error = await JobToCheckCoreService.create_dns_checks_from_job(
-            db, job_id, params
-        )
-        if dns is None:
+        covers, in one plan: a DNS check for a DNS server whose address the scan
+        gives, a TCP check for the rest."""
+        result, error = await JobToCheckCoreService._scan_result(db, job_id)
+        if result is None:
             return None, error
-        tcp, error = await JobToCheckCoreService.create_tcp_checks_from_job(
-            db, job_id, replace(params, not_ports=frozenset({DNS_PORT}))
-        )
-        if tcp is None:
-            return None, error
-        return (
-            BulkCheckCreateSummary(
-                dns.created_count + tcp.created_count,
-                dns.skipped_count + tcp.skipped_count,
-                dns.refused_count + tcp.refused_count,
-                [*dns.errors, *tcp.errors][:_ERRORS_NAMED],
+        dns = [each for each in JobToCheckCoreService._dns_candidates(result) if each]
+        served = {name for each in dns for name in each.also}
+        tcp = [
+            each
+            for each in JobToCheckCoreService._port_candidates(
+                result, OTHER, join_host_port
+            )
+            if each is None or each.name not in served
+        ]
+        named_dns = {each.name for each in dns}
+        build_dns = JobToCheckCoreService._dns_builder(params)
+        build_tcp = JobToCheckCoreService._tcp_builder(params)
+        return await JobToCheckCoreService._create_new(
+            db,
+            job_id,
+            params,
+            [*dns, *tcp],
+            lambda name, target: (build_dns if name in named_dns else build_tcp)(
+                name, target
             ),
-            None,
+            "other",
         )
 
     @staticmethod

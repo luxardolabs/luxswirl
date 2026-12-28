@@ -22,7 +22,13 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.base_schema import NoteText, PlainText, StorableText, Tag
+from app.schemas.base_schema import (
+    AgentTag,
+    NoteText,
+    PlainText,
+    StorableText,
+    Tag,
+)
 from app.schemas.check_type_schema import AgentCheckType
 from app.schemas.paginated_response_schema import PaginatedResponse
 from app.schemas.status_page_schema import StatusBarMinutes
@@ -95,7 +101,7 @@ class PageFilter(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_id: UUID | None = Field(None, description="Only checks of this agent")
-    tags: list[Tag] = Field(
+    tags: list[AgentTag] = Field(
         default_factory=list,
         max_length=50,
         description="Only checks that have, or whose agent has, at least one of these",

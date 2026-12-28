@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
+from app.core.query_params import ExpectedCount
 from app.db import get_db
 from app.models.enum_model import AlertingFinding
 from app.services.views.alerting_view_service import AlertingViewService
@@ -190,7 +191,7 @@ async def accept_finding(
     finding: AlertingFinding,
     current_user: EditorUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    expected_count: int | None = None,
+    expected_count: ExpectedCount = None,
 ) -> Response:
     """Leave a finding as it is, of the number of checks the page showed."""
     said = await AlertingViewService.accept_finding(

@@ -244,3 +244,27 @@ async def test_the_pool_agent_is_untouched(db: AsyncSession, job: Job) -> None:
     await db.flush()
     assert (await _create(db, job, "web"))["created"] == len(WEB)
     assert isinstance(other, Agent)
+
+
+async def test_the_other_ports_button_makes_all_or_none(
+    db: AsyncSession, job: Job
+) -> None:
+    many = {"ip": "10.1.0.54", "open_ports": list(range(30000, 40001))}
+    job.result = _result({"ip": "10.1.0.53", "open_ports": [53]}, many)
+    await db.flush()
+    async with web_client_as(db, "editor") as web:
+        answer = await web.post(
+            f"/jobs/{job.id}/create-checks/bulk-tcp",
+            data={"agent_id": str(job.agent_id)},
+        )
+    assert "at most 10,000 checks" in answer.text
+    assert await _made(db, job.agent_id) == {}
+
+
+async def test_the_other_ports_button_checks_a_dns_server_with_no_address(
+    db: AsyncSession, job: Job
+) -> None:
+    job.result = _result({"hostname": "ns.lan", "open_ports": [53, 1883]})
+    await db.flush()
+    await _press(db, job, "create-checks/bulk-tcp")
+    assert set(await _made(db, job.agent_id)) == {"tcp_ns_lan_53", "tcp_ns_lan_1883"}

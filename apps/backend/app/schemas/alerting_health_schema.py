@@ -90,6 +90,23 @@ class AcceptedFindingShown(AcceptableFinding):
     accepted_at: datetime
 
 
+class Coverage(BaseModel):
+    """The checks no alert that would tell of an outage covers, by name: those left out
+    on purpose, by such an alert's own tag, apart."""
+
+    uncovered: list[NamedCheck]
+    left_out: list[NamedCheck]
+
+
+class Choices(BaseModel):
+    """What of the findings that may be a choice is accepted, and what is left to see
+    to, the missing alerts among it."""
+
+    accepted: list[AcceptedFindingShown]
+    open: list[AcceptableFinding]
+    missing: list[StarterAlert]
+
+
 class FindingAccept(BaseModel):
     """Leave a finding as it is."""
 

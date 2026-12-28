@@ -63,13 +63,12 @@
         <div>
             <label for="status_bar_minutes" class="label">Status Bar Time Range</label>
             {% call select(name="status_bar_minutes", id="status_bar_minutes", class="input") %}
-                {% set current_minutes = (status_page.config or {}).get('status_bar_minutes', 30) if status_page else 30 %}
-                <option value="30" {% if current_minutes == 30 %}selected{% endif %}>30 minutes</option>
-                <option value="60" {% if current_minutes == 60 %}selected{% endif %}>1 hour</option>
-                <option value="120" {% if current_minutes == 120 %}selected{% endif %}>2 hours</option>
-                <option value="240" {% if current_minutes == 240 %}selected{% endif %}>4 hours</option>
-                <option value="480" {% if current_minutes == 480 %}selected{% endif %}>8 hours</option>
-                <option value="1440" {% if current_minutes == 1440 %}selected{% endif %}>24 hours</option>
+                <option value="30" {% if status_bar_minutes == 30 %}selected{% endif %}>30 minutes</option>
+                <option value="60" {% if status_bar_minutes == 60 %}selected{% endif %}>1 hour</option>
+                <option value="120" {% if status_bar_minutes == 120 %}selected{% endif %}>2 hours</option>
+                <option value="240" {% if status_bar_minutes == 240 %}selected{% endif %}>4 hours</option>
+                <option value="480" {% if status_bar_minutes == 480 %}selected{% endif %}>8 hours</option>
+                <option value="1440" {% if status_bar_minutes == 1440 %}selected{% endif %}>24 hours</option>
             {% endcall %}
             <p class="text-xs text-dark-text-muted mt-1">Default time range for the status bar visualization. Viewers can override this on the public page.</p>
         </div>

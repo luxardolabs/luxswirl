@@ -371,12 +371,14 @@ mkdir -p nginx/conf.d
 # Up to 2026.12.7 the site sent the server the address a client asked for without its port, so the
 # links an assistant is given had none. A site whose directives are still that template's gets the
 # line as it is now, its comments kept; one with the operator's own is left, and told of at the end.
-directives() { sed 's/#.*//' "$1" | tr -s '[:space:]' ' '; }
-portless=
+directives() { sed 's/#.*//' "$1" | tr -s '[:space:]' ' ' | sed 's/ *$//'; }
+portless= with_port='$host$is_request_port$request_port'
 case "$(directives nginx/conf.d/luxswirl.conf)" in
-  "$(directives nginx/luxswirl.conf.example | sed 's/ Host \$http_host;/ Host $host;/')")
-    site=$(sed 's/^\([[:space:]]*proxy_set_header[[:space:]]*Host[[:space:]]*\)\$host;/\1$http_host;/' nginx/conf.d/luxswirl.conf)
+  "$(directives nginx/luxswirl.conf.example | sed "s/ Host $with_port;/ Host \$host;/")")
+    site=$(sed "s/^\([[:space:]]*proxy_set_header[[:space:]]*Host[[:space:]]*\)\$host;/\1$with_port;/" nginx/conf.d/luxswirl.conf)
     printf '%s\n' "$site" > nginx/conf.d/luxswirl.conf;;
+  # One of its own that names the port somewhere has been seen to.
+  *" Host $with_port;"*|*" Host \$http_host;"*) ;;
   *" proxy_set_header Host \$host;"*) portless=1;;
 esac
 # The front's workers read these as another user. The key stays private: nginx reads it as root.
@@ -625,7 +627,7 @@ fi
 if [ "$front" = nginx ] && [ -n "$portless" ]; then
   case "$(value HTTP_PORT)" in
     127.*|443|*:443) ;;
-    *) say "" "nginx/conf.d/luxswirl.conf has directives of your own, so setup left it as it is. It gives the server the address people open without its port, and so the links an assistant is given over MCP open nothing. Write proxy_set_header Host \$http_host; in place of proxy_set_header Host \$host; then: docker exec $(docker compose ps --format '{{.Name}}' nginx) nginx -s reload";;
+    *) say "" "nginx/conf.d/luxswirl.conf has directives of your own, so setup left it as it is. It gives the server the address people open without its port, and so the links an assistant is given over MCP open nothing. Write proxy_set_header Host $with_port; in place of proxy_set_header Host \$host; then: docker exec $(docker compose ps --format '{{.Name}}' nginx) nginx -s reload";;
   esac
 fi
 

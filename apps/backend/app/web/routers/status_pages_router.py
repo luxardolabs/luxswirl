@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, Path, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -19,6 +20,7 @@ from app.core.query_params import (
     SearchFilter,
     TagsFilter,
     TimeRangeFilter,
+    empty_to_none,
 )
 from app.core.rate_limit import limiter
 from app.db import get_db
@@ -139,7 +141,9 @@ async def create_status_page(
     description: Annotated[str, Form()] = "",
     is_public: Annotated[bool, Form()] = False,
     status_bar_minutes: Annotated[int, Form()] = 30,
-    filter_agent_id: Annotated[str, Form()] = "",
+    filter_agent_id: Annotated[
+        UUID | None, BeforeValidator(empty_to_none), Form()
+    ] = None,
     filter_tags: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
     """Create a new status page."""
@@ -173,7 +177,9 @@ async def update_status_page(
     description: Annotated[str, Form()] = "",
     is_public: Annotated[bool, Form()] = False,
     status_bar_minutes: Annotated[int, Form()] = 30,
-    filter_agent_id: Annotated[str, Form()] = "",
+    filter_agent_id: Annotated[
+        UUID | None, BeforeValidator(empty_to_none), Form()
+    ] = None,
     filter_tags: Annotated[str, Form()] = "",
     filter_drawn: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:

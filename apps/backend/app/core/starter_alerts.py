@@ -62,6 +62,11 @@ _STANDS_FOR = {starter.trigger_type: kind for kind, starter in STARTERS.items()}
 }
 
 
+def stands_for(trigger: AlertTriggerType | None) -> StarterAlert | None:
+    """Which starter an alert with this trigger is one of, if any."""
+    return _STANDS_FOR.get(trigger) if trigger is not None else None
+
+
 def missing_among(triggers: set[AlertTriggerType | None]) -> list[StarterAlert]:
     """The starters an install whose alerts have these triggers has none of."""
     had = {_STANDS_FOR[trigger] for trigger in triggers if trigger in _STANDS_FOR}

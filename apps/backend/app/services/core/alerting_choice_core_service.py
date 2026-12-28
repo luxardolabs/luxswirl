@@ -17,7 +17,6 @@ no alert would tell of an outage, accepted or not.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,17 +28,20 @@ from app.core.exceptions import (
     NotFoundException,
     ValidationException,
 )
-from app.core.starter_alerts import STARTERS, missing_among
+from app.core.starter_alerts import STARTERS, missing_among, stands_for
 from app.crud.accepted_finding_crud import AcceptedFindingCRUD
-from app.crud.alert_coverage_crud import AlertCoverageCRUD, CheckFacts
+from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.models.alert_model import Alert
-from app.models.enum_model import AlertingFinding, StarterAlert
+from app.models.enum_model import AlertingFinding, AlertTriggerType, StarterAlert
 from app.schemas.alert_trigger_config_schema import tells_of_a_failure
 from app.schemas.alerting_health_schema import (
     AcceptableFinding,
     AcceptedFindingShown,
+    Choices,
+    Coverage,
     FindingAccept,
+    NamedCheck,
 )
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.shared.logger import get_logger
@@ -56,24 +58,6 @@ def no_alert_for(kinds: Sequence[StarterAlert]) -> str:
         STARTERS[kind].name.lower().replace("luxswirl", "LuxSwirl") for kind in kinds
     )
     return f"There is no alert for: {names}"
-
-
-@dataclass(frozen=True, slots=True)
-class Coverage:
-    """Which checks have an alert that would tell of their outage; each list by name."""
-
-    covered: set[UUID] = field(default_factory=set)
-    uncovered: list[CheckFacts] = field(default_factory=list)
-    left_out: list[CheckFacts] = field(default_factory=list)
-
-
-@dataclass(frozen=True, slots=True)
-class Choices:
-    """What of the findings is accepted, and what is left to see to."""
-
-    accepted: list[AcceptedFindingShown]
-    open: list[AcceptableFinding]
-    missing: list[StarterAlert]
 
 
 class AlertingChoiceCoreService:
@@ -111,11 +95,15 @@ class AlertingChoiceCoreService:
         covered = {check.id for check in checks} - left.keys()
         if not covered:
             by_tag = set()
-        named = sorted(left.values(), key=lambda check: check.display_name.lower())
+        named = [
+            NamedCheck(check_id=check.id, check_name=check.display_name)
+            for check in sorted(
+                left.values(), key=lambda check: check.display_name.lower()
+            )
+        ]
         return Coverage(
-            covered=covered,
-            uncovered=[check for check in named if check.id not in by_tag],
-            left_out=[check for check in named if check.id in by_tag],
+            uncovered=[check for check in named if check.check_id not in by_tag],
+            left_out=[check for check in named if check.check_id in by_tag],
         )
 
     @staticmethod
@@ -134,7 +122,7 @@ class AlertingChoiceCoreService:
     @staticmethod
     async def choices(
         db: AsyncSession,
-        uncovered: Sequence[CheckFacts],
+        uncovered: Sequence[NamedCheck],
         missing: Sequence[StarterAlert],
     ) -> Choices:
         """Which of these findings are accepted, and which are open."""
@@ -147,7 +135,9 @@ class AlertingChoiceCoreService:
                 "no alert that would tell of an outage"
             )
             row = rows.get(AlertingFinding.UNCOVERED_CHECKS)
-            new = {check.id for check in uncovered} - set(row.check_ids if row else ())
+            new = {check.check_id for check in uncovered} - set(
+                row.check_ids if row else ()
+            )
             if row is not None and new:
                 del rows[AlertingFinding.UNCOVERED_CHECKS]
                 says += f", {len(new)} of them since that was accepted"
@@ -188,7 +178,7 @@ class AlertingChoiceCoreService:
         coverage, missing = await AlertingChoiceCoreService._now(db)
         check_ids = []
         if finding == AlertingFinding.UNCOVERED_CHECKS and coverage.uncovered:
-            check_ids = [check.id for check in coverage.uncovered]
+            check_ids = [check.check_id for check in coverage.uncovered]
             if data.expected_count is None:
                 raise ValidationException(
                     "expected_count is needed: how many uncovered checks are accepted"
@@ -233,10 +223,11 @@ class AlertingChoiceCoreService:
         )
 
     @staticmethod
-    async def made(db: AsyncSession, kinds: Sequence[StarterAlert]) -> None:
-        """Forget that these alerts were missing on purpose: they are made."""
-        if kinds:
-            await AcceptedFindingCRUD.delete(db, [_MISSING[kind] for kind in kinds])
+    async def made(db: AsyncSession, trigger: AlertTriggerType | None) -> None:
+        """Forget that there is no such alert on purpose: one is made. The pass would
+        not see one deleted before it ran."""
+        if (kind := stands_for(trigger)) is not None:
+            await AcceptedFindingCRUD.delete(db, [_MISSING[kind]])
 
     @staticmethod
     async def settle(db: AsyncSession) -> None:
@@ -247,7 +238,7 @@ class AlertingChoiceCoreService:
             return
         coverage, missing = await AlertingChoiceCoreService._now(db, enabled_only=False)
         so_now = {_MISSING[kind] for kind in missing}
-        there = {check.id for check in (*coverage.uncovered, *coverage.left_out)}
+        there = {check.check_id for check in (*coverage.uncovered, *coverage.left_out)}
         over: list[AlertingFinding] = []
         for row in rows:
             if row.finding is None:

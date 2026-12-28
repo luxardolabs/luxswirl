@@ -37,7 +37,7 @@ DNS_ASKED = "example.com"
 
 _TLS_PORTS = frozenset({443, 8006, 8007, 8443})
 # Where a web service says that it is well, when its first page does not.
-_HEALTH_PATHS = {8086: "/health"}
+_HEALTH_PAGES = {8086: "http://{}/health"}
 
 # The category of every port the others do not name: one TCP check each.
 OTHER = "other"
@@ -77,8 +77,8 @@ def check_name(prefix: str, host: str, port: int | None = None) -> str:
 
 def web_url(host: str, port: int) -> str:
     """The URL a web port's HTTP check asks for."""
-    scheme = "https" if port in _TLS_PORTS else "http"
-    return f"{scheme}://{join_host_port(host, port)}{_HEALTH_PATHS.get(port, '')}"
+    first_page = "https://{}" if port in _TLS_PORTS else "http://{}"
+    return _HEALTH_PAGES.get(port, first_page).format(join_host_port(host, port))
 
 
 def services_of(ports: Collection[int]) -> list[dict[str, Any]]:

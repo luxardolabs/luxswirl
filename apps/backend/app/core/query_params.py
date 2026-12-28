@@ -21,7 +21,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Query
-from pydantic import AfterValidator, BeforeValidator, StringConstraints
+from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
 
 from app.core.history_window import MAX_POINTS, MIN_POINTS
 from app.core.storable_text import storable_text
@@ -94,6 +94,11 @@ SettingCategoryFilter = Annotated[
     SettingCategory | None,
     BeforeValidator(empty_to_none),
     Query(description="Filter by setting category"),
+]
+ExpectedCount = Annotated[
+    Annotated[int, Field(ge=1)] | None,
+    BeforeValidator(empty_to_none),
+    Query(description="How many the page showed"),
 ]
 CheckTypeFilter = Annotated[
     CheckType | None,

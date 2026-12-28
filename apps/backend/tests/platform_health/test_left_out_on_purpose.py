@@ -28,6 +28,7 @@ from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
 from fixtures.platform import make_platform, minutes_ago
 from fixtures.web_client import web_client_as
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -272,6 +273,35 @@ async def test_what_got_better_in_between_is_not_accepted_again(
     assert [each["finding"] for each in kept["accepted"]] == [UNCOVERED]
     assert worse["accepted"] == []
     assert len(worse["needs_a_look"]) == 2
+
+
+@pytest.mark.parametrize("finding", [SILENT, "missing_platform_health"])
+async def test_an_alert_made_and_deleted_at_once_is_missing_again(
+    db: AsyncSession, install: Install, finding: str
+) -> None:
+    """Between two passes of the watch, which sees neither."""
+    platform = finding != SILENT
+    if platform:
+        kept = await db.scalars(
+            select(Alert).where(Alert.trigger_type == "platform_health")
+        )
+        kept.one().soft_delete()
+        await db.flush()
+    headers = await _editor(db)
+    path = "/api/v1/admin/platform-alerts" if platform else "/api/v1/admin/alerts"
+    body = (
+        {}
+        if platform
+        else {"trigger_type": "no_data", "trigger_config": {}, "is_global": True}
+    )
+    async with api() as http:
+        await _accept(http, headers, finding)
+        made = await http.post(path, headers=headers, json={"name": "brief", **body})
+        assert made.status_code == 201, made.text
+        gone = await http.delete(f"{path}/{api_body(made)['id']}", headers=headers)
+        assert gone.status_code == 204
+        health = await _health(http, headers)
+    assert finding in [each["finding"] for each in health["can_be_accepted"]]
 
 
 async def test_what_is_broken_cannot_be_accepted(

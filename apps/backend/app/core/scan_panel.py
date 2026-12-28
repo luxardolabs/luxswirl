@@ -18,6 +18,7 @@ from app.core.scan_check_names import (
     is_monitored,
     port_category,
     port_check_names,
+    services_of,
     web_url,
 )
 from app.shared.tcp_target import join_host_port
@@ -194,6 +195,9 @@ def build_scan_view(
     for host in hosts:
         host["all_checks_exist"] = is_monitored(host, existing_checks)
         host["quick_checks"] = quick_checks(host, existing_checks)
+        host["known_as"] = ", ".join(
+            service["name"] for service in services_of(host.get("open_ports") or [])
+        )
 
     monitored = sum(1 for host in hosts if host["all_checks_exist"])
 

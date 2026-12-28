@@ -295,10 +295,11 @@ operate)
   echo "== an upgrade has nginx's site of an earlier release name the port, and leaves an operator's own"
   site=nginx/conf.d/luxswirl.conf
   # As that release's setup made it, and with a comment of the operator's.
-  earlier() { sed 's/\(proxy_set_header Host \)\$http_host;/\1$host;/' nginx/luxswirl.conf.example; echo "# an operator's own words"; }
+  earlier() { sed 's/\(proxy_set_header Host \$host\)\$is_request_port\$request_port;/\1;/' nginx/luxswirl.conf.example; echo "# an operator's own words"; }
   earlier > "$site"
   ./setup.sh > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not run on an earlier release's site"; }
   drive links
+  drive nameless
   grep -q "an operator's own words" "$site" || fail "setup wrote over an operator's comment"
   earlier | sed 's#^    location / {#    location /mine/ { return 204; }\n&#' > "$site"
   own=$(cksum < "$site")
@@ -311,7 +312,12 @@ operate)
   ( unset HTTP_PORT; ./setup.sh --port "$bridge:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not move to another address"; }
   grep -q 'without its port' "$work/site.log" || fail "setup did not say that a site of the operator's own leaves the port out"
   [ "$own" = "$(cksum < "$site")" ] || fail "setup changed a site with an operator's own directives"
-  cat nginx/luxswirl.conf.example > "$site"
+  # One that names the port, and sends a service of the operator's own its host as before, is right.
+  sed 's#^    location / {#    location /mine/ { proxy_set_header Host $host; return 204; }\n&#' nginx/luxswirl.conf.example > "$site"
+  ( unset HTTP_PORT; ./setup.sh --port "$bridge:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not run on a site that names the port"; }
+  ! grep -q 'without its port' "$work/site.log" || fail "setup said that a site that names the port leaves it out"
+  # As an earlier release's, saved by an editor that ends no last line.
+  printf '%s' "$(earlier)" > "$site"
   ( unset HTTP_PORT; ./setup.sh --port "127.0.0.1:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not move back"; }
   drive links
 
