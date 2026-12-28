@@ -59,7 +59,7 @@ _REVISION = (
 # What later revisions added to the same table, in their order.
 _LATER = [
     _REVISION.with_name("035_late_results.py"),
-    _REVISION.with_name("040_trace_context.py"),
+    _REVISION.with_name("041_trace_context.py"),
 ]
 
 
