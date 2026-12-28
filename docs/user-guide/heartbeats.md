@@ -61,6 +61,7 @@ Invoke-RestMethod -Method Post -Uri https://luxswirl.example.com/api/v1/ping/<to
 | `404`  | No heartbeat has this address: it is wrong, or was replaced or deleted                                                       |
 | `405`  | The call was not a `POST`. Opening the address in a browser does nothing, so a chat's link preview never says that a job ran |
 | `429`  | More than 30 calls in a minute                                                                                               |
+| `503`  | The call was not taken, for one because its check is being changed: send it again, as `curl --retry` does                    |
 
 ### Say why it failed
 

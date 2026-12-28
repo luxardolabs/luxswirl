@@ -309,6 +309,7 @@ class CheckRunCoreService:
         Raises:
             CheckNotFoundException: No such check, or a heartbeat, which no agent
                 runs.
+            CheckBusyException: Another write is deleting it.
             AuthorizationException: It is synthetic, and the caller no admin.
             ValidationException: Several agents run it and none is named, or the
                 agent does not run it, or cannot now.
@@ -316,7 +317,7 @@ class CheckRunCoreService:
         """
         # Held before the agent the insert references, the order a delete of its
         # agent takes them in.
-        await CheckCRUD.key_share_existing(db, [check_id])
+        await CheckCRUD.hold_existing(db, [check_id])
         check = await CheckCoreService.get_check_by_id(
             db, check_id, include_script_code=True
         )

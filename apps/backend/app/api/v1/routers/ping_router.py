@@ -32,6 +32,10 @@ router = APIRouter(
     responses={
         404: {"model": ErrorResponse, "description": "No heartbeat has this address"},
         429: {"model": ErrorResponse, "description": "Called too often"},
+        503: {
+            "model": ErrorResponse,
+            "description": "Not taken, its check is held by another write: send it again",
+        },
     },
 )
 

@@ -337,6 +337,24 @@ class CheckBusyException(LuxSwirlException):
         )
 
 
+class HeartbeatBusyException(LuxSwirlException):
+    """Raised when a heartbeat's call finds its check held by another write for longer
+    than a request waits. A 503, which what sends a job's call tries again, as
+    `curl --retry` does; it gives a 409 up, and the call would count as missed."""
+
+    status_code = 503
+    error_code = "HEARTBEAT_BUSY"
+    headers = {"Retry-After": "1"}
+
+    def __init__(self) -> None:
+        super().__init__(
+            message=(
+                "This heartbeat's check is being changed by another request, "
+                "so the call was not taken. Send it again."
+            ),
+        )
+
+
 class CheckRunLimitException(LuxSwirlException):
     """Raised when a user, or an agent, has as many runs asked for as it may."""
 

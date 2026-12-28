@@ -28925,6 +28925,16 @@
             },
             "description": "Client error"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not taken, its check is held by another write: send it again"
+          },
           "5XX": {
             "content": {
               "application/json": {
@@ -29008,6 +29018,16 @@
               }
             },
             "description": "Client error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not taken, its check is held by another write: send it again"
           },
           "5XX": {
             "content": {

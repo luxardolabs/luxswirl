@@ -134,6 +134,9 @@ EXPECT_5XX: frozenset[str] = frozenset(
         # A job's status poll while the database times out: the polling element must stay.
         # tests/test_database_error_keeps_a_poll.py drives it there on purpose.
         "/maintenance/{job_id}/status",
+        # A heartbeat's call while its check is held by a delete: a 503, which curl sends
+        # again. tests/checks/test_a_delete_holds_the_check_a_request_needs.py drives it.
+        "/api/v1/ping/{token}",
     }
 )
 

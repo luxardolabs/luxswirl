@@ -17,7 +17,11 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import CheckBusyException, CheckNotFoundException
+from app.core.exceptions import (
+    CheckBusyException,
+    CheckNotFoundException,
+    HeartbeatBusyException,
+)
 from app.core.heartbeat_token import (
     heartbeat_digest,
     is_heartbeat_token,
@@ -185,7 +189,11 @@ class HeartbeatCoreService:
     ) -> bool:
         """Record the job's call, with the `output` it sent of a failure; whether the
         token is a heartbeat's address. A disabled one takes the call and stores no
-        result."""
+        result.
+
+        Raises:
+            HeartbeatBusyException: See `_hold`; the call was not taken.
+        """
         check_id = await HeartbeatCRUD.check_id_of(db, heartbeat_digest(token))
         if check_id is None:
             return False
@@ -233,8 +241,16 @@ class HeartbeatCoreService:
 
     @staticmethod
     async def _hold(db: AsyncSession, check_id: UUID) -> tuple[Check, Heartbeat] | None:
-        """The check and its heartbeat, held in the order a delete takes them."""
-        if not await CheckCRUD.key_share_existing(db, [check_id]):
+        """The check and its heartbeat, held in the order a delete takes them.
+
+        Raises:
+            HeartbeatBusyException: Another write is deleting the check.
+        """
+        try:
+            held = await CheckCRUD.hold_existing(db, [check_id])
+        except CheckBusyException:
+            raise HeartbeatBusyException() from None
+        if not held:
             return None
         heartbeat = await HeartbeatCRUD.lock(db, check_id)
         check = await CheckCRUD.get_by_id(db, check_id)

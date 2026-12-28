@@ -345,9 +345,7 @@ class CheckCoreService:
         # create, or this create for it, never across it; a parent deleted meanwhile
         # is refused as not found, before the insert, which would find its agent
         # gone too.
-        if parent_id is not None and not await CheckCRUD.key_share_existing(
-            db, [parent_id]
-        ):
+        if parent_id is not None and not await CheckCRUD.hold_existing(db, [parent_id]):
             raise ValidationException(f"Parent check {parent_id} not found")
 
         require_selector(data.assignment_mode, data.agent_selector)

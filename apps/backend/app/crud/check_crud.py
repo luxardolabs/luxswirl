@@ -38,7 +38,7 @@ from sqlalchemy.sql import ColumnElement
 from app.core.agent_features import needed_features
 from app.core.check_placement import Placement
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import CheckNameTakenException
+from app.core.exceptions import CheckBusyException, CheckNameTakenException
 from app.crud._check_health import current_result, health_condition
 from app.crud._check_search import ids_matching_search
 from app.crud._request_wait import within_request_wait
@@ -212,6 +212,23 @@ class CheckCRUD:
             .with_for_update(read=True, key_share=True)
         )
         return set(rows)
+
+    @staticmethod
+    async def hold_existing(db: AsyncSession, check_ids: Sequence[UUID]) -> set[UUID]:
+        """`key_share_existing` for a write a request may make: it waits for a delete
+        of one of them at most part of its statement timeout.
+
+        Raises:
+            CheckBusyException: That wait ran out; none is held.
+        """
+
+        async def take() -> set[UUID]:
+            return await CheckCRUD.key_share_existing(db, check_ids)
+
+        held = await within_request_wait(db, take)
+        if held is None:
+            raise CheckBusyException()
+        return held
 
     @staticmethod
     async def lock_for_delete(
