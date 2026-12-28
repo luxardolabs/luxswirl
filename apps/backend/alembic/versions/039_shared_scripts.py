@@ -24,7 +24,7 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "shared_scripts",
-        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("id", sa.Uuid(), primary_key=True, comment="UUID primary key"),
         sa.Column(
             "name",
             sa.String(64),
