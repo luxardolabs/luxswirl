@@ -47,7 +47,7 @@ class Resolver:
         if name.endswith(".gated3.test"):
             self.gate.wait(20)
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (PRIVATE, p))]
-        if name in {"healthy3.test", "slowtls3.test", "bücher.example"}:
+        if name in {"healthy3.test", "slowtls3.test", "xn--bcher-kva.example"}:
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (PUBLIC, p))]
         raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
 

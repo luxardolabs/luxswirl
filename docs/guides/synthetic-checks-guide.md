@@ -149,7 +149,7 @@ They are named and ordered as above: `page`, then `target`, then `params`.
 
 ### What the Site Sees
 
-The browser keeps its own user agent, with ` LuxSwirl/<version>` at its end, so a site can leave these visits out of its statistics: [What a check calls itself](../user-guide/checks.md#what-a-check-calls-itself). It holds for `page`, the pages it opens and `page.request`. A context the script opens with `browser.new_context()` has the browser's plain one, unless the script passes `user_agent`.
+The browser keeps its own user agent, with ` LuxSwirl/<version>` at its end, so a site can leave these visits out of its statistics: [What a check calls itself](../user-guide/checks.md#what-a-check-calls-itself). It holds for `page`, the pages it opens and `page.request`. A context the script opens with `browser.new_context()` has the browser's plain one, unless the script passes `user_agent`; so do the request for a service worker's script, and a shared worker.
 
 ### Sharing One Script
 
@@ -179,7 +179,7 @@ An agent of an earlier release cannot hand a script its target or parameters, so
 
 **`status` is required.** `'success'` passes the run and `'failure'` fails it. A result with no status, or with any other (`'ok'`, `True`), fails the run, and the check's error says what to add. Give one in every `return`, those in an `if` or an `except` too.
 
-**`errors` fail nothing by themselves.** The status alone says how the run went, so `'status': 'success'` with errors listed passes: use that for what the script met and got past. They are kept with the result, in its `synthetic` metrics. To fail the run, return `'failure'` beside them: the first three become the check's error.
+**`errors` fail nothing by themselves.** The status alone says how the run went, so `'status': 'success'` with errors listed passes: use that for what the script met and got past. They are kept with the result, in its `synthetic` metrics. To fail the run, return `'failure'` beside them: the first three become the check's error. One text in place of a list is one error.
 
 An agent before 2027.01.0 passed a result with no status.
 

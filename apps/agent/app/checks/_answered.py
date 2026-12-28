@@ -16,6 +16,7 @@ import httpx
 
 from app.checks._certificate import certificate_details
 from app.checks._lookups import run_blocking
+from app.checks._process_limit import NoProcessError
 from app.checks._request import RequestSettings
 from app.checks._ssrf_http import CERTIFICATE
 from app.checks._ssrf_policy import ip_allowed, lookup_allowed_addresses
@@ -83,13 +84,15 @@ async def certificate_of(
     if seconds <= 0 or not target.startswith("https://"):
         return None
     try:
-        parsed = urlparse(target)
-        hostname = parsed.hostname
-        port = parsed.port or 443
-    except ValueError:
+        url = httpx.URL(target)
+        # The name as the request asked for it: a host in letters of its own has
+        # another one by Python's older rules, which can be somebody else's.
+        hostname = url.raw_host.decode("ascii")
+    except httpx.InvalidURL, UnicodeError:
         return None
     if not hostname:
         return None
+    port = url.port or 443
     # The read's thread stops at the same moment its caller does.
     deadline = time.monotonic() + seconds
     try:
@@ -108,7 +111,14 @@ async def certificate_of(
             )
     # swallowed-exceptions: certificate details are enrichment; the result stands
     # without them, and the request already met any refusal or failure here.
-    except TimeoutError, OSError, SsrfBlockedError, CheckConfigError:
+    except (
+        TimeoutError,
+        OSError,
+        SsrfBlockedError,
+        CheckConfigError,
+        # No thread left for the read.
+        NoProcessError,
+    ):
         return None
 
 

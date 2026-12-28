@@ -141,7 +141,7 @@ A site can tell LuxSwirl's visits from its visitors' by the user agent. `<versio
 | **HTTP, JSON** | `LuxSwirl/<version>`, unless the check's headers set one                                                    |
 | **Synthetic**  | The browser's own with ` LuxSwirl/<version>` at its end: `Mozilla/5.0 ... Safari/537.36 LuxSwirl/<version>` |
 
-A header the check sets goes to the target's own address, as all its headers do: a redirect elsewhere is asked as `LuxSwirl/<version>`. A browser context that a script opens for itself has the browser's plain user agent, unless the script gives it one.
+A header the check sets goes to the target's own address, as all its headers do: a redirect elsewhere is asked as `LuxSwirl/<version>`. Three things keep the browser's plain user agent: a browser context that a script opens for itself (unless the script gives it one), the request for a service worker's script, and a shared worker.
 
 **Leaving the checks out of a site's statistics.** Match `LuxSwirl/` anywhere in the user agent, never the version, which changes with each release:
 
@@ -305,7 +305,7 @@ $millis() - $toMillis(updated_at) < 600000       // an ISO 8601 time, under 10 m
 $millis() - updated_at * 1000 < 600000           // Unix seconds
 ```
 
-**Succeeds** when the status is one the check expects, the body is valid JSON, every query runs without error, the single query's result equals the expected value, and every assertion holds. **Reports** what an HTTP check does (latency, status code, response size and, for HTTPS, the certificate, which feeds SSL-expiry alerts), whether it passes or fails, and on a failure the value found. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch. Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
+**Succeeds** when the status is one the check expects, the body is valid JSON, every query runs without error, the single query's result equals the expected value, and every assertion holds. **Reports** what an HTTP check does (latency, status code, response size and, for HTTPS, the certificate, which feeds SSL-expiry alerts), whether it passes or fails, and on a failure the value found. A query that uses up the timeout leaves none of them. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch. Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
 
 ```
 Display Name: API Status Check

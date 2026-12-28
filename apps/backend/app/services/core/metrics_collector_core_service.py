@@ -30,7 +30,7 @@ from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD, SeriesName
 from app.crud.check_result_crud import CheckResultCRUD
-from app.models.enum_model import CheckType
+from app.models.enum_model import ANSWER_CHECK_TYPES, CheckType
 from app.models.heartbeat_model import HEARTBEAT_TARGET
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
@@ -552,8 +552,8 @@ class MetricsCollectorCoreService:
         )
         written, export = series.written, series.export
 
-        # HTTP-specific metrics: the status of this run alone, none when it got none
-        if kind == "http":
+        # The status of this run alone, none when it got none
+        if kind in ANSWER_CHECK_TYPES:
             code = str(result.http_status_code) if result.http_status_code else None
             earlier = {
                 series

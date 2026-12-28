@@ -56,6 +56,14 @@ def _status_refusal(status: object) -> str | None:
     return None
 
 
+def _listed(errors: object) -> list[object]:
+    """What a script gave as its `errors`, as a list. A text is one error: taken apart
+    into its letters, a secret in it would pass every mask."""
+    if errors is None:
+        return []
+    return [*errors] if isinstance(errors, list | tuple) else [errors]
+
+
 def _described(error: BaseException) -> str:
     """`error` as `<its class>: <its text>` (`TimeoutError: Page.goto: ...`):
     its text alone names no class (`str(ValueError("x"))` is `x`)."""
@@ -179,7 +187,9 @@ class SyntheticCheck(BaseCheck):
                             result_data["status"] = "failure"
                             result_data["errors"].append(refusal)
                         result_data["steps"] = check_result.get("steps", [])
-                        result_data["errors"].extend(check_result.get("errors", []))
+                        result_data["errors"].extend(
+                            _listed(check_result.get("errors"))
+                        )
                         result_data["script_execution_time_ms"] = (
                             script_execution_time_ms
                         )
