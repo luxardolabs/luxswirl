@@ -37,9 +37,9 @@ Default notification and alerting behavior for new alert rules.
 
 | Key                                  | Default | Type | Allowed / Validation | Description                                                               |
 | ------------------------------------ | ------- | ---- | -------------------- | ------------------------------------------------------------------------- |
-| `alert.default_consecutive_failures` | 1       | int  | 1–100                | Default number of consecutive failures before triggering alert            |
+| `alert.default_consecutive_failures` | 3       | int  | 1–100                | Failures in a row a new Status Change alert starts with                   |
 | `alert.default_notify_on_recovery`   | true    | bool | —                    | Send notification when service recovers (comes back up)                   |
-| `alert.default_latency_threshold`    | 1000    | int  | 1–60000              | Default latency threshold in milliseconds for threshold alerts            |
+| `alert.default_latency_threshold`    | 1000    | int  | 1–60000              | Threshold in milliseconds a new Latency Threshold alert starts with       |
 | `alert.ssl_cert_warning_days`        | 30      | int  | 1–365                | Trigger warning when SSL certificate expires within this many days        |
 | `alert.ssl_cert_critical_days`       | 14      | int  | 1–365                | Trigger critical alert when SSL certificate expires within this many days |
 

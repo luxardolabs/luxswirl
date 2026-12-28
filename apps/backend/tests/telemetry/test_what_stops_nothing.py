@@ -239,10 +239,15 @@ def test_many_series_do_not_hold_the_loop(monkeypatch: pytest.MonkeyPatch) -> No
         for check in range(2000):
             gauge.labels("a", f"c{check}", "http", "https://h").set(1)
     export = MetricsExport(version="1", environment="t")
-    began = time.monotonic()
-    export.metrics_data(list(registry.collect()), time.time_ns())
-    took = time.monotonic() - began
-    assert took < 0.5, f"{took:.2f} s for 16,000 figures"
+    took = []
+    for _ in range(5):
+        families = list(registry.collect())
+        began = time.monotonic()
+        export.metrics_data(families, time.time_ns())
+        took.append(time.monotonic() - began)
+    # The best of them is what the work itself takes: a collection of the whole test
+    # process's garbage, or a busy machine, can fall into any one.
+    assert min(took) < 0.25, f"{min(took):.2f} s for 16,000 figures"
 
 
 def _drips(handler: Any) -> None:
