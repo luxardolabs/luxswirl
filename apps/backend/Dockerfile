@@ -80,23 +80,6 @@ EXPOSE 9000
 RUN mkdir -p /app/logs /app/reports /app/data && \
     chown luxswirl:luxswirl /app/logs /app/reports /app/data
 
-# ---- Layers below invalidate on every build ----
-ARG BUILD_VERSION=dev
-ARG BUILD_TIMESTAMP=unknown
-ARG BUILD_COMMIT=local
-ENV APP_VERSION=${BUILD_VERSION} \
-    BUILD_TIMESTAMP=${BUILD_TIMESTAMP} \
-    BUILD_COMMIT=${BUILD_COMMIT}
-LABEL version="${BUILD_VERSION}" build_timestamp="${BUILD_TIMESTAMP}" commit="${BUILD_COMMIT}"
-LABEL org.opencontainers.image.source="https://github.com/luxardolabs/luxswirl" \
-      org.opencontainers.image.url="https://github.com/luxardolabs/luxswirl" \
-      org.opencontainers.image.title="LuxSwirl Backend" \
-      org.opencontainers.image.description="LuxSwirl monitoring server — REST API, web dashboard, and Prometheus metrics (FastAPI + TimescaleDB)." \
-      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
-      org.opencontainers.image.version="${BUILD_VERSION}" \
-      org.opencontainers.image.revision="${BUILD_COMMIT}" \
-      org.opencontainers.image.created="${BUILD_TIMESTAMP}"
-
 # app package -> /app/app ; alembic at component root. The shared SSOT (apps/shared)
 # is baked over the app's 0-byte placeholder package app/shared, so it is imported
 # as `app.shared.*`.
@@ -113,6 +96,23 @@ ENV PYTHONPATH=/app
 # cannot write __pycache__, so without it every process recompiles its imports.
 RUN python -m compileall -q -j 0 $(python -c 'import sysconfig; p = sysconfig.get_paths(); print(p["stdlib"], p["purelib"])') || true; python -m compileall -q -j 0 /app
 USER luxswirl
+
+# ---- The build stamp, last: it is another at every build, and no step above reads it ----
+ARG BUILD_VERSION=dev
+ARG BUILD_TIMESTAMP=unknown
+ARG BUILD_COMMIT=local
+ENV APP_VERSION=${BUILD_VERSION} \
+    BUILD_TIMESTAMP=${BUILD_TIMESTAMP} \
+    BUILD_COMMIT=${BUILD_COMMIT}
+LABEL version="${BUILD_VERSION}" build_timestamp="${BUILD_TIMESTAMP}" commit="${BUILD_COMMIT}"
+LABEL org.opencontainers.image.source="https://github.com/luxardolabs/luxswirl" \
+      org.opencontainers.image.url="https://github.com/luxardolabs/luxswirl" \
+      org.opencontainers.image.title="LuxSwirl Backend" \
+      org.opencontainers.image.description="LuxSwirl monitoring server — REST API, web dashboard, and Prometheus metrics (FastAPI + TimescaleDB)." \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="${BUILD_COMMIT}" \
+      org.opencontainers.image.created="${BUILD_TIMESTAMP}"
 
 CMD ["python", "-m", "app.main"]
 

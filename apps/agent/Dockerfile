@@ -82,7 +82,19 @@ USER luxswirl
 RUN playwright install chromium
 USER root
 
-# ---- Layers below invalidate on every build ----
+# app package -> /app/app. The shared SSOT (apps/shared) is baked over the app's
+# 0-byte placeholder package app/shared, so it is imported as `app.shared.*`.
+COPY --from=code /code/app /app/app
+# The container healthcheck (luxarch --emit healthcheck): stdlib only, run with -I -S.
+COPY apps/agent/scripts/healthcheck.py /app/scripts/healthcheck.py
+ENV PYTHONPATH=/app
+
+# Bytecode for the standard library, the installed packages and the app, compiled once here: the runtime user
+# cannot write __pycache__, so without it every process recompiles its imports.
+RUN python -m compileall -q -j 0 $(python -c 'import sysconfig; p = sysconfig.get_paths(); print(p["stdlib"], p["purelib"])') || true; python -m compileall -q -j 0 /app
+USER luxswirl
+
+# ---- The build stamp, last: it is another at every build, and no step above reads it ----
 ARG BUILD_VERSION=dev
 ARG BUILD_TIMESTAMP=unknown
 ARG BUILD_COMMIT=local
@@ -98,18 +110,6 @@ LABEL org.opencontainers.image.source="https://github.com/luxardolabs/luxswirl" 
       org.opencontainers.image.version="${BUILD_VERSION}" \
       org.opencontainers.image.revision="${BUILD_COMMIT}" \
       org.opencontainers.image.created="${BUILD_TIMESTAMP}"
-
-# app package -> /app/app. The shared SSOT (apps/shared) is baked over the app's
-# 0-byte placeholder package app/shared, so it is imported as `app.shared.*`.
-COPY --from=code /code/app /app/app
-# The container healthcheck (luxarch --emit healthcheck): stdlib only, run with -I -S.
-COPY apps/agent/scripts/healthcheck.py /app/scripts/healthcheck.py
-ENV PYTHONPATH=/app
-
-# Bytecode for the standard library, the installed packages and the app, compiled once here: the runtime user
-# cannot write __pycache__, so without it every process recompiles its imports.
-RUN python -m compileall -q -j 0 $(python -c 'import sysconfig; p = sysconfig.get_paths(); print(p["stdlib"], p["purelib"])') || true; python -m compileall -q -j 0 /app
-USER luxswirl
 
 # Liveness = the agent's own work, not a live process: the heartbeat sender touches
 # /app/data/agent_health after every heartbeat the server accepts, and every minute
