@@ -641,9 +641,9 @@ async def test_a_list_leaves_the_results_out_only_when_asked(
 @pytest.mark.parametrize(
     ("ports", "made"),
     [
-        (None, {"192.168.7.10:8006", "nas:53"}),
+        (None, {"192.168.7.10:8009", "nas:53"}),
         ([53, 9999], {"nas:53"}),
-        ([22, 8006], {"192.168.7.10:22", "192.168.7.10:8006"}),
+        ([22, 8009], {"192.168.7.10:22", "192.168.7.10:8009"}),
     ],
 )
 async def test_a_scans_other_open_ports_become_tcp_checks(
@@ -656,10 +656,10 @@ async def test_a_scans_other_open_ports_become_tcp_checks(
         status=JobStatus.COMPLETED,
         result={
             "discovered_hosts": [
-                {"ip": "192.168.7.10", "hostname": None, "open_ports": [22, 80, 8006]},
+                {"ip": "192.168.7.10", "hostname": None, "open_ports": [22, 80, 8009]},
                 {"ip": "192.168.7.11", "hostname": "nas", "open_ports": [53, 443]},
             ],
-            "scan_params": {"ports": [22, 53, 80, 443, 8006]},
+            "scan_params": {"ports": [22, 53, 80, 443, 8009]},
         },
     )
     body: dict = {"kind": "tcp", "agent_id": str(agent_id), "tags": ["scan"]}

@@ -8,10 +8,16 @@ Handles server-side business logic for network_scan jobs:
 - Creating follow-up recommendations
 """
 
+from collections import Counter
 from typing import Any
 
 from app.core.job_result import port_numbers, read_result, scan_hosts
-from app.core.scan_check_names import OTHER, PORT_CATEGORIES, port_category
+from app.core.scan_check_names import (
+    OTHER,
+    PORT_CATEGORIES,
+    port_category,
+    services_of,
+)
 from app.models.enum_model import JobType
 from app.shared.logger import get_logger
 
@@ -43,6 +49,16 @@ def _categorize(hosts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         for category in dict.fromkeys(map(port_category, host["open_ports"])):
             categorized[category].append(host)
     return categorized
+
+
+def _service_counts(hosts: list[dict[str, Any]]) -> dict[str, int]:
+    """How many of `hosts` have each known service, by its name, in port order."""
+    known = sorted(
+        (service["port"], service["name"])
+        for host in hosts
+        for service in services_of(host["open_ports"])
+    )
+    return dict(Counter(name for _, name in known))
 
 
 class NetworkScanCoreService:
@@ -80,7 +96,7 @@ class NetworkScanCoreService:
     def result_counts(result: dict[str, Any]) -> dict[str, Any]:
         """A scan's result in figures alone: the addresses scanned, the hosts found,
         how many of each there was no time to look at whole, and how many are in each
-        category."""
+        category and have each service known by its port."""
         result = read_result(JobType.NETWORK_SCAN, result)
         hosts = NetworkScanCoreService.scan_hosts(result)
         return {
@@ -88,6 +104,7 @@ class NetworkScanCoreService:
             "hosts_found": len(hosts),
             **NetworkScanCoreService.not_tried_counts(result, hosts),
             **NetworkScanCoreService.category_counts(hosts),
+            "services": _service_counts(hosts),
         }
 
     @staticmethod
@@ -106,6 +123,7 @@ class NetworkScanCoreService:
                     "categories": list(
                         dict.fromkeys(map(port_category, host["open_ports"]))
                     ),
+                    "services": services_of(host["open_ports"]),
                 }
                 for host in hosts
             ],
@@ -135,7 +153,11 @@ class NetworkScanCoreService:
         """
         result = read_result(JobType.NETWORK_SCAN, result)
         enriched = {k: v for k, v in result.items() if k not in _DERIVED_KEYS}
-        hosts = NetworkScanCoreService.scan_hosts(result)
+        # Each names its known services itself: the agent's word for them is not read.
+        hosts = [
+            {**host, "services": services_of(host["open_ports"])}
+            for host in NetworkScanCoreService.scan_hosts(result)
+        ]
         enriched["discovered_hosts"] = hosts
         enriched |= NetworkScanCoreService.not_tried_counts(result, hosts)
 
@@ -184,6 +206,8 @@ class NetworkScanCoreService:
             f"{len(database)} database, "
             f"{len(other)} other services"
         )
+        if services := _service_counts(hosts):
+            enriched["summary"] += f". Known by their ports: {', '.join(services)}"
         in_words = ", ".join(
             f"{len(members)} {category}"
             for category, members in found.items()

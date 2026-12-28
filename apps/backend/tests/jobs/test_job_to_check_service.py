@@ -72,9 +72,9 @@ CREATORS = {
 
 SCAN = {
     "discovered_hosts": [
-        {"ip": "10.1.2.3", "hostname": None, "open_ports": [22, 80, 5432, 8086]},
+        {"ip": "10.1.2.3", "hostname": None, "open_ports": [22, 80, 5432, 8009]},
     ],
-    "scan_params": {"ports": [22, 80, 5432, 8086]},
+    "scan_params": {"ports": [22, 80, 5432, 8009]},
 }
 
 

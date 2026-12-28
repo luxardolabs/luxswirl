@@ -171,17 +171,17 @@ def _scan_html(result: dict[str, Any]) -> str:
     )
 
 
-@pytest.mark.parametrize("ports", [[], [80], [22], [3306], [8006], [80, 22, 3306]])
+@pytest.mark.parametrize("ports", [[], [80], [22], [3306], [9999], [80, 22, 3306]])
 def test_a_scan_of_a_small_network_renders_whatever_its_ports(ports: list[int]) -> None:
     assert "10.0.0.1" in _scan_html(_scan_result(ports))
 
 
 def test_a_scan_offers_tcp_checks_for_the_ports_no_other_button_covers() -> None:
-    offered = _scan_html(_scan_result([80, 8006]))
+    offered = _scan_html(_scan_result([80, 9999]))
 
     assert "Monitor All Other Ports (1)" in offered
     assert 'hx-post="/t"' in offered
-    assert "Create TCP check for port 8006" in offered
+    assert "Create TCP check for port 9999" in offered
     assert "Monitor All Other Ports" not in _scan_html(_scan_result([80]))
     assert "✓ Up" in offered
 

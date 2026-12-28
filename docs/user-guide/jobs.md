@@ -80,12 +80,25 @@ A scan always ends within its time limit with what it found. It asks every addre
 
 The server sorts the hosts by the ports they have open. A host is in **every** category one of its open ports is in, so the counts can add up to more than the hosts found:
 
-| Category | Open ports                                          | Checks made from it              |
-| -------- | --------------------------------------------------- | -------------------------------- |
-| Web      | 80, 443, 3000, 5000, 8000, 8080, 8443               | An HTTP check per port           |
-| SSH      | 22, 2222                                            | A TCP check per port             |
-| Database | 1433, 1521, 3306, 5432, 5433, 6379, 27017           | A TCP check per port             |
-| Other    | Every other port (Proxmox 8006, MQTT 1883, DNS 53…) | A TCP check per port (host:port) |
+| Category | Open ports                                                    | Checks made from it                                            |
+| -------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
+| Web      | 80, 443, 3000, 5000, 8000, 8080, 8443, 8006, 8007, 8086, 8123 | An HTTP check per port                                         |
+| SSH      | 22, 2222                                                      | A TCP check per port                                           |
+| Database | 1433, 1521, 3306, 5432, 5433, 6379, 27017                     | A TCP check per port                                           |
+| Other    | Every other port (MQTT 1883, DNS 53…)                         | A TCP check per port (host:port); a DNS check for a DNS server |
+
+Some ports say what answers on them, and the panel, the API and MCP name it (`services` on each host):
+
+| Port       | Service               | Check                                                                   |
+| ---------- | --------------------- | ----------------------------------------------------------------------- |
+| 8006       | Proxmox VE            | HTTP, `https://<host>:8006`                                             |
+| 8007       | Proxmox Backup Server | HTTP, `https://<host>:8007`                                             |
+| 8086       | InfluxDB              | HTTP, `http://<host>:8086/health`                                       |
+| 8123       | Home Assistant        | HTTP, `http://<host>:8123`                                              |
+| 1883, 8883 | MQTT, MQTT over TLS   | TCP                                                                     |
+| 53         | DNS                   | DNS, asking the host itself for `example.com`: edit it for another name |
+
+The name is a guess from the port alone. Proxmox makes its own certificate unless it was given one, so set **Verify SSL** to No for its checks, or they fail. A scan tries only the ports you give it: add these to **Ports** to have them found. A TCP check made from an earlier scan, before the service was known, still counts as its check.
 
 ______________________________________________________________________
 
@@ -153,7 +166,7 @@ Click any row to open it. The panel shows:
 - **Metadata:** full Job ID, type, agent, priority, created-at, and created-by.
 - **Timing:** assigned-at, started-at, completed-at, duration, and expires-at.
 - **Parameters** and **Results**, as formatted JSON. Running jobs show a spinner; failed jobs show the error.
-- **Actions:** Cancel, Delete, Copy Results, and — for a completed `network_scan` — **Create Checks from Results**, which offers a button per kind of check (ping, web, SSH, database, and TCP for every other open port) and one per open port of each host. Checks are made only from a completed `network_scan`, at most 10,000 per request (a larger request makes none), and a check whose name the agent already has is skipped, even when two requests run at once. A host's reported hostname is used only if it is a valid DNS name, and its IP only if it is an IP address; a check targets the hostname, else the IP. A host no check can be made for (its address is one the network protection settings block, or its name makes a check name over 255 characters) is refused and named, and the others' checks are made. A check's name is the host's with each dot written as an underscore, so hosts that share a name, or whose names differ only there (`db.1` and `db_1`), get one check: the first host's, the rest counted as skipped.
+- **Actions:** Cancel, Delete, Copy Results, and — for a completed `network_scan` — **Create Checks from Results**, which offers a button per kind of check (ping, web, SSH, database, and TCP or DNS for every other open port) and one per open port of each host. Checks are made only from a completed `network_scan`, at most 10,000 per request (a larger request makes none), and a check whose name the agent already has is skipped, even when two requests run at once. A host's reported hostname is used only if it is a valid DNS name, and its IP only if it is an IP address; a check targets the hostname, else the IP. A host no check can be made for (its address is one the network protection settings block, or its name makes a check name over 255 characters) is refused and named, and the others' checks are made. A check's name is the host's with each dot written as an underscore, so hosts that share a name, or whose names differ only there (`db.1` and `db_1`), get one check: the first host's, the rest counted as skipped.
 
 ______________________________________________________________________
 

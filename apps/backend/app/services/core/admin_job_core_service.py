@@ -45,6 +45,7 @@ _CREATE_CHECKS = {
     ScanCheckKind.WEB: JobToCheckCoreService.create_web_checks_from_job,
     ScanCheckKind.SSH: JobToCheckCoreService.create_ssh_checks_from_job,
     ScanCheckKind.DATABASE: JobToCheckCoreService.create_database_checks_from_job,
+    ScanCheckKind.DNS: JobToCheckCoreService.create_dns_checks_from_job,
     ScanCheckKind.TCP: JobToCheckCoreService.create_tcp_checks_from_job,
 }
 
@@ -171,14 +172,18 @@ class AdminJobCoreService:
 
     @staticmethod
     async def get_job(db: AsyncSession, role: UserRole, job_id: UUID) -> JobResponse:
-        """One job, as `role` may read it (`JobCoreService.read_by`).
+        """One job, as `role` may read it (`JobCoreService.read_by`). A scan's hosts
+        are grouped and named as they would be today, whatever release stored them.
 
         Raises:
             JobNotFoundException: If there is no such job
         """
-        return JobCoreService.read_by(
-            await AdminJobCoreService._get_job(db, job_id), role
-        )
+        job = await AdminJobCoreService._get_job(db, job_id)
+        if job.job_type == JobType.NETWORK_SCAN and job.result:
+            job = job.model_copy(
+                update={"result": NetworkScanCoreService.enrich_result(job.result)}
+            )
+        return JobCoreService.read_by(job, role)
 
     @staticmethod
     async def get_job_one_listing(

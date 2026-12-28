@@ -3919,7 +3919,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ScanCheckKind",
-            "description": "`ping`: a ping check per host. `web`: an HTTP check per web port. `ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check per open port those three do not cover, or per port in `ports`"
+            "description": "`ping`: a ping check per host. `web`: an HTTP check per web port. `ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check per open port those three do not cover, or per port in `ports`. `dns`: a DNS check per host with port 53 open, which asks that host for example.com; `tcp` then passes that port over"
           },
           "ports": {
             "anyOf": [
@@ -15816,6 +15816,7 @@
           "web",
           "ssh",
           "database",
+          "dns",
           "tcp"
         ],
         "title": "ScanCheckKind",

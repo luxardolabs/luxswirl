@@ -1,4 +1,5 @@
-"""The check names a network scan would create, and the ports that drive them.
+"""What a network scan makes of an open port: its category, the service it is known by,
+and the name and target of the check it would create.
 
 The scan detail panel needs to answer "is this host already fully monitored?",
 which means deriving the same names the create-checks path derives. That
@@ -6,6 +7,7 @@ derivation lived in three places — the creation service, the categorisation
 service, and a 25-line block repeated twice inside a template. It lives here.
 """
 
+from collections.abc import Collection
 from typing import Any
 
 from app.shared.tcp_target import join_host_port
@@ -13,10 +15,29 @@ from app.shared.tcp_target import join_host_port
 # Port → check-type prefix. Kept together so a port added for creation is also a
 # port the panel counts as monitored.
 PORT_CATEGORIES: dict[str, list[int]] = {
-    "web": [80, 443, 8080, 8443, 8000, 3000, 5000],
+    "web": [80, 443, 8080, 8443, 8000, 3000, 5000, 8006, 8007, 8086, 8123],
     "ssh": [22, 2222],
     "database": [3306, 5432, 5433, 27017, 6379, 1433, 1521],
 }
+
+# What answers on a port, where the port says it.
+KNOWN_SERVICES: dict[int, str] = {
+    53: "DNS",
+    1883: "MQTT",
+    8006: "Proxmox VE",
+    8007: "Proxmox Backup Server",
+    8086: "InfluxDB",
+    8123: "Home Assistant",
+    8883: "MQTT over TLS",
+}
+DNS_PORT = 53
+# What a DNS check made from a scan asks its server for: a name every resolver that
+# reaches the internet answers.
+DNS_ASKED = "example.com"
+
+_TLS_PORTS = frozenset({443, 8006, 8007, 8443})
+# Where a web service says that it is well, when its first page does not.
+_HEALTH_PATHS = {8086: "/health"}
 
 # The category of every port the others do not name: one TCP check each.
 OTHER = "other"
@@ -56,26 +77,39 @@ def check_name(prefix: str, host: str, port: int | None = None) -> str:
 
 def web_url(host: str, port: int) -> str:
     """The URL a web port's HTTP check asks for."""
-    scheme = "https" if port in (443, 8443) else "http"
-    return f"{scheme}://{join_host_port(host, port)}"
+    scheme = "https" if port in _TLS_PORTS else "http"
+    return f"{scheme}://{join_host_port(host, port)}{_HEALTH_PATHS.get(port, '')}"
 
 
-def expected_check_names(host: dict[str, Any]) -> list[str]:
-    """Every check name a scan would create for one discovered host.
+def services_of(ports: Collection[int]) -> list[dict[str, Any]]:
+    """The services these open ports are known by, in port order."""
+    return [
+        {"port": port, "name": KNOWN_SERVICES[port]}
+        for port in sorted(set(ports) & KNOWN_SERVICES.keys())
+    ]
+
+
+def port_check_names(host: str, port: int) -> list[str]:
+    """The names a check of this port may have from a scan, the one its fitting check
+    is made under first. A known service was once a port like any other, so the TCP
+    check made of it then still stands for it."""
+    fitting = "dns" if port == DNS_PORT else CATEGORY_PREFIX[port_category(port)]
+    prefixes = [fitting] + ([CATEGORY_PREFIX[OTHER]] if port in KNOWN_SERVICES else [])
+    return [check_name(prefix, host, port) for prefix in dict.fromkeys(prefixes)]
+
+
+def is_monitored(host: dict[str, Any], existing: Collection[str]) -> bool:
+    """Whether every check a scan would create for a discovered host is among
+    `existing`: ping, and one per open port. Never for a host with no address.
 
     Args:
         host: A discovered host, with `ip`, optional `hostname` and `open_ports`.
-
-    Returns:
-        The ping check plus one per open port; none for a host with no address.
+        existing: The names of the agent's checks.
     """
     target = host.get("hostname") or host["ip"]
     if not target:
-        return []
-    return [
-        check_name("ping", target),
-        *(
-            check_name(CATEGORY_PREFIX[port_category(port)], target, port)
-            for port in host.get("open_ports") or []
-        ),
-    ]
+        return False
+    return check_name("ping", target) in existing and all(
+        any(name in existing for name in port_check_names(target, port))
+        for port in host.get("open_ports") or []
+    )

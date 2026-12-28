@@ -66,7 +66,9 @@ TOOLS: list[Tool] = [
         description=(
             "One agent job, with its result once it has finished. A scan lists each "
             "host once under discovered_hosts, with its open_ports and the categories "
-            "(web, ssh, database, other) they put it in; category_counts counts them."
+            "(web, ssh, database, other) they put it in; category_counts counts them. "
+            "Its services name what is known by its port: Proxmox VE, Proxmox Backup "
+            "Server, InfluxDB, MQTT, DNS, Home Assistant."
         ),
         inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
     ),
@@ -106,10 +108,12 @@ TOOLS: list[Tool] = [
     Tool(
         name="create_checks_from_job",
         description=(
-            "Make one kind of check (ping, web, ssh, database, tcp) from a completed "
+            "Make one kind of check (ping, web, ssh, database, dns, tcp) from a completed "
             "network_scan's hosts, on an agent. Kind tcp makes a TCP check for every "
             "open port web, ssh and database do not cover, or for exactly the ports "
-            "in `ports`. `checks` is the same body as POST "
+            "in `ports`; make dns first, and tcp passes a DNS server over. web asks "
+            "Proxmox (8006, 8007) over https: set verify_ssl false for a certificate it "
+            "made itself. `checks` is the same body as POST "
             "/api/v1/admin/jobs/{id}/checks. A host whose check exists is skipped, and one "
             "no check can be made for is refused and named, the others still made; "
             "a request that would make more than 10,000 checks makes none."

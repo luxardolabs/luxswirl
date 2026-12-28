@@ -23,13 +23,13 @@ pytestmark = pytest.mark.integration
 
 SCHEMAS: dict[str, dict[str, Any]] = {t.name: t.inputSchema for t in TOOLS}
 
-# A hypervisor (web, SSH and 8006), an MQTT broker, and a host with nothing open.
+# A hypervisor (web, SSH and 8009), an MQTT broker, and a host with nothing open.
 HOSTS = [
-    {"ip": "10.1.0.5", "hostname": "pve.lan", "open_ports": [22, 443, 8006]},
+    {"ip": "10.1.0.5", "hostname": "pve.lan", "open_ports": [22, 443, 8009]},
     {"ip": "10.1.0.6", "hostname": None, "open_ports": [1883]},
     {"ip": "10.1.0.7", "hostname": None, "open_ports": []},
 ]
-PORTS = [22, 443, 1883, 8006]
+PORTS = [22, 443, 1883, 8009]
 
 
 async def _token(db: AsyncSession, role: str = "editor") -> str:
@@ -95,6 +95,7 @@ async def test_a_list_carries_each_jobs_figures_and_not_its_result(
         "database": 0,
         "other": 2,
         "no_open_ports": 1,
+        "services": {"MQTT": 1},
     }
     assert "10.1.0.6" not in json.dumps(page)
 
@@ -195,7 +196,7 @@ async def test_the_ports_no_other_kind_covers_become_tcp_checks(
     assert again == {"created": 0, "skipped": 2, **none_refused}
     assert await _targets(db, agent_id) == [
         ("tcp_10_1_0_6_1883", "tcp", "10.1.0.6:1883"),
-        ("tcp_pve_lan_8006", "tcp", "pve.lan:8006"),
+        ("tcp_pve_lan_8009", "tcp", "pve.lan:8009"),
     ]
 
 

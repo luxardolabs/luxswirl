@@ -91,7 +91,9 @@ class AdminJobChecks(BaseModel):
     kind: ScanCheckKind = Field(
         description="`ping`: a ping check per host. `web`: an HTTP check per web port. "
         "`ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check "
-        "per open port those three do not cover, or per port in `ports`"
+        "per open port those three do not cover, or per port in `ports`. `dns`: a DNS "
+        "check per host with port 53 open, which asks that host for example.com; `tcp` "
+        "then passes that port over"
     )
     agent_id: UUID = Field(description="The agent the new checks run on")
     interval_seconds: int | None = Field(None, gt=0, le=86400)

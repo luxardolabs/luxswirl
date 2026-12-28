@@ -228,6 +228,9 @@
                         {{ host.ip or 'No address' }}
                     {% endif %}
                 </span>
+                {% if host.get('services') %}
+                <span class="text-xs text-dark-text-secondary truncate">{{ host.services | map(attribute='name') | join(', ') }}</span>
+                {% endif %}
             </div>
 
             <!-- Service Action Buttons -->
@@ -238,16 +241,16 @@
                 {% if can_edit %}
                 {% for quick in host.quick_checks %}
                     {% if quick.kind == 'web' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span><span class="sr-only">HTTP:{{ quick.port }}</span>{% endset %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span><span class="sr-only">{{ quick.service or 'HTTP' }}:{{ quick.port }}</span>{% endset %}
                         {% set quick_color = 'brand' %}
                     {% elif quick.kind == 'ssh' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span><span class="sr-only">SSH:{{ quick.port }}</span>{% endset %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span><span class="sr-only">{{ quick.service or 'SSH' }}:{{ quick.port }}</span>{% endset %}
                         {% set quick_color = 'purple' %}
                     {% elif quick.kind == 'database' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span><span class="sr-only">DB:{{ quick.port }}</span>{% endset %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span><span class="sr-only">{{ quick.service or 'DB' }}:{{ quick.port }}</span>{% endset %}
                         {% set quick_color = 'yellow' %}
                     {% elif quick.kind == 'other' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span><span class="sr-only">TCP:{{ quick.port }}</span>{% endset %}
+                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span><span class="sr-only">{{ quick.service or 'TCP' }}:{{ quick.port }}</span>{% endset %}
                         {% set quick_color = 'blue' %}
                     {% else %}
                         {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span><span class="sr-only">Ping</span>{% endset %}

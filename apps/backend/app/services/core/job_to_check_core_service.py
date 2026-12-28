@@ -15,8 +15,8 @@ checks. Encodes the domain rules:
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -27,12 +27,15 @@ from app.core.error_summary import validation_summary
 from app.core.exceptions import CheckSharesSeriesException
 from app.core.scan_check_names import (
     CATEGORY_PREFIX,
+    DNS_ASKED,
+    DNS_PORT,
     OTHER,
     check_name,
     port_category,
+    port_check_names,
     web_url,
 )
-from app.models.enum_model import CheckType, JobStatus, JobType
+from app.models.enum_model import CheckType, DnsRecordType, JobStatus, JobType
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.check_schema import BulkCheckCreateSummary, CheckCreate
 from app.services.core.check_core_service import CheckCoreService
@@ -57,6 +60,8 @@ class BulkCheckParams:
     verify_ssl: bool = True
     # The open ports TCP checks are made for; None for each port no other kind covers.
     ports: list[int] | None = None
+    # The ports of no other kind that TCP checks are not made for.
+    not_ports: frozenset[int] = frozenset()
 
 
 @dataclass
@@ -73,18 +78,26 @@ class QuickCheckParams:
     tags: list[str]
     expected_status: int | None = None
     verify_ssl: bool = True
+    nameserver: str | None = None
 
 
-# A check a scan host could become: its display name and target, or None for a
-# host the scan result gives no usable address for (counted as skipped).
-Candidate = tuple[str, str] | None
+class HostCheck(NamedTuple):
+    """A check a scan host could become, and the other names it may stand under."""
+
+    name: str
+    target: str
+    also: tuple[str, ...] = ()
+
+
+# None for a host the scan result gives no usable address for (counted as skipped).
+Candidate = HostCheck | None
 CheckBuilder = Callable[[str, str], CheckCreate]
 
 # How many refused checks a summary names, and how much of a target it shows.
 _ERRORS_NAMED = 10
 _TARGET_SHOWN = 80
 # The fields a scan host fills in; every other one is the request's own.
-_HOST_FIELDS = frozenset({"display_name", "target"})
+_HOST_FIELDS = frozenset({"display_name", "target", "nameserver"})
 
 
 def _host_refusal(error: ValidationError | CheckTargetBlockedError) -> str | None:
@@ -123,9 +136,11 @@ class JobToCheckCoreService:
         target: Callable[[str, int], str],
         *,
         only: list[int] | None = None,
+        but: frozenset[int] = frozenset(),
     ) -> list[Candidate]:
         """One candidate per (host, port) the scan found open, named for `category`:
-        the ports in it, or with `only` those ports, whatever category they are in."""
+        the ports in it other than `but`, or with `only` those ports, whatever
+        category they are in."""
         prefix = CATEGORY_PREFIX[category]
         candidates: list[Candidate] = []
         for host in NetworkScanCoreService.scan_hosts(result):
@@ -135,7 +150,7 @@ class JobToCheckCoreService:
                 if (
                     port in only
                     if only is not None
-                    else port_category(port) == category
+                    else port_category(port) == category and port not in but
                 )
             ]
             if not ports:
@@ -147,7 +162,14 @@ class JobToCheckCoreService:
                 candidates.append(None)
                 continue
             candidates.extend(
-                (check_name(prefix, target_host, port), target(target_host, port))
+                HostCheck(
+                    check_name(prefix, target_host, port),
+                    target(target_host, port),
+                    # Named ports are asked for as TCP, whatever else checks them.
+                    ()
+                    if only is not None
+                    else tuple(port_check_names(target_host, port)),
+                )
                 for port in ports
             )
         return candidates
@@ -179,7 +201,7 @@ class JobToCheckCoreService:
         build: CheckBuilder,
         check_kind: str,
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
-        """Create each candidate whose name the agent has no check of yet, and
+        """Create each candidate the agent has no check of yet by its names, and
         that no check placed by selector already runs on the agent under its
         name, type and target (`_check_series_names`).
 
@@ -194,13 +216,15 @@ class JobToCheckCoreService:
         existing = await CheckCoreService.list_checks_for_agent(db, params.agent_id)
         taken = {check.display_name for check in existing}
 
-        planned: list[tuple[str, str]] = []
+        planned: list[HostCheck] = []
         skipped_count = 0
         for candidate in candidates:
-            if candidate is None or candidate[0] in taken:
+            if candidate is None or not taken.isdisjoint(
+                (candidate.name, *candidate.also)
+            ):
                 skipped_count += 1
                 continue
-            taken.add(candidate[0])
+            taken.add(candidate.name)
             planned.append(candidate)
 
         if len(planned) > BULK_MAX:
@@ -212,7 +236,7 @@ class JobToCheckCoreService:
         created_count = 0
         refused_count = 0
         errors: list[str] = []
-        for name, target in planned:
+        for name, target, _ in planned:
             try:
                 await CheckCoreService.create_check(
                     db, params.agent_id, build(name, target), skip_config_update=True
@@ -265,7 +289,7 @@ class JobToCheckCoreService:
         for host in NetworkScanCoreService.scan_hosts(result):
             target = host.get("hostname") or host.get("ip")
             candidates.append(
-                (f"ping_{target}".replace(".", "_"), target) if target else None
+                HostCheck(check_name("ping", target), target) if target else None
             )
 
         def build(name: str, target: str) -> CheckCreate:
@@ -355,7 +379,8 @@ class JobToCheckCoreService:
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
         """Create one TCP check per (host, open port) pair from a network scan: the
-        ports `params.ports` names, or each one no other kind of check covers."""
+        ports `params.ports` names, or each one no web, SSH or database check covers.
+        A DNS server that has its DNS check is skipped."""
         result, error = await JobToCheckCoreService._scan_result(db, job_id)
         if result is None:
             return None, error
@@ -364,10 +389,78 @@ class JobToCheckCoreService:
             job_id,
             params,
             JobToCheckCoreService._port_candidates(
-                result, OTHER, join_host_port, only=params.ports
+                result,
+                OTHER,
+                join_host_port,
+                only=params.ports,
+                but=params.not_ports,
             ),
             JobToCheckCoreService._tcp_builder(params),
             "tcp",
+        )
+
+    @staticmethod
+    async def create_dns_checks_from_job(
+        db: AsyncSession, job_id: UUID, params: BulkCheckParams
+    ) -> tuple[BulkCheckCreateSummary | None, str | None]:
+        """Create one DNS check per host whose DNS port the scan found open, which
+        asks that host for a name (`DNS_ASKED`)."""
+        result, error = await JobToCheckCoreService._scan_result(db, job_id)
+        if result is None:
+            return None, error
+        candidates: list[Candidate] = []
+        for host in NetworkScanCoreService.scan_hosts(result):
+            if DNS_PORT not in host["open_ports"]:
+                continue
+            if not host["ip"]:
+                # A DNS check asks an address, never a name.
+                candidates.append(None)
+                continue
+            name, *also = port_check_names(host["hostname"] or host["ip"], DNS_PORT)
+            candidates.append(HostCheck(name, host["ip"], tuple(also)))
+
+        def build(name: str, address: str) -> CheckCreate:
+            return CheckCreate(
+                display_name=name,
+                check_type=CheckType.DNS,
+                target=DNS_ASKED,
+                nameserver=address,
+                record_type=DnsRecordType.A,
+                interval_seconds=params.interval,
+                timeout_seconds=params.timeout,
+                retry_attempts=params.retry_attempts,
+                enabled=True,
+                tags=params.tags,
+            )
+
+        return await JobToCheckCoreService._create_new(
+            db, job_id, params, candidates, build, "dns"
+        )
+
+    @staticmethod
+    async def create_other_checks_from_job(
+        db: AsyncSession, job_id: UUID, params: BulkCheckParams
+    ) -> tuple[BulkCheckCreateSummary | None, str | None]:
+        """Create the fitting check of each open port no web, SSH or database check
+        covers: a DNS check for a DNS server, a TCP check for the rest."""
+        dns, error = await JobToCheckCoreService.create_dns_checks_from_job(
+            db, job_id, params
+        )
+        if dns is None:
+            return None, error
+        tcp, error = await JobToCheckCoreService.create_tcp_checks_from_job(
+            db, job_id, replace(params, not_ports=frozenset({DNS_PORT}))
+        )
+        if tcp is None:
+            return None, error
+        return (
+            BulkCheckCreateSummary(
+                dns.created_count + tcp.created_count,
+                dns.skipped_count + tcp.skipped_count,
+                dns.refused_count + tcp.refused_count,
+                [*dns.errors, *tcp.errors][:_ERRORS_NAMED],
+            ),
+            None,
         )
 
     @staticmethod
@@ -401,6 +494,8 @@ class JobToCheckCoreService:
             if params.check_type == "http"
             else None,
             verify_ssl=params.verify_ssl if params.check_type == "http" else True,
+            nameserver=params.nameserver if params.check_type == "dns" else None,
+            record_type=DnsRecordType.A if params.check_type == "dns" else None,
             tags=params.tags,
         )
         await CheckCoreService.create_check(db, params.agent_id, check_data)

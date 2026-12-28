@@ -61,11 +61,11 @@ def test_hostname_wins_over_ip_in_the_check_name():
 
 
 def test_a_port_no_category_names_counts_as_a_tcp_check():
-    result = {"discovered_hosts": [_host("10.0.0.5", ports=[8006])]}
+    result = {"discovered_hosts": [_host("10.0.0.5", ports=[9999])]}
     view = build_scan_view(result, {"ping_10_0_0_5"})
     assert view["scan_hosts"][0]["all_checks_exist"] is False
 
-    view = build_scan_view(result, {"ping_10_0_0_5", "tcp_10_0_0_5_8006"})
+    view = build_scan_view(result, {"ping_10_0_0_5", "tcp_10_0_0_5_9999"})
     assert view["scan_hosts"][0]["all_checks_exist"] is True
 
 
@@ -138,11 +138,11 @@ def test_every_count_in_a_scan_result_agrees():
     result = {
         "discovered_hosts": [
             _host("10.0.0.1", ports=[22, 80]),
-            _host("10.0.0.2", ports=[22, 8443, 8006]),
+            _host("10.0.0.2", ports=[22, 8443, 9999]),
             _host("10.0.0.3", ports=[2222, 1433]),
             _host("10.0.0.4"),
         ],
-        "scan_params": {"ports": [22, 80, 1433, 2222, 8006, 8443]},
+        "scan_params": {"ports": [22, 80, 1433, 2222, 8443, 9999]},
     }
 
     enriched = NetworkScanCoreService.enrich_result(result)

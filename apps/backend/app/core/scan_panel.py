@@ -9,12 +9,15 @@ anything, and the response-rate percentages.
 from typing import Any
 
 from app.core.scan_check_names import (
-    CATEGORY_PREFIX,
+    DNS_ASKED,
+    DNS_PORT,
+    KNOWN_SERVICES,
     OTHER,
     PORT_CATEGORIES,
     check_name,
-    expected_check_names,
+    is_monitored,
     port_category,
+    port_check_names,
     web_url,
 )
 from app.shared.tcp_target import join_host_port
@@ -88,6 +91,37 @@ _QUICK_TITLES = {
 }
 
 
+def _port_check(host: dict[str, Any], target: str, port: int) -> dict[str, str]:
+    """The fitting check of a host's open port, as a button posts it."""
+    names = port_check_names(target, port)
+    if port == DNS_PORT and host.get("ip"):
+        return {
+            "check_type": "dns",
+            "target": DNS_ASKED,
+            "nameserver": host["ip"],
+            "display_name": names[0],
+        }
+    if port_category(port) == "web":
+        return {
+            "check_type": "http",
+            "target": web_url(target, port),
+            "display_name": names[0],
+        }
+    # A DNS check asks an address, so a host with none gets the TCP one, named last.
+    return {
+        "check_type": "tcp",
+        "target": join_host_port(target, port),
+        "display_name": names[-1],
+    }
+
+
+def _port_title(kind: str, port: int, check_type: str) -> str:
+    service = KNOWN_SERVICES.get(port)
+    if service is None:
+        return _QUICK_TITLES[kind].format(port=port)
+    return f"Create {check_type.upper()} check for {service} (port {port})"
+
+
 def quick_checks(
     host: dict[str, Any], existing_checks: set[str]
 ) -> list[dict[str, Any]]:
@@ -103,23 +137,17 @@ def quick_checks(
     buttons: list[dict[str, Any]] = []
     for port in host.get("open_ports") or []:
         kind = port_category(port)
-        name = check_name(CATEGORY_PREFIX[kind], target, port)
+        vals = _port_check(host, target, port)
         buttons.append(
             {
                 "kind": kind,
                 "port": port,
-                "exists": name in existing_checks,
-                "title": _QUICK_TITLES[kind].format(port=port),
-                "vals": {
-                    "check_type": "http" if kind == "web" else "tcp",
-                    "target": (
-                        web_url(target, port)
-                        if kind == "web"
-                        else join_host_port(target, port)
-                    ),
-                    "display_name": name,
-                    "port": str(port),
-                },
+                "service": KNOWN_SERVICES.get(port),
+                "exists": not existing_checks.isdisjoint(
+                    port_check_names(target, port)
+                ),
+                "title": _port_title(kind, port, vals["check_type"]),
+                "vals": {**vals, "port": str(port)},
             }
         )
     ping = check_name("ping", target)
@@ -127,6 +155,7 @@ def quick_checks(
         {
             "kind": "ping",
             "port": None,
+            "service": None,
             "exists": ping in existing_checks,
             "title": "Create ping check",
             "vals": {"check_type": "ping", "target": target, "display_name": ping},
@@ -163,10 +192,7 @@ def build_scan_view(
         result.get("discovered_hosts") or [], key=lambda h: str(h.get("ip") or "")
     )
     for host in hosts:
-        expected = expected_check_names(host)
-        host["all_checks_exist"] = bool(expected) and existing_checks.issuperset(
-            expected
-        )
+        host["all_checks_exist"] = is_monitored(host, existing_checks)
         host["quick_checks"] = quick_checks(host, existing_checks)
 
     monitored = sum(1 for host in hosts if host["all_checks_exist"])

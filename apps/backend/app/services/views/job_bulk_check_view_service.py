@@ -136,7 +136,7 @@ class JobBulkCheckViewService:
         )
 
     @staticmethod
-    async def create_tcp_checks_from_job(
+    async def create_other_checks_from_job(
         db: AsyncSession, job_id: UUID, form_data: dict[str, Any]
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
         """Parse form, then delegate to core."""
@@ -146,7 +146,7 @@ class JobBulkCheckViewService:
         if error:
             return None, error
         assert params is not None
-        return await JobToCheckCoreService.create_tcp_checks_from_job(
+        return await JobToCheckCoreService.create_other_checks_from_job(
             db, job_id, params
         )
 
@@ -201,5 +201,6 @@ class JobBulkCheckViewService:
             tags=tags,
             expected_status=expected_status,
             verify_ssl=verify_ssl,
+            nameserver=form_data.get("nameserver"),
         )
         return await JobToCheckCoreService.create_single_check(db, params)

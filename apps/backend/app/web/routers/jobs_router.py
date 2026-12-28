@@ -303,12 +303,15 @@ async def bulk_create_tcp_checks(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
 ) -> Response:
-    """Create TCP checks for the open ports the web, SSH and database checks leave."""
+    """Create a check for each open port the web, SSH and database checks leave: DNS
+    for a DNS server, TCP for the rest."""
     form_data = await request.form()
-    result, error = await JobBulkCheckViewService.create_tcp_checks_from_job(
+    result, error = await JobBulkCheckViewService.create_other_checks_from_job(
         db, job_id, dict(form_data)
     )
-    return bulk_check_response(request, current_user, result, error, "TCP check(s)")
+    return bulk_check_response(
+        request, current_user, result, error, "TCP or DNS check(s)"
+    )
 
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)

@@ -347,7 +347,8 @@ class ScanCheckKind(StrEnum):
     WEB = "web"  # one HTTP check per web port
     SSH = "ssh"  # one TCP check per SSH port
     DATABASE = "database"  # one TCP check per database port
-    TCP = "tcp"  # one TCP check per open port no other kind makes one for, or per port named
+    DNS = "dns"  # one DNS check per host with its DNS port open
+    TCP = "tcp"  # one TCP check per open port no web, SSH or database one covers, or per port named
 
 
 SERVER_RUNNER = "server"
