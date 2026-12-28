@@ -33,6 +33,9 @@ class Finding:
     subject_id: UUID | None = None
     # When it began, when that is known: the first of the sends that failed.
     since: datetime | None = None
+    # When it last got worse, of one shown for a while after: what was told of before
+    # is no news again when its agent is back from a pause.
+    latest: datetime | None = None
     # What must stay the same for it to be a problem at all; another value at the next
     # pass is progress.
     marker: str | None = None

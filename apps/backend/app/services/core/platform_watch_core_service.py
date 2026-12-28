@@ -74,6 +74,7 @@ logger = get_logger("luxswirl.services.platform_watch")
 _GONE_FOR = {
     PlatformProblemKind.AGENT_NEAR_LIMIT: timedelta(minutes=10),
     PlatformProblemKind.AGENT_BACKLOG: timedelta(minutes=5),
+    PlatformProblemKind.AGENT_LOSING_RESULTS: timedelta(minutes=30),
     PlatformProblemKind.PROVIDER_FAILING: timedelta(minutes=30),
     PlatformProblemKind.JOB_FAILING: timedelta(minutes=30),
     PlatformProblemKind.ALERTING_STUCK: timedelta(minutes=5),
@@ -133,7 +134,9 @@ class PlatformWatchCoreService:
             else:
                 counts.ended += problem.opened_at is not None
         for finding in findings.values():
-            if finding.in_between:
+            if finding.in_between or await PlatformWatchCoreService._is_old_news(
+                db, finding
+            ):
                 continue
             opens = not finding.lasting
             await PlatformProblemCRUD.add(
@@ -154,6 +157,17 @@ class PlatformWatchCoreService:
         await PlatformProblemCRUD.save(db)
         await PlatformProblemCRUD.delete_over_before(db, now - KEPT_FOR)
         return counts
+
+    @staticmethod
+    async def _is_old_news(db: AsyncSession, finding: Finding) -> bool:
+        """Whether nothing has got worse since the last problem of this kind of the
+        subject's was over: its agent was away for a while, and shows the same again."""
+        if finding.latest is None:
+            return False
+        ended_at = await PlatformProblemCRUD.last_ended_at(
+            db, finding.kind, finding.subject_key
+        )
+        return ended_at is not None and finding.latest <= ended_at
 
     @staticmethod
     async def _goes_on(
@@ -349,7 +363,9 @@ class PlatformWatchCoreService:
         detail = f"Over after {lasted(problem.began_at, ended_at)}. {problem.detail}"
         is_provider = problem.kind == PlatformProblemKind.PROVIDER_FAILING
         if last is None:
-            if not is_provider or now - ended_at > _UNTOLD_END_WITHIN:
+            # A snooze holds it, and may have ended since.
+            known_at = max(ended_at, problem.snoozed_until or ended_at)
+            if not is_provider or now - known_at > _UNTOLD_END_WITHIN:
                 return None
             tells = alert.notify_on_recovery
         elif last.notification_hash != PLATFORM_PROBLEM:
@@ -363,6 +379,12 @@ class PlatformWatchCoreService:
         unsent = None if tells else RECOVERY_NOT_ANNOUNCED
         if problem.is_withdrawn:
             unsent = _NO_LONGER_WATCHED
+        elif last is not None and not is_provider:
+            # One put on the alert since never heard that it began.
+            heard = await PlatformProblemCRUD.told_through(db, alert.id, problem.id)
+            providers = tuple(each for each in providers if each in heard)
+            if not providers:
+                return None
         return PlatformWatchCoreService._notice(
             alert,
             problem,

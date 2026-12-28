@@ -38,6 +38,7 @@ from app.core.agent_processes import FAR_OVER, far_over
 from app.core.alert_state import OUTAGE_TRIGGERS
 from app.core.clock_lead import FUTURE_REFUSAL_SHOWN_FOR
 from app.core.credential_mask import mask_url_paths
+from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
@@ -46,8 +47,10 @@ from app.models.agent_model import Agent
 from app.models.enum_model import PlatformProblemKind, SchedulerExecutionStatus
 from app.models.notification_provider_model import NotificationProvider
 from app.models.scheduler_model import JobConfiguration
+from app.schemas.alert_trigger_config_schema import tells_of_a_failure
 from app.schemas.platform_health_schema import Finding, ProviderSends
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
+from app.services.core.settings_core_service import SettingsCoreService
 
 # Where an agent's figure is near its limit, and where it is well below it again.
 NEAR_PERCENT, BELOW_PERCENT = 80, 70
@@ -199,7 +202,7 @@ class PlatformHealthCoreService:
 
     @staticmethod
     def _lost(kind: PlatformProblemKind, agent: Agent, now: datetime) -> Finding | None:
-        said, since = [], []
+        said, since, latest = [], [], []
         grew_at = agent.dead_letters_grew_at
         if grew_at is not None and now - grew_at < LOST_SHOWN_FOR:
             count = agent.dead_letter_count or 0
@@ -210,12 +213,14 @@ class PlatformHealthCoreService:
                 else "the server refused report batches of its for good"
             )
             since.append(grew_at)
+            latest.append(grew_at)
         refused_at = agent.last_future_refusal_at
         if refused_at is not None and now - refused_at < LOST_SHOWN_FOR:
             count = agent.future_refused_count
             results = "result was" if count == 1 else "results were"
             said.append(f"{count:,} {results} stamped ahead of time by its clock")
             since.append(agent.future_refused_since or refused_at)
+            latest.append(refused_at)
         if not said:
             return None
         return Finding(
@@ -225,6 +230,7 @@ class PlatformHealthCoreService:
             f"Lost results: {', and '.join(said)}",
             subject_id=agent.id,
             since=min(since),
+            latest=max(latest),
         )
 
     @staticmethod
@@ -269,8 +275,17 @@ class PlatformHealthCoreService:
             and (received is None or provider.last_test_at > received)
             else None
         )
+        kept_for = await SettingsCoreService.get_setting(
+            db, "database.notification_logs_retention_days", 90
+        )
         failed = await PlatformProblemCRUD.failed_sends(
-            db, provider.id, after=received, tried_often=TRIED_OFTEN
+            db,
+            provider.id,
+            after=received,
+            # An older one is the last word on a check that is still down: what was
+            # received after it may be purged.
+            since=utc_now() - timedelta(days=kept_for) if kept_for > 0 else None,
+            tried_often=TRIED_OFTEN,
         )
         # A row an older release stored quotes the address, whose path is a credential.
         test_error = mask_url_paths(test_error)
@@ -302,7 +317,9 @@ class PlatformHealthCoreService:
         for alert in await AlertCRUD.list_enabled_alerts_by_trigger(
             db, tuple(OUTAGE_TRIGGERS)
         ):
-            if checks and not AlertCoverageCoreService.pairs_among(alert, checks):
+            if not tells_of_a_failure(alert.trigger_config) or (
+                checks and not AlertCoverageCoreService.pairs_among(alert, checks)
+            ):
                 continue
             for mapping in await AlertCRUD.list_active_notif_mappings_for_alert(
                 db, alert.id
@@ -320,7 +337,7 @@ class PlatformHealthCoreService:
     @staticmethod
     def _of_job(job: JobConfiguration, now: datetime) -> list[Finding]:
         failed = job.last_status == SchedulerExecutionStatus.FAILED
-        detail, lasting = "", timedelta()
+        detail, lasting, in_between = "", timedelta(), False
         if not job.enabled:
             if failed and 0 < job.retry_limit < job.retry_count:
                 detail = (
@@ -336,6 +353,10 @@ class PlatformHealthCoreService:
             # After a long stop every job is, until the scheduler comes to it.
             detail = "Did not run when it was due"
             lasting = STUCK_AFTER
+        elif failed:
+            # Too few in a row to begin a problem, and no end of one: a person reset its
+            # count, and it has not run since.
+            detail, in_between = "Failed when it last ran", True
         if not detail:
             return []
         return [
@@ -345,6 +366,7 @@ class PlatformHealthCoreService:
                 f"Scheduler job {job.display_name}",
                 detail,
                 lasting=lasting,
+                in_between=in_between,
             )
         ]
 

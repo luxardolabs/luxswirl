@@ -52,6 +52,7 @@ from app.models.enum_model import (
     PlatformProblemKind,
     UserRole,
 )
+from app.schemas.alert_trigger_config_schema import tells_of_a_failure
 from app.schemas.insight_schema import (
     LAST_SUCCESS_DAYS,
     MAX_NOTICES,
@@ -939,7 +940,7 @@ class InsightCoreService:
             held.append(
                 f"No outage triggers it: it tells of {_TELLS_OF[alert.trigger_type]}"
             )
-        elif "error" not in (alert.trigger_config or {}).get("on_status", ["error"]):
+        elif not tells_of_a_failure(alert.trigger_config):
             held.append("It is not set to fire on a failure")
         if mapping and mapping.snoozed_until and mapping.snoozed_until > now:
             held.append(

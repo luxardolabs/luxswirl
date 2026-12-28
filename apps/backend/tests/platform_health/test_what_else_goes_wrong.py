@@ -90,6 +90,7 @@ async def test_dead_letters_are_told_when_they_grow_and_not_for_ever(
     assert "refused 3 report batches of its for good" in (wire.got[0][1].detail or "")
     await _beat(db, agent, dead_letter_count=3)
     await platform.watch(60 * 25)
+    await platform.watch(31)
     assert wire.told() == ["down", "up"]
 
 

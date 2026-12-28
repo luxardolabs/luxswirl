@@ -200,13 +200,22 @@ class AlertsViewService:
         ticked: Collection[UUID],
     ) -> None:
         """Give the alert the providers ticked of those the form listed. One attached
-        since the form was drawn stays, and so does one deleted since."""
+        since the form was drawn stays; one deleted since is passed over."""
+        live = {
+            each.id
+            for each in (await NotificationCoreService.list_providers(db, limit=1000))[
+                0
+            ]
+        }
         current, _ = await AlertCoreService.get_mapped_ids(db, alert_id)
         wanted = [each for each in current if each not in shown]
-        wanted += [each for each in dict.fromkeys(ticked) if each not in wanted]
+        wanted += [
+            each
+            for each in dict.fromkeys(ticked)
+            if each in live and each not in wanted
+        ]
         if set(wanted) == set(current):
             return
-        await AlertCoreService.require_providers(db, wanted)
         await AlertCoreService.set_providers(db, alert_id, wanted)
 
     @staticmethod

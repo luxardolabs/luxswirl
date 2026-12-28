@@ -207,12 +207,12 @@ async def test_the_purge_of_an_old_failure_does_not_make_the_provider_work(
         db,
         slow,
         dead,
-        sent_at=minutes_ago(60 * 24 * 91),
-        delivered_at=minutes_ago(60 * 24 * 91),
+        sent_at=minutes_ago(60 * 24 * 89),
+        delivered_at=minutes_ago(60 * 24 * 89),
     )
     await platform.watch()
     assert wire.told() == ["down"]
-    assert await NotificationLogCRUD.delete_older_than(db, minutes_ago(60 * 24 * 90))
+    assert await NotificationLogCRUD.delete_older_than(db, minutes_ago(60 * 24 * 88))
     db.expire_all()
     await platform.watch(1)
     await platform.watch(31)

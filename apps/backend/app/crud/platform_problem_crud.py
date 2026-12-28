@@ -30,6 +30,8 @@ _ENDED_AT = func.coalesce(NotificationLog.delivered_at, NotificationLog.sent_at)
 _RECEIVED = or_(
     NotificationLog.status == NotificationStatus.SENT, NotificationLog.reached.is_(True)
 )
+# More than are decided for one provider while an earlier one is still tried.
+_NEWEST_RECEIVED = 200
 _AWAITING = (
     NotificationStatus.PENDING,
     NotificationStatus.SENDING,
@@ -204,13 +206,16 @@ class PlatformProblemCRUD:
     @staticmethod
     async def last_received_at(db: AsyncSession, provider_id: UUID) -> datetime | None:
         """When somebody last received a notification of the provider's, or may have."""
-        query = select(_ENDED_AT).where(
-            NotificationLog.notification_provider_id == provider_id, _RECEIVED
+        # Of the newest decided, which the index orders: one decided before others can
+        # have got through after them, on a later try.
+        newest = (
+            select(_ENDED_AT.label("ended_at"))
+            .where(NotificationLog.notification_provider_id == provider_id, _RECEIVED)
+            .order_by(NotificationLog.sent_at.desc())
+            .limit(_NEWEST_RECEIVED)
+            .subquery()
         )
-        # By when it was decided, which the index orders: its delivery ended soon after.
-        found: datetime | None = await db.scalar(
-            query.order_by(NotificationLog.sent_at.desc()).limit(1)
-        )
+        found: datetime | None = await db.scalar(select(func.max(newest.c.ended_at)))
         return found
 
     @staticmethod
@@ -219,6 +224,7 @@ class PlatformProblemCRUD:
         provider_id: UUID,
         *,
         after: datetime | None,
+        since: datetime | None,
         tried_often: int,
     ) -> FailedSends | None:
         """The provider's sends that failed for good after `after`, with those that
@@ -251,6 +257,8 @@ class PlatformProblemCRUD:
                 ),
             ),
         )
+        if since is not None:
+            failed = and_(failed, NotificationLog.sent_at >= since)
         if after is not None:
             failed = and_(
                 failed,
@@ -341,6 +349,35 @@ class PlatformProblemCRUD:
             )
         ).first()
         return None if row is None else WaitingRow(str(row[0]), row[1])
+
+    @staticmethod
+    async def told_through(
+        db: AsyncSession, alert_id: UUID, problem_id: UUID
+    ) -> set[UUID]:
+        """The providers the alert has said anything through about the problem."""
+        # unbounded-reads: at most the alert's providers
+        rows = await db.scalars(
+            select(NotificationLog.notification_provider_id)
+            .where(
+                NotificationLog.alert_id == alert_id,
+                NotificationLog.platform_problem_id == problem_id,
+            )
+            .distinct()
+        )
+        return set(rows.all())
+
+    @staticmethod
+    async def last_ended_at(
+        db: AsyncSession, kind: PlatformProblemKind, subject_key: str
+    ) -> datetime | None:
+        """When the subject's last problem of this kind was over."""
+        found: datetime | None = await db.scalar(
+            select(func.max(PlatformProblem.ended_at)).where(
+                PlatformProblem.kind == kind,
+                PlatformProblem.subject_key == subject_key,
+            )
+        )
+        return found
 
     @staticmethod
     async def last_words(

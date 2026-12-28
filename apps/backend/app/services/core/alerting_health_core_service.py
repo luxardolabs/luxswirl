@@ -34,7 +34,10 @@ from app.models.enum_model import (
     UserRole,
 )
 from app.models.platform_problem_model import PlatformProblem
-from app.schemas.alert_trigger_config_schema import normalized_trigger_config
+from app.schemas.alert_trigger_config_schema import (
+    normalized_trigger_config,
+    tells_of_a_failure,
+)
 from app.schemas.alerting_health_schema import (
     COUNTED_DAYS,
     MAX_NAMED,
@@ -293,6 +296,7 @@ class AlertingHealthCoreService:
                 not left
                 or not alert.is_enabled
                 or alert.trigger_type not in OUTAGE_TRIGGERS
+                or not tells_of_a_failure(alert.trigger_config)
                 or alert.id not in telling
             ):
                 continue

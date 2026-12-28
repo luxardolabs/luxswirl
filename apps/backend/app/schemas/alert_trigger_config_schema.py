@@ -166,6 +166,12 @@ class PlatformHealthConfig(BaseModel):
         return [kind for kind in PlatformProblemKind if kind in value]
 
 
+def tells_of_a_failure(config: dict[str, Any] | None) -> bool:
+    """Whether a stored alert on a check's status fires on a failure. One saved now must;
+    one stored before may fire on something else alone."""
+    return "error" in (config or {}).get("on_status", ["error"])
+
+
 def platform_conditions(
     config: dict[str, Any] | None,
 ) -> frozenset[PlatformProblemKind]:

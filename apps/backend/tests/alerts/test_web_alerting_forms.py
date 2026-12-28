@@ -97,6 +97,35 @@ async def test_a_provider_attached_since_the_form_was_drawn_stays(
     assert await _providers(db, alert) == {other.id}
 
 
+@pytest.mark.parametrize("case", ["control", "deleted-and-ticked", "not-an-id"])
+async def test_the_alert_form_with_providers_that_changed(
+    db: AsyncSession, case: str
+) -> None:
+    """The form was drawn, then the provider ticked on it was deleted."""
+    alert, ours, other = await _alert_with_two(db)
+    shown = [str(ours.id), str(other.id)]
+    if case == "deleted-and-ticked":
+        ours.soft_delete()
+        await db.flush()
+    async with web_client_as(db, "editor") as web:
+        saved = await web.post(
+            f"/alerts/{alert.id}/update",
+            data={
+                "name": "renamed",
+                "is_enabled": "true",
+                "shown_providers": ["zzz"] if case == "not-an-id" else shown,
+                f"provider_{ours.id}": str(ours.id),
+                f"provider_{other.id}": str(other.id),
+            },
+        )
+    ids, _ = await AlertCoreService.get_mapped_ids(db, alert.id)
+    assert saved.status_code == (400 if case == "not-an-id" else 200), saved.text[:300]
+    if case != "not-an-id":
+        assert other.id in ids
+        await db.refresh(alert)
+        assert alert.name == "renamed"
+
+
 async def test_a_form_that_lists_no_provider_changes_none(db: AsyncSession) -> None:
     alert, ours, _ = await _alert_with_two(db)
     async with web_client_as(db, "editor") as web:
