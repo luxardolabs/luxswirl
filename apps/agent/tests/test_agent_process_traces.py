@@ -231,14 +231,15 @@ class _Unhelpful:
 
 
 class _Down:
-    """An address nobody listens at."""
+    """An address nobody listens at: held, so no other test's server is given it."""
 
     def __init__(self) -> None:
-        with socket.create_server(("127.0.0.1", 0)) as gone:
-            self.url = f"http://127.0.0.1:{gone.getsockname()[1]}"
+        self._held = socket.socket()
+        self._held.bind(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self._held.getsockname()[1]}"
 
     def close(self) -> None:
-        """Nothing is open."""
+        self._held.close()
 
 
 def _hangs(connection: socket.socket) -> None:
