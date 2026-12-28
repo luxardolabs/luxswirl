@@ -24,6 +24,8 @@ from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.check_schema import BulkCheckCreateRequest, CheckUpdate
 from app.schemas.job_schema import JobCreate
 from app.schemas.maintenance_window_schema import MaintenanceWindowCreate
+from app.schemas.notification_provider_schema import NotificationProviderUpdate
+from app.schemas.outside_watch_schema import OutsideWatchUpdate
 from app.schemas.status_page_schema import StatusPageUpdate
 from app.schemas.user_schema import UserCreate
 from app.shared.jobs.network_scan import NetworkScanJob
@@ -83,6 +85,12 @@ _RULES: dict[str, tuple[type[BaseModel], str]] = {
     "max_resends": (AlertUpdate, "max_resends"),
     "name": (ApiTokenCreate, "name"),
     "duration": (MaintenanceWindowCreate, "duration_minutes"),
+    "rate_limit_count": (NotificationProviderUpdate, "rate_limit_count"),
+    "rate_limit_window_minutes": (
+        NotificationProviderUpdate,
+        "rate_limit_window_minutes",
+    ),
+    "interval_minutes": (OutsideWatchUpdate, "interval_minutes"),
     "bulk_item_name": (BulkCheckCreateRequest, "display_name"),
 }
 _SCAN = "web/partials/job_create_form.html"

@@ -17,11 +17,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.core.exceptions import NotFoundException
 from app.schemas.check_schema import CheckCreate
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
 from fixtures.factories import make_agent, make_alert, make_check
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -99,7 +99,7 @@ class TestCreateCheckWithAlerts:
     ):
         check, _alert = await _check_and_alert(db)
 
-        with pytest.raises(IntegrityError):
+        with pytest.raises(NotFoundException, match="Alert .* not found"):
             await CheckCoreService.create_check_with_alerts(
                 db, check.agent_id, self._data(), [uuid4()]
             )

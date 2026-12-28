@@ -125,7 +125,7 @@
                     </div>
                     <div>
                         <label class="label" for="rate_limit_window_minutes">In how many minutes</label>
-                        {{ input(name="rate_limit_window_minutes", type="number", min=1, max=max_rate_limit_window, class="input", placeholder="60", value=provider.rate_limit_window_minutes if provider and provider.rate_limit_window_minutes else 60) }}
+                        {{ input(name="rate_limit_window_minutes", type="number", min=1, max=525600, class="input", placeholder="60", value=provider.rate_limit_window_minutes if provider and provider.rate_limit_window_minutes else 60) }}
                     </div>
                 </div>
                 <p class="text-xs text-dark-text-muted mt-1">The most notifications it sends in that time. One past it is not sent; an outage nobody was told of is told once there is room. Blank: no limit.</p>

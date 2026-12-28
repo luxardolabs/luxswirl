@@ -20,7 +20,6 @@ from app.models.enum_model import NotificationProviderType, StarterAlert
 from app.schemas.alerting_health_schema import StarterAlertsCreate
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.notification_provider_schema import (
-    MAX_RATE_LIMIT_WINDOW_MINUTES,
     NotificationProviderCreate,
     NotificationProviderInDB,
     NotificationProviderUpdate,
@@ -178,7 +177,6 @@ class NotificationProvidersViewService:
             # http:// into an https:// page.
             "form_action": request.url_for("notification_providers.create").path,
             # Picking a type re-renders this form for that type.
-            "max_rate_limit_window": MAX_RATE_LIMIT_WINDOW_MINUTES,
             "create_form_url": str(
                 request.app.url_path_for("notification_providers.new")
             ),
@@ -200,7 +198,6 @@ class NotificationProvidersViewService:
             "config_fields": build_provider_config_fields(
                 available_types, provider.provider_type, provider
             ),
-            "max_rate_limit_window": MAX_RATE_LIMIT_WINDOW_MINUTES,
             "form_action": request.url_for(
                 "notification_providers.update", provider_id=provider_id
             ).path,
