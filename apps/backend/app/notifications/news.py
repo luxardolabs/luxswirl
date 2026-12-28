@@ -51,9 +51,9 @@ LOOKS: dict[AlertNews, NewsLook] = {
     AlertNews.PROBLEM_OVER: _GOOD,
 }
 
-# The news that is the status itself: a problem of LuxSwirl's own, an absence and its end, of which the check's
-# result says nothing, and a check that is down, which another agent's result, or a
-# newer one than the message tells of, can say.
+# The news that is the status itself: a problem of LuxSwirl's own, an absence and its
+# end, of which the check's result says nothing, and a check that is down, which
+# another agent's result, or a newer one than the message tells of, can say.
 STATUS_NEWS = frozenset(
     {
         AlertNews.DOWN,

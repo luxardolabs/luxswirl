@@ -176,6 +176,19 @@ async def handle_add_starter_alerts(arguments: dict[str, Any]) -> list[TextConte
     )
 
 
+async def _snooze(arguments: dict[str, Any], minutes: int | None) -> list[TextContent]:
+    caller = principal()
+    problem = await AlertingHealthCoreService.snooze(
+        get_db(), _problem_id(arguments), minutes, caller.user.username
+    )
+    return json_response(
+        problem.named_for(
+            notifications=caller.may_read_notifications,
+            agents=caller.may_read_agents,
+        )
+    )
+
+
 async def handle_snooze_platform_problem(
     arguments: dict[str, Any],
 ) -> list[TextContent]:
@@ -186,21 +199,13 @@ async def handle_snooze_platform_problem(
         minimum=1,
         maximum=1440,
     )
-    return json_response(
-        await AlertingHealthCoreService.snooze(
-            get_db(), _problem_id(arguments), minutes, principal().user.username
-        )
-    )
+    return await _snooze(arguments, minutes)
 
 
 async def handle_unsnooze_platform_problem(
     arguments: dict[str, Any],
 ) -> list[TextContent]:
-    return json_response(
-        await AlertingHealthCoreService.snooze(
-            get_db(), _problem_id(arguments), None, principal().user.username
-        )
-    )
+    return await _snooze(arguments, None)
 
 
 async def handle_list_platform_alerts(arguments: dict[str, Any]) -> list[TextContent]:

@@ -3,8 +3,8 @@
 A handler on the agent's own loggers (`luxswirl.*`) counts what is logged and keeps the
 last error's text, credentials masked as every log line's are and any character the
 server could not store replaced: it would refuse the whole heartbeat for it. It writes
-nothing and sets no logging up. A heartbeat says what was logged since the one the server last took:
-one that fails says nothing, and the next says it all.
+nothing and sets no logging up. A heartbeat says what was logged since the one the
+server last took: one that fails says nothing, and the next says it all.
 """
 
 import logging

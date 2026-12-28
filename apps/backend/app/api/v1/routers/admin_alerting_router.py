@@ -96,9 +96,13 @@ async def admin_snooze_platform_problem(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformProblemShown]:
     """Tell nobody of a problem of LuxSwirl's own for a while, a day at most."""
+    problem = await AlertingHealthCoreService.snooze(
+        db, problem_id, data.minutes, principal.user.username
+    )
     return DataResponse(
-        data=await AlertingHealthCoreService.snooze(
-            db, problem_id, data.minutes, principal.user.username
+        data=problem.named_for(
+            notifications=principal.may_read_notifications,
+            agents=principal.may_read_agents,
         )
     )
 
@@ -116,9 +120,13 @@ async def admin_unsnooze_platform_problem(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformProblemShown]:
     """Tell of the problem again."""
+    problem = await AlertingHealthCoreService.snooze(
+        db, problem_id, None, principal.user.username
+    )
     return DataResponse(
-        data=await AlertingHealthCoreService.snooze(
-            db, problem_id, None, principal.user.username
+        data=problem.named_for(
+            notifications=principal.may_read_notifications,
+            agents=principal.may_read_agents,
         )
     )
 

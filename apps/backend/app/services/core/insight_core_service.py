@@ -49,7 +49,6 @@ from app.models.enum_model import (
     CheckType,
     NotificationStatus,
     OutageState,
-    PlatformProblemKind,
     UserRole,
 )
 from app.schemas.alert_trigger_config_schema import tells_of_a_failure
@@ -77,7 +76,6 @@ from app.schemas.maintenance_cover_schema import (
     maintenance_reason,
 )
 from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
-from app.schemas.platform_health_schema import AGENT_KINDS, PlatformProblemShown
 from app.services.core.admin_notification_core_service import shown_log_entry
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
@@ -192,22 +190,6 @@ def _told_of(outages: Sequence[_Outage], news: NotificationNews) -> _Outage | No
     begun by the result it was decided on, whenever that reached the server."""
     decided_on = _decided_on(news)
     return next((each for each in outages if each.span.started_at <= decided_on), None)
-
-
-def _named_or_not(
-    problem: PlatformProblemShown, *, notifications: bool = True, agents: bool = True
-) -> PlatformProblemShown:
-    """The problem as a token reads it: one that may not read of providers, or of
-    agents, learns that one is in trouble, and not which or why."""
-    if problem.kind == PlatformProblemKind.PROVIDER_FAILING and not notifications:
-        subject, detail = "A notification provider", "Its last sends failed"
-    elif problem.kind in AGENT_KINDS and not agents:
-        subject, detail = "An agent", "Is in trouble"
-    else:
-        return problem
-    return problem.model_copy(
-        update={"subject": subject, "subject_id": None, "detail": detail}
-    )
 
 
 class InsightCoreService:
@@ -326,7 +308,7 @@ class InsightCoreService:
                 ][:MAX_OTHER_NOTICES],
             ),
             platform_problems=[
-                _named_or_not(problem, agents=reads_agents)
+                problem.named_for(agents=reads_agents)
                 for problem in await AlertingHealthCoreService.past_problems(db, since)
             ],
         )
@@ -612,7 +594,8 @@ class InsightCoreService:
         db: AsyncSession, *, reads_notifications: bool = True
     ) -> FleetHealth:
         """What needs a look now: the checks down, flapping, slower than usual or
-        silent, the agents in trouble, and what is wrong with LuxSwirl itself. Each list names at most `_LISTED`."""
+        silent, the agents in trouble, and what is wrong with LuxSwirl itself. Each
+        list names at most `_LISTED`."""
         now = utc_now()
         down_rows, down = await CheckCoreService.list_checks_with_health(
             db,
@@ -652,7 +635,7 @@ class InsightCoreService:
             if (problems := InsightCoreService._problems(agent, now))
         ]
         platform = [
-            _named_or_not(problem, notifications=reads_notifications)
+            problem.named_for(notifications=reads_notifications)
             for problem in await AlertingHealthCoreService.problems(db, now)
         ]
         counts = {

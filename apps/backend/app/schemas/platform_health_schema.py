@@ -3,6 +3,7 @@ API read it."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Self
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -148,3 +149,16 @@ class PlatformProblemShown(BaseModel):
     held_by: str | None = Field(
         None, description="maintenance: <the window that held a notification of it>"
     )
+
+    def named_for(self, *, notifications: bool = True, agents: bool = True) -> Self:
+        """The problem as a token reads it: one that may not read of providers, or of
+        agents, learns that one is in trouble, and not which or why."""
+        if self.kind == PlatformProblemKind.PROVIDER_FAILING and not notifications:
+            subject, detail = "A notification provider", "Its last sends failed"
+        elif self.kind in AGENT_KINDS and not agents:
+            subject, detail = "An agent", "Is in trouble"
+        else:
+            return self
+        return self.model_copy(
+            update={"subject": subject, "subject_id": None, "detail": detail}
+        )

@@ -512,3 +512,63 @@ async def test_a_token_that_may_not_read_agents_learns_only_that_one_is_in_troub
     assert ["Agent nas" in text for text in seen] == [True, False, True, False]
     assert ["Holds 99" in text for text in seen] == [True, False, True, False]
     assert "An agent" in seen[1]
+
+
+async def test_a_snooze_names_only_what_the_token_may_read(db: AsyncSession) -> None:
+    problems = [
+        PlatformProblem(
+            kind=kind,
+            subject_key=kind,
+            subject_name=name,
+            detail=detail,
+            began_at=minutes_ago(9),
+            opened_at=minutes_ago(9),
+        )
+        for kind, name, detail in (
+            ("agent_near_limit", "Agent nas", "Holds 99"),
+            ("provider_failing", "night mail", "HTTP 401"),
+        )
+    ]
+    db.add_all(problems)
+    await db.flush()
+    said: dict[str, str] = {}
+    for scopes in (["*"], ["alerts:write"]):
+        async with api() as client:
+            headers = await bearer(db, "editor", *scopes)
+            answers = [
+                await client.request(
+                    method,
+                    f"{ADMIN}/alerting/problems/{problem.id}/snooze",
+                    headers=headers,
+                    json={} if method == "POST" else None,
+                )
+                for problem in problems
+                for method in ("POST", "DELETE")
+            ]
+        assert {answer.status_code for answer in answers} == {200}
+        said[f"api {scopes[0]}"] = str([answer.text for answer in answers])
+        _, token = await user_with_token(db, "editor", scopes)
+        async with mcp_http() as http:
+            caller = McpCaller(http, token)
+            said[f"mcp {scopes[0]}"] = str(
+                [
+                    await caller.ok(tool, problem_id=str(problem.id))
+                    for problem in problems
+                    for tool in ("snooze_platform_problem", "unsnooze_platform_problem")
+                ]
+            )
+    named = {
+        who: [
+            each
+            for each in ("Agent nas", "Holds 99", "night mail", "HTTP 401")
+            if each in text
+        ]
+        for who, text in said.items()
+    }
+    everything = ["Agent nas", "Holds 99", "night mail", "HTTP 401"]
+    assert named == {
+        "api *": everything,
+        "mcp *": everything,
+        "api alerts:write": [],
+        "mcp alerts:write": [],
+    }
