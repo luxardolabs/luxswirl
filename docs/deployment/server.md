@@ -402,7 +402,7 @@ chmod 600 .env.prod && mv .env.prod env.prod.old
 FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
 ```
 
-A database a newer release migrated is another matter: the older server starts on it, with the warning `Database is ahead of this build`, but its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. Go back with the newer release's `downgrade`, or a backup: [Upgrading](installation.md#upgrading).
+A database a newer release migrated is another matter: the older server says `Database is ahead of this build` and goes on, but a column it reads may be gone (a release before 2027.01.0 ends there with `column job_configurations.average_duration does not exist`), and its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. Go back with the newer release's `downgrade`, or a backup: [Upgrading](installation.md#upgrading).
 
 ## Troubleshooting
 

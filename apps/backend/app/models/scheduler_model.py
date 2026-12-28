@@ -129,11 +129,6 @@ class JobConfiguration(UUIDBaseModel):
     failed_runs: Mapped[int] = mapped_column(
         Integer, default=0, comment="Total failed runs"
     )
-    # Never written: every answer reads the mean from job_executions
-    # (`JobExecutionCRUD.mean_durations`).
-    average_duration: Mapped[float | None] = mapped_column(
-        Float, comment="Average execution duration in seconds"
-    )
 
 
 class JobExecution(Base):

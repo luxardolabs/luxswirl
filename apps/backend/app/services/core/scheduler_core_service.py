@@ -641,13 +641,8 @@ class SchedulerCoreService:
             # Default fallback - run tomorrow at same time
             return now_utc + timedelta(days=1)
 
-        else:
-            # Manual jobs don't schedule
-            if job.trigger_type == "manual":
-                return None
-            # Date trigger - disable after running
-            job.enabled = False
-            return now_utc + timedelta(days=365)
+        # A manual job has no next run.
+        return None
 
     # =========================================================================
     # Admin API methods
@@ -659,9 +654,7 @@ class SchedulerCoreService:
     ) -> SchedulerJobResponse:
         """The job as every answer gives it, with the mean of its runs."""
         means = await JobExecutionCRUD.mean_durations(db, job.job_key)
-        return SchedulerJobResponse.model_validate(job).model_copy(
-            update={"average_duration": means.get(job.job_key)}
-        )
+        return SchedulerJobResponse.of(job, means.get(job.job_key))
 
     async def get_all_jobs(self) -> list[SchedulerJobResponse]:
         """Get all job configurations."""
@@ -669,10 +662,7 @@ class SchedulerCoreService:
             jobs = await JobConfigurationCRUD.get_all_ordered(db)
             means = await JobExecutionCRUD.mean_durations(db)
             return [
-                SchedulerJobResponse.model_validate(job).model_copy(
-                    update={"average_duration": means.get(job.job_key)}
-                )
-                for job in jobs
+                SchedulerJobResponse.of(job, means.get(job.job_key)) for job in jobs
             ]
 
     async def get_job(self, job_key: str) -> SchedulerJobResponse:

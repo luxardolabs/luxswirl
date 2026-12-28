@@ -786,7 +786,7 @@ sudo git checkout v2026.12.1
 sudo ./setup.sh
 ```
 
-Do not skip the `downgrade`: the older `setup.sh` stops at `Can't locate revision`, and 2026.12.1 started on the newer database without it leaves the checks made since the upgrade out of every global alert. Take your other agents back to the same release.
+Do not skip the `downgrade`: the older `setup.sh` stops at `Can't locate revision`, and no release before 2027.01.0 starts on a database 2027.01.0 migrated: it ends with `column job_configurations.average_duration does not exist`. Take your other agents back to the same release.
 
 ### Manual Installation Upgrades
 

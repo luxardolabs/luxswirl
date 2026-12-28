@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
 from app.models.enum_model import (
@@ -10,6 +10,7 @@ from app.models.enum_model import (
     SchedulerJobCategory,
     SchedulerTriggerType,
 )
+from app.models.scheduler_model import JobConfiguration
 from app.schemas.base_schema import BaseSchema
 
 
@@ -23,8 +24,8 @@ class SchedulerJobUrls:
     toggle: str
 
 
-class SchedulerJobResponse(BaseSchema):
-    """A scheduled job's configuration and run statistics, as the admin UI shows it."""
+class _SchedulerJobRow(BaseSchema):
+    """What a job's own row holds."""
 
     id: UUID
     job_key: str
@@ -48,7 +49,18 @@ class SchedulerJobResponse(BaseSchema):
     last_status: SchedulerExecutionStatus | None
     total_runs: int
     failed_runs: int
+
+
+class SchedulerJobResponse(_SchedulerJobRow):
+    """A scheduled job's configuration and run statistics, as the admin UI shows it."""
+
     average_duration: float | None
+
+    @classmethod
+    def of(cls, job: JobConfiguration, average_duration: float | None) -> Self:
+        """The job, with the mean of its runs, which its history gives."""
+        row = _SchedulerJobRow.model_validate(job)
+        return cls(**dict(row), average_duration=average_duration)
 
 
 class SchedulerExecutionResponse(BaseSchema):
