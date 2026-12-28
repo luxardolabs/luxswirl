@@ -4,9 +4,11 @@ Setting CRUD - database queries for settings.
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.enum_model import SettingCategory
 from app.models.setting_model import Setting
 
 
@@ -28,6 +30,32 @@ class SettingCRUD:
         await db.flush()
         await db.refresh(setting)
         return setting
+
+    @staticmethod
+    async def record(
+        db: AsyncSession,
+        key: str,
+        value: str,
+        *,
+        category: SettingCategory,
+        display_name: str,
+    ) -> None:
+        """Store what the server notes for itself under `key`, over what it noted
+        before: two requests at once each write it whole."""
+        stored = {"value": value, "type": "string"}
+        row = insert(Setting).values(
+            key=key,
+            category=category,
+            value=stored,
+            default_value=stored,
+            display_name=display_name,
+        )
+        await db.execute(
+            row.on_conflict_do_update(
+                index_elements=[Setting.key],
+                set_={"value": row.excluded.value, "updated_at": func.now()},
+            )
+        )
 
     @staticmethod
     async def get_by_key(db: AsyncSession, key: str) -> Setting | None:

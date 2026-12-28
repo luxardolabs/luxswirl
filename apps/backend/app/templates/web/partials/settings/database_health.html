@@ -161,4 +161,9 @@
         </details>
         {% endif %}
     </div>
+
+    <!-- Slowest Statements: fetched on their own, so a database that is slow to say costs the page nothing -->
+    <div id="slowest-statements" class="card" hx-get="{{ statements_url }}" hx-trigger="load" hx-swap="outerHTML">
+        <p class="p-4 text-xs text-dark-text-muted">Loading…</p>
+    </div>
 </div>

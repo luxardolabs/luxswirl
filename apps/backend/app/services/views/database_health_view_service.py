@@ -11,13 +11,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.database_maintenance_schema import MaintenanceTrend
 from app.schemas.setting_schema import DatabaseGrowthResponse
+from app.schemas.statement_stats_schema import StatementSort
 from app.services.core.maintenance_trend_core_service import (
     MaintenanceTrendCoreService,
 )
+from app.services.core.statement_stats_core_service import StatementStatsCoreService
 from app.services.core.timescale_core_service import TimescaleCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.database_health")
+
+_SORT_LABELS = {
+    StatementSort.TOTAL: "Most time in total",
+    StatementSort.MEAN: "Slowest on average",
+}
+# A statement longer than this is cut, and opens whole on a click.
+_SUMMARY_LENGTH = 160
 
 
 def _chart_data_url(request: Request) -> str:
@@ -60,6 +69,25 @@ async def _maintenance(db: AsyncSession, request: Request) -> dict[str, Any]:
     }
 
 
+def _statements_url(request: Request) -> str:
+    """The slowest statements' fragment, which the page fetches once it is there."""
+    return str(request.app.url_path_for("database_health.statements"))
+
+
+def _duration(ms: float) -> str:
+    """Milliseconds in the unit a reader compares by."""
+    if ms < 10:
+        return f"{ms:.2f} ms"
+    if ms < 1000:
+        return f"{ms:.0f} ms"
+    seconds = ms / 1000
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    if seconds < 3600:
+        return f"{seconds / 60:.1f} min"
+    return f"{seconds / 3600:.1f} h"
+
+
 class DatabaseHealthViewService:
     """View-layer wrapper for the database-health admin endpoints."""
 
@@ -77,6 +105,7 @@ class DatabaseHealthViewService:
             "refresh_url": str(request.app.url_path_for("database_health.refresh")),
             "chart_data_url": _chart_data_url(request),
             **await _maintenance(db, request),
+            "statements_url": _statements_url(request),
         }
 
     @staticmethod
@@ -91,6 +120,7 @@ class DatabaseHealthViewService:
             "health": health,
             "chart_data_url": _chart_data_url(request),
             **await _maintenance(db, request),
+            "statements_url": _statements_url(request),
         }
 
     @staticmethod
@@ -108,3 +138,48 @@ class DatabaseHealthViewService:
             "request": request,
             "chart_points": [point.model_dump() for point in chart.data],
         }
+
+    @staticmethod
+    async def build_statements_context(
+        db: AsyncSession, request: Request, sort: StatementSort
+    ) -> dict[str, Any]:
+        """Context for the slowest statements' fragment."""
+        stats = await StatementStatsCoreService.overview(db, sort)
+        reset_url = request.app.url_path_for("database_health.statements_reset")
+        return {
+            "request": request,
+            "stats": stats,
+            "rows": [
+                {
+                    "statement": row.statement,
+                    "summary": f"{row.statement[:_SUMMARY_LENGTH]}…"
+                    if len(row.statement) > _SUMMARY_LENGTH
+                    else None,
+                    "calls": f"{row.calls:,}",
+                    "total": _duration(row.total_ms),
+                    "mean": _duration(row.mean_ms),
+                    "rows": f"{row.rows:,}",
+                }
+                for row in stats.statements
+            ],
+            "sort_options": [
+                {"value": option.value, "label": label, "selected": option is sort}
+                for option, label in _SORT_LABELS.items()
+            ],
+            "statements_url": _statements_url(request),
+            "reset_url": f"{reset_url}?sort={sort.value}",
+        }
+
+    @staticmethod
+    async def reset_statements(
+        db: AsyncSession, request: Request, sort: StatementSort, user: AuthedUser
+    ) -> dict[str, Any]:
+        """Start the figures afresh; the fragment as it then is.
+
+        Raises:
+            StatementStatsUnavailableException: the database has none to reset.
+        """
+        await StatementStatsCoreService.start_afresh(db, user.username)
+        return await DatabaseHealthViewService.build_statements_context(
+            db, request, sort
+        )

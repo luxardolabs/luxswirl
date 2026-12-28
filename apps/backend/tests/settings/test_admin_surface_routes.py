@@ -32,6 +32,7 @@ ADMIN_GETS = [
     "/scheduler",
     "/database-health",
     "/database-health/refresh",
+    "/database-health/statements",
     "/registration-keys/create-form",
 ]
 

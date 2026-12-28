@@ -202,9 +202,11 @@ held_still() {
   changed=$(diff "$work/held" "$work/restored" | grep '^[<>]' | grep -v '^> chunk ' || :)
   [ -z "$changed" ] || fail "the restore changed what TimescaleDB holds (< before the backup, > after the restore):
 $(cut -c1-400 <<< "$changed")"
-  # The table itself holds no row: each is in a chunk, the newest result's too.
-  [ "$(query -c "SELECT count(*) FROM timescaledb_information.chunks WHERE format('%I.%I', chunk_schema, chunk_name)::regclass = (SELECT tableoid FROM check_results ORDER BY timestamp DESC LIMIT 1)" </dev/null)" = 1 ] || fail "the newest result is in no chunk"
   echo "restored as it was: $(cut -d' ' -f1 "$work/held" | sort | uniq -c | awk '{ printf "%s%s %s", sep, $1, $2; sep = ", " }')"
+}
+# The table itself holds no row of a hypertable's: each is in a chunk, the newest result's too.
+in_a_chunk() {
+  [ "$(query -c "SELECT count(*) FROM timescaledb_information.chunks WHERE format('%I.%I', chunk_schema, chunk_name)::regclass = (SELECT tableoid FROM check_results ORDER BY timestamp DESC LIMIT 1)" </dev/null)" = 1 ] || fail "the newest result is in no chunk"
 }
 
 # The address the server takes each client for, read from its access log.
@@ -248,8 +250,9 @@ readme)
   sed -i '$d' "$work/luxswirl/nginx/conf.d/luxswirl.conf"
   ( cd "$work/luxswirl" && ./backup.sh restore "$work"/backups/luxswirl-* )
   grep -q "an operator's own line" "$work/luxswirl/nginx/conf.d/luxswirl.conf" || fail "the backup left out nginx's site"
-  drive survives
   held_still
+  drive survives
+  in_a_chunk
   again
   clients
   echo "PASS  the README installs LuxSwirl, its first check reports, and a backup restores"

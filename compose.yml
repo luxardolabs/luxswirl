@@ -83,6 +83,10 @@ services:
     logging: *logging
     image: timescale/timescaledb:latest-pg16
     container_name: luxswirl_timescaledb${STACK_SUFFIX:-}
+    # pg_stat_statements counts each statement's runs and time, for the Database Health
+    # page. A library loads only as PostgreSQL starts, and this line wins over one set with
+    # ALTER SYSTEM: to load others as well, name all of them in a compose.override.yml.
+    command: ["postgres", "-c", "shared_preload_libraries=timescaledb,pg_stat_statements"]
     environment:
       - POSTGRES_DB=luxswirl
       - POSTGRES_USER=luxswirl
@@ -452,7 +456,10 @@ services:
     # it dropped a test's committed rows dated past a retention window, and deadlocked the
     # test-db-bound block's TRUNCATE. A test that wants a policy's effect runs it itself
     # (`CALL run_job`), which needs no background worker.
-    command: ["postgres", "-c", "timescaledb.max_background_workers=0"]
+    # It loads what the database of an install loads. The suite's workers, each in a database
+    # of its own, run more statements than the 5000 an install counts, and one dropped for
+    # room is one a test looks for.
+    command: ["postgres", "-c", "shared_preload_libraries=timescaledb,pg_stat_statements", "-c", "pg_stat_statements.max=50000", "-c", "timescaledb.max_background_workers=0"]
     # Readiness = an AUTHENTICATED TCP query, never a bare `pg_isready`. With no -h,
     # pg_isready connects over the unix SOCKET — which the postgres entrypoint's temporary
     # initdb server also listens on, BEFORE the role/password exist. A socket probe therefore

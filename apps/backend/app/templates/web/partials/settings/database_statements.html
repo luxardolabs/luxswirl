@@ -1,0 +1,88 @@
+{% from 'macros/buttons.html' import confirm_action_btn %}
+{% from 'macros/form_fields.html' import select %}
+{% from 'macros/tables.html' import data_table %}
+{# The slowest statements, from pg_stat_statements. Replaces itself. #}
+<div id="slowest-statements" class="card">
+    <div class="p-4 border-b border-dark-border flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h2 class="font-semibold text-dark-text-primary">Slowest Statements</h2>
+            {% if stats.since %}
+            <p class="text-xs text-dark-text-muted">Counted since {{ stats.since | format_datetime(include_date=True) }}, in this database alone. Values are never shown.</p>
+            {% endif %}
+        </div>
+        {% if stats.state == 'ready' %}
+        <div class="flex items-center gap-2">
+            {% call select(name='sort', id='statement-sort', hx_get=statements_url, hx_target='#slowest-statements', hx_swap='outerHTML', hx_trigger='change', class='px-3 py-1.5 bg-dark-bg-tertiary border border-dark-border rounded-lg text-sm text-dark-text-primary focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500', extra_attrs='aria-label="Order of the statements"') %}
+                {% for option in sort_options %}
+                <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+                {% endfor %}
+            {% endcall %}
+            {% if stats.may_reset %}
+            {% set reset_svg %}<span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>{% endset %}
+            {{ confirm_action_btn(icon_svg=reset_svg, label='Start afresh', color='amber', title='Drop these figures and count from now',
+                                  hx_post=reset_url, hx_target='#slowest-statements', hx_swap='outerHTML') }}
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+
+    {% if stats.state == 'ready' %}
+    {% call data_table([
+        {'label': 'Statement'},
+        {'label': 'Calls', 'align': 'right'},
+        {'label': 'Total time', 'align': 'right'},
+        {'label': 'Mean time', 'align': 'right'},
+        {'label': 'Rows', 'align': 'right'},
+    ]) %}
+        {% for row in rows %}
+        <tr>
+            <td class="font-mono text-xs break-words">
+                {% if row.summary %}
+                <details>
+                    <summary class="cursor-pointer">{{ row.summary }}</summary>
+                    <p class="mt-2 p-3 rounded-lg bg-dark-bg-tertiary">{{ row.statement }}</p>
+                </details>
+                {% else %}
+                {{ row.statement }}
+                {% endif %}
+            </td>
+            <td class="text-right font-mono whitespace-nowrap">{{ row.calls }}</td>
+            <td class="text-right font-mono whitespace-nowrap">{{ row.total }}</td>
+            <td class="text-right font-mono whitespace-nowrap">{{ row.mean }}</td>
+            <td class="text-right font-mono whitespace-nowrap">{{ row.rows }}</td>
+        </tr>
+        {% endfor %}
+    {% endcall %}
+    {% if stats.dropped or not stats.reads_all or not stats.may_reset %}
+    <div class="p-4 space-y-1 text-xs text-dark-text-muted">
+        {% if stats.dropped %}
+        <p>PostgreSQL ran out of room for more statements and dropped those that ran least, so a rare one may be missing.</p>
+        {% endif %}
+        {% if not stats.reads_all %}
+        <p>LuxSwirl's database role reads its own statements alone. To show the others, grant it <code>pg_read_all_stats</code>.</p>
+        {% endif %}
+        {% if not stats.may_reset %}
+        <p>LuxSwirl's database role may not start these figures afresh. A superuser can grant it <code>EXECUTE</code> on <code>pg_stat_statements_reset</code>.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="p-4 space-y-2 text-sm text-dark-text-secondary">
+        {% if stats.state == 'refused' %}
+        <p>The figures could not be read. The server's log says why.</p>
+        {% else %}
+        <p>The database does not count its statements yet. Everything else works without it. To see them here:</p>
+        <ol class="list-decimal ml-5 space-y-1">
+            {% if stats.state == 'not_loaded' %}
+            <li>Have PostgreSQL load <code>pg_stat_statements</code>. With Docker, run <code>./setup.sh</code> with this release's <code>compose.yml</code>. On a server of your own, add it to <code>shared_preload_libraries</code> in <code>postgresql.conf</code> and restart PostgreSQL.</li>
+            {% endif %}
+            {% if not stats.created %}
+            <li>As a superuser, in LuxSwirl's database: <code>CREATE EXTENSION pg_stat_statements;</code></li>
+            {% elif stats.state == 'outdated' %}
+            <li>As a superuser, in LuxSwirl's database: <code>ALTER EXTENSION pg_stat_statements UPDATE;</code></li>
+            {% endif %}
+        </ol>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>

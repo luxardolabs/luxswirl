@@ -471,3 +471,13 @@ class TokenScopeException(AuthorizationException):
     def __init__(self, message: str, required_scope: str) -> None:
         super().__init__(message)
         self.required_scope = required_scope
+
+
+class StatementStatsUnavailableException(LuxSwirlException):
+    """Raised when the database's statement figures cannot be started afresh."""
+
+    status_code = 409
+    error_code = "STATEMENT_STATS_UNAVAILABLE"
+
+    def __init__(self, reason: str):
+        super().__init__(message=f"pg_stat_statements cannot be reset: {reason}")

@@ -559,4 +559,10 @@ RETIRED_SETTING_KEYS = frozenset(
 # itself (`AggregateRefreshCoreService`): a row beside the settings, never one of
 # them, so it is neither listed, served nor set.
 RESULTS_DROPPED_BEFORE = "database.results_dropped_before"
-UNLISTED_SETTING_KEYS = RETIRED_SETTING_KEYS | {RESULTS_DROPPED_BEFORE}
+# Since when this database's statement figures count, kept the same way
+# (`StatementStatsCoreService`).
+STATEMENTS_COUNTED_SINCE = "database.statements_counted_since"
+UNLISTED_SETTING_KEYS = RETIRED_SETTING_KEYS | {
+    RESULTS_DROPPED_BEFORE,
+    STATEMENTS_COUNTED_SINCE,
+}
