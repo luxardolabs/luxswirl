@@ -22,7 +22,7 @@ import pytest
 from app.agent import http_client
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_slots import CheckSlots
-from app.checks import _lookups, _ssrf_policy, postgres
+from app.checks import _answered, _lookups, _ssrf_policy, postgres
 from app.checks.dns import DNSCheck
 from app.checks.http import HTTPCheck
 from app.checks.ping import PingCheck
@@ -210,7 +210,7 @@ def test_the_certificate_read_judges_each_address_as_it_connects(
     """Addresses allowed when looked up, then blocked by the time the read connects."""
     _ssrf_policy.apply_server_policy({"block_private_networks": True})
     try:
-        assert HTTPCheck._read_certificate("web.test", 443, (PRIVATE,), 1) is None
+        assert _answered.read_certificate("web.test", 443, (PRIVATE,), 1) is None
     finally:
         _ssrf_policy.apply_server_policy({"block_private_networks": False})
     assert no_connections == [], no_connections

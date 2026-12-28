@@ -6,7 +6,7 @@ A viewer reads every `error` with its credentials masked, as a check's target
 is, and never a result's `response_data`: what a monitored service answered, or a
 heartbeat's job said as it failed, can hold anything. Of `metrics`, a
 viewer reads only the sections the web UI's detail panel shows, every string
-in them masked: an HTTP check's metrics also carry every response header the
+in them masked: an HTTP or JSON check's metrics also carry every response header the
 monitored service sent (a session cookie among them). A DNS check's
 nameserver is cut to its origin (`masked_metrics`), as the check's own is,
 and so is every place an `error` quotes it or the check's target

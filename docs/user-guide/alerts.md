@@ -54,7 +54,7 @@ Alert: "Query Suspiciously Fast"  Operator: <   Threshold: 10ms
 
 ### SSL Certificate Expiry
 
-Triggers when an SSL certificate expires within a selected number of days. Applies to checks that report certificate data: HTTP and JSON checks of an https address, and TCP checks with [TLS](checks.md#3-tcp) on.
+Triggers when an SSL certificate expires within a selected number of days. Applies to checks that report certificate data: HTTP and JSON checks of an https address, and TCP checks with [TLS](checks.md#3-tcp) on. (A JSON check reports it from an agent of 2027.01.0 or later.)
 
 - **Day thresholds** (checkboxes, multi-select): 7, 14, 21, 30, 60, 90. Fires when the cert is within ANY selected threshold.
 - **Escalation bands:** each selected threshold is a band; a new notification fires the moment the cert crosses into a *tighter* band, regardless of `resend_interval`. Within a band, `resend_interval` controls re-notification. One recovery notification fires when the cert is renewed past all thresholds (`notify_on_recovery`, default true); with it off, the renewal still ends the warning, so the next certificate to expire is announced.
@@ -262,7 +262,7 @@ ______________________________________________________________________
 When an alert fires it sends:
 
 - **Check:** name, type (ping/http/tcp/…), target, agent id and name.
-- **Status:** current status (success/error), success flag, error message and type, HTTP status code (HTTP checks).
+- **Status:** current status (success/error), success flag, error message and type, HTTP status code (HTTP and JSON checks).
 - **Performance:** latency (ms), execution timestamp.
 - **Alert:** name, description, recovery flag.
 - **Custom templates:** custom subject/message if configured.

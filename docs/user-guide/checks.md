@@ -211,7 +211,7 @@ An HTTP check with JSON-response validation using JSONata queries (Uptime Kuma c
 **Fields:**
 
 - **Target** (required): full URL (same as HTTP). **Method** (optional, default GET).
-- The request carries `Content-Type: application/json`, no body and no headers of your own.
+- The request carries `Content-Type: application/json` unless the check sets another, and the [headers and body](#headers-body-and-address) you give it.
 - **JSON Path**: a JSONata query expression (examples below).
 - **Expected Value**: the text the query's result must equal, written without quotes (`ok`, `200`, `true`), as follows. The two go together, and are left blank when assertions alone judge the answer.
 - **Assertions** (optional): several queries, each with a comparison of its own, described [below](#json-assertions).
@@ -276,7 +276,7 @@ $millis() - $toMillis(updated_at) < 600000       // an ISO 8601 time, under 10 m
 $millis() - updated_at * 1000 < 600000           // Unix seconds
 ```
 
-**Succeeds** when the status is one the check expects, the body is valid JSON, every query runs without error, the single query's result equals the expected value, and every assertion holds. **Reports** latency and, on a failure, the value found. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch. Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
+**Succeeds** when the status is one the check expects, the body is valid JSON, every query runs without error, the single query's result equals the expected value, and every assertion holds. **Reports** what an HTTP check does (latency, status code, response size and, for HTTPS, the certificate, which feeds SSL-expiry alerts), whether it passes or fails, and on a failure the value found. **Common issues:** invalid JSON, query syntax error or missing path, value mismatch. Queries can be copied directly from Uptime Kuma — full JSONata is supported; test at <https://try.jsonata.org>.
 
 ```
 Display Name: API Status Check

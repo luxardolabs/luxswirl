@@ -20,8 +20,7 @@ from typing import Any
 
 import httpcore
 import pytest
-from app.checks import _lookups, _ssrf_policy
-from app.checks.http import HTTPCheck
+from app.checks import _answered, _lookups, _ssrf_policy
 from app.shared import ssrf_http
 from app.shared.ssrf import SsrfBlockedError
 from cryptography import x509
@@ -169,9 +168,7 @@ async def _drain(seconds: float = 20) -> None:
 def _cert_reads_in_flight() -> int:
     with _lookups._in_flight_lock:
         return sum(
-            1
-            for (fn, _args) in _lookups._in_flight
-            if fn is HTTPCheck._read_certificate
+            1 for (fn, _args) in _lookups._in_flight if fn is _answered.read_certificate
         )
 
 
@@ -192,7 +189,7 @@ async def test_a_healthy_https_target_gets_certificate_details(
 ) -> None:
     peers = _peers(monkeypatch, "tls", _server_ctx(tmp_path))
     try:
-        info = await HTTPCheck._certificate(target, 2, 2.5)
+        info = await _answered.certificate_of(target, 2, 2.5)
     finally:
         peers.close()
     await _drain()
@@ -206,7 +203,7 @@ async def test_a_peer_that_hangs_up_frees_its_thread_at_once(
     resolver: Resolver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     peers = _peers(monkeypatch, "close")
-    info = await HTTPCheck._certificate("https://slowtls3.test:9001/", 0.5, 0.6)
+    info = await _answered.certificate_of("https://slowtls3.test:9001/", 0.5, 0.6)
     await asyncio.sleep(0.5)
     left = _cert_reads_in_flight()
     peers.close()
@@ -222,7 +219,7 @@ async def test_a_trickling_tls_handshake_frees_its_thread(
 ) -> None:
     peers = _peers(monkeypatch, "trickle")
     begun = time.monotonic()
-    info = await HTTPCheck._certificate("https://slowtls3.test:9002/", 0.5, 0.6)
+    info = await _answered.certificate_of("https://slowtls3.test:9002/", 0.5, 0.6)
     returned_after = time.monotonic() - begun
     # The run is long over (0.6 s budget, 0.5 s per-operation timeout). Give the
     # thread ten times its timeout to let go.
@@ -247,7 +244,9 @@ async def _healthy_lookup_after_cert_reads(
         # own port (or each with its own timeout: either makes a distinct call).
         await asyncio.gather(
             *(
-                HTTPCheck._certificate(f"https://slowtls3.test:{10000 + i}/", 0.5, 0.6)
+                _answered.certificate_of(
+                    f"https://slowtls3.test:{10000 + i}/", 0.5, 0.6
+                )
                 for i in range(_lookups.LOOKUP_WORKERS)
             )
         )
@@ -393,7 +392,7 @@ async def test_a_certificate_read_over_many_dead_addresses_frees_its_thread_in_t
     blackholes: Blackholes,
 ) -> None:
     begun = time.monotonic()
-    info = await HTTPCheck._certificate("https://many3.test/", 0.5, 0.6)
+    info = await _answered.certificate_of("https://many3.test/", 0.5, 0.6)
     returned_after = time.monotonic() - begun
     await asyncio.sleep(3)
     held = _cert_reads_in_flight()
@@ -413,7 +412,7 @@ async def test_certificate_reads_over_dead_addresses_leave_every_checks_lookups_
     monkeypatch.setattr(_lookups, "LOOKUP_SECONDS", 1.0)
     await asyncio.gather(
         *(
-            HTTPCheck._certificate(f"https://many3.test:{20000 + i}/", 0.5, 0.6)
+            _answered.certificate_of(f"https://many3.test:{20000 + i}/", 0.5, 0.6)
             for i in range(_lookups.LOOKUP_WORKERS)
         )
     )

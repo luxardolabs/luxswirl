@@ -28,7 +28,7 @@ import pytest
 from app.agent import http_client
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_slots import CheckSlots
-from app.checks import _lookups, _ssrf_policy, http, ping
+from app.checks import _answered, _lookups, _ssrf_policy, http, ping
 from app.checks.dns import DNSCheck
 from app.checks.http import HTTPCheck
 from app.checks.ping import PingCheck
@@ -113,8 +113,8 @@ def _https_check(
         return ["93.184.216.34"]
 
     monkeypatch.setattr(http, "ssrf_guarded_send", send)
-    monkeypatch.setattr(http, "lookup_allowed_addresses", resolved)
-    monkeypatch.setattr(HTTPCheck, "_read_certificate", staticmethod(probe))
+    monkeypatch.setattr(_answered, "lookup_allowed_addresses", resolved)
+    monkeypatch.setattr(_answered, "read_certificate", probe)
     return HTTPCheck(_cfg("http", target, timeout=1.0))
 
 

@@ -15,6 +15,7 @@ from app.agent.http_client import client_for
 from app.checks._accepted_status import accepted_statuses
 from app.checks._answer_process import answer
 from app.checks._answer_query import JsonQuestion
+from app.checks._answered import answered
 from app.checks._configured_assertions import configured_assertions
 from app.checks._kept_answer import kept_answer
 from app.checks._lookups import LookupTimeoutError
@@ -72,6 +73,9 @@ class JSONCheck(BaseCheck):
 
     async def run(self) -> dict[str, Any]:
         """Execute the JSON health check.
+
+        What an http check reports of its answer, its certificate among it, this one
+        does too, once the query is answered.
 
         Returns:
             A dictionary containing the check result
@@ -201,6 +205,14 @@ class JSONCheck(BaseCheck):
                 latency_ms=latency,
                 error=accepted.refusal(http_response.status_code),
                 error_type=CheckFailureKind.HTTP_STATUS,
+                **await answered(
+                    http_response,
+                    sending,
+                    target,
+                    latency=latency,
+                    timeout=timeout,
+                    deadline=deadline,
+                ),
                 **kept_answer(cfg, http_response),
             )
 
@@ -221,5 +233,13 @@ class JSONCheck(BaseCheck):
             latency_ms=latency,
             error=verdict.error,
             error_type=verdict.failure and CheckFailureKind(verdict.failure),
+            **await answered(
+                http_response,
+                sending,
+                target,
+                latency=latency,
+                timeout=timeout,
+                deadline=deadline,
+            ),
             **({} if verdict.success else kept_answer(cfg, http_response)),
         )
