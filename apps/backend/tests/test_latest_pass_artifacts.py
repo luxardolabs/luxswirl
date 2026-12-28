@@ -8,14 +8,18 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import importlib.util
 import json
 from collections.abc import AsyncIterator, Collection
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckBusyException, CheckNotFoundException
@@ -35,17 +39,22 @@ from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.cleanup_core_service import cleanup_check_artifacts
+from app.services.core.timescale_core_service import TimescaleCoreService
 from fixtures.check_runs import KEY, add_agent
 from fixtures.envelope import api_body
 from fixtures.factories import make_check, make_check_result, make_user
 from fixtures.mcp_wire import user_with_token
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
 BOTH = ("screenshot", "trace")
+_MIGRATION = (
+    Path(__file__).resolve().parents[1]
+    / "alembic/versions/044_latest_pass_artifacts.py"
+)
 
 
 @pytest_asyncio.fixture
@@ -555,6 +564,84 @@ async def test_the_retention_covers_the_newest_passing_run_too(
         await s.commit()
     async with worker_db() as s:
         assert await _kept(s, check_id) == {}
+
+
+# ── A release back and forward again ─────────────────────────────────────────
+
+
+async def _migrate(db: AsyncSession, step: str) -> None:
+    spec = importlib.util.spec_from_file_location("rev", _MIGRATION)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def run(session: Any) -> None:
+        with Operations.context(MigrationContext.configure(session.connection())):
+            getattr(module, step)()
+
+    await db.run_sync(run)
+
+
+async def test_a_downgrade_leaves_the_release_before_every_recording(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """The newest passing run's, and those of a run that turned out to have failed,
+    are where that release reads them, one older than the compression too."""
+    agent, check = await _check(db)
+    late, at = uuid4(), utc_now() - timedelta(days=10)
+    await _upload(client, check.id, agent.id, late, at)
+    await db.execute(
+        text("UPDATE latest_pass_artifacts SET created_at = :at"), {"at": at}
+    )
+    db.add(
+        CheckArtifact(
+            check_id=check.id,
+            check_result_id=(old := uuid4()),
+            check_result_timestamp=at,
+            artifact_type=CheckArtifactType.TRACE,
+            content_type="application/zip",
+            filename="t.zip",
+            size_bytes=1,
+            data=b"x",
+            created_at=at,
+        )
+    )
+    await db.flush()
+    await db.execute(
+        text("SELECT compress_chunk(c) FROM show_chunks('check_artifacts') c")
+    )
+    passed = await _run(client, db, check, agent, 1, passed=True)
+
+    await _migrate(db, "downgrade")
+    held = await db.execute(
+        select(CheckArtifact.check_result_id, CheckArtifact.data).where(
+            CheckArtifact.check_id == check.id
+        )
+    )
+    assert sorted((run, data) for run, data in held) == sorted(
+        [(old, b"x"), *[(run, run.bytes) for run in (late, passed) for _ in BOTH]]
+    )
+    assert not await db.run_sync(
+        lambda s: inspect(s.connection()).has_table("latest_pass_artifacts")
+    )
+
+    await _migrate(db, "upgrade")
+    newest = await _run(client, db, check, agent, 0, passed=True)
+    assert await _kept(db, check.id) == {old: 1, late: 2, passed: 2, newest: 2}
+
+
+async def test_database_health_counts_the_table(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    agent, check = await _check(db)
+    await _run(client, db, check, agent, 1, passed=True)
+    await db.execute(text("ANALYZE latest_pass_artifacts"))
+    counted = (await TimescaleCoreService.get_table_row_counts(db))[
+        "latest_pass_artifacts"
+    ]
+    assert counted["row_count"] == 2
+    assert counted["size_bytes"] > 0
 
 
 # ── What a reader of a run with none is told ─────────────────────────────────

@@ -4,12 +4,12 @@ A passing run's screenshot and trace are kept for its check's newest one alone. 
 go here, where a newer run's take their place; `check_artifacts` holds a failed run's.
 What was stored there before is left to the retention.
 
-The downgrade drops the table: each check's newest passing run's recordings go with it,
-those of any run stored before its result was among them, and the earlier release
-stores every run's again.
+The downgrade moves what the table holds to `check_artifacts`, where the earlier release
+reads it and its retention deletes it, and drops the table. That release stores every
+run's again.
 
 Revision ID: 9b27e4d1a6c3
-Revises: c41d7e92a6b5
+Revises: 9b2e64d0f713
 Create Date: 2026-12-27
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "9b27e4d1a6c3"
-down_revision = "c41d7e92a6b5"
+down_revision = "9b2e64d0f713"
 branch_labels = None
 depends_on = None
 
@@ -98,4 +98,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(
+        """
+        INSERT INTO check_artifacts (
+            id, check_id, check_result_id, check_result_timestamp, artifact_type,
+            content_type, filename, size_bytes, data, created_at, updated_at
+        )
+        SELECT id, check_id, check_result_id, check_result_timestamp, artifact_type,
+               content_type, filename, size_bytes, data, created_at, created_at
+        FROM latest_pass_artifacts
+        """
+    )
     op.drop_table("latest_pass_artifacts")
