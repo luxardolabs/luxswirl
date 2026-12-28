@@ -264,3 +264,80 @@ async def test_the_log_keeps_every_word_on_a_problem_that_goes_on(
     (await platform.problem()).ended_at = utc_now()
     await db.flush()
     assert await NotificationLogCRUD.delete_older_than(db, minutes_ago(60)) == 1
+
+
+# ── Two problems of one agent ────────────────────────────────────────────────
+
+
+async def _two_of_one_agent(db: AsyncSession, wire: Wire) -> tuple[Platform, Any]:
+    """An agent that lost results, told of, and then ran near a limit."""
+    platform = await make_platform(
+        db,
+        container_process_limit=1000,
+        dead_letters_grew_at=utc_now(),
+        dead_letter_count=1,
+    )
+    _, (mail,) = await platform_alert(db, MAIL)
+    await platform.watch()
+    return platform, mail
+
+
+async def test_one_whose_delivery_waits_holds_up_no_other_of_its_agent(
+    db: AsyncSession, wire: Wire
+) -> None:
+    wire.dead = {MAIL}
+    platform, _ = await _two_of_one_agent(db, wire)
+    assert wire.got == []
+    wire.dead = set()
+    await platform.watch(container_processes=900)
+    await platform.watch(6)
+    ((_, said),) = wire.got
+    assert "Holds 900" in (said.detail or "")
+
+
+async def test_one_that_reached_nobody_is_told_again_whatever_another_did(
+    db: AsyncSession, wire: Wire
+) -> None:
+    platform, _ = await _two_of_one_agent(db, wire)
+    assert wire.told() == ["down"]
+    wire.dead = {MAIL}
+    await platform.watch(container_processes=900)
+    await platform.watch(6)
+    second = (await platform.problems())[-1]
+    await db.execute(
+        update(NotificationLog)
+        .where(NotificationLog.platform_problem_id == second.id)
+        .values(status=NotificationStatus.FAILED, delivered_at=minutes_ago(61))
+    )
+    db.expire_all()
+    wire.dead = set()
+    await platform.watch(1)
+    assert [said.detail for _, said in wire.got][1:] == [second.detail]
+
+
+async def test_two_told_late_do_not_both_take_the_room_a_rate_limit_left(
+    db: AsyncSession, wire: Wire
+) -> None:
+    """The third is asked again at the next pass, not written down as limited anew."""
+    platform, mail = await _two_of_one_agent(db, wire)
+    mail.rate_limit_count, mail.rate_limit_window_minutes = 1, 60
+    platform.agent.last_future_refusal_at = utc_now()
+    platform.agent.future_refused_count = 1
+    platform.agent.stored_reports_count = 5
+    platform.agent.stored_reports_oldest_timestamp = 1
+    await platform.watch(container_processes=900)
+    await platform.watch(16)
+    logs = select(NotificationLog).order_by(NotificationLog.decision_seq)
+    limited = NotificationStatus.RATE_LIMITED
+    assert [row.status for row in await db.scalars(logs)][1:] == [limited, limited]
+
+    await db.execute(
+        update(NotificationLog).values(
+            sent_at=minutes_ago(70), delivered_at=minutes_ago(70)
+        )
+    )
+    db.expire_all()
+    await platform.watch(1)
+    sent = NotificationStatus.SENT
+    rows = [row.status for row in await db.scalars(logs)]
+    assert rows == [sent, limited, limited, sent]

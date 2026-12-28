@@ -84,6 +84,22 @@ async def test_dead_letters_are_told_when_they_grow_and_not_for_ever(
     assert wire.told() == ["down", "up"]
 
 
+async def test_a_heartbeats_container_figures_are_what_is_judged(
+    db: AsyncSession, wire: Wire
+) -> None:
+    platform = await make_platform(db)
+    await platform_alert(db, MAIL)
+    agent = platform.agent
+    said = {"container_processes": 990, "container_process_limit": 1000}
+    said |= {"container_memory_mb": 950, "container_memory_limit_mb": 1024}
+    apply_heartbeat(agent, _heartbeat(agent.id, **said), platform.now)
+    await platform.watch()
+    await platform.watch(6)
+    detail = wire.got[0][1].detail or ""
+    assert "990 of the 1,000 processes" in detail
+    assert "950 of the 1,024 MiB" in detail
+
+
 async def test_results_stamped_ahead_are_told(db: AsyncSession, wire: Wire) -> None:
     platform = await make_platform(
         db,
@@ -199,6 +215,28 @@ async def test_a_provider_that_fails_on_and_off_is_one_problem(
     assert wire.told() == ["down"]
 
 
+async def test_the_end_is_told_when_the_start_reached_nobody(
+    db: AsyncSession, wire: Wire
+) -> None:
+    """Both providers were down: the one told of the other could not be reached."""
+    platform = await make_platform(db)
+    alert, (mail, hook) = await platform_alert(db, MAIL, HOOK)
+    await _fail(db, alert.id, hook.id)
+    wire.dead = {MAIL}
+    await platform.watch()
+    (start,) = await db.scalars(
+        select(NotificationLog).where(NotificationLog.platform_problem_id.is_not(None))
+    )
+    start.status, start.next_attempt_at = NotificationStatus.FAILED, None
+    start.delivered_at = utc_now()
+
+    wire.dead = set()
+    mail.last_test_at = hook.last_test_at = utc_now()
+    await platform.watch(1)
+    await platform.watch(30)
+    assert sorted(at for at, said in wire.got if said.is_recovery) == [HOOK, MAIL]
+
+
 async def test_an_alert_made_later_tells_no_old_end(
     db: AsyncSession, wire: Wire
 ) -> None:
@@ -235,6 +273,23 @@ async def test_what_counts_as_a_provider_that_fails(
     alert, (mail,) = await platform_alert(db, MAIL)
     await _fail(db, alert.id, mail.id, **row)
     assert (await PlatformHealthCoreService.sends_of(db, mail)).failing is failing
+
+
+async def test_one_received_in_part_is_no_failure_whatever_ended_since(
+    db: AsyncSession,
+) -> None:
+    """Of two some recipients were refused, the one decided first ended last."""
+    alert, (mail,) = await platform_alert(db, MAIL)
+    for decided, ended in ((30, 5), (20, 15)):
+        await _fail(
+            db,
+            alert.id,
+            mail.id,
+            reached=True,
+            sent_at=minutes_ago(decided),
+            delivered_at=minutes_ago(ended),
+        )
+    assert not (await PlatformHealthCoreService.sends_of(db, mail)).failing
 
 
 async def test_one_that_arrived_since_clears_the_failures(db: AsyncSession) -> None:

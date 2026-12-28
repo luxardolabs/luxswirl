@@ -7,12 +7,21 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from app.core.config import settings
 from app.core.exceptions import NotFoundException
 from app.models.alert_model import Alert
-from app.models.enum_model import NotificationStatus, StarterAlert, UserRole
+from app.models.enum_model import (
+    NotificationStatus,
+    SchedulerExecutionStatus,
+    SchedulerJobCategory,
+    SchedulerTriggerType,
+    StarterAlert,
+    UserRole,
+)
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.models.platform_problem_model import PlatformProblem
+from app.models.scheduler_model import JobConfiguration
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.alerting_health_core_service import AlertingHealthCoreService
 from app.services.core.insight_core_service import InsightCoreService
@@ -108,6 +117,34 @@ async def test_a_provider_that_fails_is_no_health_and_would_tell_nobody(
     assert "Email" not in short.model_dump_json()
     assert "401" not in short.model_dump_json()
     assert not short.healthy
+
+
+async def test_a_fleet_with_nothing_down_is_not_healthy_while_a_job_fails(
+    db: AsyncSession,
+) -> None:
+    db.add(make_agent(last_seen=minutes_ago(0), version=settings.app_version))
+    await db.flush()
+    assert (await InsightCoreService.fleet_health(db)).healthy
+    db.add(
+        JobConfiguration(
+            job_key="cleanup",
+            function_name="cleanup",
+            display_name="Cleanup",
+            category=SchedulerJobCategory.CLEANUP,
+            trigger_type=SchedulerTriggerType.INTERVAL,
+            interval_seconds=60,
+            enabled=True,
+            retry_limit=0,
+            retry_count=3,
+            last_status=SchedulerExecutionStatus.FAILED,
+        )
+    )
+    await db.flush()
+    fleet = await InsightCoreService.fleet_health(db)
+    assert not fleet.healthy
+    assert [each.subject for each in fleet.platform_problems] == [
+        "Scheduler job Cleanup"
+    ]
 
 
 async def test_which_checks_no_alert_covers(db: AsyncSession) -> None:
