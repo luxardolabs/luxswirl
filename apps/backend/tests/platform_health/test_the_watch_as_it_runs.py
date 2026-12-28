@@ -117,7 +117,7 @@ async def test_the_alive_loop_goes_on_past_a_look_that_fails(
         looks += 1
         raise OSError("the database is gone")
 
-    monkeypatch.setattr(alive_call_worker, "_LOOK_SECONDS", 0.01)
+    monkeypatch.setattr(alive_call_worker, "LOOK_SECONDS", 0.01)
     monkeypatch.setattr(
         alive_call_worker.AliveCallCoreService, "call_when_due", staticmethod(look)
     )
@@ -162,6 +162,30 @@ async def test_an_alert_that_cannot_be_decided_stops_no_other_and_is_an_error(
     async with worker_db() as db:
         (row,) = (await db.scalars(select(NotificationLog))).all()
         assert (row.alert_id, row.status) == (good_id, NotificationStatus.PENDING)
+
+
+async def test_a_start_that_reached_nobody_is_told_again_by_the_next_pass(
+    worker_db: async_sessionmaker[AsyncSession],
+) -> None:
+    """Each step of a pass in a transaction of its own, as the scheduler runs it."""
+    async with worker_db() as db:
+        await make_platform(db, dead_letters_grew_at=utc_now(), dead_letter_count=1)
+        await platform_alert(db, MAIL)
+        await db.commit()
+    watch = SchedulerCoreService().job_functions["watch_platform"]
+    assert (await watch())["notified"] == 1
+    async with worker_db() as db:
+        await db.execute(
+            update(NotificationLog).values(
+                status=NotificationStatus.FAILED,
+                attempts=5,
+                sent_at=minutes_ago(90),
+                delivered_at=minutes_ago(80),
+            )
+        )
+        await db.commit()
+    counts = await watch()
+    assert (counts["notified"], counts["errors"]) == (1, 0)
 
 
 async def test_a_problem_of_a_later_release_is_left_to_it(db: AsyncSession) -> None:

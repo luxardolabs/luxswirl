@@ -8,6 +8,9 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.models.enum_model import PlatformProblemKind
+from app.models.notification_log_model import NotificationLog
+from app.notifications.providers.base import NotificationContext
+from app.schemas.alert_schema import SendDecision
 
 # The problems of an agent, which a maintenance window can cover.
 AGENT_KINDS = frozenset(
@@ -42,6 +45,41 @@ class Finding:
     @property
     def key(self) -> tuple[PlatformProblemKind, str]:
         return (self.kind, self.subject_key)
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderSends:
+    """How a provider's sends went last."""
+
+    last_received_at: datetime | None
+    failed: int = 0
+    failing_since: datetime | None = None
+    error: str | None = None
+
+    @property
+    def failing(self) -> bool:
+        return self.failed > 0
+
+    def told(self) -> str:
+        """That they fail, as every page and answer says it."""
+        sends = "send" if self.failed == 1 else f"{self.failed} sends"
+        return f"Its last {sends} failed" + (f": {self.error}" if self.error else "")
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformNotice:
+    """One notification to queue, or (`suppressed`) an end to record unsent."""
+
+    alert_id: UUID
+    problem_id: UUID
+    agent_id: UUID | None
+    state_key: str
+    decision: SendDecision
+    provider_ids: tuple[UUID, ...]
+    context: NotificationContext
+    suppressed: bool = False
+    # The row of an untold start this tells late.
+    untold: NotificationLog | None = None
 
 
 class PlatformWatchCounts(BaseModel):

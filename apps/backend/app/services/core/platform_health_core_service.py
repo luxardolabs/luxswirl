@@ -40,7 +40,7 @@ from app.models.agent_model import Agent
 from app.models.enum_model import PlatformProblemKind, SchedulerExecutionStatus
 from app.models.notification_provider_model import NotificationProvider
 from app.models.scheduler_model import JobConfiguration
-from app.schemas.platform_health_schema import Finding
+from app.schemas.platform_health_schema import Finding, ProviderSends
 
 # Where an agent's figure is near its limit, and where it is well below it again.
 NEAR_PERCENT, BELOW_PERCENT = 80, 70
@@ -63,25 +63,6 @@ _LOOPS = {
     pass_beats.DECISIONS: "Alert decisions",
     pass_beats.DELIVERIES: "Notification delivery",
 }
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderSends:
-    """How a provider's sends went last."""
-
-    last_received_at: datetime | None
-    failed: int = 0
-    failing_since: datetime | None = None
-    error: str | None = None
-
-    @property
-    def failing(self) -> bool:
-        return self.failed > 0
-
-    def told(self) -> str:
-        """That they fail, as every page and answer says it."""
-        sends = "send" if self.failed == 1 else f"{self.failed} sends"
-        return f"Its last {sends} failed" + (f": {self.error}" if self.error else "")
 
 
 @dataclass(frozen=True, slots=True)

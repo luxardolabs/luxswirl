@@ -1,7 +1,7 @@
 """Alive call worker - says to an address outside that the server is alive.
 
 Single asyncio task launched in main.py lifespan, beside the alert workers and apart
-from the scheduler, whose death must stop the calls. It looks every `_LOOK_SECONDS`
+from the scheduler, whose death must stop the calls. It looks every `LOOK_SECONDS`
 whether a call is due and whether the server may make it (`AliveCallCoreService`). Of
 several server processes, one makes each call.
 """
@@ -15,7 +15,7 @@ from app.shared.logger import get_logger
 logger = get_logger("luxswirl.background.alive_call_worker")
 
 _worker_task: asyncio.Task[None] | None = None
-_LOOK_SECONDS = 15.0
+LOOK_SECONDS = 15.0
 
 
 async def _alive_call_loop() -> None:
@@ -24,7 +24,7 @@ async def _alive_call_loop() -> None:
     while True:
         try:
             # First the wait: the passes it asks after have just started.
-            await asyncio.sleep(_LOOK_SECONDS)
+            await asyncio.sleep(LOOK_SECONDS)
             await AliveCallCoreService.call_when_due()
         except asyncio.CancelledError:
             logger.info("Alive call worker cancelled")

@@ -23,7 +23,6 @@ Nothing is written meanwhile, so there is nothing to take back.
 """
 
 from collections.abc import Collection
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -56,6 +55,7 @@ from app.schemas.maintenance_cover_schema import Cover
 from app.schemas.platform_health_schema import (
     AGENT_KINDS,
     Finding,
+    PlatformNotice,
     PlatformWatchCounts,
 )
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
@@ -91,22 +91,6 @@ _UNTOLD_END_WITHIN = _GONE_FOR[PlatformProblemKind.PROVIDER_FAILING] + timedelta
 KEPT_FOR = timedelta(days=90)
 
 _FRESH = SendDecision(send=True, is_resend=False, resend_count=0)
-
-
-@dataclass(frozen=True, slots=True)
-class _Notice:
-    """One notification to queue, or (`suppressed`) an end to record unsent."""
-
-    alert_id: UUID
-    problem_id: UUID
-    agent_id: UUID | None
-    state_key: str
-    decision: SendDecision
-    provider_ids: tuple[UUID, ...]
-    context: NotificationContext
-    suppressed: bool = False
-    # The row of an untold start this tells late.
-    untold: NotificationLog | None = None
 
 
 def lasted(began_at: datetime, until: datetime) -> str:
@@ -208,7 +192,7 @@ class PlatformWatchCoreService:
     @staticmethod
     async def decide(
         db: AsyncSession, now: datetime, counts: PlatformWatchCounts
-    ) -> list[_Notice]:
+    ) -> list[PlatformNotice]:
         """What each enabled platform_health alert has to tell. One that fails is
         logged, and the others still tell."""
         alerts = await AlertCRUD.list_enabled_alerts_by_trigger(
@@ -241,7 +225,7 @@ class PlatformWatchCoreService:
             if not PlatformWatchCoreService._held(problem, cover, now, counts)
         ]
         await PlatformProblemCRUD.save(db)
-        notices: list[_Notice] = []
+        notices: list[PlatformNotice] = []
         for alert in alerts:
             try:
                 async with db.begin_nested():
@@ -283,7 +267,7 @@ class PlatformWatchCoreService:
         alert: Alert,
         problems: Collection[PlatformProblem],
         now: datetime,
-    ) -> list[_Notice]:
+    ) -> list[PlatformNotice]:
         watched = platform_conditions(alert.trigger_config)
         mappings = await AlertCRUD.list_active_notif_mappings_for_alert(db, alert.id)
         providers = tuple(mapping.notification_provider.id for mapping in mappings)
@@ -315,7 +299,7 @@ class PlatformWatchCoreService:
         problem: PlatformProblem,
         last: NotificationLog | None,
         providers: tuple[UUID, ...],
-    ) -> _Notice | None:
+    ) -> PlatformNotice | None:
         """What the alert says of a problem that goes on: that it began, or its
         reminder."""
         if problem.kind == PlatformProblemKind.PROVIDER_FAILING:
@@ -348,7 +332,7 @@ class PlatformWatchCoreService:
         last: NotificationLog | None,
         providers: tuple[UUID, ...],
         now: datetime,
-    ) -> _Notice | None:
+    ) -> PlatformNotice | None:
         """What the alert says of a problem that is over, once."""
         ended_at = problem.ended_at or now
         detail = f"Over after {lasted(problem.began_at, ended_at)}. {problem.detail}"
@@ -386,10 +370,10 @@ class PlatformWatchCoreService:
         *,
         suppressed: bool = False,
         untold: NotificationLog | None = None,
-    ) -> _Notice:
+    ) -> PlatformNotice:
         over = state_key != PLATFORM_PROBLEM
         agent_id = problem.subject_id if problem.kind in AGENT_KINDS else None
-        return _Notice(
+        return PlatformNotice(
             alert_id=alert.id,
             problem_id=problem.id,
             agent_id=agent_id,
@@ -419,7 +403,7 @@ class PlatformWatchCoreService:
 
     @staticmethod
     async def record(
-        db: AsyncSession, notice: _Notice, counts: PlatformWatchCounts
+        db: AsyncSession, notice: PlatformNotice, counts: PlatformWatchCounts
     ) -> None:
         """Queue one decided notification, or record an end nobody is told of."""
         if notice.suppressed:

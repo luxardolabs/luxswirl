@@ -230,7 +230,7 @@ async def outside_watch_form(
     """Its form, which never shows the address."""
     return templates.TemplateResponse(
         request,
-        "partials/panels/alerting/outside_watch_panel.html",
+        "partials/settings/outside_watch/outside_watch_panel.html",
         await AlertingViewService.build_outside_form(db, request, current_user),
     )
 

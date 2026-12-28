@@ -159,12 +159,9 @@ class AlertingHealthCoreService:
             NotFoundException: There is none with the id that goes on.
         """
         until = utc_now() + timedelta(minutes=minutes) if minutes else None
-        if not await PlatformProblemCRUD.snooze(db, problem_id, until):
-            raise NotFoundException(f"No problem {problem_id} goes on")
-        problem = await PlatformProblemCRUD.get(db, problem_id)
+        problem = await PlatformProblemCRUD.snooze(db, problem_id, until)
         if problem is None:
             raise NotFoundException(f"No problem {problem_id} goes on")
-        await db.refresh(problem)
         logger.info(
             "Platform problem snoozed" if minutes else "Platform problem unsnoozed",
             extra={"username": username, "platform_problem_id": str(problem_id)},
@@ -227,7 +224,9 @@ class AlertingHealthCoreService:
                     check_name=snooze.check_name,
                     snoozed_until=snooze.until,
                 )
-                for snooze in await AlertingHealthCRUD.snoozes(db, now, limit=MAX_NAMED)
+                for snooze in await AlertingHealthCRUD.snoozes(
+                    db, now=now, limit=MAX_NAMED
+                )
             ],
             windows=[
                 OpenWindow(

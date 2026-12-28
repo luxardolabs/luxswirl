@@ -78,7 +78,7 @@ class AlertingHealthCRUD:
         return set(rows.all())
 
     @staticmethod
-    async def snoozes(db: AsyncSession, now: datetime, *, limit: int) -> list[Snooze]:
+    async def snoozes(db: AsyncSession, *, now: datetime, limit: int) -> list[Snooze]:
         """The snoozes that hold now, the first to end first."""
         rows = await db.execute(
             select(

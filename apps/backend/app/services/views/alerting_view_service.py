@@ -128,6 +128,7 @@ class AlertingViewService:
                 }
                 for check in health.uncovered
             ],
+            "alerts_off": ", ".join(each.alert_name for each in health.alerts_off),
             "missing": [STARTER_NAMES[kind] for kind in health.missing_alerts],
             "platform_alerts": [
                 AlertingViewService._platform_alert(alert, health, u)

@@ -107,10 +107,10 @@ class PlatformProblemCRUD:
     @staticmethod
     async def snooze(
         db: AsyncSession, problem_id: UUID, until: datetime | None
-    ) -> bool:
-        """Set, or with None clear, the snooze of a problem that goes on; whether
-        there is one."""
-        found = await db.scalar(
+    ) -> PlatformProblem | None:
+        """Set, or with None clear, the snooze of a problem that goes on, and read it;
+        None when there is none."""
+        found: PlatformProblem | None = await db.scalar(
             update(PlatformProblem)
             .where(
                 PlatformProblem.id == problem_id,
@@ -118,9 +118,10 @@ class PlatformProblemCRUD:
                 PlatformProblem.opened_at.is_not(None),
             )
             .values(snoozed_until=until)
-            .returning(PlatformProblem.id)
+            .returning(PlatformProblem)
+            .execution_options(populate_existing=True)
         )
-        return found is not None
+        return found
 
     @staticmethod
     async def delete_over_before(db: AsyncSession, cutoff: datetime) -> int:

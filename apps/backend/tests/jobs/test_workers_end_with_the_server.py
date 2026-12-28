@@ -120,7 +120,7 @@ def _often(monkeypatch: pytest.MonkeyPatch) -> None:
     """The workers that wait their interval out first wait a moment."""
     monkeypatch.setattr(settings.server, "job_purge_interval_hours", 0.00001)
     monkeypatch.setattr(session_cleanup, "CLEANUP_INTERVAL_HOURS", 0.00001)
-    monkeypatch.setattr(alive_call_worker, "_LOOK_SECONDS", 0.01)
+    monkeypatch.setattr(alive_call_worker, "LOOK_SECONDS", 0.01)
 
 
 @pytest.mark.parametrize(

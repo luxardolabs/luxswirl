@@ -1,5 +1,6 @@
 {% extends "layouts/base.html" %}
 {% from 'macros/badges.html' import badge %}
+{% from 'macros/cards.html' import card %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/buttons.html' import btn_create, confirm_action_btn, delete_icon_button, icon_edit, link_btn %}
 
@@ -10,7 +11,8 @@
 {% set is_admin = current_user.role == 'admin' %}
 {{ page_header(title='Alerting', description='Would anybody be told? What stands in the way, and what is held back on purpose.') }}
 
-<div class="card p-4 mb-6 flex items-start gap-3" id="alerting-verdict">
+{% call card(extra_classes='mb-6') %}
+<div class="flex items-start gap-3" id="alerting-verdict">
     {% if health.in_order %}
     <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
     <div>
@@ -30,6 +32,7 @@
     </div>
     {% endif %}
 </div>
+{% endcall %}
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
     {% if problems %}
@@ -139,8 +142,8 @@
         {% else %}
         <p class="text-sm text-dark-text-secondary">Every enabled check has an alert that would tell of an outage.</p>
         {% endif %}
-        {% if health.alerts_off %}
-        <p class="text-sm text-dark-text-secondary mt-3">Switched off: {{ health.alerts_off | map(attribute='alert_name') | join(', ') }}</p>
+        {% if alerts_off %}
+        <p class="text-sm text-dark-text-secondary mt-3">Switched off: {{ alerts_off }}</p>
         {% endif %}
     </section>
 

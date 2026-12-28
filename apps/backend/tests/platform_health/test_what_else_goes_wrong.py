@@ -12,6 +12,7 @@ import pytest
 from app.core import pass_beats
 from app.core.datetime_utils import utc_now
 from app.crud.platform_problem_crud import PlatformProblemCRUD
+from app.models.agent_model import Agent
 from app.models.alert_decision_model import AlertDecisionQueue
 from app.models.enum_model import (
     NotificationStatus,
@@ -23,7 +24,7 @@ from app.models.enum_model import (
 from app.models.notification_log_model import NotificationLog
 from app.models.scheduler_model import JobConfiguration
 from app.schemas.agent_schema import AgentHeartbeat
-from app.services.core._agent_heartbeat import apply_heartbeat
+from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alerting_health_core_service import AlertingHealthCoreService
 from app.services.core.platform_health_core_service import PlatformHealthCoreService
 from app.services.core.platform_watch_core_service import PlatformWatchCoreService
@@ -50,14 +51,22 @@ def _no_loops() -> Iterator[None]:
     pass_beats.forget()
 
 
-def _heartbeat(agent_id: Any, **figures: Any) -> AgentHeartbeat:
-    return AgentHeartbeat.model_validate(
-        {
-            "agent_id": str(agent_id),
-            "timestamp": utc_now().isoformat(),
-            "status": "online",
-            **figures,
-        }
+async def _beat(db: AsyncSession, agent: Agent, **figures: Any) -> None:
+    """A heartbeat of the agent's, taken as the server takes one."""
+    await AgentCoreService.process_heartbeat(
+        db,
+        agent.id,
+        AgentHeartbeat.model_validate(
+            {
+                "agent_id": str(agent.id),
+                "timestamp": utc_now().isoformat(),
+                "status": "online",
+                **figures,
+            }
+        ),
+        using_agent_key=True,
+        verified_key_hash=agent.api_key_hash,
+        verified_secret_hash=None,
     )
 
 
@@ -71,15 +80,15 @@ async def test_dead_letters_are_told_when_they_grow_and_not_for_ever(
     await platform_alert(db, MAIL)
     agent = platform.agent
     # Two from long ago, first heard of now: nothing says that they are new.
-    apply_heartbeat(agent, _heartbeat(agent.id, dead_letter_count=2), platform.now)
+    await _beat(db, agent, dead_letter_count=2)
     await platform.watch()
     assert wire.got == []
 
-    apply_heartbeat(agent, _heartbeat(agent.id, dead_letter_count=3), platform.now)
+    await _beat(db, agent, dead_letter_count=3)
     await platform.watch(1)
     assert wire.told() == ["down"]
     assert "refused 3 report batches of its for good" in (wire.got[0][1].detail or "")
-    apply_heartbeat(agent, _heartbeat(agent.id, dead_letter_count=3), platform.now)
+    await _beat(db, agent, dead_letter_count=3)
     await platform.watch(60 * 25)
     assert wire.told() == ["down", "up"]
 
@@ -92,7 +101,7 @@ async def test_a_heartbeats_container_figures_are_what_is_judged(
     agent = platform.agent
     said = {"container_processes": 990, "container_process_limit": 1000}
     said |= {"container_memory_mb": 950, "container_memory_limit_mb": 1024}
-    apply_heartbeat(agent, _heartbeat(agent.id, **said), platform.now)
+    await _beat(db, agent, **said)
     await platform.watch()
     await platform.watch(6)
     detail = wire.got[0][1].detail or ""
