@@ -35,6 +35,12 @@ def upgrade() -> None:
             comment="The check whose run it was",
         ),
         sa.Column(
+            "agent_id",
+            sa.Uuid(),
+            nullable=False,
+            comment="The agent that sent it (no FK: it goes with its check)",
+        ),
+        sa.Column(
             "check_result_id",
             sa.Uuid(),
             nullable=False,
@@ -94,6 +100,12 @@ def upgrade() -> None:
     )
     op.create_index(
         "idx_latest_pass_artifacts_created", "latest_pass_artifacts", ["created_at"]
+    )
+    op.create_index(
+        "idx_latest_pass_artifacts_undecided",
+        "latest_pass_artifacts",
+        ["check_id", "created_at"],
+        postgresql_where=sa.text("run_passed IS NULL"),
     )
 
 

@@ -5,15 +5,15 @@ A failed run's are in `check_artifacts`, and those of each check's newest passin
 in `latest_pass_artifacts`; a read by id or by run looks in both.
 """
 
-from collections.abc import Collection
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import Row, delete, func, or_, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud._request_wait import within_request_wait
 from app.models.check_artifact_model import CheckArtifact
+from app.models.check_result_model import CheckResult
 from app.models.latest_pass_artifact_model import LatestPassArtifact
 
 # The first key of the two-key advisory lock that keeps the uploads of one check's
@@ -89,43 +89,71 @@ class ArtifactCRUD:
         return await within_request_wait(db, take) is not None
 
     @staticmethod
-    async def list_latest_runs(
-        db: AsyncSession, check_id: UUID, undecided_since: datetime
-    ) -> list[Row[UUID, datetime, bool | None]]:
-        """The check's runs in `latest_pass_artifacts` that passed, and the undecided
-        ones since then: result id, result timestamp, whether it passed."""
-        rows = await db.execute(
-            select(
-                LatestPassArtifact.check_result_id,
-                LatestPassArtifact.check_result_timestamp,
-                LatestPassArtifact.run_passed,
-            )
-            .where(
-                LatestPassArtifact.check_id == check_id,
-                or_(
-                    LatestPassArtifact.run_passed.is_(True),
-                    LatestPassArtifact.run_passed.is_(None)
-                    & (LatestPassArtifact.check_result_timestamp > undecided_since),
-                ),
-            )
-            .distinct()
-        )
-        return list(rows)
-
-    @staticmethod
-    async def decide_runs(
-        db: AsyncSession, check_id: UUID, result_ids: Collection[UUID], passed: bool
+    async def settle_runs(
+        db: AsyncSession, check_id: UUID, since: datetime, until: datetime
     ) -> None:
-        """Record whether these undecided runs of the check passed."""
-        if not result_ids:
-            return
+        """Record whether each undecided run of the check passed, for those whose result
+        is stored, looked for between `since` and `until`. One statement however many
+        there are, its size the same for any number."""
+        slack = timedelta(seconds=1)  # for a stamp the agent wrote in two forms
+        ran_at = LatestPassArtifact.check_result_timestamp
         await db.execute(
             update(LatestPassArtifact)
             .where(
                 LatestPassArtifact.check_id == check_id,
-                LatestPassArtifact.check_result_id.in_(result_ids),
+                LatestPassArtifact.run_passed.is_(None),
+                CheckResult.check_id == check_id,
+                CheckResult.id == LatestPassArtifact.check_result_id,
+                CheckResult.timestamp.between(ran_at - slack, ran_at + slack),
+                CheckResult.timestamp.between(since, until),
             )
-            .values(run_passed=passed)
+            .values(run_passed=CheckResult.success)
+            .execution_options(synchronize_session=False)
+        )
+
+    @staticmethod
+    async def newest_pass(
+        db: AsyncSession, check_id: UUID
+    ) -> tuple[datetime, UUID] | None:
+        """When the newest passing run stored here ran, and its result's id."""
+        row = (
+            await db.execute(
+                select(
+                    LatestPassArtifact.check_result_timestamp,
+                    LatestPassArtifact.check_result_id,
+                )
+                .where(
+                    LatestPassArtifact.check_id == check_id,
+                    LatestPassArtifact.run_passed.is_(True),
+                )
+                .order_by(
+                    LatestPassArtifact.check_result_timestamp.desc(),
+                    LatestPassArtifact.check_result_id.desc(),
+                )
+                .limit(1)
+            )
+        ).one_or_none()
+        return None if row is None else (row[0], row[1])
+
+    @staticmethod
+    async def hold_undecided_to(
+        db: AsyncSession, check_id: UUID, agent_id: UUID, most: int
+    ) -> None:
+        """Delete this agent's oldest undecided artifacts of the check past `most`."""
+        past = (
+            select(LatestPassArtifact.id)
+            .where(
+                LatestPassArtifact.check_id == check_id,
+                LatestPassArtifact.agent_id == agent_id,
+                LatestPassArtifact.run_passed.is_(None),
+            )
+            .order_by(LatestPassArtifact.created_at.desc(), LatestPassArtifact.id)
+            .offset(most)
+        )
+        await db.execute(
+            delete(LatestPassArtifact)
+            .where(LatestPassArtifact.id.in_(past))
+            .execution_options(synchronize_session=False)
         )
 
     @staticmethod

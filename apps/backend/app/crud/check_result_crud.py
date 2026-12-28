@@ -2,7 +2,7 @@
 CheckResult CRUD - database queries for check result operations.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -1127,24 +1127,20 @@ class CheckResultCRUD:
         return result.scalar_one_or_none()
 
     @staticmethod
-    async def which_passed(
-        db: AsyncSession, check_id: UUID, runs: Mapping[UUID, datetime]
-    ) -> dict[UUID, bool]:
-        """Whether each of the check's runs (result id to timestamp) passed; one with
-        no stored result is left out. The timestamps bound the scan, a second either
-        way for a stamp the agent wrote in two forms."""
-        if not runs:
-            return {}
+    async def passed(
+        db: AsyncSession, check_id: UUID, result_id: UUID, ran_at: datetime
+    ) -> bool | None:
+        """Whether this run of the check passed; None while its result is not stored.
+        The timestamp bounds the scan, a second either way for a stamp the agent wrote
+        in two forms."""
         slack = timedelta(seconds=1)
-        rows = await db.execute(
-            select(CheckResult.id, CheckResult.success).where(
+        return await db.scalar(
+            select(CheckResult.success).where(
                 CheckResult.check_id == check_id,
-                CheckResult.id.in_(runs),
-                CheckResult.timestamp >= min(runs.values()) - slack,
-                CheckResult.timestamp <= max(runs.values()) + slack,
+                CheckResult.id == result_id,
+                CheckResult.timestamp.between(ran_at - slack, ran_at + slack),
             )
         )
-        return {row.id: row.success for row in rows}
 
     @staticmethod
     async def get_artifacts_for_result(

@@ -10,6 +10,7 @@ import asyncio
 import base64
 import importlib.util
 import json
+import time
 from collections.abc import AsyncIterator, Collection
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -33,6 +34,7 @@ from app.models.check_model import Check
 from app.models.enum_model import CheckArtifactType
 from app.models.latest_pass_artifact_model import LatestPassArtifact
 from app.schemas.check_artifact_schema import CheckArtifactCreate
+from app.services.core import artifact_core_service
 from app.services.core.artifact_core_service import ArtifactCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -383,10 +385,14 @@ async def test_the_cleanup_and_a_delete_of_a_check_never_cross(
     runs: before or after it has emptied `check_artifacts`."""
     long_ago = utc_now() - timedelta(days=60)
     async with worker_db() as s:
-        _, check = await _check(s)
-        for model in (CheckArtifact, LatestPassArtifact):
+        agent, check = await _check(s)
+        for model, sender in (
+            (CheckArtifact, {}),
+            (LatestPassArtifact, {"agent_id": agent.id}),
+        ):
             s.add(
                 model(
+                    **sender,
                     check_id=check.id,
                     check_result_id=uuid4(),
                     check_result_timestamp=long_ago,
@@ -468,6 +474,7 @@ async def test_a_failed_runs_upload_is_stored_beside_one_that_hangs(
             s.add(
                 LatestPassArtifact(
                     check_id=check.id,
+                    agent_id=agent.id,
                     check_result_id=run,
                     check_result_timestamp=at,
                     run_passed=True,
@@ -491,6 +498,112 @@ async def test_a_failed_runs_upload_is_stored_beside_one_that_hangs(
         await hanging.rollback()
     async with worker_db() as s:
         assert (await _kept(s, check_id))[failed] == 1
+
+
+async def _planted(
+    db: AsyncSession, check_id: UUID, agent_id: UUID, many: int, minutes_ago: float = 5
+) -> None:
+    """`many` one-byte artifacts of an agent, each naming a run it never reports."""
+    # `MAX_UNDECIDED` keeps an agent from reaching these numbers over the API.
+    columns = [column.name for column in inspect(LatestPassArtifact).columns]
+    given = {
+        "id": "gen_random_uuid()",
+        "check_id": ":check",
+        "agent_id": ":agent",
+        "check_result_id": "gen_random_uuid()",
+        "check_result_timestamp": ":at",
+        "run_passed": "NULL",
+        "artifact_type": "'trace'",
+        "content_type": "'application/zip'",
+        "filename": "'t.zip'",
+        "size_bytes": "1",
+        "data": "'x'",
+        "created_at": ":at",
+    }
+    named = [name for name in given if name in columns]
+    await db.execute(
+        text(
+            f"INSERT INTO latest_pass_artifacts ({', '.join(named)})"
+            f" SELECT {', '.join(given[name] for name in named)}"
+            " FROM generate_series(1, CAST(:many AS int))"
+        ),
+        {
+            "check": check_id,
+            "many": many,
+            "at": utc_now() - timedelta(minutes=minutes_ago),
+        }
+        | ({"agent": agent_id} if "agent_id" in columns else {}),
+    )
+
+
+async def _two_agents(db: AsyncSession) -> tuple[Agent, Agent, Check]:
+    """A replicate check and the two agents that run it."""
+    one, check = await _check(
+        db, assignment_mode="replicate", agent_selector={"tags": ["edge"]}
+    )
+    one.tags = ["edge"]
+    return one, await add_agent(db, tags=["edge"]), check
+
+
+@pytest.mark.parametrize("many", [1_000, 33_000])
+async def test_a_failed_run_is_stored_beside_a_siblings_flood(
+    client: AsyncClient, db: AsyncSession, many: int
+) -> None:
+    flooding, sibling, check = await _two_agents(db)
+    await _planted(db, check.id, flooding.id, many)
+    failed = await _run(client, db, check, sibling, 1, passed=False)
+    assert (await _kept(db, check.id))[failed] == 2
+
+
+async def test_a_siblings_flood_slows_no_upload(
+    worker_db: Any, client: AsyncClient
+) -> None:
+    """Ten failed runs' uploads at once take about as long beside 30,000 undecided
+    artifacts of another agent as beside none."""
+    took = []
+    for many in (0, 30_000):
+        async with worker_db() as s:
+            flooding, sibling, check = await _two_agents(s)
+            await _planted(s, check.id, flooding.id, many)
+            runs = [(uuid4(), utc_now() - timedelta(seconds=n)) for n in range(10)]
+            for run, at in runs:
+                await _result(s, check.id, sibling.id, run, at, passed=False)
+            await s.commit()
+            check_id, agent_id = check.id, sibling.id
+        began = time.monotonic()
+        await asyncio.gather(
+            *(
+                _upload(client, check_id, agent_id, run, at, ["trace"])
+                for run, at in runs
+            )
+        )
+        took.append(time.monotonic() - began)
+    assert took[1] < took[0] + 1.5, took
+
+
+async def test_an_agents_undecided_ones_are_bounded_for_it_alone(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its own oldest go; a sibling's stay, and so does its own failed run."""
+    monkeypatch.setattr(artifact_core_service, "MAX_UNDECIDED", 4, raising=False)
+    flooding, sibling, check = await _two_agents(db)
+    now = utc_now()
+    waiting = uuid4()
+    await _upload(client, check.id, sibling.id, waiting, now - timedelta(minutes=30))
+    failed = await _run(client, db, check, flooding, 20, passed=False)
+    await _planted(db, check.id, flooding.id, 9, minutes_ago=10)
+    sent = [uuid4() for _ in range(2)]
+    for run in sent:
+        await _upload(client, check.id, flooding.id, run, now)
+    held = await _kept(db, check.id)
+    assert held == {waiting: 2, failed: 2, **dict.fromkeys(sent, 2)}
+
+    owners = await db.scalars(
+        select(LatestPassArtifact.agent_id)
+        .where(LatestPassArtifact.check_id == check.id)
+        .distinct()
+    )
+    assert set(owners) == {flooding.id, sibling.id}
 
 
 async def test_a_report_never_waits_for_an_upload(
@@ -543,6 +656,7 @@ async def test_the_retention_covers_the_newest_passing_run_too(
             s.add(
                 LatestPassArtifact(
                     check_id=check.id,
+                    agent_id=agent.id,
                     check_result_id=uuid4(),
                     check_result_timestamp=utc_now() - timedelta(days=days),
                     run_passed=passed,

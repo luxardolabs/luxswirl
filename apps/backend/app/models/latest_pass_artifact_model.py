@@ -36,6 +36,12 @@ class LatestPassArtifact(Base, TableNameMixin):
     __table_args__ = (
         Index("idx_latest_pass_artifacts_check_result", "check_id", "check_result_id"),
         Index("idx_latest_pass_artifacts_created", "created_at"),
+        Index(
+            "idx_latest_pass_artifacts_undecided",
+            "check_id",
+            "created_at",
+            postgresql_where="run_passed IS NULL",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -45,6 +51,12 @@ class LatestPassArtifact(Base, TableNameMixin):
         ForeignKey("checks.id", ondelete="CASCADE"),
         nullable=False,
         comment="The check whose run it was",
+    )
+
+    agent_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        nullable=False,
+        comment="The agent that sent it (no FK: it goes with its check)",
     )
 
     check_result_id: Mapped[UUID] = mapped_column(

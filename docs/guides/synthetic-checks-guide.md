@@ -453,7 +453,7 @@ A run given a [secret](../user-guide/secrets.md) records neither.
 A passing check would otherwise store megabytes at every run. The server decides, so the rule holds for agents of any release.
 
 - **Newest** is by the time the run was made, for the whole check: a check several agents run keeps one run's, whichever agent's is the newest, and a check moved to another agent goes on with the one it had until it passes there.
-- **A result that comes late** (the agent could not send it and sends it again) leaves its run's artifacts in place until the result says how the run ended. From the check's next run on they are kept or let go as any other's.
+- **A result that comes late** (the agent could not send it and sends it again) leaves its run's artifacts in place until the result says how the run ended. From the check's next run on they are kept or let go as any other's. Of the runs still waiting for a result, an agent keeps the newest 1,000 artifacts a check.
 - **A check changed to another type** keeps its last passing run's until the retention deletes them. Deleting a check deletes all of them.
 - **The check panel** says so in place of the artifacts of a run that has none, and a link kept from earlier answers that they are no longer kept.
 

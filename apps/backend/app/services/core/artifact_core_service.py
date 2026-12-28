@@ -6,7 +6,7 @@ alone: a check passes nearly always, and its recordings are megabytes a run. The
 holds to that whatever an agent sends, since an agent of any release sends every run's.
 """
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +40,10 @@ NO_LONGER_KEPT = (
 # How far back a run whose result was not stored with it is still looked up. An agent
 # sends the results it holds within minutes of reaching the server.
 _UNDECIDED_FOR = timedelta(days=7)
+# The most artifacts one agent has waiting undecided for one check; past it, its own oldest
+# go. At two a run, 500 runs: 41 hours of a check every five minutes whose results do not
+# come. An agent that never sends a result fills no more than this, and only its own.
+MAX_UNDECIDED = 1000
 
 
 class ArtifactCoreService:
@@ -93,13 +97,13 @@ class ArtifactCoreService:
             raise AuthorizationException(
                 "This check is not assigned to the uploading agent"
             )
-        response = await ArtifactCoreService._keep(db, data)
+        response = await ArtifactCoreService._keep(db, agent_id, data)
         await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
         return response
 
     @staticmethod
     async def _keep(
-        db: AsyncSession, data: CheckArtifactCreate
+        db: AsyncSession, agent_id: UUID, data: CheckArtifactCreate
     ) -> CheckArtifactResponse:
         """Store the artifact of a failed run, or of the check's newest passing one,
         whose older passing runs then lose theirs. Newest is by the results' own
@@ -107,15 +111,14 @@ class ArtifactCoreService:
         no newer one's place.
 
         A run whose result is not stored yet (the agent holds it to send again) is kept
-        undecided until it is, and settled as the check's next artifact comes: a failed
-        one is never lost to this. One stamped too far ahead for its result to be stored
-        is not kept, since nobody could open it."""
-        run = data.check_result_id
-        ran_at = data.check_result_timestamp
-        passed = (
-            await CheckResultCRUD.which_passed(db, data.check_id, {run: ran_at})
-        ).get(run)
-        if passed is None and ran_at > utc_now() + RESULT_CLOCK_TOLERANCE:
+        undecided until it is, and settled as the check's next artifact comes, so a
+        failed one is not lost to this: `MAX_UNDECIDED` for `agent_id`, who sent it, is
+        the one bound. One stamped too far ahead for its result to be stored is not
+        kept, since nobody could open it."""
+        run, ran_at = data.check_result_id, data.check_result_timestamp
+        passed = await CheckResultCRUD.passed(db, data.check_id, run, ran_at)
+        latest_stamp = utc_now() + RESULT_CLOCK_TOLERANCE
+        if passed is None and ran_at > latest_stamp:
             return ArtifactCoreService._not_kept(data)
 
         # Without it (another upload holds it past a request's wait) nothing stored is
@@ -126,13 +129,16 @@ class ArtifactCoreService:
         if not await CheckCRUD.hold_existing(db, [data.check_id]):
             raise CheckNotFoundException("unknown", str(data.check_id))
 
-        passes = await ArtifactCoreService._passed_runs(db, data.check_id, settle=alone)
-        if passed:
-            passes[run] = ran_at
-        newest = max(passes, key=lambda each: (passes[each], each), default=None)
+        if alone:
+            await ArtifactCRUD.settle_runs(
+                db, data.check_id, latest_stamp - _UNDECIDED_FOR, latest_stamp
+            )
+        newest = await ArtifactCRUD.newest_pass(db, data.check_id)
+        if passed and (newest is None or newest < (ran_at, run)):
+            newest = (ran_at, run)
         if alone and newest is not None:
-            await ArtifactCRUD.delete_passes_but(db, data.check_id, newest)
-        if passed and run != newest:
+            await ArtifactCRUD.delete_passes_but(db, data.check_id, newest[1])
+        if passed and newest is not None and newest[1] != run:
             return ArtifactCoreService._not_kept(data)
         artifact: CheckArtifact | LatestPassArtifact
         if passed is False:
@@ -141,31 +147,14 @@ class ArtifactCoreService:
             )
         else:
             latest = ArtifactCoreService._artifact(LatestPassArtifact, data)
+            latest.agent_id = agent_id
             latest.run_passed = passed
             artifact = await ArtifactCRUD.add_artifact(db, latest)
-        return ArtifactCoreService._stored(artifact, data.agent_id)
-
-    @staticmethod
-    async def _passed_runs(
-        db: AsyncSession, check_id: UUID, *, settle: bool
-    ) -> dict[UUID, datetime]:
-        """The check's passing runs that have artifacts here, result id to timestamp,
-        once the undecided ones whose result came since are settled (`settle`)."""
-        runs = await ArtifactCRUD.list_latest_runs(
-            db, check_id, utc_now() - _UNDECIDED_FOR
-        )
-        undecided = {run: ran_at for run, ran_at, passed in runs if passed is None}
-        settled = await CheckResultCRUD.which_passed(db, check_id, undecided)
-        for outcome in (True, False) if settle else ():
-            await ArtifactCRUD.decide_runs(
-                db,
-                check_id,
-                [run for run, passed in settled.items() if passed is outcome],
-                outcome,
-            )
-        return {
-            run: ran_at for run, ran_at, passed in runs if passed or settled.get(run)
-        }
+            if alone and passed is None:
+                await ArtifactCRUD.hold_undecided_to(
+                    db, data.check_id, agent_id, MAX_UNDECIDED
+                )
+        return ArtifactCoreService._stored(artifact, agent_id)
 
     @staticmethod
     def _artifact[T: (CheckArtifact, LatestPassArtifact)](
