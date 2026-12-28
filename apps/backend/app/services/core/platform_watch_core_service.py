@@ -69,19 +69,24 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.platform_watch")
 
-# How long a problem is gone before it is over; the others are over at once.
+# How long a problem is gone before it is over, so one that comes and goes is one; the
+# others are over at once. A provider or a job that fails every few runs works between.
 _GONE_FOR = {
     PlatformProblemKind.AGENT_NEAR_LIMIT: timedelta(minutes=10),
     PlatformProblemKind.AGENT_BACKLOG: timedelta(minutes=5),
+    PlatformProblemKind.PROVIDER_FAILING: timedelta(minutes=30),
+    PlatformProblemKind.JOB_FAILING: timedelta(minutes=30),
     PlatformProblemKind.ALERTING_STUCK: timedelta(minutes=5),
 }
 # How long the end of a problem is looked for by an alert that has still to tell it (a
 # snooze or a window held it), and the most problems over that one pass reads.
 _END_TOLD_WITHIN = timedelta(days=30)
 _ENDS_READ = 500
-# A provider's end is told by an alert that never told its start only this soon after,
-# so an alert made later does not tell of old ones.
-_UNTOLD_END_WITHIN = timedelta(minutes=10)
+# A provider's end is told by an alert that never told its start only this soon after it
+# is known, so an alert made later does not tell of old ones.
+_UNTOLD_END_WITHIN = _GONE_FOR[PlatformProblemKind.PROVIDER_FAILING] + timedelta(
+    minutes=10
+)
 # How long a problem that is over is kept, for `what_happened` and the page.
 KEPT_FOR = timedelta(days=90)
 

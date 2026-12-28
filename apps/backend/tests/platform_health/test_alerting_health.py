@@ -66,7 +66,7 @@ async def _failed(db: AsyncSession, alert: Alert, provider: Any) -> None:
 
 async def test_an_install_with_nothing_is_told_what_it_lacks(db: AsyncSession) -> None:
     db.add(make_agent(last_seen=minutes_ago(0)))
-    health = await AlertingHealthCoreService.read(db)
+    health = await AlertingHealthCoreService.read(db, UserRole.VIEWER)
     assert not health.in_order
     assert health.missing_alerts == list(StarterAlert)
     assert "No notification provider is on" in health.needs_a_look[0]
@@ -95,7 +95,7 @@ async def test_a_provider_that_fails_is_no_health_and_would_tell_nobody(
     await _failed(db, alert, provider)
     fleet = await InsightCoreService.fleet_health(db)
     explained = await InsightCoreService.explain_alerts(db, UserRole.ADMIN, check.id)
-    health = await AlertingHealthCoreService.read(db)
+    health = await AlertingHealthCoreService.read(db, UserRole.VIEWER)
 
     said = "Its last send failed: HTTP 401 Unauthorized"
     assert not fleet.healthy
@@ -147,7 +147,7 @@ async def test_which_checks_no_alert_covers(db: AsyncSession) -> None:
         ]
     )
     await db.flush()
-    health = await AlertingHealthCoreService.read(db)
+    health = await AlertingHealthCoreService.read(db, UserRole.VIEWER)
     assert [each.check_name for each in health.uncovered] == [
         "off",
         "slow alone",
@@ -356,6 +356,18 @@ async def test_the_page_offers_each_role_what_it_may_do(db: AsyncSession) -> Non
     assert "Snooze a day" in pages["editor"]
     assert "Set one up" not in pages["editor"]
     assert "Set one up" in pages["admin"]
+    # How large the database is, as the page that says more of it, is an admin's.
+    assert "a database of" in pages["admin"]
+    assert "a database of" not in pages["editor"] + pages["viewer"]
+    async with api() as client:
+        sizes = [
+            api_body(await client.get(ALERTING, headers=await bearer(db, role)))[
+                "database_size_bytes"
+            ]
+            for role in ("viewer", "editor", "admin")
+        ]
+    assert sizes[:2] == [None, None]
+    assert sizes[2] > 0
 
 
 async def test_the_form_makes_changes_and_deletes_a_platform_alert(

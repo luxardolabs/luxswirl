@@ -298,7 +298,7 @@ ______________________________________________________________________
 
 ### Server refuses to start: encrypted values do not decrypt
 
-Before migrations run (`alembic upgrade head`) and again before the server serves anything, every check's target, `check_config` and connection string, every maintenance job's parameters, and every heartbeat's address, are decrypted with `SECURITY__FIELD_ENCRYPTION_KEY`. If the key cannot decrypt one of them, the upgrade or the server stops with nothing written. The log line `Refused: stored encrypted values do not decrypt` names each value as `<table>.<column> id=<row>` (the first 20, then a count). A value stored before encryption reads under any key and is never named.
+Before migrations run (`alembic upgrade head`) and again before the server serves anything, every check's target, `check_config` and connection string, every maintenance job's parameters, every heartbeat's address, every stored secret and the [outside watch](../user-guide/alerting.md#knowing-that-luxswirl-is-down)'s address, are decrypted with `SECURITY__FIELD_ENCRYPTION_KEY`. If the key cannot decrypt one of them, the upgrade or the server stops with nothing written. The log line `Refused: stored encrypted values do not decrypt` names each value as `<table>.<column> id=<row>` (the first 20, then a count). A value stored before encryption reads under any key and is never named.
 
 **First, copy the key the env file holds now into a file of its own, `other-keys.txt`, and stop the server (`docker compose stop luxswirl_server`).** Whichever key is right, values may have been written under this one, and the env file can hold its only copy.
 
@@ -336,6 +336,8 @@ Remove only the rows that command listed when you gave it every key you have. Ne
 docker compose exec timescaledb psql -U luxswirl -c "WITH gone AS (DELETE FROM checks WHERE id = '<id>' RETURNING agent_id) UPDATE agents SET checks_updated_at = now() WHERE id IN (SELECT agent_id FROM gone)"
 # A maintenance job: queue the work again afterwards if it had not finished.
 docker compose exec timescaledb psql -U luxswirl -c "DELETE FROM maintenance_jobs WHERE id = '<id>'"
+# The outside watch: give its address again on the Alerting page.
+docker compose exec timescaledb psql -U luxswirl -c "DELETE FROM outside_watches WHERE id = '<id>'"
 ```
 
 Then run the same re-encrypt command again: the values it can read are still to be re-encrypted. When it finishes, run `docker compose up -d`, and recreate any check you removed.

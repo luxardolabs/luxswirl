@@ -102,7 +102,7 @@ class AlertingViewService:
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
         """Whether anybody would be told, what needs a look, and links to its fix."""
-        health = await AlertingHealthCoreService.read(db)
+        health = await AlertingHealthCoreService.read(db, current_user.role)
         platform = await PlatformAlertCoreService.list_alerts(db)
         now = utc_now()
 

@@ -13,6 +13,8 @@ from sqlalchemy.orm import aliased
 
 from app.models.agent_model import Agent
 from app.models.alert_decision_model import AlertDecisionQueue
+from app.models.alert_model import Alert
+from app.models.alert_notification_mapping_model import AlertNotificationMapping
 from app.models.enum_model import (
     AgentApprovalStatus,
     NotificationStatus,
@@ -155,6 +157,27 @@ class PlatformProblemCRUD:
             .order_by(NotificationProvider.friendly_name, NotificationProvider.id)
         )
         return rows.all()
+
+    @staticmethod
+    async def provider_ids_in_use(db: AsyncSession) -> set[UUID]:
+        """The enabled providers some enabled alert is sent through."""
+        # unbounded-reads: at most one row an operator-defined provider
+        rows = await db.scalars(
+            select(AlertNotificationMapping.notification_provider_id)
+            .join(Alert, Alert.id == AlertNotificationMapping.alert_id)
+            .join(
+                NotificationProvider,
+                NotificationProvider.id
+                == AlertNotificationMapping.notification_provider_id,
+            )
+            .where(
+                AlertNotificationMapping.is_enabled.is_(True),
+                Alert.is_enabled.is_(True),
+                NotificationProvider.is_enabled.is_(True),
+            )
+            .distinct()
+        )
+        return set(rows.all())
 
     @staticmethod
     async def last_received_at(db: AsyncSession, provider_id: UUID) -> datetime | None:

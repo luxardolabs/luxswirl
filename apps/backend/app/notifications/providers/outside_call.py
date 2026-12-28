@@ -1,6 +1,8 @@
 """The bare call that says the server is alive: a POST with no body, on an address the
 SSRF settings allow."""
 
+import asyncio
+
 import httpx
 
 from app.core.check_target_validator import blocked_target_error
@@ -8,7 +10,9 @@ from app.notifications.providers._vetted_http import vetted_transport
 from app.schemas.setting_schema import NetworkProtection
 from app.shared.ssrf import SsrfBlockedError
 
+# For each step, and for all of them: an answer that comes a byte at a time ends too.
 CALL_TIMEOUT_SECONDS = 10.0
+WHOLE_CALL_SECONDS = 30.0
 
 
 async def call_outside(url: str, network: NetworkProtection) -> str | None:
@@ -17,6 +21,7 @@ async def call_outside(url: str, network: NetworkProtection) -> str | None:
     yes."""
     try:
         async with (
+            asyncio.timeout(WHOLE_CALL_SECONDS),
             httpx.AsyncClient(
                 transport=vetted_transport(verify=True, network=network),
                 timeout=CALL_TIMEOUT_SECONDS,

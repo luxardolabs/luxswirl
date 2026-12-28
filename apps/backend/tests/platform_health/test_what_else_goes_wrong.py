@@ -24,6 +24,7 @@ from app.models.notification_log_model import NotificationLog
 from app.models.scheduler_model import JobConfiguration
 from app.schemas.agent_schema import AgentHeartbeat
 from app.services.core._agent_heartbeat import apply_heartbeat
+from app.services.core.alerting_health_core_service import AlertingHealthCoreService
 from app.services.core.platform_health_core_service import PlatformHealthCoreService
 from app.services.core.platform_watch_core_service import PlatformWatchCoreService
 from fixtures.alert_scene import Wire, open_wire
@@ -150,9 +151,11 @@ async def test_a_provider_that_fails_is_told_through_another_and_never_itself(
             f"⚠️ PROBLEM: {HOOK} - Its last 2 sends failed: HTTP 401 Unauthorized",
         )
     ]
-    # A test through it that works ends it, and both hear of that.
+    # A test through it that works ends it once that has lasted, and both hear of it.
     hook.last_test_at, hook.last_test_error = utc_now(), None
     await platform.watch(1)
+    assert len(wire.got) == 1
+    await platform.watch(30)
     assert [at for at, said in wire.got if said.is_recovery] in (
         [MAIL, HOOK],
         [HOOK, MAIL],
@@ -174,9 +177,26 @@ async def test_an_only_provider_says_what_it_missed_once_it_works(
 
     mail.last_test_at = utc_now()
     await platform.watch(1)
+    await platform.watch(30)
     ((_, said),) = wire.got
     assert said.is_recovery
     assert "Its last 4 sends failed" in (said.detail or "")
+
+
+async def test_a_provider_that_fails_on_and_off_is_one_problem(
+    db: AsyncSession, wire: Wire
+) -> None:
+    platform = await make_platform(db)
+    alert, (_, hook) = await platform_alert(db, MAIL, HOOK)
+    start = platform.now
+    for minute in range(0, 120, 10):
+        at = start + timedelta(minutes=minute)
+        if minute % 20:
+            hook.last_test_at = at
+        else:
+            await _fail(db, alert.id, hook.id, sent_at=at, delivered_at=at)
+        await platform.watch(10)
+    assert wire.told() == ["down"]
 
 
 async def test_an_alert_made_later_tells_no_old_end(
@@ -189,6 +209,7 @@ async def test_an_alert_made_later_tells_no_old_end(
     await platform.watch()
     mail.last_test_at = utc_now()
     await platform.watch(1)
+    await platform.watch(30)
     assert (await platform.problem()).ended_at is not None
     alert.is_enabled = True
     await platform.watch(30)
@@ -305,6 +326,27 @@ async def test_which_jobs_are_told_of(
     db.add(_job(**over))
     await platform.watch()
     assert [context.detail for _, context in wire.got] == ([said] if said else [])
+
+
+async def test_a_job_that_fails_on_and_off_is_one_problem_and_its_end_is_told(
+    db: AsyncSession, wire: Wire
+) -> None:
+    platform = await make_platform(db)
+    await platform_alert(db, MAIL)
+    job = _job(retry_limit=0)
+    db.add(job)
+    for minute in range(60):
+        failed = minute % 4
+        job.retry_count = failed
+        job.last_status = _FAILED if failed else SchedulerExecutionStatus.SUCCESS
+        await platform.watch(1)
+    assert wire.told() == ["down"]
+    job.retry_count, job.last_status = 0, SchedulerExecutionStatus.SUCCESS
+    # The page says so at once; who was told hears of it once it has lasted.
+    assert await AlertingHealthCoreService.problems(db, platform.now) == []
+    await platform.watch(1)
+    await platform.watch(30)
+    assert wire.told() == ["down", "up"]
 
 
 async def test_a_job_the_scheduler_never_comes_to_is_told_after_a_while(

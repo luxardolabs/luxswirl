@@ -9,7 +9,7 @@ A call says "I am alive and would tell you if something were wrong", so none is 
 unless that is so (`why_not`): the database answered; this process's alert decision and
 delivery loops ended a pass lately; the scheduler's silence and platform passes
 succeeded lately; nothing waits to be judged or sent for too long; and, where there are
-providers, one of them at least works. It runs on a loop of its own
+providers, one that an alert is sent through works at least. It runs on a loop of its own
 (`app/background/alive_call_worker.py`), not as a scheduler job: a dead scheduler must
 stop it.
 
@@ -169,8 +169,7 @@ class AliveCallCoreService:
             if problem.kind == PlatformProblemKind.ALERTING_STUCK
             and problem.opened_at is not None
         ]
-        failing, enabled = await PlatformHealthCoreService.failing_providers(db)
-        if enabled and len(failing) == enabled:
+        if await PlatformHealthCoreService.every_provider_fails(db):
             reasons.append("no notification provider works")
         return reasons
 

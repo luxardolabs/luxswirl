@@ -40,14 +40,15 @@ One of these sends one notification when a problem begins and one when it is ove
 | **An agent near a limit**              | For 5 minutes its container holds 80% of the processes or open files it may, or 90% of its memory; or it has over 300 processes of its own, which no agent's checks need | 10 minutes after it is well below (70%, 80% for memory) |
 | **An agent losing results**            | The server refused some of its reports for good, or results stamped ahead of time, in the last day                                                                       | A day after the last                                    |
 | **Results stuck on an agent**          | It is online, and the oldest report on its disk has not moved for 15 minutes. One that drains after an outage is no problem                                              | 5 minutes after it drains                               |
-| **A notification provider that fails** | Its last send failed for good, or one failed three times                                                                                                                 | When a send or a test works                             |
-| **A scheduler job that fails**         | It failed three times in a row, was switched off for that, or did not run for 20 minutes after it was due                                                                | When it succeeds, or is reset on the Scheduler page     |
+| **A notification provider that fails** | Its last send failed for good, or one failed three times                                                                                                                 | 30 minutes after a send or a test works                 |
+| **A scheduler job that fails**         | It failed three times in a row, was switched off for that, or did not run for 20 minutes after it was due                                                                | 30 minutes after it succeeds, or is reset               |
 | **Alerting that is stuck**             | For 10 minutes the same result waits to be judged, or the same notification to be sent                                                                                   | 5 minutes after it moves                                |
 
 - **A provider that fails is told of through the alert's other providers,** so name two where you can. With one, the page is where its failure shows, the outside watch below stops, and the end is told once it works, with how many sends failed.
 - **An agent's limits** are read from its container: set `AGENT_PIDS_LIMIT` and `AGENT_MEM_LIMIT` ([agent deployment](../deployment/agent.md)). An agent with none is judged by its number of processes alone. An agent older than the server says less.
 - **A snooze** holds one problem, for a day at most, and a **maintenance window** that covers an agent holds that agent's problems. What still goes on afterwards is told then.
 - **Making one tells of what goes on already,** within a minute.
+- **One that comes and goes is one problem,** told once: each kind has to be gone for the time above. The page says at once that a provider or a job works again.
 
 `{{NAME}}` and `{{DETAIL}}` hold the subject and what is wrong in a [custom message](notifications.md#templates-and-variables). The other variables are about checks.
 
@@ -62,7 +63,7 @@ No alert of LuxSwirl's own can say that LuxSwirl is down. Something outside must
 - a check at [Healthchecks.io](https://healthchecks.io), with its period at the interval and its grace at twice that, or
 - a [heartbeat](heartbeats.md) on another LuxSwirl.
 
-A call means "I am running, and could tell you of an outage". It is not made while that is untrue: the database does not answer, alerts are not being decided or sent, the scheduler's passes for silent checks and for LuxSwirl itself do not run, or no provider that is on works. The page says why a call is held back.
+A call means "I am running, and could tell you of an outage". It is not made while that is untrue: the database does not answer, alerts are not being decided or sent, the scheduler's passes for silent checks and for LuxSwirl itself do not run, or no provider that an alert is sent through works. The page says why a call is held back.
 
 The address is a credential: whoever has it can say that a dead server lives. It is stored encrypted and never shown again, only its host. It is held to the SSRF settings, as a webhook is.
 

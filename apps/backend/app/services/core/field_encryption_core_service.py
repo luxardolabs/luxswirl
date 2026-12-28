@@ -6,8 +6,8 @@ A server started under the wrong SECURITY__FIELD_ENCRYPTION_KEY would serve
 and a migration run under it would rewrite values under it. So before either
 writes anything, every stored encrypted value (each check's columns, each
 maintenance job's params, each heartbeat's token, each stored secret, the outside
-watch's address) is decrypted, and one that does not decrypt stops
-it with its table, column and row named.
+watch's address) is decrypted, and one that does not decrypt stops it with its table,
+column and row named.
 
 When several keys wrote the database, `reencrypt_from` is the repair: given
 every other key at once, it re-encrypts each value they wrote under the
@@ -179,6 +179,8 @@ async def _stored_rows(
         pages["check_runs"] = EncryptedValueCRUD.check_run_page
     if "stored_secrets" in present:
         pages["stored_secrets"] = EncryptedValueCRUD.secret_page
+    if "outside_watches" in present:
+        pages["outside_watches"] = EncryptedValueCRUD.outside_watch_page
     for table, read_page in pages.items():
         columns = ENCRYPTED_TABLES[table]
         after: UUID | None = None

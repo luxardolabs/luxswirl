@@ -31,6 +31,7 @@ from app.models.enum_model import (
     MaintenanceWindowState,
     PlatformProblemKind,
     StarterAlert,
+    UserRole,
 )
 from app.models.platform_problem_model import PlatformProblem
 from app.schemas.alert_trigger_config_schema import normalized_trigger_config
@@ -61,6 +62,7 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.alerting_health")
 
+_WORKS_AT_ONCE = (PlatformProblemKind.PROVIDER_FAILING, PlatformProblemKind.JOB_FAILING)
 # The most providers read: more than any install has.
 _PROVIDERS_READ = 200
 
@@ -121,9 +123,10 @@ class AlertingHealthCoreService:
         shown = [
             _shown(problem)
             for problem in opened
-            # A provider that works again does at once, whenever the next pass is.
+            # A provider or a job that works again does at once, however long the watch
+            # waits to call it over.
             if (problem.kind, problem.subject_key) in found
-            or problem.kind != PlatformProblemKind.PROVIDER_FAILING
+            or problem.kind not in _WORKS_AT_ONCE
         ]
         shown += [
             _just_begun(finding, now)
@@ -171,8 +174,9 @@ class AlertingHealthCoreService:
     # ── The reading ──────────────────────────────────────────────────────────
 
     @staticmethod
-    async def read(db: AsyncSession) -> AlertingHealth:
-        """Whether alerting works."""
+    async def read(db: AsyncSession, role: UserRole | None) -> AlertingHealth:
+        """Whether alerting works. The database's size is an admin's to read, as the
+        page that says more of it is."""
         now = utc_now()
         since = now - timedelta(days=COUNTED_DAYS)
         alerts = await AlertingHealthCRUD.alerts(db)
@@ -244,7 +248,11 @@ class AlertingHealthCoreService:
             outside_watch=watch,
             agents=len(agents),
             agents_live=sum(agent_live(agent, now) for agent in agents),
-            database_size_bytes=await MonitoringCRUD.get_database_size_bytes(db),
+            database_size_bytes=(
+                await MonitoringCRUD.get_database_size_bytes(db)
+                if role == UserRole.ADMIN
+                else None
+            ),
         )
 
     @staticmethod

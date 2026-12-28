@@ -108,7 +108,9 @@ class AlertingHealth(BaseModel):
     outside_watch: OutsideWatchState
     agents: int
     agents_live: int
-    database_size_bytes: int | None = None
+    database_size_bytes: int | None = Field(
+        None, description="Read by an admin alone; null for anybody else"
+    )
 
 
 class StarterAlertsCreate(BaseModel):

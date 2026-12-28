@@ -11,7 +11,9 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from app.core import pass_beats
+from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.core.exceptions import UnreadableEncryptedValuesException
 from app.models.enum_model import (
     NotificationStatus,
     PlatformProblemKind,
@@ -24,9 +26,15 @@ from app.models.outside_watch_model import OutsideWatch
 from app.models.platform_problem_model import PlatformProblem
 from app.models.scheduler_model import JobConfiguration
 from app.schemas.outside_watch_schema import OutsideWatchUpdate
+from app.notifications.providers import outside_call
 from app.services.core.alive_call_core_service import AliveCallCoreService
+from app.services.core.field_encryption_core_service import (
+    FieldEncryptionCoreService,
+)
+from cryptography.fernet import Fernet
 from fixtures.check_runs import api
 from fixtures.envelope import api_body
+from fixtures.factories import make_notification_provider
 from fixtures.heartbeats import bearer
 from fixtures.mail import listening
 from fixtures.platform import minutes_ago, platform_alert
@@ -189,6 +197,40 @@ async def test_no_call_is_made_while_nobody_would_be_told(
     assert said in ((await _watch(worker_db)).held_back or "")
 
 
+async def test_a_provider_no_alert_uses_tells_nobody(
+    worker_db: Maker, outside: Listener
+) -> None:
+    """A webhook left over from a trial is on and never failed, and every alert goes
+    through the mail that does."""
+    await _works(worker_db, outside.url)
+    async with worker_db() as db:
+        await _dead_provider(db)
+        db.add(make_notification_provider(friendly_name="left over"))
+        await db.commit()
+    assert not await AliveCallCoreService.call_when_due()
+
+
+async def test_an_address_that_never_ends_its_answer_is_given_up(
+    worker_db: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each byte comes within the client's own timeout, for ever."""
+    monkeypatch.setattr(outside_call, "WHOLE_CALL_SECONDS", 0.5, raising=False)
+
+    async def drip(reader: Any, writer: Any) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 200 OK\r\nX: ")
+        for _ in range(60):
+            writer.write(b"x")
+            await writer.drain()
+            await asyncio.sleep(0.05)
+
+    async with listening(drip) as port:
+        await _works(worker_db, f"http://127.0.0.1:{port}/x")
+        async with asyncio.timeout(2):
+            assert await AliveCallCoreService.call_when_due()
+    assert (await _watch(worker_db)).last_error == "TimeoutError"
+
+
 async def test_one_provider_that_works_is_enough(
     worker_db: Maker, outside: Listener
 ) -> None:
@@ -273,3 +315,23 @@ async def test_the_address_is_encrypted_at_rest(
         stored = await db.scalar(text("SELECT url FROM outside_watches"))
     assert "s3cret" not in str(stored)
     assert (await _watch(worker_db)).url == outside.url
+
+
+async def test_another_key_is_refused_for_the_address_and_the_repair_takes_it(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+    monkeypatch.setattr(settings.security, "field_encryption_key", old)
+    db.add(OutsideWatch(url="https://hc.example.test/s3cret", interval_minutes=5))
+    await db.flush()
+    monkeypatch.setattr(settings.security, "field_encryption_key", new)
+    db.expunge_all()
+
+    with pytest.raises(UnreadableEncryptedValuesException) as refused:
+        await FieldEncryptionCoreService.require_readable(db)
+    assert "outside_watches.url" in refused.value.message
+
+    await FieldEncryptionCoreService.reencrypt_from(db, [old])
+    await FieldEncryptionCoreService.require_readable(db)
+    watch = (await db.scalars(select(OutsideWatch))).one()
+    assert watch.url == "https://hc.example.test/s3cret"

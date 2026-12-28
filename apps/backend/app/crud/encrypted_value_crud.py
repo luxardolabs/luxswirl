@@ -218,6 +218,20 @@ class EncryptedValueCRUD:
         return [StoredRow(row[0], (row[1],)) for row in result.all()]
 
     @staticmethod
+    async def outside_watch_page(
+        db: AsyncSession, *, skip: UUID | None, limit: int
+    ) -> Sequence[StoredRow]:
+        """The outside watch, unless its id is ``skip``, with
+        ``OUTSIDE_WATCH_COLUMNS`` as stored."""
+        stmt = select(OutsideWatch.id, cast(OutsideWatch.url, Text)).order_by(
+            OutsideWatch.id
+        )
+        if skip is not None:
+            stmt = stmt.where(OutsideWatch.id > skip)
+        result = await db.execute(stmt.limit(limit))
+        return [StoredRow(row[0], (row[1],)) for row in result.all()]
+
+    @staticmethod
     async def write_stored(
         db: AsyncSession, table_name: str, row_id: UUID, values: dict[str, str]
     ) -> None:

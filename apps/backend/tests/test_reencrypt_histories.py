@@ -33,6 +33,7 @@ from app.crud.encrypted_value_crud import ENCRYPTED_TABLES
 from app.models.base_model import Base
 from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus, UserRole
 from app.models.maintenance_job_model import MaintenanceJob
+from app.models.outside_watch_model import OutsideWatch
 from app.scripts import reencrypt_fields
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
@@ -354,11 +355,12 @@ async def test_the_guides_removal_sql_runs(db: AsyncSession, field_key: str) -> 
         params={},
         status=MaintenanceJobStatus.QUEUED,
     )
-    db.add(job)
+    watch = OutsideWatch(url="https://hc.example.test/x", interval_minutes=5)
+    db.add_all([job, watch])
     await db.flush()
     statements = re.findall(r'psql -U luxswirl -c "(.*)"', guide())
-    assert len(statements) == 2
-    for statement, row_id in zip(statements, (row, job.id), strict=True):
+    rows = (row, job.id, watch.id)
+    for statement, row_id in zip(statements, rows, strict=True):
         result = await db.execute(text(statement.replace("<id>", str(row_id))))
         assert result.rowcount == 1
     left = await db.scalar(

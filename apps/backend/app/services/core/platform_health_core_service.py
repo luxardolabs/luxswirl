@@ -282,15 +282,17 @@ class PlatformHealthCoreService:
         return ProviderSends(received, failed.sends, failed.first_at, failed.error)
 
     @staticmethod
-    async def failing_providers(db: AsyncSession) -> tuple[set[UUID], int]:
-        """The enabled providers whose last sends failed, and how many are enabled."""
+    async def every_provider_fails(db: AsyncSession) -> bool:
+        """Whether there are providers, and none that an alert is sent through works.
+        One no alert uses tells nobody, however well it works; before any alert uses
+        one, they all count."""
         providers = await PlatformProblemCRUD.enabled_providers(db)
-        failing = {
-            provider.id
-            for provider in providers
-            if (await PlatformHealthCoreService.sends_of(db, provider)).failing
-        }
-        return failing, len(providers)
+        in_use = await PlatformProblemCRUD.provider_ids_in_use(db)
+        judged = [each for each in providers if each.id in in_use] or providers
+        for provider in judged:
+            if not (await PlatformHealthCoreService.sends_of(db, provider)).failing:
+                return False
+        return bool(judged)
 
     # ── The server's own work ────────────────────────────────────────────────
 
