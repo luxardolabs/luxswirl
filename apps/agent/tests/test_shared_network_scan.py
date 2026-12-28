@@ -492,6 +492,21 @@ def test_a_scan_ends_in_time_and_names_the_ports_it_did_not_try(
     assert (cut == 0) is (live * ports < 20_000)
 
 
+async def test_a_host_out_of_time_waits_for_no_connection() -> None:
+    """The connections are held by the hosts looked at after it: a host that queued for
+    one with each port it has left would keep its own turn from the next for minutes."""
+    job = NetworkScanJob("j", {"subnet": "192.0.2.0/24"})
+    for _ in range(network_scan.MAX_OPEN_CONNECTIONS):
+        await job._connections.acquire()
+    now = asyncio.get_running_loop().time()
+
+    scanned = await asyncio.wait_for(
+        job._scan_ports("192.0.2.1", list(range(1, 1025)), 10, until=now, share=3), 5
+    )
+
+    assert scanned == ([], list(range(1, 1025)))
+
+
 def _ports(ranges: str) -> set[int]:
     """The ports of `1-3, 7`."""
     found: set[int] = set()

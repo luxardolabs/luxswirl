@@ -767,24 +767,30 @@ class NetworkScanJob(BaseJob):
 
         async def check_port(port: int) -> None:
             """Check if a single port is open."""
-            async with mine, self._connections:
+            async with mine:
+                # Asked before it queues for a connection too: the hosts looked at next
+                # hold those, and wait for this one to be done.
                 if not self._time_for(timeout, until):
                     not_tried.append(port)
                     return
-                try:
-                    _, writer = await _looked(
-                        lambda: asyncio.wait_for(
-                            asyncio.open_connection(ip, port), timeout=timeout
-                        ),
-                        "open a connection",
-                    )
-                except OSError:
-                    # Closed or filtered: refused, unreachable or no answer in time
-                    return
-                open_ports.append(port)
-                writer.close()
-                with contextlib.suppress(OSError):
-                    await asyncio.wait_for(writer.wait_closed(), timeout=1)
+                async with self._connections:
+                    if not self._time_for(timeout, until):
+                        not_tried.append(port)
+                        return
+                    try:
+                        _, writer = await _looked(
+                            lambda: asyncio.wait_for(
+                                asyncio.open_connection(ip, port), timeout=timeout
+                            ),
+                            "open a connection",
+                        )
+                    except OSError:
+                        # Closed or filtered: refused, unreachable or no answer in time
+                        return
+                    open_ports.append(port)
+                    writer.close()
+                    with contextlib.suppress(OSError):
+                        await asyncio.wait_for(writer.wait_closed(), timeout=1)
 
         async with asyncio.TaskGroup() as group:
             for port in ports:
