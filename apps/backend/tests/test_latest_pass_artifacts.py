@@ -24,7 +24,6 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckBusyException, CheckNotFoundException
 from app.core.rate_limit import limiter
-from app.crud import artifact_crud
 from app.crud.artifact_crud import ArtifactCRUD
 from app.crud.check_crud import CheckCRUD
 from app.main import app
@@ -403,19 +402,19 @@ async def test_the_cleanup_and_a_delete_of_a_check_never_cross(
         check_id = check.id
 
     reached = asyncio.Event()
-    counted = artifact_crud._delete_counted
+    emptied = ArtifactCRUD.delete_failed_runs_older_than
 
-    async def slowly(db: AsyncSession, criteria: Any) -> int:
+    async def slowly(db: AsyncSession, cutoff: datetime) -> int:
         if first == "the delete":
             reached.set()
             await asyncio.sleep(1)
-        gone = await counted(db, criteria)
+        gone = await emptied(db, cutoff)
         if first == "the cleanup":
             reached.set()
             await asyncio.sleep(1)
         return gone
 
-    monkeypatch.setattr(artifact_crud, "_delete_counted", slowly)
+    monkeypatch.setattr(ArtifactCRUD, "delete_failed_runs_older_than", slowly)
     cleaning = asyncio.create_task(cleanup_check_artifacts())
     await asyncio.wait_for(reached.wait(), 5)
     async with worker_db() as s:

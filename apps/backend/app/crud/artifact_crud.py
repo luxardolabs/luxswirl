@@ -9,7 +9,7 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Row, delete, func, or_, select, update
+from sqlalchemy import Row, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud._request_wait import within_request_wait
@@ -19,19 +19,6 @@ from app.models.latest_pass_artifact_model import LatestPassArtifact
 # The first key of the two-key advisory lock that keeps the uploads of one check's
 # passing runs to one transaction at a time (the second is the check id's hashtext).
 _LATEST_PASS_LOCK_CLASS = 1_826_301_574
-
-
-async def _delete_counted(db: AsyncSession, criteria: ColumnElement[bool]) -> int:
-    """Delete the matching artifacts and return how many went.
-
-    Counts the ids DELETE ... RETURNING hands back, so the count is typed rather
-    than the driver's untyped `rowcount`. Artifacts are retention-bounded, so the
-    id list stays small.
-    """
-    result = await db.execute(
-        delete(CheckArtifact).where(criteria).returning(CheckArtifact.id)
-    )
-    return len(result.scalars().all())
 
 
 class ArtifactCRUD:
@@ -49,6 +36,18 @@ class ArtifactCRUD:
         return artifact
 
     @staticmethod
+    async def delete_failed_runs_older_than(db: AsyncSession, cutoff: datetime) -> int:
+        """Delete what `check_artifacts` holds from before cutoff. Returns how many."""
+        # RETURNING hands the ids back, so the count is typed and not the driver's
+        # untyped `rowcount`; retention bounds how many there are.
+        gone = await db.scalars(
+            delete(CheckArtifact)
+            .where(CheckArtifact.created_at < cutoff)
+            .returning(CheckArtifact.id)
+        )
+        return len(gone.all())
+
+    @staticmethod
     async def delete_older_than(db: AsyncSession, cutoff: datetime) -> int:
         """Delete artifacts created before cutoff. Returns how many were deleted.
 
@@ -56,7 +55,7 @@ class ArtifactCRUD:
         other's rows."""
         # `check_artifacts` first, as a delete of a check empties the two: the other
         # way round, each would hold what the other waits for.
-        deleted = await _delete_counted(db, CheckArtifact.created_at < cutoff)
+        deleted = await ArtifactCRUD.delete_failed_runs_older_than(db, cutoff)
         old = (
             select(LatestPassArtifact.id)
             .where(LatestPassArtifact.created_at < cutoff)
