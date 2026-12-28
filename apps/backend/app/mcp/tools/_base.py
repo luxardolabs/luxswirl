@@ -19,6 +19,13 @@ from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.api_token_schema import ApiPrincipal
 from app.schemas.base_schema import refuse_search_controls
 
+# For every tool that gives a check's results.
+WHICH_ERROR_TO_READ = (
+    "Of a failed result, read error_kind, what kind of failure it was; error_type is one "
+    "of six broad categories kept for older releases, and can say unknown_error or "
+    "timeout_error where the kind says more. With error_kind null, read error."
+)
+
 
 class ToolError(Exception):
     """A tool failed in a way the agent should see as a plain message."""

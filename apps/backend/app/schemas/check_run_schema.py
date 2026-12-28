@@ -8,8 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enum_model import CheckErrorType, CheckRunStatus
-from app.schemas.admin_check_result_schema import ShownErrorKind
+from app.models.enum_model import CheckRunStatus
+from app.schemas.admin_check_result_schema import ShownErrorKind, ShownErrorType
 from app.schemas.base_schema import BaseSchema, StorableJson
 
 # The longest one request waits for a run: many clients give a call up at 60 s.
@@ -33,7 +33,7 @@ class CheckRunResult(BaseModel):
     success: bool
     latency_ms: float | None = None
     error: str | None = None
-    error_type: CheckErrorType | None = None
+    error_type: ShownErrorType = None
     error_kind: ShownErrorKind = None
     http_status_code: int | None = None
     http_response_time_ms: float | None = None

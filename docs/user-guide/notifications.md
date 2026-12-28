@@ -144,7 +144,7 @@ Each header name must be an HTTP token (letters, digits and `` !#$%&'*+-.^_`|~ `
 }
 ```
 
-`detail` is what the alert found when its news is not the check's status (an SSL Certificate Expiry alert: "SSL certificate expires in 5 days"), else null. `job_output` is the end of what a [heartbeat](heartbeats.md#say-why-it-failed)'s job sent as it failed, in its own words, else null: show it as text. `status` is `success`, `error`, `no_data` (a No Data alert: the check stopped reporting) or `offline` (an Agent Offline alert, whose `check_name` is `Agent <name>` and `check_type` is `agent`). `is_test` is true on a test send alone, so an automation that acts on an outage can leave tests out.
+`error_type` is one of six broad categories (`timeout_error`, `connection_error`, `database_error`, `query_error`, `authentication_error`, `unknown_error`), so show `error_message`, which says what happened. `detail` is what the alert found when its news is not the check's status (an SSL Certificate Expiry alert: "SSL certificate expires in 5 days"), else null. `job_output` is the end of what a [heartbeat](heartbeats.md#say-why-it-failed)'s job sent as it failed, in its own words, else null: show it as text. `status` is `success`, `error`, `no_data` (a No Data alert: the check stopped reporting) or `offline` (an Agent Offline alert, whose `check_name` is `Agent <name>` and `check_type` is `agent`). `is_test` is true on a test send alone, so an automation that acts on an outage can leave tests out.
 
 **Slack, Discord and PagerDuty do not take this payload.** Each accepts only its own message shape, so a webhook pointed straight at one fails on every send, usually with an HTTP 400. Two ways that work:
 

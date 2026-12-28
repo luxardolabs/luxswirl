@@ -124,7 +124,9 @@ class CheckResultCreate(CheckResultBase):
     )
     target: StorableText = Field(..., max_length=512, description="Check target")
 
-    error_type: CheckErrorType | None = Field(None, description="Error type/category")
+    error_type: CheckErrorType | None = Field(
+        None, description="The broad category of `error_kind`"
+    )
     # Read leniently: a kind this server does not know (a later agent's) is kept
     # as no kind, never a refused result.
     error_kind: Annotated[CheckFailureKind | None, BeforeValidator(_known_kind)] = (

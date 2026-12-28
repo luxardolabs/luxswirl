@@ -19,6 +19,7 @@ from app.mcp.context import get_base_url, get_db
 from app.mcp.formatting import json_response, selected_response
 from app.mcp.tools._base import (
     PAGE_PROPERTIES,
+    WHICH_ERROR_TO_READ,
     body_schema,
     bool_arg,
     choice,
@@ -156,7 +157,7 @@ TOOLS: list[Tool] = [
         description=(
             "One page of a check's raw results, newest first, in a since/until window "
             "(the last 24 hours by default, at most 31 days). success false lists "
-            "the failed ones alone."
+            f"the failed ones alone. {WHICH_ERROR_TO_READ}"
         ),
         inputSchema={
             "type": "object",
@@ -185,7 +186,7 @@ TOOLS: list[Tool] = [
             "of a failed answer, for a check whose keep_failed_answer was on, or "
             "the end of what a heartbeat's job sent as it failed; it is null otherwise "
             "and for a viewer, and error, error_kind, http_status_code and metrics say "
-            "what the service answered."
+            f"what the service answered. {WHICH_ERROR_TO_READ}"
         ),
         inputSchema={
             "type": "object",

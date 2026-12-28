@@ -4,7 +4,9 @@ free-text `error`.
 
 The categories (`CheckErrorType`) are the six every release takes, so a report
 from this agent is stored whole by an older server, which ignores
-`error_kind`. The kinds (`CheckFailureKind`) grow from release to release: a
+`error_kind`. They are kept for that alone: a category can say less than the kind
+(`unknown_error` for `content_mismatch`) or seem to say another thing (`timeout_error`
+for `latency_limit`), so a reader goes by the kind. The kinds (`CheckFailureKind`) grow from release to release: a
 server reads one it does not know as no kind.
 
 The server keeps its own copy of both enums in its model module

@@ -1,0 +1,1 @@
+Restart AI clients after the upgrade, so they read the new tool descriptions: a check result's `error_kind` is the one to read, and `error_type` is a broad category kept for older releases. No value of either changes.

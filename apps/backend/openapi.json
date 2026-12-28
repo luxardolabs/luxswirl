@@ -2925,7 +2925,7 @@
                 "type": "null"
               }
             ],
-            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
+            "description": "What kind of failure it is, as the agent named it: the one to read. The set of kinds grows. Null when the agent named none (a browser check's script failed, or the agent is an older one): `error` says what there is"
           },
           "error_type": {
             "anyOf": [
@@ -2935,7 +2935,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "One of six broad categories, kept for older releases. Read `error_kind`: this one can say `unknown_error` where the kind is known, or `timeout_error` for an answer that came and was slow"
           },
           "http_response_time_ms": {
             "anyOf": [
@@ -3073,7 +3074,7 @@
                 "type": "null"
               }
             ],
-            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
+            "description": "What kind of failure it is, as the agent named it: the one to read. The set of kinds grows. Null when the agent named none (a browser check's script failed, or the agent is an older one): `error` says what there is"
           },
           "error_type": {
             "anyOf": [
@@ -3083,7 +3084,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "One of six broad categories, kept for older releases. Read `error_kind`: this one can say `unknown_error` where the kind is known, or `timeout_error` for an answer that came and was slow"
           },
           "http_response_time_ms": {
             "anyOf": [
@@ -10610,7 +10612,7 @@
                 "type": "null"
               }
             ],
-            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
+            "description": "What kind of failure it is, as the agent named it: the one to read. The set of kinds grows. Null when the agent named none (a browser check's script failed, or the agent is an older one): `error` says what there is"
           },
           "error_type": {
             "anyOf": [
@@ -10620,7 +10622,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "One of six broad categories, kept for older releases. Read `error_kind`: this one can say `unknown_error` where the kind is known, or `timeout_error` for an answer that came and was slow"
           },
           "http_response_time_ms": {
             "anyOf": [

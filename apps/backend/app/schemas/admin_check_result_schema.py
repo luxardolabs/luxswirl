@@ -31,10 +31,21 @@ ShownErrorKind = Annotated[
                 {"type": "null"},
             ],
             "description": (
-                "What kind of failure it is, as the agent named it; the set of "
-                "kinds grows. `error_type` is its broad category"
+                "What kind of failure it is, as the agent named it: the one to read. "
+                "The set of kinds grows. Null when the agent named none (a browser "
+                "check's script failed, or the agent is an older one): `error` says "
+                "what there is"
             ),
         }
+    ),
+]
+# Its category, which every release takes: kept so an older server or client goes on.
+ShownErrorType = Annotated[
+    CheckErrorType | None,
+    Field(
+        description="One of six broad categories, kept for older releases. Read "
+        "`error_kind`: this one can say `unknown_error` where the kind is known, or "
+        "`timeout_error` for an answer that came and was slow"
     ),
 ]
 
@@ -49,7 +60,7 @@ class AdminCheckResult(BaseModel):
     success: bool
     latency_ms: float | None = None
     error: str | None = None
-    error_type: CheckErrorType | None = None
+    error_type: ShownErrorType = None
     error_kind: ShownErrorKind = None
     http_status_code: int | None = None
     http_response_time_ms: float | None = None

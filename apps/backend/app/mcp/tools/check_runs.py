@@ -13,7 +13,12 @@ from mcp.types import TextContent, Tool
 
 from app.db import worker_session
 from app.mcp.formatting import json_response
-from app.mcp.tools._base import body_schema, principal, without
+from app.mcp.tools._base import (
+    WHICH_ERROR_TO_READ,
+    body_schema,
+    principal,
+    without,
+)
 from app.mcp.validators import (
     parse_body,
     validate_int_range,
@@ -45,7 +50,7 @@ _HOW = (
     "one of yours at a time: the next waits for it. "
     "`status` says how it stands: finished has a `result`, whether the check passed or "
     "failed; failed has none, and `error` says why; waiting or running: call "
-    "get_check_run with its id."
+    f"get_check_run with its id. {WHICH_ERROR_TO_READ}"
 )
 
 
@@ -96,7 +101,8 @@ TOOLS: list[Tool] = [
         name="get_check_run",
         description=(
             "A run test_check or run_check_now asked for, waiting for its end if it "
-            "is still open. Your own runs, kept for an hour after they end."
+            "is still open. Your own runs, kept for an hour after they end. "
+            f"{WHICH_ERROR_TO_READ}"
         ),
         inputSchema={
             "type": "object",
