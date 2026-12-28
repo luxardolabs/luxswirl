@@ -1,4 +1,4 @@
-# luxarch:browser-smoke-suite asset v5 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit browser-smoke-suite`.
+# luxarch:browser-smoke-suite asset v6 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit browser-smoke-suite`.
 """Browser smoke: Chromium over every page of the deployed dev stack (tests/browser/conftest.py).
 
 Emitted by `luxarch --emit browser-smoke-suite`; the guard's file, re-emitted, never hand-edited. Your
@@ -33,7 +33,9 @@ A page is the page asked for only when the browser ends on exactly the URL it as
 page that answers 401/403 or ends anywhere else is GATED: it is then judged signed in, as each role,
 and FAILs when no role is declared or when a role is still refused or sent elsewhere. A page that is
 a page signed out FAILs when a role is refused or sent elsewhere, unless journeys.FORWARDS_SIGNED_IN
-says why; it is judged where it lands. Not judged: a `sign_in` that checks nothing, on an app
+says why; it is judged where it lands. A page only some roles may open is declared in journeys.PAGES_FOR
+with those roles: signed out it must be gated, each of them must open it, and every other role must be
+refused it (401, 403 or sent elsewhere). Not judged: a `sign_in` that checks nothing, on an app
 whose gated pages a cookie anyone gets opens; a session the app ends during the run. A page the browser does not take as HTML (by its content type, or, with none, by what the browser made of it) is judged on its status, its uncaught exceptions and its failed requests, never its console: Chromium's own XML viewer styles a document inline, and a strict CSP refuses that on the console. An HTML FRAGMENT
 (what htmx swaps into a page) is declared in journeys.FRAGMENTS with the reason, never inferred from
 what the server sent: it is judged as any page, with axe over the whole document, except that axe's
@@ -270,6 +272,21 @@ def forwards_signed_in() -> dict[str, str]:
     return _reasons("FORWARDS_SIGNED_IN", getattr(journeys(), "FORWARDS_SIGNED_IN", {}))
 
 
+def pages_for() -> dict[str, tuple[str, ...]]:
+    """journeys.PAGES_FOR: {path: the roles that may open it}; every other role must be refused."""
+    raw = getattr(journeys(), "PAGES_FOR", {})
+    if not isinstance(raw, dict) or not all(
+        isinstance(path, str)
+        and isinstance(only, tuple | list | set | frozenset)
+        and only
+        and all(r in roles() for r in only)
+        for path, only in raw.items()
+    ):
+        msg = f"journeys.PAGES_FOR is not a dict of {{path: (role, ...)}}, its roles from ROLES {roles()}"
+        raise TypeError(msg)
+    return {path: tuple(r for r in roles() if r in only) for path, only in raw.items()}
+
+
 def fail_impacts(declared: object) -> frozenset[str]:
     """The axe impacts that fail a page: the floor, plus what journeys.AXE_FAIL_IMPACTS adds."""
     if not isinstance(declared, set | frozenset | list | tuple) or not all(
@@ -438,6 +455,17 @@ def axe_problems(raw: object, impacts: frozenset[str]) -> list[str]:
     return out
 
 
+def _main_frame(request: Request) -> bool:
+    """Whether a navigation request is for a page's own document. A tab a link opens asks for it
+    before the tab has a frame, and Playwright then raises on `request.frame`."""
+    from playwright.sync_api import Error as BrowserError
+
+    try:
+        return request.frame.parent_frame is None
+    except BrowserError:
+        return True
+
+
 @dataclass
 class Watch:
     """What the browser reported, from every page and worker of one context, and every document its
@@ -473,7 +501,7 @@ class Watch:
 
     def on_response(self, response: Response) -> None:
         request = response.request
-        if request.is_navigation_request() and request.frame.parent_frame is None:
+        if request.is_navigation_request() and _main_frame(request):
             self.documents.append((response.url, response.status))
             from playwright.sync_api import Error as BrowserError
 
@@ -893,6 +921,7 @@ def judge_page(
 ) -> Iterator[Callable[[str], None]]:
     """Judge one page: signed out, then signed in as each role in journeys.ROLES."""
     forwards = forwards_signed_in()
+    restricted = pages_for()
     opened: list[BrowserContext] = []
     look = _looker(browser, opened)
 
@@ -903,6 +932,10 @@ def judge_page(
             _SUMMARY.append(_needs_note(path, anon.needs, ""))
             return
         problems = list(anon.problems) if not anon.gated else []
+        only = restricted.get(path, roles())
+        given = f"journeys.PAGES_FOR gives it to {', '.join(only)}"
+        if path in restricted and not anon.gated:
+            problems.append(f"it opens signed out, and {given}")
         if anon.gated and not roles():
             pytest.fail(
                 f"{path} {anon.gated} signed out, and journeys.ROLES declares no role to sign in "
@@ -913,6 +946,13 @@ def judge_page(
             seen = look(path, auth_state(role), True)
             if seen.needs:
                 _SUMMARY.append(_needs_note(path, seen.needs, f" signed in as {role}"))
+                continue
+            if role not in only:  # refused: gated, whatever its refusal page logged
+                if not seen.gated:
+                    problems.append(
+                        f"signed in as {role} it was not refused (status {seen.status}), and {given}"
+                    )
+                    problems += [f"as {role}: {p}" for p in seen.problems]
                 continue
             if anon.gated:
                 if seen.gated:

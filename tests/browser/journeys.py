@@ -25,9 +25,7 @@ if TYPE_CHECKING:
 # Dev-stack users of these roles alone (SMOKE_BROWSER_ENV_FILE holds their passwords).
 ROLES: tuple[str, ...] = ("viewer", "editor", "admin")
 
-# The suite holds every role to every page, and some of ours are for one or two roles. Those are left
-# out there and judged here, as each role that may open them, by the same judge
-# (test_a_page_for_some_roles).
+# Pages for one or two roles: the suite has each of them open it, and every other role refused.
 EDITORS = ("editor", "admin")
 ADMINS = ("admin",)
 PAGES_FOR: dict[str, tuple[str, ...]] = {
@@ -76,10 +74,6 @@ def _api_paths() -> dict[str, str]:
 # Pages the smoke does not visit, each with the reason (shown in every run).
 SKIP_PAGES: dict[str, str] = {
     **_api_paths(),
-    **{
-        path: f"for {' and '.join(roles)} alone: test_a_page_for_some_roles judges it"
-        for path, roles in PAGES_FOR.items()
-    },
     "/": "sends everyone on, to the sign-in page or the dashboard: both are judged",
     "/logout": "ends the session the other pages use",
     "/setup": "the first run's page: 404 once a user exists",
@@ -125,15 +119,6 @@ def sign_in(page: Page, user: str, password: str) -> None:
     page.get_by_label("Password").fill(password)
     page.get_by_role("button", name="Sign In").click()
     expect(page.get_by_role("button", name="Logout")).to_be_visible()
-
-
-@pytest.mark.parametrize("path", PAGES_FOR)
-def test_a_page_for_some_roles(
-    path: str, judge_page: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """As test_page, for the roles that may open it."""
-    monkeypatch.setattr("journeys.ROLES", PAGES_FOR[path])
-    judge_page(path)
 
 
 @pytest.mark.parametrize("role", ROLES)
@@ -219,14 +204,13 @@ def test_a_private_status_page_opens_for_who_may_see_it(
             "View private page (signed-in users only)",
         ):
             reader.goto("/status-pages")
-            anchor = _row(reader).get_by_role("link", name=link, exact=True)
-            # Opened in the same tab: the suite's watcher cannot read a new tab's first
-            # answer (its on_response asks for the frame before the tab has one).
-            anchor.evaluate("a => a.removeAttribute('target')")
-            anchor.click()
-            expect(reader).to_have_url(re.compile(PRIVATE_PATH + "$"))
-            expect(reader.get_by_role("heading", name=PRIVATE_NAME)).to_be_visible()
-            reader.wait_for_load_state()  # left half loaded, its files count as failed
+            with reader.context.expect_page() as opening:
+                _row(reader).get_by_role("link", name=link, exact=True).click()
+            opened = opening.value
+            expect(opened).to_have_url(re.compile(PRIVATE_PATH + "$"))
+            expect(opened.get_by_role("heading", name=PRIVATE_NAME)).to_be_visible()
+            opened.wait_for_load_state()  # left half loaded, its files count as failed
+            opened.close()
 
     anon_page.goto(PRIVATE_PATH)
     expect(anon_page).to_have_url(re.compile(r"/login\?"))

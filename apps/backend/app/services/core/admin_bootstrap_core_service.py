@@ -1,7 +1,8 @@
-# luxarch:admin-bootstrap asset v21 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
+# luxarch:admin-bootstrap asset v22 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap`.
 """How the first admin comes to exist, and how a locked-out owner gets back in.
 
 `luxarch --emit admin-bootstrap`. Drop this in at `app/services/core/admin_bootstrap_core_service.py`.
+Declare in pyproject.toml `anyio` and `sqlalchemy` beside `fastapi`.
 The standard it implements is `luxarch --doc FLEET-ADMIN-BOOTSTRAP-STANDARD`; read it first.
 
 ## The set (emit all of them; each carries its own marker)
@@ -14,6 +15,7 @@ The standard it implements is `luxarch --doc FLEET-ADMIN-BOOTSTRAP-STANDARD`; re
 | `admin-bootstrap-router`     | `app/web/routers/admin_bootstrap_router.py`                | router |
 | `admin-bootstrap-cli`        | `app/cli.py`                                               | owner  |
 | `admin-bootstrap-form`       | `app/templates/web/partials/admin_setup_form.html`         | markup |
+| `admin-bootstrap-token`      | `app/core/admin_setup_token.py`                            | core   |
 
 Wiring, in code you own:
 
@@ -30,7 +32,7 @@ Wiring, in code you own:
   on the response it returns, as the handler of a password change does; then that user goes to the view's
   `login_destination(...)`, and the login page to `login_page_redirect(...)` while there are no users;
 - the app's authentication redirects every request to `forced_change_redirect(...)` when it returns a
-  path (v3), so a seeded or reset account reaches only the change form and logout.
+  path, so a seeded or reset account reaches only the change form and logout.
 
 The app's own policies are consulted (`password_policy_problem`, `app_login_problem`). What a policy, the
 hasher (bcrypt past 72 bytes) or the app's users table refuses is a policy error: a rejected seed, or the
@@ -57,7 +59,6 @@ import math
 import os
 import re
 import secrets
-import stat
 import tempfile
 import time
 import unicodedata
@@ -72,6 +73,10 @@ from typing import Literal, Protocol
 import anyio as _anyio
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
+
+# isort: split
+# The set's own setup-token file, at its fleet home: fixed text.
+from app.core.admin_setup_token import discard_token, issue_token, read_token
 
 # isort: split
 # --- EDIT THIS: the crud module and your password hashing (fleet homes shown).
@@ -623,6 +628,8 @@ def _device_signature(key: bytes, payload: str) -> str:
 # §6.1 asks a browser to keep for a cookie.
 _DEVICE_ACCOUNTS = 8
 _KEPT = "kept|"
+# How far ahead of this clock a cookie may be dated. Fleet choice: the drift of clocks kept by NTP.
+_DEVICE_SKEW_SECONDS = 300.0
 _DEVICE_ENTRY = re.compile(
     r"([0-9a-f]{32})\.([A-Za-z0-9_-]{22,64})\.([0-9]{1,16})\.([0-9a-f]{64})"
 )
@@ -630,21 +637,25 @@ _DEVICE_ENTRY = re.compile(
 
 def _device_owners(key: bytes, account_id: object) -> tuple[str, str]:
     """How a device cookie's entry names its account: an HMAC of its id, which tells a shared browser's
-    other people nothing; and the plain digest a cookie signed by v20 or before carries until it expires."""
+    other people nothing; and the plain digest, still read so that a cookie carrying it counts until it
+    expires."""
     account = str(account_id).encode()
     named = hmac.new(key, b"account|" + account, hashlib.sha256).hexdigest()[:32]
     return named, hashlib.sha256(account).hexdigest()[:32]
 
 
 def _device_entries(
-    key: bytes, device: str | None
+    key: bytes, device: str | None, after: float = 0.0
 ) -> list[tuple[str, str, int, str, bool]]:
     """The entries of a device cookie, one per account that signed in on the browser, that this app
     signed less than DEVICE_COOKIE_MAX_AGE_SECONDS ago, newest first: (account, nonce, issue time in
     milliseconds, what is signed, whether it is the last sign-in's). One kept past another person's
-    sign-in is signed again as kept, so cutting theirs off the cookie does not make it the last."""
+    sign-in is signed again as kept, so cutting theirs off the cookie does not make it the last.
+    None is dated ahead of both this clock and `after`, its account's cut-off: a password set on a clock
+    put right would not revoke it. A cut-off set while the clock ran ahead dates the cookies after it."""
     if not isinstance(device, str) or len(device) > 4096:
         return []
+    latest = max(time.time(), after) + _DEVICE_SKEW_SECONDS
     found: list[tuple[str, str, int, str, bool]] = []
     for text in device.split("~")[:_DEVICE_ACCOUNTS]:
         entry = _DEVICE_ENTRY.fullmatch(text)
@@ -654,8 +665,9 @@ def _device_entries(
         signed = f"{who}.{nonce}.{issued}"
         last = hmac.compare_digest(signature, _device_signature(key, signed))
         kept = hmac.compare_digest(signature, _device_signature(key, _KEPT + signed))
-        age = time.time() - int(issued) / 1000
-        if (last or kept) and -300 <= age < DEVICE_COOKIE_MAX_AGE_SECONDS:
+        at = int(issued) / 1000
+        fresh = time.time() - DEVICE_COOKIE_MAX_AGE_SECONDS < at <= latest
+        if (last or kept) and fresh:
             found.append((who, nonce, int(issued), signed, last))
     return sorted(found, key=lambda e: e[2], reverse=True)
 
@@ -668,24 +680,14 @@ def _device_nonce(
     key = _device_key() if device else None
     if key is None:
         return None
-    after = _cut_off_seconds(valid_after)
+    after = admin_bootstrap_crud.cut_off_seconds(valid_after)
     if valid_after is not None and after is None:
         return None
     owners = _device_owners(key, account_id)
-    for who, nonce, issued, _signed, last in _device_entries(key, device):
+    for who, nonce, issued, _signed, last in _device_entries(key, device, after or 0.0):
         if who in owners and (after is None or issued / 1000 > after):
             return nonce, last
     return None
-
-
-def _cut_off_seconds(valid_after: object) -> float | None:
-    """The crud's `devices_valid_after` as epoch seconds (a naive one is read as UTC), else None."""
-    if not isinstance(valid_after, datetime):
-        return None
-    after = (
-        valid_after.replace(tzinfo=UTC) if valid_after.tzinfo is None else valid_after
-    )
-    return after.timestamp()
 
 
 # --- EDIT THIS: whether a stored hash was made at an older cost (or another algorithm) and should be
@@ -761,28 +763,6 @@ class CurrentPasswordLockedError(CurrentPasswordError):
     message is safe to show."""
 
 
-def _encodable(text: str) -> bool:
-    """Whether UTF-8 can carry `text`: a lone surrogate is the one `str` it cannot. No column, hasher
-    or stored token holds such text, so it is the wrong value of whatever field it was sent as."""
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
-
-
-def _bindable(db: AsyncSession, login: str) -> bool:
-    """Whether `login` can be looked up; any other is nobody's. UTF-8 can encode it, on PostgreSQL it
-    holds no NUL (its driver binds neither), and the crud's `login_key` reads it."""
-    if not _encodable(login):
-        return False
-    try:
-        admin_bootstrap_crud.login_key(login)
-    except ValueError:
-        return False
-    return "\x00" not in login or db.get_bind().dialect.name != "postgresql"
-
-
 def _env_value(name: str) -> tuple[str, str]:
     """(value, problem) for `name` or `<name>_FILE`. Both set is refused rather than guessed."""
     direct = os.environ.get(name, "").strip()
@@ -810,7 +790,7 @@ def login_policy_problem(login: str) -> str:
     too_long = f"the login is longer than {_MAX_LOGIN} characters"
     if len(login) > _MAX_LOGIN:
         return too_long
-    if not _encodable(login):
+    if not admin_bootstrap_crud.encodable(login):
         return "the login holds a character UTF-8 cannot encode"
     if any(unicodedata.category(c) == "Cc" for c in login):
         return "the login holds a control character"
@@ -836,7 +816,7 @@ def login_policy_problem(login: str) -> str:
 
 
 async def _password_problem(db: AsyncSession, password: str) -> str:
-    if not _encodable(password):
+    if not admin_bootstrap_crud.encodable(password):
         return "the password holds a character UTF-8 cannot encode"
     if "\x00" in password:  # bcrypt's key repeats: `g\\0g` hashes the same as `g`
         return "the password holds a NUL character"
@@ -886,94 +866,8 @@ def _verified_blocking(password: str, stored: str) -> bool:
     return ok
 
 
-def _issue_token(path: Path) -> tuple[str, str]:
-    """(the current setup token, ""), creating it if no worker has yet, or ("", why there is none).
-
-    Written to a private temporary file and then hard-linked into place, so a second worker either
-    links first or reads a complete token: never an empty file mid-write."""
-    staged = path.with_name(f"{path.name}.{secrets.token_hex(8)}")
-    try:
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except OSError as exc:
-        return "", (
-            f"the token file cannot be created in {path.parent} ({exc.strerror}): set "
-            "SETUP_TOKEN_FILE to a file in a writable directory"
-        )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(secrets.token_urlsafe(32))
-        os.link(staged, path)
-    except FileExistsError:
-        # another worker's token, or a file this process did not write (one a local user planted):
-        # never replaced, so no two workers can each log a token of their own
-        pass
-    except OSError as exc:
-        return "", (
-            f"the token file cannot be written into place ({exc.strerror}): set "
-            "SETUP_TOKEN_FILE to a file on a writable filesystem with hard links"
-        )
-    finally:
-        staged.unlink(missing_ok=True)
-    # read back through the check `/setup` applies, so the log never shows a token it refuses
-    return _token_at(path)
-
-
-_NOT_OWN = (
-    "the token file is not this process's own private file (a regular file it owns that no "
-    "other user can read): remove it and restart"
-)
-
-
-def _token_at(path: Path) -> tuple[str, str]:
-    """(the token in `path`, "") or ("", why it holds none). Trusted only as a regular file (not a
-    link, a pipe or a directory) of this process's user, private to it. Opened without blocking."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError as exc:
-        why = f"the token file cannot be opened ({exc.strerror})"
-        return "", f"{why}: remove it and restart"
-    try:
-        st = os.fstat(fd)
-        # POSIX: a platform without owners checks the type only
-        euid = getattr(os, "geteuid", None)
-        if not (
-            stat.S_ISREG(st.st_mode)
-            and (euid is None or (st.st_uid == euid() and not st.st_mode & 0o077))
-        ):
-            return "", _NOT_OWN
-        data = os.read(fd, 4096)
-    except OSError as exc:
-        why = f"the token file cannot be read ({exc.strerror})"
-        return "", f"{why}: remove it and restart"
-    finally:
-        os.close(fd)
-    try:
-        token = data.decode("utf-8").strip()
-    except UnicodeDecodeError:
-        token = ""
-    if not token:
-        return "", "the token file holds no token: remove it and restart"
-    return token, ""
-
-
-def _read_token(path: Path) -> str:
-    """The token `/setup` accepts: the one in `path` when it is trusted (`_token_at`), else ""."""
-    return _token_at(path)[0]
-
-
-def _discard_token(path: Path) -> None:
-    try:
-        path.unlink(missing_ok=True)
-    except OSError as exc:  # a file another user owns in a sticky temp directory
-        logger.warning(
-            "admin_setup_token_not_discarded",
-            extra={"path": str(path), "error": exc.strerror},
-        )
-
-
 def _discard_setup_token(_session: object) -> None:
-    _discard_token(SETUP_TOKEN_FILE)
+    discard_token(SETUP_TOKEN_FILE)
 
 
 class CookieResponse(Protocol):
@@ -1016,7 +910,7 @@ class AdminBootstrapCoreService:
             raise RuntimeError(f"admin bootstrap: {problem}")
         await admin_bootstrap_crud.lock_first_boot(db)
         if await admin_bootstrap_crud.count_users(db) > 0:
-            await asyncio.to_thread(_discard_token, SETUP_TOKEN_FILE)
+            await asyncio.to_thread(discard_token, SETUP_TOKEN_FILE)
             return self._logged(
                 BootstrapResult(
                     BootstrapOutcome.USERS_EXIST,
@@ -1099,7 +993,7 @@ class AdminBootstrapCoreService:
         discarded here, so it cannot claim the install again if its users are later removed."""
         users: int = await admin_bootstrap_crud.count_users(db)
         if users:
-            await asyncio.to_thread(_discard_token, SETUP_TOKEN_FILE)
+            await asyncio.to_thread(discard_token, SETUP_TOKEN_FILE)
         return users == 0
 
     async def create_first_admin(
@@ -1109,13 +1003,13 @@ class AdminBootstrapCoreService:
         caller's transaction, that there is still no user, then checks the one-time token."""
         await admin_bootstrap_crud.lock_first_boot(db)
         if await admin_bootstrap_crud.count_users(db) > 0:
-            await asyncio.to_thread(_discard_token, SETUP_TOKEN_FILE)
+            await asyncio.to_thread(discard_token, SETUP_TOKEN_FILE)
             raise SetupClosedError
-        expected = await asyncio.to_thread(_read_token, SETUP_TOKEN_FILE)
+        expected = await asyncio.to_thread(read_token, SETUP_TOKEN_FILE)
         submitted = token.strip()
         if (
             not expected
-            or not _encodable(submitted)
+            or not admin_bootstrap_crud.encodable(submitted)
             or not hmac.compare_digest(submitted.encode(), expected.encode())
         ):
             # no submitted field: the token was refused, so the login names no one, and a setup
@@ -1141,7 +1035,7 @@ class AdminBootstrapCoreService:
         to the end of the caller's transaction, so a change running meanwhile cannot overwrite it."""
         user = (
             await admin_bootstrap_crud.get_by_login_for_update(db, login)
-            if _bindable(db, login)
+            if admin_bootstrap_crud.bindable(db, login)
             else None
         )
         if user is None:
@@ -1183,7 +1077,7 @@ class AdminBootstrapCoreService:
         the caller's transaction, and the current password compared with that committed hash."""
         user = (
             await admin_bootstrap_crud.get_by_login_unlocked_not_for_sign_in(db, login)
-            if _bindable(db, login)
+            if admin_bootstrap_crud.bindable(db, login)
             else None
         )
         if user is None:
@@ -1207,7 +1101,7 @@ class AdminBootstrapCoreService:
         if user is None:
             raise UnknownUserError(login)
         committed = admin_bootstrap_crud.password_hash_of(user)
-        if not _encodable(current_password) or not await _verified(
+        if not admin_bootstrap_crud.encodable(current_password) or not await _verified(
             current_password, committed
         ):
             raise CurrentPasswordError
@@ -1233,7 +1127,9 @@ class AdminBootstrapCoreService:
             return None
         owners = _device_owners(key, admin_bootstrap_crud.identity_of(user))
         issued = int(time.time() * 1000)
-        after = _cut_off_seconds(admin_bootstrap_crud.devices_valid_after(user))
+        after = admin_bootstrap_crud.cut_off_seconds(
+            admin_bootstrap_crud.devices_valid_after(user)
+        )
         if after is not None:
             # strictly after the account's last password set, in the cookie's milliseconds, as a
             # session is stamped after its cut-off: a cookie minted in the same millisecond as the set
@@ -1242,7 +1138,9 @@ class AdminBootstrapCoreService:
         payload = f"{owners[0]}.{secrets.token_urlsafe(24)}.{issued}"
         others = [
             f"{signed}.{_device_signature(key, _KEPT + signed)}"
-            for who, _, _, signed, _ in _device_entries(key, _devices_held.get())
+            for who, _, _, signed, _ in _device_entries(
+                key, _devices_held.get(), math.inf
+            )
             if who not in owners
         ]
         mine = f"{payload}.{_device_signature(key, payload)}"
@@ -1293,6 +1191,9 @@ class AdminBootstrapCoreService:
         and returned only if its stored hash is still the one that matched and the crud's `may_sign_in`
         passes. Every password set takes the same lock: one that landed after the check changed the hash,
         and one that comes later waits for this transaction and ends the session the caller issues here.
+        A hash another sign-in replaced meanwhile (`password_needs_rehash`) moves no cut-off, and the
+        password is checked against it. The right password of an account that may not sign in is a failure
+        like any other: counted, never cleared.
 
         Each attempt first reserves a slot in the sign-in throttle (its EDIT THIS) and waits for it, or
         is refused unchecked (None) when its schedule is full past the throttle's horizon. The schedule
@@ -1306,8 +1207,8 @@ class AdminBootstrapCoreService:
         which expires what the caller loaded on `db`: so this comes before its other database work."""
         self.hold_devices(None if isinstance(device, _NoDevice) else device)
         began = not db.in_transaction()
-        typed = _encodable(password)
-        bindable = _bindable(db, login) and len(login) <= _MAX_LOGIN
+        typed = admin_bootstrap_crud.encodable(password)
+        bindable = admin_bootstrap_crud.bindable(db, login) and len(login) <= _MAX_LOGIN
         user = (
             await admin_bootstrap_crud.get_by_login_unlocked_not_for_sign_in(db, login)
             if bindable
@@ -1327,12 +1228,7 @@ class AdminBootstrapCoreService:
             stored = admin_bootstrap_crud.password_hash_of(user)
             user_id = admin_bootstrap_crud.identity_of(user)
             shared = f"account:{user_id}"
-            # the hash's digest, not its text: hashes of one scheme share a long prefix
-            key = f"user:{user_id}:" + (
-                hashlib.sha256(stored.encode()).hexdigest()[:16]
-                if isinstance(stored, str) and stored
-                else "none"
-            )
+            key = admin_bootstrap_crud.schedule_key(user, login)
         bucket = None if client is None else _client_bucket(client)
         if bucket is not None:
             key = f"{key}|{bucket}"
@@ -1341,9 +1237,11 @@ class AdminBootstrapCoreService:
         # account (by its id, so a new hash keeps it), or one the logins that do not exist share
         counted: str | None = None
         trusted = last = False
+        cut_off = (
+            None if user is None else admin_bootstrap_crud.devices_valid_after(user)
+        )
         if not isinstance(device, _NoDevice):
             # a login that does not exist takes the same steps, for an account no entry is for
-            cut_off = user and admin_bootstrap_crud.devices_valid_after(user)
             entry = _device_nonce(device, user_id, cut_off)
             trusted = entry is not None
             counted = shared if entry is None else f"device:{entry[0]}"
@@ -1352,6 +1250,7 @@ class AdminBootstrapCoreService:
         # whatever ends the attempt from here on, a cancellation at any await too, ends its hold with it
         hold = _Hold(counted)
         matched = False
+        allowed = user is not None and admin_bootstrap_crud.may_sign_in(user)
         change_due = user is not None and admin_bootstrap_crud.password_change_required(
             user
         )
@@ -1397,7 +1296,7 @@ class AdminBootstrapCoreService:
                     password if typed else "",
                     stored if real and not shut else _DECOY_HASH,
                 )
-                matched = user is not None and typed and real and right and not shut
+                matched = allowed and typed and real and right and not shut
             if matched:
                 # a store that fails now keeps no one out: the hold stops counting by its age
                 await self._ended(hold, failed=False)
@@ -1419,6 +1318,8 @@ class AdminBootstrapCoreService:
             raise
         if not matched:
             return None
+        # before the clear and the lock: neither is held while a hash is made
+        fresh = await self._rehashed(password, stored)
         # cleared BEFORE the lock: no EDIT THIS code runs between the locked re-read and the caller's
         # issue, where a commit would end it
         try:
@@ -1442,13 +1343,53 @@ class AdminBootstrapCoreService:
         if (
             locked is None
             or admin_bootstrap_crud.identity_of(locked) != user_id
-            or admin_bootstrap_crud.password_hash_of(locked) != stored
             or not admin_bootstrap_crud.may_sign_in(locked)
         ):
             return None
-        if password_needs_rehash(stored):
-            await admin_bootstrap_crud.rehash(db, locked, await _hash(password))
+        held_now = admin_bootstrap_crud.password_hash_of(locked)
+        if held_now == stored:
+            if fresh:
+                await admin_bootstrap_crud.rehash(db, locked, fresh)
+        elif (
+            not held_now
+            # a password set moves the cut-off; another sign-in's rehash moves the hash alone
+            or admin_bootstrap_crud.devices_valid_after(locked) != cut_off
+            or not await _verified(password, held_now)
+        ):
+            return None
         return locked
+
+    @staticmethod
+    async def _rehashed(password: str, stored: str) -> str:
+        """The password's hash at today's cost when `stored` was made at an older one, else "". One
+        today's hasher refuses (its length) keeps the old hash, which still signs its owner in."""
+        if not password_needs_rehash(stored):
+            return ""
+        try:
+            return await _hash(password)
+        except PasswordPolicyError:
+            return ""
+
+    async def trusted_browser(
+        self, db: AsyncSession, login: str, device: str | None
+    ) -> str:
+        """The account `login` names, when `sign_in` trusts `device` for it and it was the last to sign in
+        there, else "": for a request limit that must not count its owner with the neighbours. One read,
+        for a cookie this app signed alone, and it leaves `db` as it found it. A login that does not exist
+        costs the read and the steps of one that does. Ask it once the address is within its own limit:
+        a request refused before it costs no read."""
+        key = _device_key() if device else None
+        if key is None or not _device_entries(key, device, math.inf):
+            return ""
+        user = await admin_bootstrap_crud.read_and_let_go(db, login)
+        # a login that does not exist takes the same steps, for an account no entry is for
+        account = None if user is None else admin_bootstrap_crud.identity_of(user)
+        cut_off = (
+            None if user is None else admin_bootstrap_crud.devices_valid_after(user)
+        )
+        entry = _device_nonce(device, account, cut_off)
+        own = user is not None and entry is not None and entry[1]
+        return str(account) if own else ""
 
     async def _waited(self, db: AsyncSession, key: str, wait: float) -> bool:
         """Wait for the attempt's slot; False when its schedule is full past the horizon, and the
@@ -1482,7 +1423,7 @@ class AdminBootstrapCoreService:
 
     async def needs_password_change(self, db: AsyncSession, login: str) -> bool:
         """True while `login` is on a seeded or reset password, and for one that cannot be looked up."""
-        if not _bindable(db, login):
+        if not admin_bootstrap_crud.bindable(db, login):
             return True
         user = await admin_bootstrap_crud.get_by_login_unlocked_not_for_sign_in(
             db, login
@@ -1492,7 +1433,7 @@ class AdminBootstrapCoreService:
     async def _open_setup(
         self, outcome: BootstrapOutcome, detail: str
     ) -> BootstrapResult:
-        token, problem = await asyncio.to_thread(_issue_token, SETUP_TOKEN_FILE)
+        token, problem = await asyncio.to_thread(issue_token, SETUP_TOKEN_FILE)
         if not token:
             logger.warning(
                 "admin_setup_token_unavailable",

@@ -1,0 +1,119 @@
+{# luxarch:button-macros asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit button-macros`.
+
+   The fleet's buttons. `luxarch --emit button-macros`. Drop in, whole and alone in its file, at
+   app/templates/web/macros/library/buttons.html. Your own macros live in other files under macros/
+   and call these. How an app moves over: `luxarch --playbook component-macros`, "Moving an app onto
+   the library".
+
+       {% from "macros/library/buttons.html" import button, post_button, confirm_button %}
+       {{ button("Save", type="submit") }}
+       {{ button("Edit", variant="secondary", href=row.edit_url) }}
+       {{ button(icon=icon("trash"), title="Delete", size="icon", hx_post=row.delete_url) }}
+       {{ post_button("Refresh", action=urls.refresh) }}
+       {{ confirm_button("Remove", hx_delete=row.url, hx_target="closest tr") }}
+       {% call confirm_button("Delete", action=urls.delete) %}
+         <input type="hidden" name="row_id" value="{{ row.id }}">
+       {% endcall %}
+
+   - `variant` says what the button means: primary, secondary, success, warning, danger, ghost, link.
+     A name that is not in the skin fails the render.
+   - `icon` is markup: what your own icon macro returns. A plain string is escaped.
+   - A button with no text needs a `title`, which names it for a screen reader; without one the
+     render fails.
+   - A button that writes through htmx is disabled until its request ends.
+   - Any attribute without a parameter of its own goes in `attrs`:
+     attrs={"@click": "open = true", "hx-include": "closest form"}. A value of none leaves the
+     attribute out; "" writes it bare. Every value is escaped.
+   - `confirm_button` is the arm-then-fire control: the first press shows the button that acts. It is
+     plain HTML (<details>), so it needs no script and works under a strict Content-Security-Policy.
+
+   STYLING: the skin is the EDIT THIS region and nothing else. Every colour in it is one of your
+   `[color_tokens]`. `luxarch --emit button-macros --update` carries the region across. #}
+
+{# --- EDIT THIS: the skin. Each variant's classes and each size's; colours only by your tokens. #}
+{%- set buttons = {
+    "base": "inline-flex items-center justify-center gap-2 rounded-md font-medium",
+    "variant": {
+        "primary": "bg-accent text-accent-fg",
+        "secondary": "border border-border bg-surface-2 text-fg",
+        "success": "border border-success text-success",
+        "warning": "border border-warning text-warning",
+        "danger": "bg-danger text-danger-fg",
+        "ghost": "text-fg-muted",
+        "link": "text-accent underline",
+    },
+    "size": {
+        "xs": "px-2.5 py-1 text-xs",
+        "sm": "px-3 py-1.5 text-sm",
+        "md": "px-4 py-2 text-sm",
+        "lg": "px-6 py-3 text-base",
+        "icon": "h-8 w-8",
+    },
+} -%}
+
+{%- macro _face(text, icon, title) -%}
+{%- if icon %}<span class="shrink-0" aria-hidden="true">{{ icon }}</span>{% endif %}
+{%- if text %}<span>{{ text }}</span>
+{%- elif title %}<span class="sr-only">{{ title }}</span>
+{%- else %}{{ {}["a button with no text needs a title"] }}
+{%- endif %}
+{%- endmacro %}
+
+{# With `href` it is a link that looks like a button: a GET, never a change of state. #}
+{% macro button(text="", variant="primary", size="md", type="button", href=none, icon=none, title=none, disabled=false, full_width=false, class="", id=none, name=none, value=none, form=none, hx_get=none, hx_post=none, hx_delete=none, hx_target=none, hx_swap=none, hx_trigger=none, attrs={}) -%}
+{%- if href %}
+<a href="{{ href }}"
+   {%- if id is not none %} id="{{ id }}"{% endif %}
+   {%- if title is not none %} title="{{ title }}"{% endif %}
+   {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+   {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+   {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+   {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+   class="{{ buttons.base }} {{ buttons.variant[variant] }} {{ buttons.size[size] }} {% if full_width %}w-full {% endif %}hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent {{ class }}"{{ attrs | xmlattr }}>{{ _face(text, icon, title) }}</a>
+{%- else %}
+<button type="{{ type }}"
+        {%- if disabled %} disabled{% endif %}
+        {%- if id is not none %} id="{{ id }}"{% endif %}
+        {%- if name is not none %} name="{{ name }}"{% endif %}
+        {%- if value is not none %} value="{{ value }}"{% endif %}
+        {%- if title is not none %} title="{{ title }}"{% endif %}
+        {%- if form is not none %} form="{{ form }}"{% endif %}
+        {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+        {%- if hx_post is not none %} hx-post="{{ hx_post }}"{% endif %}
+        {%- if hx_delete is not none %} hx-delete="{{ hx_delete }}"{% endif %}
+        {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+        {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+        {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+        {%- if (hx_post or hx_delete) and "hx-disabled-elt" not in attrs %} hx-disabled-elt="this"{% endif %}
+        class="{{ buttons.base }} {{ buttons.variant[variant] }} {{ buttons.size[size] }} {% if full_width %}w-full {% endif %}hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 {{ class }}"{{ attrs | xmlattr }}>{{ _face(text, icon, title) }}</button>
+{%- endif %}
+{%- endmacro %}
+
+{# A form of its own that holds one button: an action that writes is a POST, never a link. The hidden
+   fields it sends, where it sends any, are the call's body. #}
+{% macro post_button(text="", action="", variant="secondary", size="md", icon=none, title=none, disabled=false, class="") -%}
+<form method="post" action="{{ action }}" class="inline-flex">
+  {%- if caller is defined %}{{ caller() }}{% endif %}
+  {{ button(text, variant=variant, size=size, type="submit", icon=icon, title=title, disabled=disabled, class=class) }}
+</form>
+{%- endmacro %}
+
+{# The first press arms, the second acts. The second button posts `action` with the hidden fields of
+   the call's body, or sends `hx_post` / `hx_delete`; with none of them it submits the form it stands
+   in. #}
+{% macro confirm_button(text="", action=none, confirm_text="Confirm", variant="danger", size="md", icon=none, title=none, class="", hx_post=none, hx_delete=none, hx_target=none, hx_swap=none, attrs={}) -%}
+<details class="inline-block">
+  <summary class="{{ buttons.base }} {{ buttons.variant["secondary"] }} {{ buttons.size[size] }} cursor-pointer list-none hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden {{ class }}"{% if title %} title="{{ title }}"{% endif %}>{{ _face(text, icon, title) }}</summary>
+  <div class="mt-1">
+    {%- set small = "sm" if size == "icon" else size %}
+    {%- if action %}
+    <form method="post" action="{{ action }}" class="inline-flex">
+      {%- if caller is defined %}{{ caller() }}{% endif %}
+      {{ button(confirm_text, variant=variant, size=small, type="submit", attrs=attrs) }}
+    </form>
+    {%- else %}
+    {{ button(confirm_text, variant=variant, size=small, type="button" if hx_post or hx_delete else "submit", hx_post=hx_post, hx_delete=hx_delete, hx_target=hx_target, hx_swap=hx_swap, attrs=attrs) }}
+    {%- endif %}
+  </div>
+</details>
+{%- endmacro %}

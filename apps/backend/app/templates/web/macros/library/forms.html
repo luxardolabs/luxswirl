@@ -1,0 +1,245 @@
+{# luxarch:forms-macros asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit forms-macros`.
+
+   The fleet's form controls. `luxarch --emit forms-macros`. Drop in, whole and alone in its file, at
+   app/templates/web/macros/library/forms.html. Your own macros live in other files under macros/
+   and call these. How an app moves over: `luxarch --playbook component-macros`, "Moving an app onto
+   the library".
+
+       {% from "macros/library/forms.html" import input, select, checkbox %}
+       <form method="post" action="{{ urls.save }}">
+         {{ input("email", label="Email", type="email", value=form.email, error=errors.email) }}
+         {{ select("role", roles, label="Role", value=form.role) }}
+       </form>
+
+   What every control does:
+   - It has a <label>. With no `label`, or with hide_label=true, the label is there for a screen
+     reader only: its text is the label, else the placeholder, else the field's name.
+   - `help` and `error` are tied to the control (aria-describedby), and an error marks it
+     aria-invalid.
+   - `class` is for the field's place and size (class="w-32", class="flex-1"): it goes on the field's
+     outer element. How a control looks is the skin's.
+   - The id is the field's name. Two controls of one name on a page each need their own `id=`.
+   - A password is never written back into the page.
+   - Any attribute without a parameter of its own goes in `attrs`:
+     attrs={"maxlength": 80, "x-model": "query", "data-row": row.id}. A value of none leaves the
+     attribute out; "" writes it bare. Every value is escaped.
+   The <form> element stays yours. The session cookie is SameSite, and no GET changes state, so a
+   form carries no token.
+
+   STYLING: the skin is the EDIT THIS region and nothing else. Every colour in it is one of your
+   `[color_tokens]`. `luxarch --emit forms-macros --update` carries the region across. #}
+
+{# --- EDIT THIS: the skin. The classes for each part of a field; colours only by your tokens. #}
+{%- set field = {
+    "wrap": "space-y-1",
+    "label": "block text-sm font-medium text-fg",
+    "required": "text-danger",
+    "control": "block w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg placeholder:text-fg-muted",
+    "with_icon": "pl-10",
+    "icon": "pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-fg-muted",
+    "box": "h-4 w-4 rounded border border-border bg-surface accent-accent",
+    "choice": "inline-flex items-center gap-2 text-sm text-fg",
+    "file": "block w-full text-sm text-fg-muted",
+    "help": "text-xs text-fg-muted",
+    "error": "text-sm text-danger",
+} -%}
+
+{%- macro _label(id, name, label, placeholder, required, hidden) -%}
+<label for="{{ id }}" class="{% if hidden or not label %}sr-only{% else %}{{ field.label }}{% endif %}">
+  {{- label or placeholder or (name | replace("_", " ") | capitalize) -}}
+  {%- if required %} <span class="{{ field.required }}" aria-hidden="true">*</span>{% endif -%}
+</label>
+{%- endmacro %}
+
+{%- macro _notes(id, help, error) -%}
+{%- if help %}<p id="{{ id }}-help" class="{{ field.help }}">{{ help }}</p>{% endif %}
+{%- if error %}<p id="{{ id }}-error" role="alert" class="{{ field.error }}">{{ error }}</p>{% endif %}
+{%- endmacro %}
+
+{# One line of text: every <input> but a checkbox, a radio or a file. #}
+{% macro input(name, label=none, type="text", value="", placeholder="", required=false, help=none, class="", error=none, id=none, autocomplete=none, autofocus=false, disabled=false, readonly=false, min=none, max=none, step=none, icon=none, hide_label=false, hx_get=none, hx_post=none, hx_target=none, hx_swap=none, hx_trigger=none, attrs={}) -%}
+{%- set field_id = id or name -%}
+<div class="{{ field.wrap }} {{ class }}">
+  {{ _label(field_id, name, label, placeholder, required, hide_label) }}
+  <div class="relative">
+    {%- if icon %}<span class="{{ field.icon }}" aria-hidden="true">{{ icon }}</span>{% endif %}
+    {#- a number steps by any amount unless told otherwise: with no step the browser refuses 0.35 #}
+    <input id="{{ field_id }}" name="{{ name }}" type="{{ type }}"
+           {%- if type != "password" and value is not none %} value="{{ value }}"{% endif %}
+           {%- if placeholder %} placeholder="{{ placeholder }}"{% endif %}
+           {%- if help or error %} aria-describedby="{% if help %}{{ field_id }}-help {% endif %}{% if error %}{{ field_id }}-error{% endif %}"{% endif %}
+           {%- if error %} aria-invalid="true"{% endif %}
+           {%- if required %} required{% endif %}
+           {%- if disabled %} disabled{% endif %}
+           {%- if autofocus %} autofocus{% endif %}
+           {%- if readonly %} readonly{% endif %}
+           {%- if autocomplete is not none %} autocomplete="{{ autocomplete }}"{% endif %}
+           {%- if min is not none %} min="{{ min }}"{% endif %}
+           {%- if max is not none %} max="{{ max }}"{% endif %}
+           {%- if step is not none %} step="{{ step }}"{% elif type == "number" %} step="any"{% endif %}
+           {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+           {%- if hx_post is not none %} hx-post="{{ hx_post }}"{% endif %}
+           {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+           {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+           {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+           class="{{ field.control }} {% if icon %}{{ field.with_icon }} {% endif %}focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"{{ attrs | xmlattr }}>
+  </div>
+  {{ _notes(field_id, help, error) }}
+</div>
+{%- endmacro %}
+
+{% macro textarea(name, label=none, value="", placeholder="", rows=3, required=false, help=none, class="", error=none, id=none, autofocus=false, disabled=false, readonly=false, hide_label=false, hx_get=none, hx_post=none, hx_target=none, hx_swap=none, hx_trigger=none, attrs={}) -%}
+{%- set field_id = id or name -%}
+<div class="{{ field.wrap }} {{ class }}">
+  {{ _label(field_id, name, label, placeholder, required, hide_label) }}
+  <textarea id="{{ field_id }}" name="{{ name }}" rows="{{ rows }}"
+            {%- if placeholder %} placeholder="{{ placeholder }}"{% endif %}
+            {%- if help or error %} aria-describedby="{% if help %}{{ field_id }}-help {% endif %}{% if error %}{{ field_id }}-error{% endif %}"{% endif %}
+            {%- if error %} aria-invalid="true"{% endif %}
+            {%- if required %} required{% endif %}
+            {%- if disabled %} disabled{% endif %}
+            {%- if autofocus %} autofocus{% endif %}
+            {%- if readonly %} readonly{% endif %}
+            {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+            {%- if hx_post is not none %} hx-post="{{ hx_post }}"{% endif %}
+            {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+            {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+            {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+            class="{{ field.control }} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"{{ attrs | xmlattr }}>
+{# the newline above is the one HTML drops: a value that starts with one keeps it #}
+{{- value if value is not none else "" }}</textarea>
+  {{ _notes(field_id, help, error) }}
+</div>
+{%- endmacro %}
+
+{# `options` is a list of {value, label} (and `disabled`, where one is). `placeholder` is a first
+   choice that sends "". For <optgroup>, write the options as the call's body:
+   {% call select("city", label="City") %}<optgroup …>…</optgroup>{% endcall %}
+   With multiple=true, `value` is the list of chosen values. #}
+{% macro select(name, options=[], label=none, value="", placeholder="", required=false, help=none, class="", error=none, id=none, autofocus=false, disabled=false, multiple=false, hide_label=false, hx_get=none, hx_post=none, hx_target=none, hx_swap=none, hx_trigger=none, attrs={}) -%}
+{%- set field_id = id or name -%}
+<div class="{{ field.wrap }} {{ class }}">
+  {{ _label(field_id, name, label, placeholder, required, hide_label) }}
+  <select id="{{ field_id }}" name="{{ name }}"
+          {%- if multiple %} multiple{% endif %}
+          {%- if help or error %} aria-describedby="{% if help %}{{ field_id }}-help {% endif %}{% if error %}{{ field_id }}-error{% endif %}"{% endif %}
+          {%- if error %} aria-invalid="true"{% endif %}
+          {%- if required %} required{% endif %}
+          {%- if disabled %} disabled{% endif %}
+          {%- if autofocus %} autofocus{% endif %}
+          {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+          {%- if hx_post is not none %} hx-post="{{ hx_post }}"{% endif %}
+          {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+          {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+          {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+          class="{{ field.control }} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"{{ attrs | xmlattr }}>
+    {%- if placeholder %}
+    <option value="">{{ placeholder }}</option>
+    {%- endif %}
+    {%- for option in options %}
+    {%- set chosen = option.value in value if multiple else option.value | string == value | string %}
+    <option value="{{ option.value }}"{% if chosen %} selected{% endif %}{% if option.disabled is defined and option.disabled %} disabled{% endif %}>{{ option.label }}</option>
+    {%- endfor %}
+    {%- if caller is defined %}
+    {{ caller() }}
+    {%- endif %}
+  </select>
+  {{ _notes(field_id, help, error) }}
+</div>
+{%- endmacro %}
+
+{# A box that sends `value` when ticked and nothing when not. #}
+{% macro checkbox(name, label, checked=false, value="true", required=false, help=none, class="", error=none, id=none, disabled=false, hide_label=false, hx_get=none, hx_post=none, hx_target=none, hx_swap=none, hx_trigger=none, attrs={}) -%}
+{%- set field_id = id or name -%}
+<div class="{{ field.wrap }} {{ class }}">
+  <label for="{{ field_id }}" class="{{ field.choice }}">
+    <input id="{{ field_id }}" name="{{ name }}" type="checkbox" value="{{ value }}"
+           {%- if checked %} checked{% endif %}
+           {%- if help or error %} aria-describedby="{% if help %}{{ field_id }}-help {% endif %}{% if error %}{{ field_id }}-error{% endif %}"{% endif %}
+           {%- if error %} aria-invalid="true"{% endif %}
+           {%- if required %} required{% endif %}
+           {%- if disabled %} disabled{% endif %}
+           {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+           {%- if hx_post is not none %} hx-post="{{ hx_post }}"{% endif %}
+           {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+           {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+           {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+           class="{{ field.box }} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"{{ attrs | xmlattr }}>
+    <span{% if hide_label %} class="sr-only"{% endif %}>{{ label }}</span>
+  </label>
+  {{ _notes(field_id, help, error) }}
+</div>
+{%- endmacro %}
+
+{# An on/off switch: the same field as a checkbox, for a setting that takes effect at once. #}
+{% macro toggle(name, label, checked=false, value="true", help=none, class="", error=none, id=none, disabled=false, hide_label=false, hx_get=none, hx_post=none, hx_target=none, hx_swap=none, hx_trigger=none, attrs={}) -%}
+{%- set field_id = id or name -%}
+<div class="{{ field.wrap }} {{ class }}">
+  <label for="{{ field_id }}" class="{{ field.choice }}">
+    <input id="{{ field_id }}" name="{{ name }}" type="checkbox" role="switch" value="{{ value }}"
+           {%- if checked %} checked{% endif %}
+           {%- if help or error %} aria-describedby="{% if help %}{{ field_id }}-help {% endif %}{% if error %}{{ field_id }}-error{% endif %}"{% endif %}
+           {%- if error %} aria-invalid="true"{% endif %}
+           {%- if disabled %} disabled{% endif %}
+           {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+           {%- if hx_post is not none %} hx-post="{{ hx_post }}"{% endif %}
+           {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+           {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+           {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+           class="peer sr-only"{{ attrs | xmlattr }}>
+    <span aria-hidden="true" class="relative h-6 w-11 shrink-0 rounded-full bg-border after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-surface after:transition-transform after:content-[''] peer-checked:bg-accent peer-checked:after:translate-x-5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent peer-disabled:opacity-50"></span>
+    <span{% if hide_label %} class="sr-only"{% endif %}>{{ label }}</span>
+  </label>
+  {{ _notes(field_id, help, error) }}
+</div>
+{%- endmacro %}
+
+{# One choice of several. `options` is a list of {value, label}. #}
+{% macro radio_group(name, options, label, value="", required=false, help=none, class="", error=none, id=none, disabled=false, hide_label=false, hx_get=none, hx_post=none, hx_target=none, hx_swap=none, hx_trigger=none, attrs={}) -%}
+{%- set field_id = id or name -%}
+<fieldset id="{{ field_id }}" class="{{ field.wrap }} {{ class }}"
+          {%- if help or error %} aria-describedby="{% if help %}{{ field_id }}-help {% endif %}{% if error %}{{ field_id }}-error{% endif %}"{% endif %}
+          {%- if error %} aria-invalid="true"{% endif %}
+          {%- if disabled %} disabled{% endif %}>
+  <legend class="{% if hide_label %}sr-only{% else %}{{ field.label }}{% endif %}">{{ label }}
+    {%- if required %} <span class="{{ field.required }}" aria-hidden="true">*</span>{% endif -%}
+  </legend>
+  {%- for option in options %}
+  <label for="{{ field_id }}-{{ loop.index }}" class="{{ field.choice }}">
+    <input id="{{ field_id }}-{{ loop.index }}" name="{{ name }}" type="radio" value="{{ option.value }}"
+           {%- if option.value | string == value | string %} checked{% endif %}
+           {%- if required %} required{% endif %}
+           {%- if hx_get is not none %} hx-get="{{ hx_get }}"{% endif %}
+           {%- if hx_post is not none %} hx-post="{{ hx_post }}"{% endif %}
+           {%- if hx_target is not none %} hx-target="{{ hx_target }}"{% endif %}
+           {%- if hx_swap is not none %} hx-swap="{{ hx_swap }}"{% endif %}
+           {%- if hx_trigger is not none %} hx-trigger="{{ hx_trigger }}"{% endif %}
+           class="{{ field.box }} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"{{ attrs | xmlattr }}>
+    <span>{{ option.label }}</span>
+  </label>
+  {%- endfor %}
+  {{ _notes(field_id, help, error) }}
+</fieldset>
+{%- endmacro %}
+
+{# The form that holds it says enctype="multipart/form-data". #}
+{% macro file_input(name, label=none, accept=none, multiple=false, required=false, help=none, class="", error=none, id=none, disabled=false, hide_label=false, attrs={}) -%}
+{%- set field_id = id or name -%}
+<div class="{{ field.wrap }} {{ class }}">
+  {{ _label(field_id, name, label, "", required, hide_label) }}
+  <input id="{{ field_id }}" name="{{ name }}" type="file"
+         {%- if multiple %} multiple{% endif %}
+         {%- if help or error %} aria-describedby="{% if help %}{{ field_id }}-help {% endif %}{% if error %}{{ field_id }}-error{% endif %}"{% endif %}
+         {%- if error %} aria-invalid="true"{% endif %}
+         {%- if required %} required{% endif %}
+         {%- if disabled %} disabled{% endif %}
+         {%- if accept is not none %} accept="{{ accept }}"{% endif %}
+         class="{{ field.file }} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"{{ attrs | xmlattr }}>
+  {{ _notes(field_id, help, error) }}
+</div>
+{%- endmacro %}
+
+{# What is wrong with the whole form, above its fields. Nothing is written for an empty message. #}
+{% macro form_error(message) -%}
+{%- if message %}<p role="alert" class="{{ field.error }}">{{ message }}</p>{% endif %}
+{%- endmacro %}

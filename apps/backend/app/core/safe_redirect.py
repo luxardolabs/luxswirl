@@ -1,4 +1,4 @@
-# luxarch:safe-redirect asset v4 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit safe-redirect`.
+# luxarch:safe-redirect asset v5 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit safe-redirect`.
 """The one safe-redirect helper (FLEET-AUTH-SESSION-STANDARD §6).
 
 Every user-supplied redirect target (`next`, `return_to`, a `Referer` fallback) goes through
@@ -63,17 +63,18 @@ def safe_redirect_target(value: object, default: str = DEFAULT_TARGET) -> str:
     if not isinstance(value, str):
         return default
     v = value.strip()
-    # v2: what is returned goes into a header (`Location`, HTMX `HX-Redirect`), which must be latin-1:
-    # a raw path holding U+2028 LINE SEPARATOR passed every check below and 500'd the HX-Redirect. A path a browser sends is
+    # What is returned goes into a header (`Location`, HTMX `HX-Redirect`), which must be latin-1:
+    # a raw path holding U+2028 LINE SEPARATOR passes every check below and would 500 the HX-Redirect. A
+    # path a browser sends is
     # percent-encoded ASCII, so anything outside printable ASCII (space included) is refused; an
     # encoded non-ASCII path (`/caf%C3%A9`) is still a path.
     if any(not 0x21 <= ord(c) <= 0x7E for c in v):
         return default
     if "\\" in v:
         return default
-    # v4: the scheme, authority and path are judged decoded, the query and fragment as sent. A
+    # The scheme, authority and path are judged decoded, the query and fragment as sent. A
     # browser may read a decoded `\` or CR/LF in the path as a slash or a header break; in the query
-    # they stay encoded on the wire, so decoding the whole value refused a same-site filter value.
+    # they stay encoded on the wire, so decoding the whole value would refuse a same-site filter value.
     path = re.split(r"[?#]", v, maxsplit=1)[0]
     for candidate in (v, unquote(path)):
         if not candidate.startswith("/") or candidate.startswith("//"):

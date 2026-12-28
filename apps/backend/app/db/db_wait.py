@@ -1,4 +1,4 @@
-# luxarch:db-wait asset v3 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit db-wait`.
+# luxarch:db-wait asset v4 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit db-wait`.
 """How the app waits on its database: once at startup, and on every readiness probe.
 
 Emitted by ``luxarch --emit db-wait``. Drop it in at ``app/db/db_wait.py``; the standard
@@ -36,12 +36,12 @@ Readiness: the route the container's healthcheck probes.
 
 What each part is for:
 
-- **The session factory, not the engine** (v2). v1 pinged through ``engine.connect()``: a connection
+- **The session factory, not the engine**. ``engine.connect()`` opens a connection
   no session holds. Under the test-db-bound plugin every connection but the test's own is refused
   and fails the run, so a suite that requested the readiness route failed whole. A session's
   connection is the one the app's own code uses, in production and in the test's transaction.
   Each ping is a session in a transaction of its own (``session.begin()``), so a factory built
-  with ``autobegin=False`` pings too. An engine (v1's call) still works, through a session factory
+  with ``autobegin=False`` pings too. An engine works too, through a session factory
   db-wait builds over it, but the rules red it: under test-db-bound its session is not the test's.
   A factory bound to no engine yet is a readiness ``error`` and a failed start, each naming the fix.
 
@@ -56,7 +56,7 @@ What each part is for:
   ``asyncio.wait_for`` wait for that cancellation, so the start failed up to 2 s past
   its deadline and a stalled readiness ping took 30 s against a 2 s probe. Here the
   wait returns at the bound, and the abandoned task finishes its close on its own.
-- **Every try's and ping's outcome is read when it ends** (v3), whatever its caller is doing then.
+- **Every try's and ping's outcome is read when it ends**, whatever its caller is doing then.
   A request cancelled in the one loop turn between its ping failing and its resuming (a probe client
   that went away, a lifespan cancelled at shutdown) still leaves the error read, so asyncio logs no
   ``Task exception was never retrieved`` when the next probe replaces the ping.
@@ -222,7 +222,7 @@ def _describe(exc: BaseException, engine: AsyncEngine) -> str:
     return f"{text}: {first[:_MESSAGE_CHARS]}" if first else text
 
 
-# The factory db-wait builds over an engine it is handed (v1's call): one per engine, so its pings
+# The factory db-wait builds over an engine it is handed: one per engine, so its pings
 # are shared as a factory's are.
 _ENGINE_FACTORIES: dict[int, async_sessionmaker[Any]] = {}
 
@@ -232,7 +232,7 @@ Target = async_sessionmaker[Any] | AsyncEngine
 def _resolve(target: Target) -> tuple[async_sessionmaker[Any], AsyncEngine] | str:
     """The session factory to ping through and the engine behind it, or why there is none: a
     factory bound to no engine yet (bound on first use, or unbound again by a shutdown). An
-    engine (v1's call) gets a session factory of its own over it."""
+    engine gets a session factory of its own over it."""
     if isinstance(target, AsyncEngine):
         made = _ENGINE_FACTORIES.get(id(target))
         if made is None or made.kw.get("bind") is not target:

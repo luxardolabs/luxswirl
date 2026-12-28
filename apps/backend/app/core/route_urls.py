@@ -1,11 +1,12 @@
-# luxarch:route-urls asset v4 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit route-urls`.
+# luxarch:route-urls asset v5 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit route-urls`.
 """Links to the app's routes from code that has no request (fw.urls_from_route_names).
 
 A view builds a link with ``request.app.url_path_for(name, **params)``. A scheduled job's email, a
 background task, or a payload a device downloads from is built in core, with no request and no app
 in reach, and importing the app object there would make core import the entry point. So the entry
 point binds the app ONCE, after every router is included, and core resolves route names through
-this module:
+this module. Declare in pyproject.toml `starlette` beside `fastapi`: this module imports it, and a
+package that only arrives through another reds `deps`.
 
     # app/main.py, after the last include_router
     from app.core.route_urls import bind_route_urls

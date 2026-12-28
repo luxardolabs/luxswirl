@@ -79,16 +79,16 @@ pytest_plugins = [
 # fails the session on any registered route nothing reached.
 # ═══════════════════════════════════════════════════════════════════════════
 
-# luxarch:route-smoke asserter v25 — DO NOT edit the marker line above (fw.route_smoke_wired finds it).
+# luxarch:route-smoke asserter v26 — DO NOT edit the marker line above (fw.route_smoke_wired finds it).
 #
 # WHY THIS FILE EXISTS
 # A dependency deprecates an API; your code keeps working (warning only); a later pin makes it RAISE;
 # `poetry.lock` bumps — and the code is now broken with nothing failing. Not audit (a deprecation is
-# not a CVE), not mypy (the attribute still exists; the behaviour changed), not the lock diff. It bit
-# one repo twice in six weeks (Starlette TemplateResponse arg order; pydantic `model_fields` instance
-# access), both caught by luck. The canonical pytest config already has `filterwarnings = error` — the
-# exact mechanism that turns a DeprecationWarning into a failing test one version EARLY. It was inert
-# because no test executed the line. The surfaces where deprecations bite hardest (admin pages, error
+# not a CVE), not mypy (the attribute still exists; the behaviour changed), not the lock diff (Starlette
+# TemplateResponse arg order; pydantic `model_fields` instance access). The canonical pytest config has
+# `filterwarnings = error` — the exact mechanism that turns a DeprecationWarning into a failing test one
+# version EARLY. It is inert where no test executes the line. The surfaces where deprecations bite
+# hardest (admin pages, error
 # handlers, exports) are the least covered. So the fix is not a warning filter — it is: EVERY registered
 # route is exercised by the suite, so `filterwarnings = error` actually fires everywhere it matters.
 #
@@ -114,7 +114,7 @@ pytest_plugins = [
 # `from __future__ import …` is a SyntaxError (it must be the first statement) and any other import is
 # ruff E402 — and luxlint's emitted-asset exemption drops T201/T203/PLC0415, NOT E402. So an import
 # here leaves an adopter choosing between editing a DO-NOT-EDIT block and carrying a permanent red.
-# v9 had none; v11 added two and cost an adopter exactly that. Import inside a function if
+# Import inside a function if
 # you ever need one — PLC0415's exemption already covers that. A name used only in annotations is
 # imported under an alias of this block's own (`Iterator as _Iterator`): from Python 3.14 ruff reads an
 # annotation against the module's names first, so in a conftest that imports `Iterator` itself the
@@ -269,10 +269,10 @@ _RS_WORKER_PAYLOADS: list[dict[str, list[object]]] = []
 # the factory returns.
 def _rs_recorder() -> object:
     # CRITICAL: FastAPI's APIRoute OVERRIDES both handle() and matches() (subclass wins), and FastAPI
-    # dispatches by calling `original_route.handle(...)` on the APIRoute directly — so patching only
-    # the Starlette parent Route recorded ZERO hits (v1 patched handle, v2 added matches; both missed).
+    # dispatches by calling `original_route.handle(...)` on the APIRoute directly — so patching only the
+    # Starlette parent Route records ZERO hits.
     # Patch APIRoute FIRST, then the Starlette Route (WebSocketRoute etc. still go through Route). The
-    # `Match.FULL` enum is shared. (Root-caused, and the fix confirmed live in an adopting repo.)
+    # `Match.FULL` enum is shared.
     import json
 
     import starlette.routing as _r
@@ -378,7 +378,7 @@ def _rs_registered_route_entries() -> list[tuple[str, str, str, int]]:
     # recorder by construction). The HOST is carried down so shadow-detection keys on (host, method,
     # path): a Host()-composed app reaches the SAME route object once per hostname, and different
     # sub-apps legitimately share `/`, `/docs`, … — neither is a shadow, because Starlette matches
-    # exactly ONE host per request (the v8 false positive). The prefix is NOT on the route —
+    # exactly ONE host per request. The prefix is NOT on the route —
     # it's on the wrapper: `_IncludedRouter.include_context.prefix` (empty on `.original_router.prefix`)
     # and `Mount.path`.
     mod, _, attr = APP_IMPORT.partition(":")
@@ -405,13 +405,10 @@ def _rs_registered_route_entries() -> list[tuple[str, str, str, int]]:
             if kind == "Mount":  # a Mount (sub-app) carries its prefix on `.path`
                 mpath = prefix + (getattr(rs_route, "path", "") or "")
                 # Record the mount's OWN path with a sentinel method. A Mount has no `.methods` and a
-                # bare ASGI sub-app (`app.mount("/metrics", make_asgi_app())`) has no `.routes`
-                # either, so it used to vanish from the walk entirely — invisible to BOTH halves:
-                # never reportable as uncovered, and, once v13 added the inverse check, never
-                # exemptable either, because the exemption read as stale. The one surface this
-                # asserter cannot check was also the one it refused to let you document, and the
-                # message said "describing a route that does not exist" about a route that was
-                # serving 200s.
+                # bare ASGI sub-app (`app.mount("/metrics", make_asgi_app())`) has no `.routes` either,
+                # so without the sentinel it is invisible to BOTH halves: never reportable as uncovered,
+                # and never exemptable either, because the inverse check would read the exemption as
+                # stale.
                 #
                 # The sentinel keeps it out of the COVERAGE requirement — a third-party ASGI app's
                 # internals are not this asserter's business — while making it visible to the stale
@@ -564,7 +561,7 @@ def _rs_merge_worker_payloads(entries: list[tuple[str, str, str, int]]) -> None:
                 )
 
 
-# ── which template bodies the suite rendered (v25) ─────────────────────────────────────────────
+# ── which template bodies the suite rendered ─────────────────────────────────────────────
 # A route that answers 200 has certified nothing about the part of its page no test reached: a card
 # behind `{% if competitors %}` that reads a key the view never provides is a 500 under StrictUndefined
 # for the first customer who has one, and every request the suite made took the other branch. So each
@@ -982,10 +979,9 @@ def _rs_record_line(missed: dict[str, list[str]]) -> str:
 def _rs_pytest_hooks() -> tuple[object, object, object, object]:
     # The hooks need `pytest` for their types and the xdist decorator, and this block may only import
     # inside a function (see the NOTE above), so they are built here and bound below.
-    # v19: bound below rather than registered from a `pytest_configure`. v18 defined
-    # `pytest_configure`, and this block is pasted into the repo's own conftest, where Python keeps
-    # only the LAST def of a name: it silently replaced the repo's hook (one repo lost three
-    # dynamically registered markers, 12 files failed collection under --strict-markers).
+    # Bound below rather than registered from a `pytest_configure`: this block is pasted into the repo's
+    # own conftest, where Python keeps only the LAST def of a name, so a `pytest_configure` here would
+    # silently replace the repo's own (and the markers it registers).
     # This block defines no hook name a repo's conftest would also define.
     import sys
 
@@ -1085,17 +1081,10 @@ def _rs_pytest_hooks() -> tuple[object, object, object, object]:
         here = os.path.normpath(os.getcwd())
         if len(args) == 1 and os.path.normpath(args[0]).rstrip("/") in {root, here}:
             return False
-        # v16 also had an "ini file outside the rootdir -> not narrowed" leg here. It is GONE, because it
-        # was redundant AND harmful. Redundant: the rootdir/cwd check above already handles
-        # every case the narrowed-run report raised — verified against the reporter's probe. Harmful: it returned
-        # not-narrowed OUTRIGHT, discarding the args, so `pytest -c /cfg/pytest.ini --rootdir=/app
-        # tests/test_tool_gate.py` read as the full suite, recorded zero route hits and the zero-hits net
-        # REFUSED. That is the focused-run failure — the everyday focused run goes red — coming back
-        # through a new leg. The comment beside it said it should only skip the testpaths COMPARISON; the
-        # code switched off the whole determination. Correct intent, broader implementation.
+        # An ini file outside the rootdir says nothing here: `pytest -c /cfg/pytest.ini --rootdir=/app
+        # tests/test_tool_gate.py` is a narrowed run, and its args say so.
         #
-        # Deleted rather than reordered: with the rootdir/cwd check present it has no remaining job, and a
-        # leg that does nothing is one someone later has to work out the purpose of.
+        # The rootdir/cwd check above covers a run of the whole tree.
         #
         # Args are compared BOTH as written and relative to the cwd/rootdir, so `pytest /app/tests` with
         # `testpaths = tests` is recognised as the full suite rather than standing the asserter down —
@@ -1167,8 +1156,8 @@ def _rs_pytest_hooks() -> tuple[object, object, object, object]:
         # registered the same method+path twice under one host, so one handler shadows the other (the
         # shadowed one is dead/unreachable). Keyed on HOST because a Host()-composed app reaches the same
         # route under N hostnames and different sub-apps share `/`, `/docs`, … — those are not shadows
-        # (Starlette matches exactly one host per request), so keying on (method, path) alone false-flagged
-        # thousands (v8). A collision is real only when two DIFFERENT route ids share it.
+        # (Starlette matches exactly one host per request), so keying on (method, path) alone would flag
+        # thousands. A collision is real only when two DIFFERENT route ids share it.
         seen: dict[tuple[str, str, str], int] = {}
         shadowed: set[tuple[str, str, str]] = set()
         for rs_h, rs_m, rs_p, rs_rid in entries:
@@ -1329,9 +1318,9 @@ def _rs_pytest_hooks() -> tuple[object, object, object, object]:
             )
         # Covered iff THAT route object was exercised (id match) — the two sides agree by construction. One
         # route object reached under N hostnames is ONE route to cover, so collapse on route identity (rid)
-        # — else a Host()-composed app reports the same uncovered route once per host (the v8 false positive).
+        # — else a Host()-composed app reports the same uncovered route once per host.
         # The INVERSE check, and it is the more dangerous direction. Subtracting EXEMPT from the
-        # registered routes trusted the list without ever asking whether the exempted route EXISTS. A
+        # registered routes trusts the list without asking whether the exempted route EXISTS. A
         # repo carried `/metrics` in EXEMPT from onboarding, commented "prometheus scrape — no behaviour
         # to assert", and the route was never registered: `get_metrics()` had no caller and the registry
         # could never be scraped. That survived onboarding, a full guard burn-down, and

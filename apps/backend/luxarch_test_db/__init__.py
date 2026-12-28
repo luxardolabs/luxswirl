@@ -1,4 +1,4 @@
-# luxarch:test-db-plugin asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-db-plugin`.
+# luxarch:test-db-plugin asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-db-plugin`.
 """luxarch's test-db-bound plugin: the suite's database, asked of the running suite.
 
 The package sits beside the conftest.py that carries the test-db-bound block (`luxarch --emit
@@ -10,6 +10,8 @@ test-db-bound`), in the suite's TEST_WORKDIR, where `make test` loads it:
 - `bound` (`luxarch --emit test-db-bound-plugin`): every test on the throwaway database, in one
   rolled-back transaction, and the run judged at its end. Loaded with `-p luxarch_test_db.bound` in
   the suite's run; the conftest.py hands it the app's settings.
+- `left_open` (`luxarch --emit test-db-left-open`): a connection a test left in use, closed as the
+  test ends, and the test failed. Imported by `bound`.
 - `children/sitecustomize.py` (`luxarch --emit test-db-children`): installs `identity` in every
   Python process the run starts. The test block puts `children` first on PYTHONPATH.
 

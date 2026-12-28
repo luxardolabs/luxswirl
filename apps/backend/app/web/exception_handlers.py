@@ -1,8 +1,10 @@
-# luxarch:exception-handler asset v14 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
+# luxarch:exception-handler asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit exception-handler`.
 # luxarch:exception-handler example v1 - emitted asset, re-emit to update; do not hand-edit.
 """Canonical fleet exception handler — ONE content-negotiating handler for UNEXPECTED errors.
 
-Emitted by ``luxarch --emit exception-handler``. Wire it in your app factory, after every sub-app is mounted:
+Emitted by ``luxarch --emit exception-handler``. Declare in pyproject.toml ``pydantic`` and
+``starlette`` beside ``fastapi``: this module imports all three, and a package that only arrives
+through another reds ``deps``. Wire it in your app factory, after every sub-app is mounted:
 
     from app.utils.exception_handlers import install_error_handlers
     install_error_handlers(app, headers=apply_security_headers)
@@ -30,10 +32,13 @@ Instead an unexpected exception PROPAGATES to this single handler, which decides
 type, always at status 500:
 
   * an ``/api`` or ``/api/…`` path, or a JSON client anywhere -> JSON (a machine client)
-  * an ``HX-Request`` header -> an HTML error PARTIAL inside ``<div class="htmx-error-card">``, with
+  * an HTMX swap (``HX-Request``) -> an HTML error PARTIAL inside ``<div class="htmx-error-card">``, with
                                 ``HX-Error-Swap: true`` (the client swaps it) and
                                 ``HX-Reselect: .htmx-error-card`` (an ``hx-select`` still swaps it)
   * otherwise                -> a full HTML error page
+
+An HTMX history restore (``HX-History-Restore-Request``, sent when the visitor goes Back to a page
+HTMX no longer holds) replaces the whole body with the answer, so it is answered with the full page.
 
 A JSON client is a request whose ``Accept`` names ``application/json`` or a ``+json`` type, does not
 name ``text/html``, and is not HTMX's: an MCP server mounted at ``/mcp`` (the Streamable HTTP
@@ -94,9 +99,14 @@ goes out; ``install_error_handlers`` refuses an ``async def on_error``.
 An API version its consumers already read keeps the errors it released: ``FROZEN_API_VERSIONS`` names
 it once a later version is served beside it, and ``frozen_error(request, exc, response)`` gives its
 answer from the one built here (its status, its headers, the exception); a header it does not set is the
-built one's. Every other version answers the
-one error model. ``fw.api_contract_errors`` holds each version named to a committed baseline and a later
-version.
+built one's. It is called for that version's own paths, ``/api/v<N>`` and below. Every other version
+answers the one error model.
+``fw.api_contract_errors`` holds each version named to a committed baseline and a later version.
+
+No region reshapes an answer off the versioned paths. A JSON client anywhere else (``/api`` itself, a
+probe, a static file that is not there) gets the one error model when an error is raised to it, and a
+response the app builds and returns itself (a probe's 503) is sent as built. Where released clients
+read another shape there, wiring this module up changes a released answer: decide that first.
 
 Every JSON error body of those, at 422, 429, 500 or any ``HTTPException`` status, has the same four keys:
 ``error``, ``message``, ``errors`` and ``request_id``. That is ``ErrorResponse`` in ``luxarch --emit
@@ -197,12 +207,13 @@ def web_error(request: Request, exc: Exception, status: int) -> Response | None:
 
 
 # --- EDIT THIS: the API versions the app froze, each served beside a later one and held to its
-# committed baseline (openapi/v<N>.json), and the error answer each released: from the one the handlers
-# built, its own shape at the same status, or None to leave it as built. Called for those versions'
-# paths alone. A plain `def`.
+# committed baseline (openapi/v<N>.json).
 FROZEN_API_VERSIONS: tuple[str, ...] = ()
 
 
+# --- EDIT THIS: the error answer each frozen version released: from the one the handlers built, its
+# own shape at the same status, or None to leave it as built. Called for those versions' paths alone.
+# A plain `def`.
 def frozen_error(
     request: Request, exc: Exception, response: Response
 ) -> Response | None:
@@ -365,9 +376,9 @@ def _as_released(request: Request, exc: Exception, response: Response) -> Respon
     header of the built one it does not set itself (the app's own, a 500's floor, ``Retry-After``,
     ``WWW-Authenticate``). A region that raises is logged by its type only, and the answer goes out as
     built."""
-    if not _below_root(request).startswith(
-        tuple(f"/api/{v}/" for v in FROZEN_API_VERSIONS)
-    ):
+    path = _below_root(request)
+    roots = (f"/api/{v}" for v in FROZEN_API_VERSIONS)
+    if not any(path == root or path.startswith(f"{root}/") for root in roots):
         return response
     failure = None
     try:
@@ -554,7 +565,10 @@ def _observed(request: Request, exc: Exception, response: Response) -> Response:
 
 
 def _is_htmx(request: Request) -> bool:
-    return request.headers.get("HX-Request") is not None
+    """An HTMX request that swaps a fragment in. A history restore is HTMX's too, and replaces the
+    whole body with the answer: it is a request for a page."""
+    headers = request.headers
+    return "HX-Request" in headers and "HX-History-Restore-Request" not in headers
 
 
 # The root every HTMX error partial is answered inside. The requesting element's `hx-select` would

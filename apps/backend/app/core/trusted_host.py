@@ -1,8 +1,9 @@
-# luxarch:trusted-host asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit trusted-host`.
+# luxarch:trusted-host asset v9 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit trusted-host`.
 """The app refuses a Host header it does not serve: a required, per-environment ALLOWED_HOSTS.
 
 Emitted by ``luxarch --emit trusted-host``. Drop it in at ``app/core/trusted_host.py``; the standard
 is ``luxarch --doc FLEET-BUILD-DEPLOY-STANDARD`` "Trusted hosts", enforced by ``fw.trusted_host_enforced``.
+Declare in pyproject.toml ``starlette``, ``pydantic`` and ``pydantic-settings`` beside ``fastapi``.
 
 Why: anything the app builds from the request's Host (a password-reset or magic link, a redirect, an
 absolute URL in an email) points wherever the client says. Send ``Host: attacker.example`` with a
@@ -51,24 +52,24 @@ app's own logging), naming the refused Host and nothing else from the request: c
 and anything outside printable ASCII are written as escapes, and the Host text (every Host header
 of the request, joined) is cut at 300 characters. The line must reach the app's output, so a refused
 caller always leaves a trace there. So the logger stays
-on whatever logging setup the app applies after import (v5): a ``dictConfig`` that disables
+on whatever logging setup the app applies after import: a ``dictConfig`` that disables
 existing loggers, or a level above WARNING on the logger or the root, is undone for this logger at
 each refusal. Log to stdout or stderr, with handlers that pass WARNING. An HTTP refusal carries a fixed set of security headers itself (``Cache-Control: no-store``,
 ``X-Content-Type-Options: nosniff``, ``X-Frame-Options: DENY``, ``Referrer-Policy: no-referrer``
 and a ``default-src 'none'`` Content-Security-Policy), because as the outermost middleware it runs
-outside the app's own headers middleware. A refused websocket handshake gets the same 400 where the
-server supports the ASGI denial-response extension, and is otherwise closed with 1008 before it is
-accepted (the server answers 403).
+outside the app's own headers middleware. A refused websocket handshake is closed with 1008 before it is
+accepted, which every server answers with a bare 403: an HTTP answer of the app's own reads to some of
+them as an app that returned without one, an ERROR line in the log for any visitor to write.
 
-On the JSON API, the refusal is the API's own error body (v6). ``api-envelope`` publishes
+On the JSON API, the refusal is the API's own error body. ``api-envelope`` publishes
 ``ErrorResponse`` for every 4XX on every route, so on an ``/api`` path (``/api`` or below ``/api/``,
 under the proxy's root path: the exception handler's own test) the 400 is ``application/json``
 ``{"error": "BAD_REQUEST", "message": "Invalid host header", "errors": [], "request_id": ...}``, with
-the same headers. ``request_id`` is the request's id as the exception handler reads it (v7):
+the same headers. ``request_id`` is the request's id as the exception handler reads it:
 ``request.state.request_id``, set by a request-id middleware that runs outside this one, kept only when
 it is 1-64 characters of ``A-Za-z0-9._:-`` (``"(unrecognised request id)"`` otherwise), and ``null``
-when no middleware outside set one. Nothing else on the request's state is read. Every other path, and
-every handshake, keeps the plain-text refusal.
+when no middleware outside set one. Nothing else on the request's state is read. Every other path
+keeps the plain-text refusal.
 
 The container's own HEALTHCHECK requests ``http://localhost:<port>/health`` from inside the
 container, so its Host is ``localhost``, which ALLOWED_HOSTS does not list. Rather than allowing
@@ -108,17 +109,17 @@ _FORWARDING = frozenset(
 )
 
 
-# v3: what an entry may be, a hostname or an IPv4 address (optionally `*.` for the subdomains), and
+# What an entry may be, a hostname or an IPv4 address (optionally `*.` for the subdomains), and
 # what a request's Host header may be, that name or a bracketed IPv6 address, then `:port` of digits.
 _ENTRY_RE = re.compile(r"(?:\*\.)?[a-z0-9_-]+(?:\.[a-z0-9_-]+)*")
 _HOST_HEADER_RE = re.compile(
     r"(?:(?P<name>[A-Za-z0-9._-]+)|\[(?P<ipv6>[0-9A-Fa-f:.]+)\])(?::(?P<port>[0-9]{1,5}))?"
 )
 _JSON_FIX = f"{ENV_KEY}=a.example.com,b.example.com"
-# v4: a request's hostname once lowercased and its one trailing dot dropped: labels, none empty.
+# A request's hostname once lowercased and its one trailing dot dropped: labels, none empty.
 _NAME_RE = re.compile(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)*")
 _LOG_MAX = 300  # characters of a refused Host written to the log
-# v4: set on every refusal, which runs outside the app's own headers middleware.
+# Set on every refusal, which runs outside the app's own headers middleware.
 REFUSAL_HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
@@ -156,7 +157,7 @@ def parse_allowed_hosts(value: object) -> list[str]:
             raise AllowedHostsError(
                 f"{ENV_KEY} holds {item!r}, which is not a hostname: set it in .env.<env>"
             )
-        # v2: lowercased (a proxy's `$host` is, and the comparison is exact).
+        # Lowercased (a proxy's `$host` is, and the comparison is exact).
         host = item.strip().lower()
         if not host:
             continue
@@ -177,7 +178,7 @@ def parse_allowed_hosts(value: object) -> list[str]:
 
 
 def _why_not_a_host(host: str) -> str:
-    """Why `host` can never match a request, naming the entry and the fix (v3)."""
+    """Why `host` can never match a request, naming the entry and the fix."""
     if _is_ipv6_literal(host):
         return (
             f"{ENV_KEY} lists {host!r}, an IPv6 literal, which never matches: a request for it "
@@ -196,8 +197,8 @@ def _why_not_a_host(host: str) -> str:
             "'/'), which never matches. Write the bare hostname in .env.<env>"
         )
     if ":" in host:
-        # v2: Starlette compares the Host without its port, so `example.com:18000` never matched
-        # and an app that started cleanly refused every request.
+        # Starlette compares the Host without its port, so `example.com:18000` never matches, and an
+        # app that starts cleanly would refuse every request.
         return (
             f"{ENV_KEY} lists {host!r} with a port, which never matches (the port is not part "
             f"of the comparison): drop ':{host.rsplit(':', 1)[1]}' in .env.<env>"
@@ -235,7 +236,7 @@ def _loopback_peer(scope: Scope) -> bool:
 
 def _host_name(raw: str) -> str | None:
     """The hostname of a Host header value, without its port (`[::1]:8000` -> `::1`), or None when
-    the value is not a hostname or a bracketed IPv6 address followed by an optional `:port` (v3)."""
+    the value is not a hostname or a bracketed IPv6 address followed by an optional `:port`."""
     m = _HOST_HEADER_RE.fullmatch(raw)
     if m is None or (m["port"] is not None and int(m["port"]) > 65535):
         return None
@@ -257,13 +258,13 @@ def _host_headers(scope: Scope) -> list[str]:
 
 
 def _host_header(scope: Scope) -> str:
-    """The request's one Host header, or "" when it sends none or more than one (v4)."""
+    """The request's one Host header, or "" when it sends none or more than one."""
     hosts = _host_headers(scope)
     return hosts[0] if len(hosts) == 1 else ""
 
 
 def _canonical(raw: str) -> tuple[str, str | None] | None:
-    """A Host header value as matched (v4): its hostname lowercased, without one trailing dot, and
+    """A Host header value as matched: its hostname lowercased, without one trailing dot, and
     its port; None when it is not a hostname plus an optional `:port`, or names an IPv6 address
     (no ALLOWED_HOSTS entry can be one)."""
     m = _HOST_HEADER_RE.fullmatch(raw)
@@ -321,34 +322,15 @@ async def refuse(
     scope: Scope, receive: Receive, send: Send, why: str, hosts: Sequence[str]
 ) -> None:
     """Log the refusal at WARNING, naming only the Host, and answer 400 with `REFUSAL_HEADERS`, the
-    API's error body on an API path (a websocket handshake on a server without the denial-response
-    extension is closed with 1008)."""
+    API's error body on an API path. A websocket handshake is closed with 1008 before it is accepted."""
     shown = _printable(", ".join(hosts)) if hosts else "(none)"
-    # v5: a refused caller always leaves this line in the app's output, so neither a dictConfig that
+    # A refused caller always leaves this line in the app's output, so neither a dictConfig that
     # disables existing loggers nor a level above WARNING may silence it.
     logger.disabled = False
     if logger.getEffectiveLevel() > logging.WARNING:
         logger.setLevel(logging.WARNING)
     logger.warning("trusted-host refused Host %s: %s", shown, why)
     if scope["type"] == "websocket":
-        if "websocket.http.response" in (scope.get("extensions") or {}):
-            await send(
-                {
-                    "type": "websocket.http.response.start",
-                    "status": 400,
-                    "headers": [
-                        (k.lower().encode("latin-1"), v.encode("latin-1"))
-                        for k, v in REFUSAL_HEADERS.items()
-                    ]
-                    + [(b"content-type", b"text/plain; charset=utf-8")],
-                }
-            )
-            await send(
-                {"type": "websocket.http.response.body", "body": _REFUSED.encode()}
-            )
-            return
-        # a server without the denial-response extension cannot send an HTTP answer to a
-        # handshake: close before accepting, which the server answers with 403
         await receive()  # websocket.connect
         await send({"type": "websocket.close", "code": 1008})
         return
@@ -395,7 +377,7 @@ class AllowedHostsMiddleware(TrustedHostMiddleware):
         if not _loopback_peer(scope):
             return False
         for key, _value in scope.get("headers", []):
-            # v2: a forwarding header means a proxy relayed this request. Behind uvicorn
+            # A forwarding header means a proxy relayed this request. Behind uvicorn
             # `--proxy-headers`, the "peer" is then whatever X-Forwarded-For resolved to, and a
             # client could make it 127.0.0.1. The container's own HEALTHCHECK never sends one.
             if key.lower() in _FORWARDING:
@@ -424,10 +406,10 @@ class AllowedHostsMiddleware(TrustedHostMiddleware):
             await super().__call__(scope, receive, send)
             return
         hosts = _host_headers(scope)
-        # v3: a Host that is not a hostname and an optional `:port` is refused before matching.
-        # Starlette compares only the text before the first ':', so `localhost:@evil.example`
-        # passed on `localhost`, and URLs built from it fell back to the container's own address.
-        # v4: so is a request with no Host or more than one (RFC 9112 3.2).
+        # A Host that is not a hostname and an optional `:port` is refused before matching.
+        # Starlette compares only the text before the first ':', so `localhost:@evil.example` would pass
+        # on `localhost`, and URLs built from it fall back to the container's own address.
+        # So is a request with no Host or more than one (RFC 9112 3.2).
         if len(hosts) != 1 or _host_name(hosts[0]) is None:
             why = "not exactly one Host header" if len(hosts) != 1 else "malformed"
             await refuse(scope, receive, send, why, hosts)
@@ -435,7 +417,7 @@ class AllowedHostsMiddleware(TrustedHostMiddleware):
         if scope["type"] == "http" and self._in_container_probe(scope):
             await self.app(scope, receive, send)
             return
-        # v4: matched lowercased and without one trailing dot (RFC 3986 3.2.2, RFC 1034 3.1), as
+        # Matched lowercased and without one trailing dot (RFC 3986 3.2.2, RFC 1034 3.1), as
         # browsers send it; the app and Starlette's own check see that spelling.
         canonical = _canonical(hosts[0])
         match = "no" if canonical is None else self._match(canonical[0])

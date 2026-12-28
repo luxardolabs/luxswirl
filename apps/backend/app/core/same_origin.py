@@ -1,8 +1,8 @@
-# luxarch:same-origin asset v11 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit same-origin`.
+# luxarch:same-origin asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit same-origin`.
 """The app refuses a cross-site POST: the one cross-site guard (FLEET-AUTH-SESSION-STANDARD §5).
 
 Emitted by ``luxarch --emit same-origin``. Drop it in at ``app/core/same_origin.py``; it is enforced
-by ``fw.auth_posts_refuse_cross_site``.
+by ``fw.auth_posts_refuse_cross_site``. Declare in pyproject.toml ``starlette`` beside ``fastapi``.
 
 Why: ``SameSite=Lax`` stops a cross-site page from sending the victim's cookie with a POST, but it
 does not stop the response's ``Set-Cookie``. A hostile page that auto-submits a login form signs the
@@ -37,26 +37,27 @@ scope's is used). An unsafe-method request (POST, PUT, PATCH, DELETE) is refused
 
 * ``Sec-Fetch-Site`` is ``cross-site``; or
 * ``Sec-Fetch-Site`` is ``same-site`` and the page's host is the request's own; or
-* ``Origin`` is ``null``, is not a serialized origin, names a host the app does not serve
+* ``Origin`` is ``null`` (but for this site's own form under ``Referrer-Policy: no-referrer``, of which
+  the browser says ``Sec-Fetch-Site: same-origin`` and nothing else), is not a serialized origin, names a host the app does not serve
   (``*.example.com`` admits that domain's subdomains), or is ``http://`` while the request itself
   arrived over https; every value of a repeated header is judged; or
 * there is no ``Origin``, ``Sec-Fetch-Site`` does not say ``same-origin`` (or ``none``, the user
   typed it), and a ``Referer`` is present and is not this site by the same test (a request with none
   of the three passes: see the last paragraph).
 
-v2: a site is a scheme and a host. v1 compared the host only, so ``Origin: http://<this host>`` passed
-on an https app: a network attacker serving plain http to a browser that sends no ``Sec-Fetch-Site``
-(Safari before 16.4) could log the visitor in to the attacker's account. The request's own scheme is
+A site is a scheme and a host. By the host alone, ``Origin: http://<this host>`` would pass on an
+https app: a network attacker serving plain http to a browser that sends no ``Sec-Fetch-Site``
+(Safari before 16.4) could then log the visitor in to the attacker's account. The request's own scheme is
 ``X-Forwarded-Proto`` when the proxy that ends TLS sets it (the fleet's nginx does:
 ``proxy_set_header X-Forwarded-Proto $scheme``), else the ASGI scope's. A browser cannot set that
 header on a cross-site form, and a client that can carries no victim's cookie, so it is trusted for
 this question. An ``https`` Origin is always this site's scheme (a network attacker cannot serve it);
 an ``http`` one only when the request itself is http (a dev server). Behind a proxy that ends TLS
-and sets no ``X-Forwarded-Proto``, the app sees http and an ``http`` Origin passes, as in v1: set it.
-An ``Origin`` must be exactly ``scheme://host[:port]``, as a browser serializes it (v1 read
-``https://evil.example\\@<host>`` as ``<host>``). ``Referer`` is judged whenever ``Origin`` is absent
-and ``Sec-Fetch-Site`` is not ``same-origin`` or ``none`` (v1 skipped it under ``same-site``, a
-sibling subdomain the app does not serve).
+and sets no ``X-Forwarded-Proto``, the app sees http and an ``http`` Origin passes: set it.
+An ``Origin`` must be exactly ``scheme://host[:port]``, as a browser serializes it, so
+``https://evil.example\\@<host>`` is no spelling of ``<host>``. ``Referer`` is judged whenever ``Origin`` is absent
+and ``Sec-Fetch-Site`` is not ``same-origin`` or ``none``: under ``same-site`` too, which a
+sibling subdomain the app does not serve also sends.
 
 A port can be another site, and browsers send a cookie to every port of a host, so a page from another
 app on ``localhost`` could drive this one. ``Sec-Fetch-Site`` is the witness: it says ``same-origin`` for
@@ -88,19 +89,20 @@ the same host: ``same-site`` from the request's own host name stays another site
 The 403 carries a fixed set of security headers itself (``Cache-Control: no-store``,
 ``X-Content-Type-Options: nosniff``, ``X-Frame-Options: DENY``, ``Referrer-Policy: no-referrer`` and
 a ``default-src 'none'`` Content-Security-Policy): it is added after the app's own headers
-middleware, so its refusal never passes through that one (v5). A refused websocket handshake gets
-the same 403 where the server supports the ASGI denial-response extension, and is otherwise closed
-with 1008 before it is accepted (the server then answers a bare 403).
+middleware, so its refusal never passes through that one. A refused websocket handshake is closed
+with 1008 before it is accepted, which every server answers with a bare 403: an HTTP answer of the app's
+own reads to some of them as an app that returned without one, an ERROR line in the log for any visitor
+to write.
 
-On the JSON API, the refusal is the API's own error body (v9). ``api-envelope`` publishes
+On the JSON API, the refusal is the API's own error body. ``api-envelope`` publishes
 ``ErrorResponse`` for every 4XX on every route, so on an ``/api`` path (``/api`` or below ``/api/``,
 under the proxy's root path: the exception handler's own test) the 403 is ``application/json``
 ``{"error": "FORBIDDEN", "message": "Cross-site request refused", "errors": [], "request_id": ...}``,
-with the same headers. ``request_id`` is the request's id as the exception handler reads it (v10):
+with the same headers. ``request_id`` is the request's id as the exception handler reads it:
 ``request.state.request_id``, set by a request-id middleware that runs outside this one, kept only when
 it is 1-64 characters of ``A-Za-z0-9._:-`` (``"(unrecognised request id)"`` otherwise), and ``null``
-when no middleware outside set one. Nothing else on the request's state is read. Every other path,
-and every handshake, keeps the plain-text refusal.
+when no middleware outside set one. Nothing else on the request's state is read. Every other path
+keeps the plain-text refusal.
 
 A request with neither header (a webhook, a server-to-server call, a CLI) is not a browser carrying a
 victim's cookies and passes. An endpoint that a third party must POST to from its own page (an OAuth
@@ -108,8 +110,8 @@ provider's ``response_mode=form_post`` callback) is listed in ``cross_site_paths
 to prove the browser started the flow itself, by checking the OAuth ``state`` against a cookie. An
 entry ending in ``/`` exempts its subtree (``"/api/v1/events/"`` exempts ``/api/v1/events/{id}``; it
 does not exempt ``/api/v1/events`` itself): for a surface no cookie authenticates (an HMAC- or
-key-authenticated API a WebView SDK posts to with its own ``Origin``). v3 added it; v1 and v2 matched
-exact paths only.
+key-authenticated API a WebView SDK posts to with its own ``Origin``). Any other entry matches
+that exact path only.
 """
 
 from __future__ import annotations
@@ -137,7 +139,7 @@ _WS_SCHEMES = {
     "ws": "http",
     "wss": "https",
 }  # a handshake's scheme asks the same site question; a plain request's never says ws/wss
-# v5: set on every refusal, which runs outside the app's own headers middleware.
+# Set on every refusal, which runs outside the app's own headers middleware.
 REFUSAL_HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
@@ -275,7 +277,8 @@ def is_cross_site(
     header is judged, whatever the case of its name (a Starlette `Headers` is read with getlist).
     The request's own scheme is `X-Forwarded-Proto`'s when set, else `scheme` (the ASGI scope's;
     https when not given). With no `Origin`, `Referer` is judged unless `Sec-Fetch-Site` says
-    same-origin or none (the user typed it). `websocket=True` judges a handshake: ws and wss count as http and https in the
+    same-origin or none (the user typed it). A plain request's `Origin: null` is no origin at all while
+    every `Sec-Fetch-Site` says same-origin. `websocket=True` judges a handshake: ws and wss count as http and https in the
     scheme, X-Forwarded-Proto, Origin and Referer; a plain request accepts http and https only.
     `own_ports`, when given, are the ports the site is served on: a page on any other is another
     site, unless `Sec-Fetch-Site` says same-origin."""
@@ -306,10 +309,13 @@ def is_cross_site(
         if "same-site" in fetch_site
         else []
     )
-    # the browser compared the ports itself when it says same-origin
+    origins = values("origin")
+    # the browser's own word, which no page can write: it compared the ports itself, and it says so of
+    # this site's own form whose page asks for `Referrer-Policy: no-referrer`, which is sent `Origin: null`
     if fetch_site and all(v == "same-origin" for v in fetch_site):
         own_ports = None
-    origins = values("origin")
+        if not websocket:  # a handshake names its page's origin under any policy
+            origins = [o for o in origins if o.strip() != "null"]
     if origins:
         return any(
             _foreign_origin(
@@ -438,26 +444,6 @@ class SameOriginMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":  # cross_site_paths does not exempt a handshake
             if self._cross_site(scope):
-                if "websocket.http.response" in (scope.get("extensions") or {}):
-                    # v5: where the server can send an HTTP answer, the 403 with the headers
-                    await send(
-                        {
-                            "type": "websocket.http.response.start",
-                            "status": 403,
-                            "headers": [
-                                (k.lower().encode("latin-1"), v.encode("latin-1"))
-                                for k, v in REFUSAL_HEADERS.items()
-                            ]
-                            + [(b"content-type", b"text/plain; charset=utf-8")],
-                        }
-                    )
-                    await send(
-                        {
-                            "type": "websocket.http.response.body",
-                            "body": _REFUSED.encode(),
-                        }
-                    )
-                    return
                 # closing before the app accepts refuses the handshake (the server answers 403)
                 await receive()  # websocket.connect
                 await send({"type": "websocket.close", "code": 1008})

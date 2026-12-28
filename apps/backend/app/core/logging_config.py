@@ -1,4 +1,4 @@
-# luxarch:logging asset v17 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit logging`.
+# luxarch:logging asset v18 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit logging`.
 """The fleet's ONE logging setup: standard-library `logging`, one JSON line per record on stdout.
 
 Why the standard library (sources in `luxarch --playbook logging`): every log platform the fleet might
@@ -14,12 +14,12 @@ for any `extra=` key that is already a LogRecord attribute (`name`, `filename`, 
 value under `extra_<key>` ON THE RECORD instead. Installed on `logging.Logger` itself, so it covers
 every logger, including ones created before `configure_logging()` ran and third-party ones.
 
-Why `attributes` (v5): the JSON line keeps the module's own fields (timestamp, level, service, version,
+Why `attributes`: the JSON line keeps the module's own fields (timestamp, level, service, version,
 module, ...) at the top level and every caller field (`extra=`, `log_context`) under `attributes`,
 UNDER ITS OWN NAME. `extra={"name": ..., "version": ..., "created": ...}` is written as exactly that,
 because nothing a caller passes can collide with the envelope or with LogRecord's internals. This is
 OpenTelemetry's log data model (`attributes` beside the envelope) and Elastic ECS's rule for custom
-fields; v1-v4 wrote caller fields flat and renamed the common ones to `extra_<key>`.
+fields.
 
 Use, once, in the process entrypoint (`app/main.py`, a collector's `__main__`), before serving:
 
@@ -47,6 +47,15 @@ supervisor's copy, so module-level work that must run once stays out of the modu
 A separate process (a
 `multiprocessing` spawn/forkserver child, a script with its own `__main__`) starts with stock logging:
 call `configure_logging()` there too.
+
+One writer. A library that puts a stream handler on its own logger (at import or later, with
+`propagate` on or off) would write bare text the redactor never sees, so while this module's handler
+is on the root logger no other stream handler that writes to a file or a file descriptor is called:
+the record goes to this module's handler. The library's loggers are left as they are, their levels
+included. A handler that collects in memory (a test's capture) or is not a `logging.StreamHandler`
+still receives its records, a logger with no handler and `propagate` off stays off (a warning or
+worse from one is written here, where stock logging would print it bare on stderr), and a root logger
+something else has since reconfigured behaves as stock logging does.
 
 A service that logs personal data (transcripts, prompts, emails, tokens) passes a redactor, and every
 line goes through it before it is written: `configure_logging(..., redact=scrub)`, where `scrub` takes
@@ -105,6 +114,20 @@ its type. Text the application builds itself (`f"failed: {err}"`, `str(err)`,
 `err.errors(include_input=False)` instead. A custom error type named like one of pydantic's own keeps
 its message; an object whose text comes from state outside its instance dict and slots is written
 as it renders.
+
+An HTTP client's error whose message quotes the server's response (the generated OpenAPI clients'
+`HTTP response headers:` and `HTTP response body:`, InfluxDB's and Kubernetes' among them) carries
+`Set-Cookie`, whatever else a proxy adds, and a body that can quote what was sent. It is withheld as a
+validation error is, keeping its type and HTTP status. Text that already holds that block (`str(err)`,
+a message a library built) is written up to it, and the rest is replaced, in every part of the line.
+
+The value of a header named `set-cookie`, `cookie`, `authorization`, `proxy-authorization` or
+`x-api-key` (any case, `str` or `bytes`) is written as `[withheld]`, its name kept, wherever a log
+call carries it by name: a key of a mapping (a headers object, a `dict`, the `extra=` and
+`log_context` fields themselves) or the first of a two-item pair in a list, tuple or set (raw ASGI
+and wire headers), as the message or a `%` argument or a field, nested in any of those. Not covered:
+a plain string that holds such text, a lone pair, a header name and value passed as separate
+arguments, and what an object or an error holds inside it (log `response.headers`, not the response).
 
 A database driver's error quotes the values the caller sent in the same way (PostgreSQL's
 `DETAIL:  Key (slug)=(<value>) already exists.`, `invalid input syntax for type uuid: "<value>"`,
@@ -185,9 +208,9 @@ _TRACE_FIELDS = {"otelTraceID": "trace_id", "otelSpanID": "span_id"}
 # written, so a line never carries one id from the caller and the other from the span.
 _OWN_IDS = frozenset(_TRACE_FIELDS)
 # What a hostile or broken value commonly raises while being serialised or repr()'d (RecursionError
-# is a RuntimeError). v15: every value guard catches any Exception, not only these (a Mapping in a
-# bound object's graph raised a library's own error, which v14 let out of format(), and the line
-# was dropped); the tuple names the common ones.
+# is a RuntimeError). Every value guard catches any Exception, not only these (a Mapping in a bound
+# object's graph can raise a library's own error, which would leave format() and drop the line); the
+# tuple names the common ones.
 _VALUE_ERRORS = (
     ArithmeticError,
     AttributeError,
@@ -202,6 +225,7 @@ _DROPPED = frozenset({"color_message"})
 # The stdlib method `configure_logging()` replaces on `logging.Logger` (named, not a literal, so the
 # one line that installs it reads as what it is).
 _OVERRIDDEN = "makeRecord"
+_DISPATCH = "callHandlers"
 
 # No default: a ContextVar default is shared by every context, so it must not be a mutable dict
 # (ruff B039). `_bound()` reads it with an empty mapping instead.
@@ -391,7 +415,7 @@ def _make_record(
 
 
 # A validation error's text quotes the value that failed (`input_value=...`), a password included.
-# A serializer error quotes the value it could not serialize the same way (v15).
+# A serializer error quotes the value it could not serialize the same way.
 _QUOTING_CLASSES = frozenset(
     {
         "ValidationError",
@@ -410,7 +434,13 @@ _DRIVER_PACKAGES = frozenset(
     {"asyncpg", "psycopg", "psycopg2", "pymysql", "MySQLdb", "aiomysql", "asyncmy"}
 )
 _WRAPPER_MODULE = "sqlalchemy.exc"
+# The blocks of an HTTP client error's message that quote the server's response: its headers
+# (`Set-Cookie` among them) and its body.
+_RESPONSE_MARKS = ("HTTP response headers:", "HTTP response body:")
 _QUOTING_TEXT = ("[parameters:", "DETAIL:")
+_RESPONSE_WITHHELD = "[server response withheld]"
+# The same in a JSON line: from a mark to the end of the JSON string that holds it.
+_RESPONSE_JSON = re.compile(r'HTTP response (?:headers|body):(?:[^"\\]++|\\.)*+')
 # What a withheld driver error keeps: its SQLSTATE and constraint name, read only in these shapes.
 _SQLSTATE = re.compile(r"[0-9A-Z]{5}")
 _CONSTRAINT = re.compile(r"[A-Za-z_][A-Za-z0-9_$.]{0,127}")
@@ -657,6 +687,8 @@ def _quotes_by_text(exc: BaseException) -> bool:
         text = str(exc)
     except Exception:
         return True
+    if any(mark in text for mark in _RESPONSE_MARKS):
+        return True
     return any(mark in text for mark in _QUOTING_TEXT)
 
 
@@ -681,9 +713,22 @@ def _fact(value: object, names: tuple[str, ...], shape: re.Pattern[str]) -> str 
     return None
 
 
+def _response_status(exc: BaseException) -> str:
+    """` (HTTP 503)` for an error whose message quotes a server's response and names its status, else
+    "", never raising."""
+    try:
+        text, status = str(exc), getattr(exc, "status", None)
+    except Exception:
+        return ""
+    if type(status) is int and any(mark in text for mark in _RESPONSE_MARKS):
+        return f" (HTTP {status})"
+    return ""
+
+
 def _driver_facts(exc: BaseException) -> str:
     """` (SQLSTATE 23505, constraint uq_page_slug)` for the first driver error in `exc`'s chain that
-    gives either, else "": the facts that name the fault without quoting what the caller sent."""
+    gives either, or ` (HTTP 503)` for a response error, else "": the facts that name the fault
+    without quoting what was sent."""
     todo: list[object] = [exc]
     seen: set[int] = set()
     while todo and len(seen) < 64:
@@ -691,6 +736,9 @@ def _driver_facts(exc: BaseException) -> str:
         if not isinstance(item, BaseException) or id(item) in seen:
             continue
         seen.add(id(item))
+        answered = _response_status(item)
+        if answered:
+            return answered
         if _is_driver_error(item):
             state = _fact(item, ("sqlstate", "pgcode"), _SQLSTATE)
             name = _fact(item, ("constraint_name", "diag.constraint_name"), _CONSTRAINT)
@@ -831,7 +879,8 @@ def _withheld_new(value: object, walk: _Walk, depth: int) -> object:
         return value if hidden is items else hidden
     if isinstance(value, BaseException):
         if _quotes_input(value, walk, depth):
-            return f"<{type(value).__qualname__}: input withheld>"
+            status = _response_status(value)
+            return f"<{type(value).__qualname__}{status}: input withheld>"
         return value
     container = isinstance(value, Mapping | list | tuple | set | frozenset | deque)
     if not container and isinstance(value, _SCALAR_BASES | _OPAQUE):
@@ -868,16 +917,97 @@ def _withheld_new(value: object, walk: _Walk, depth: int) -> object:
     return kind(items)
 
 
+# The headers whose values are credentials or sessions: named in a line, never valued.
+_SECRET_HEADERS = frozenset(
+    {"set-cookie", "cookie", "authorization", "proxy-authorization", "x-api-key"}
+)
+_HEADER_WITHHELD = "[withheld]"
+# What can carry a header by its name.
+_HEADER_HOLDERS = (Mapping, list, tuple, set, frozenset, deque, ItemsView, ValuesView)
+
+
+def _is_secret_name(name: object) -> bool:
+    if isinstance(name, bytes):
+        name = name.decode("latin-1")
+    return isinstance(name, str) and name.lower() in _SECRET_HEADERS
+
+
+def _is_secret_pair(item: object) -> bool:
+    return (
+        isinstance(item, list | tuple) and len(item) == 2 and _is_secret_name(item[0])
+    )
+
+
+def _holds_header(value: object) -> bool:
+    """Whether `value`, or a mapping or container inside it, names a secret header: an iterative
+    search, each looked at once (what the input walk hands on is bounded). One that cannot be read
+    is not cleared."""
+    todo = [value]
+    seen: dict[int, object] = {}
+    while todo:
+        item = todo.pop()
+        if not isinstance(item, _HEADER_HOLDERS) or id(item) in seen:
+            continue
+        seen[id(item)] = item
+        try:
+            if isinstance(item, Mapping):
+                if any(_is_secret_name(key) for key in item):
+                    return True
+                todo.extend(item.values())
+            else:
+                below = list(item)
+                if any(_is_secret_pair(v) for v in below):
+                    return True
+                todo.extend(below)
+        except Exception:  # any error: a value it cannot read is not one it has cleared
+            return True
+    return False
+
+
+def _masked(value: object, path: set[int], left: list[int]) -> object:
+    """A copy of `value` with every secret header's value withheld. Bounded as the input walk is: a
+    cycle is cut, and one nested or spread too far is written as its type."""
+    if not isinstance(value, _HEADER_HOLDERS):
+        return value
+    if id(value) in path:
+        return "[...]"
+    if len(path) >= _MAX_DEPTH or left[0] <= 0:
+        return f"<{type(value).__qualname__}: too much to look through, withheld>"
+    left[0] -= 1
+    path.add(id(value))
+    try:
+        if isinstance(value, Mapping):
+            return {
+                k: _HEADER_WITHHELD if _is_secret_name(k) else _masked(v, path, left)
+                for k, v in value.items()
+            }
+        items = [
+            (v[0], _HEADER_WITHHELD) if _is_secret_pair(v) else _masked(v, path, left)
+            for v in value
+        ]
+        return tuple(items) if isinstance(value, tuple) else items
+    except Exception:  # any error a value raises costs the value, never the line
+        return f"<{type(value).__qualname__}: unreadable, withheld>"
+    finally:
+        path.discard(id(value))
+
+
+def _without_headers(value: object) -> object:
+    """`value` itself unless it names a secret header."""
+    return _masked(value, set(), [_MAX_NODES]) if _holds_header(value) else value
+
+
 def _hide_input(value: object) -> object:
     return _root(value, _Walk(value), 0, 0)
 
 
 def _hidden_fields(fields: dict[str, Any]) -> dict[str, Any]:
-    """The caller's fields, each through `_withheld`: a field the JSON line writes with `str()`."""
-    if _all_scalar(fields.values()):
-        return fields
-    walk = _Walk(*fields.values())
-    return {k: _root(v, walk, i, 1) for i, (k, v) in enumerate(fields.items())}
+    """The caller's fields, each through `_withheld` (a field the JSON line writes with `str()`),
+    then each secret header's value withheld, a field named as one included."""
+    if not _all_scalar(fields.values()):
+        walk = _Walk(*fields.values())
+        fields = {k: _root(v, walk, i, 1) for i, (k, v) in enumerate(fields.items())}
+    return cast(dict[str, Any], _without_headers(fields))
 
 
 def _withhold_input(exc_info: _SysExcInfo) -> _SysExcInfo:
@@ -889,7 +1019,7 @@ def _withhold_input(exc_info: _SysExcInfo) -> _SysExcInfo:
         return exc_info
     kept = RuntimeError(
         f"{type(exc).__qualname__}{_driver_facts(exc)} (message withheld: its chain holds a"
-        " validation or database driver error's input)"
+        " validation or database driver error's input, or a server's response)"
     )
     return (RuntimeError, kept, exc_info[2])
 
@@ -925,6 +1055,13 @@ class _Withholding(logging.Formatter):
                 safe_args = hidden_map
             else:
                 safe_msg = hidden_map
+        safe_msg = _without_headers(safe_msg)
+        if isinstance(safe_args, tuple):
+            masked = tuple(_without_headers(a) for a in safe_args)
+            if any(new is not old for new, old in zip(masked, safe_args, strict=True)):
+                safe_args = masked
+        else:
+            safe_args = cast(Any, _without_headers(safe_args))
         if safe_msg is msg and safe_args is args:
             return record.getMessage()
         clone = copy.copy(record)
@@ -999,7 +1136,7 @@ class JsonFormatter(_Withholding):
                     str(k): _plain(v) for k, v in line["attributes"].items()
                 }
             text = json.dumps(safe, ensure_ascii=False)
-        return _encodable(text)
+        return _encodable(_RESPONSE_JSON.sub(_RESPONSE_WITHHELD, text))
 
 
 class _Handler(logging.StreamHandler[TextIO]):
@@ -1019,8 +1156,8 @@ class _Handler(logging.StreamHandler[TextIO]):
             return
         if logging.raiseExceptions and sys.stderr:
             failure = sys.exc_info()[0]
-            # v15: guarded as the stdlib's own report is: with stdout and stderr both gone (a
-            # closed pipe), this write raised and the log call raised with it.
+            # Guarded as the stdlib's own report is: with stdout and stderr both gone (a
+            # closed pipe), this write raises, and the log call would raise with it.
             try:
                 sys.stderr.write(
                     f"--- Logging error in {record.name}: "
@@ -1067,7 +1204,7 @@ class TextFormatter(_Withholding):
             f"    {_one_line(part)}"
             for k in ("exception", "stack")
             if k in line
-            for part in str(line.pop(k)).split("\n")
+            for part in _without_response(str(line.pop(k))).split("\n")
         ]
         head = (
             f"{self.formatTime(record)} {_one_line(str(record.levelname))} "
@@ -1098,11 +1235,18 @@ def _encodable(text: str) -> str:
     return _LINE_BREAKS.sub(lambda m: f"\\u{ord(m.group()):04x}", text)
 
 
+def _without_response(text: str) -> str:
+    """`text` up to where it starts quoting a server's response, and a note that the rest is not
+    written."""
+    found = [at for mark in _RESPONSE_MARKS if (at := text.find(mark)) >= 0]
+    return f"{text[: min(found)]}{_RESPONSE_WITHHELD}" if found else text
+
+
 def _one_line(text: str) -> str:
-    """`text` on one line of a terminal: each control character but a tab as its escape."""
-    return _CONTROL.sub(
-        lambda m: m.group().encode("unicode_escape").decode("ascii"), text
-    )
+    """`text` on one line of a terminal: each control character but a tab as its escape, and no
+    server response. `repr` gives the escape without a codec, whose module would be imported at
+    first use, which fails in a process out of file descriptors."""
+    return _CONTROL.sub(lambda m: repr(m.group())[1:-1], _without_response(text))
 
 
 def _extras(record: logging.LogRecord) -> dict[str, Any]:
@@ -1119,8 +1263,8 @@ def _extras(record: logging.LogRecord) -> dict[str, Any]:
         and k not in own
         and k != _FIELD_KEYS
     }
-    # v6: `_DROPPED` applies to the caller's fields too. uvicorn passes `color_message` through
-    # `extra=`, so it arrived here, and every uvicorn line carried ANSI escapes under `attributes`.
+    # `_DROPPED` applies to the caller's fields too. uvicorn passes `color_message` through
+    # `extra=`, so it arrives here, and every uvicorn line would carry ANSI escapes under `attributes`.
     fields = {
         name: record.__dict__[key]
         for name, key in names.items()
@@ -1144,6 +1288,53 @@ def _plain(value: object) -> object:
     except Exception:  # any error a value raises costs the value, never the line
         # a broken __repr__ must not lose the log line; object's own repr cannot raise
         return object.__repr__(value)
+
+
+def _writes_past_the_module(handler: logging.Handler) -> bool:
+    """A stream handler that is not this module's and writes to a file or a file descriptor: its
+    line would leave the process as bare text the redactor never saw. One that collects in memory
+    writes nothing out."""
+    if isinstance(handler, _Handler) or not isinstance(handler, logging.StreamHandler):
+        return False
+    if isinstance(handler, logging.FileHandler):
+        return True
+    try:
+        handler.stream.fileno()
+    except Exception:  # no descriptor behind it (`io.StringIO`)
+        return False
+    return True
+
+
+# Stock dispatch, for a process whose root logger this module's handler has been taken off.
+_stock_call_handlers = logging.Logger.callHandlers
+
+
+def _call_handlers(self: logging.Logger, record: logging.LogRecord) -> None:
+    """`logging.Logger.callHandlers` with one writer: a handler that would write past this module is
+    not called, and its logger's records reach this module's handler, `propagate` off or not."""
+    root = logging.getLogger()
+    ours = [h for h in root.handlers if isinstance(h, _Handler)]
+    if not ours:
+        _stock_call_handlers(self, record)
+        return
+    logger: logging.Logger | None = self
+    found = skipped = False
+    while logger is not None:
+        for handler in logger.handlers:
+            if _writes_past_the_module(handler):
+                skipped = True
+                continue
+            found = True
+            if record.levelno >= handler.level:
+                handler.handle(record)
+        if logger.propagate:
+            logger = logger.parent
+        else:
+            logger = root if skipped and logger is not root else None
+    # where stock logging falls back to `lastResort`, which prints the bare message on stderr
+    if not found and record.levelno >= logging.WARNING:
+        for handler in ours:
+            handler.handle(record)
 
 
 def _env_levels() -> dict[str, str | int]:
@@ -1191,7 +1382,7 @@ def configure_logging(
     redact: Redactor | None = None,
     trace_ids: TraceIds | None = None,
 ) -> None:
-    """Install the fleet's logging: JSON to stdout, the collision fix, server loggers routed through it.
+    """Install the fleet's logging: JSON to stdout, the collision fix, one writer for every logger.
 
     `level` (else `LOG_LEVEL`) is the root level. `levels` sets individual loggers, for example
     `{"sqlalchemy.engine": "WARNING", "app.services.ingest": "DEBUG"}`: the code's defaults. The
@@ -1220,6 +1411,7 @@ def configure_logging(
     # The documented override point (Python docs: "can be overridden in subclasses"), installed on the
     # base class so loggers created before this call, and third-party ones, are covered as well.
     setattr(logging.Logger, _OVERRIDDEN, _make_record)
+    setattr(logging.Logger, _DISPATCH, _call_handlers)
     _trace_ids[0] = trace_ids
     formatter: logging.Formatter
     if os.environ.get("LOG_FORMAT", "json").lower() == "text":
@@ -1238,8 +1430,8 @@ def configure_logging(
         logging.getLogger(name).setLevel(_level(value))
     # uvicorn/gunicorn install their own text handlers (uvicorn.access does not even propagate); route
     # them through the root handler so their lines are the same JSON as the app's. An access logger
-    # the server turned OFF (`--no-access-log`: no handlers, no propagation) stays off (v15: routing
-    # it to root wrote every request target, a key in a query string included).
+    # the server turned OFF (`--no-access-log`: no handlers, no propagation) stays off: routed to root,
+    # it would write every request target, a key in a query string included.
     for name in (
         "uvicorn",
         "uvicorn.error",

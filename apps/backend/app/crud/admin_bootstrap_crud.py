@@ -1,4 +1,4 @@
-# luxarch:admin-bootstrap-crud asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
+# luxarch:admin-bootstrap-crud asset v16 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit admin-bootstrap-crud`.
 """The user-table half of the admin bootstrap. `luxarch --emit admin-bootstrap-crud`.
 
 Drop this in at `app/crud/admin_bootstrap_crud.py`. It is the ONLY module of the bootstrap that
@@ -15,20 +15,20 @@ regions onto a newer version. The model-import region also imports the clock the
 turns on: the seed applies only then, `/setup` exists only then. A count with a filter on it (no
 ADMIN users, no user with THIS id) is a different fact. With it, an install whose admins were all
 removed would re-create one from an environment password that is still set. It counts soft-deleted
-rows too (v11): through the soft-delete asset's session filter v10 counted live users only, so an
-install whose users were all soft-deleted read as a first boot, re-seeded and reopened `/setup`.
+rows too: counted through the soft-delete asset's session filter, an install whose users were all
+soft-deleted would read as a first boot, re-seed and reopen `/setup`.
 
-v3: every password set (a recovery reset, a change) ends the user's other sessions through
+Every password set (a recovery reset, a change) ends the user's other sessions through
 `_end_sessions` (FLEET-AUTH-SESSION-STANDARD §2.5): an owner resets because someone else got in, and
-v2 left that someone signed in. On SQLite, `lock_first_boot` takes the database's write lock: v2's
-lock was PostgreSQL-only, so two concurrent `/setup` submissions both saw zero users.
+that someone must not stay signed in. On SQLite, `lock_first_boot` takes the database's write lock,
+so two concurrent `/setup` submissions never both see zero users.
 
-v9: `_end_sessions` runs after the set has read the user under its row lock
+`_end_sessions` runs after the set has read the user under its row lock
 (`get_by_login_for_update`), which the app's sign-in reads through too, so whatever it does there
 sees every sign-in that committed first. Its cut-off must be read THERE: the database's `now()` is
 the transaction's START, before the lock (and before the new hash was computed), so a sign-in that
-commits in between carries a later stamp and survives the change (escalated: v8's region comment
-recommended `func.now()` for database-stamped sessions). An app with a session table ends the
+commits in between carries a later stamp and survives the change: never `func.now()`, for
+database-stamped sessions either. An app with a session table ends the
 user's rows under the lock instead (revoke or delete them). The lock protects the change only if
 the sign-in takes it too, so the app's login calls `AdminBootstrapCoreService.sign_in`, which
 checks the password on the locked row; the unlocked read is `get_by_login_unlocked_not_for_sign_in`,
@@ -43,6 +43,8 @@ recovery reset holds none of them after it).
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
+import hashlib
 import re
 import traceback
 from collections.abc import AsyncIterator
@@ -220,6 +222,53 @@ def password_change_required(user: User) -> bool:
     return required
 
 
+def cut_off_seconds(valid_after: object) -> float | None:
+    """`devices_valid_after`'s answer as epoch seconds (a naive one is read as UTC), else None."""
+    if not isinstance(valid_after, dt.datetime):
+        return None
+    after = (
+        valid_after.replace(tzinfo=dt.UTC)
+        if valid_after.tzinfo is None
+        else valid_after
+    )
+    return after.timestamp()
+
+
+def encodable(text: str) -> bool:
+    """Whether UTF-8 can carry `text`: a lone surrogate is the one `str` it cannot. No column, hasher
+    or stored token holds such text, so it is the wrong value of whatever field it was sent as."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def bindable(db: AsyncSession, login: str) -> bool:
+    """Whether `login` can be looked up; any other is nobody's. UTF-8 can encode it, on PostgreSQL it
+    holds no NUL (its driver binds neither), and `login_key` reads it."""
+    if not encodable(login):
+        return False
+    try:
+        login_key(login)
+    except ValueError:
+        return False
+    return "\x00" not in login or db.get_bind().dialect.name != "postgresql"
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def schedule_key(user: User, login: str) -> str:
+    """The sign-in throttle's key for a guess at `user` through `login`. It holds the login too, or an
+    account's two logins would share the wait that two unknown ones do not; and the hash's digest, not its
+    text: hashes of one scheme share a long prefix."""
+    stored = password_hash_of(user)
+    hashed = _digest(stored) if isinstance(stored, str) and stored else "none"
+    return f"user:{identity_of(user)}:{_digest(login_key(login))}:{hashed}"
+
+
 async def lock_first_boot(db: AsyncSession) -> None:
     """Hold the first-boot lock until this transaction ends.
 
@@ -251,9 +300,25 @@ async def get_by_login_unlocked_not_for_sign_in(
     a change is forced, the lockout's count before a change locks the row). Never check a password
     on what it returns: a sign-in verified on an unlocked read issues its session after a reset
     that landed meanwhile ended the user's sessions. Sign in through
-    `AdminBootstrapCoreService.sign_in` (v9: this was `get_by_login`, which read as the sign-in's
-    lookup)."""
+    `AdminBootstrapCoreService.sign_in`."""
     return (await db.scalars(select(User).where(_login_matches(login)))).first()
+
+
+async def read_and_let_go(db: AsyncSession, login: str) -> User | None:
+    """The user `login` names, for a question asked before the sign-in, which must be the request's first
+    database work: the row leaves the session and a transaction this read began ends, whatever it met.
+    Never check a password on it."""
+    if not bindable(db, login):
+        return None
+    began = not db.in_transaction()
+    try:
+        user = await get_by_login_unlocked_not_for_sign_in(db, login)
+        if began and user is not None:
+            db.expunge(user)
+        return user
+    finally:
+        if began and db.in_transaction():
+            await db.rollback()
 
 
 async def get_by_login_for_update(db: AsyncSession, login: str) -> User | None:

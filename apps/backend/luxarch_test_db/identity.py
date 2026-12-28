@@ -1,4 +1,4 @@
-# luxarch:test-db-identity asset v6 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-db-identity`.
+# luxarch:test-db-identity asset v7 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-db-identity`.
 """Where a Postgres connection really is, asked of the server on that connection.
 
 TEST_DATABASE_URL's text does not say where the driver lands: a query `host`, a `hostaddr` in a
@@ -724,10 +724,14 @@ def _luxarch_test_db_confirm(row: object, allow: tuple[str, ...] = ()) -> None:
 
 
 def _luxarch_test_db_close(dbapi_conn: object) -> None:
-    """Close a refused driver connection; one that will not close is refused all the same."""
+    """End a driver connection SQLAlchemy will not be handed; one that will not close is refused all
+    the same. `terminate` where the driver has one: an awaited `close()` in a cancelled task is
+    interrupted too."""
 
+    end = getattr(dbapi_conn, "terminate", None) or getattr(dbapi_conn, "close", None)
     with contextlib.suppress(Exception):
-        getattr(dbapi_conn, "close", lambda: None)()
+        if callable(end):
+            end()
 
 
 def _luxarch_test_db_unscoped() -> str:
@@ -874,6 +878,8 @@ def _luxarch_test_db_check_do_connect(
     try:
         _luxarch_test_db_check_identity(dbapi_conn, record, dialect=dialect)
     except BaseException:
+        # cancelled or refused during the question: SQLAlchemy never had it, so nothing else closes it
+        _luxarch_test_db_close(dbapi_conn)
         dbapi_conn = record = dialect = None
         raise
     return dbapi_conn

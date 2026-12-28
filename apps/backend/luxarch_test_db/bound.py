@@ -1,4 +1,4 @@
-# luxarch:test-db-bound-plugin asset v4 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-db-bound-plugin`.
+# luxarch:test-db-bound-plugin asset v5 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-db-bound-plugin`.
 """The suite's database, asked of the running suite: every test on its throwaway database, in one
 rolled-back transaction.
 
@@ -130,6 +130,7 @@ from .identity import (
     install,
     refusals_directory,
 )
+from .left_open import dispose, watch
 
 # The optional parts, each needed only by a suite that has it: SQLAlchemy's asyncio needs greenlet,
 # which a sync-only app need not have, and pytest-asyncio is an async suite's. Imported here, at the
@@ -1131,6 +1132,8 @@ def _luxarch_test_db_fixtures() -> tuple[object, object, object, object]:
             commits = "real_commits" in getattr(request, "fixturenames", ())
             conn = trans = None
             escaped = False
+            left = ""
+            close_left = watch(bind)
             try:
                 if commits:
                     _LUXARCH_TEST_DB_MODE[:] = ["commits"]
@@ -1169,6 +1172,7 @@ def _luxarch_test_db_fixtures() -> tuple[object, object, object, object]:
                             conn.close()
                 finally:
                     try:
+                        left = close_left()
                         bind.dispose()
                         if commits:
                             # emptied on a fresh connection, after the test's own are gone
@@ -1194,6 +1198,8 @@ def _luxarch_test_db_fixtures() -> tuple[object, object, object, object]:
                         "(`Connection.commit()`): commit the session, never its connection"
                     )
                     _LUXARCH_TEST_DB_REFUSED.append(_luxarch_test_db_in_test(what))
+                if left:
+                    _luxarch_test_db_fail_teardown(left)
         finally:
             # the engine, and the factory's kw and its copy, each print the engine's URL, a
             # password in its query too: dropped from this frame before anything raises past it
@@ -1227,6 +1233,8 @@ def _luxarch_test_db_fixtures() -> tuple[object, object, object, object]:
             commits = "real_commits" in getattr(request, "fixturenames", ())
             conn = trans = None
             escaped = False
+            left = ""
+            close_left = watch(bind)
             try:
                 if commits:
                     _LUXARCH_TEST_DB_MODE[:] = ["commits"]
@@ -1272,18 +1280,8 @@ def _luxarch_test_db_fixtures() -> tuple[object, object, object, object]:
                             await conn.close()
                 finally:
                     try:
-                        try:
-                            await bind.dispose()
-                        except (
-                            Exception
-                        ):  # a connection of another loop: dropped, and reported
-                            await bind.dispose(close=False)
-                            _LUXARCH_TEST_DB_REFUSED.append(
-                                _luxarch_test_db_in_test(
-                                    "a connection opened on another event loop (a sync TestClient) could not be closed "
-                                    "from the test's: drive an async app with httpx.AsyncClient"
-                                )
-                            )
+                        left = close_left()
+                        await dispose(bind)
                         if commits:
                             # emptied on a fresh connection, after the test's own are gone
                             _LUXARCH_TEST_DB_MODE[:] = ["commits"]
@@ -1309,6 +1307,8 @@ def _luxarch_test_db_fixtures() -> tuple[object, object, object, object]:
                         "(`Connection.commit()`): commit the session, never its connection"
                     )
                     _LUXARCH_TEST_DB_REFUSED.append(_luxarch_test_db_in_test(what))
+                if left:
+                    _luxarch_test_db_fail_teardown(left)
         finally:
             # the engine, and the factory's kw and its copy, each print the engine's URL, a
             # password in its query too: dropped from this frame before anything raises past it

@@ -1,4 +1,4 @@
-# luxarch:telemetry asset v7 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit telemetry`.
+# luxarch:telemetry asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit telemetry`.
 """The fleet's ONE tracing setup: an OpenTelemetry provider configured from the standard `OTEL_*`
 environment, the span helpers the `obs.*` rules name, redaction at the exporter, and trace ids on log
 lines.
@@ -78,12 +78,12 @@ already, and a span an app names after a host (`evil.example /x`) keeps that fir
 request span's name is what the client wrote, and under `OTEL_PYTHON_INSTRUMENTATION_HTTP_CAPTURE_ALL_METHODS`
 the instrumentation keeps any method a client sends: a request span from the ASGI middleware, FastAPIInstrumentor
 or StarletteInstrumentor, and its children, keeps a first word that is a standard method (GET HEAD POST PUT
-PATCH DELETE OPTIONS TRACE CONNECT) or a route, and is named `HTTP` otherwise (v7).
+PATCH DELETE OPTIONS TRACE CONNECT) or a route, and is named `HTTP` otherwise.
 The route is the instrumentation's: FastAPIInstrumentor on FastAPI before 0.137.2 reports a `Host`
 route's raw path as its route, so that path is exported as written. Query values are always dropped, keys kept
 (`?page=REDACTED&token=REDACTED`), and a key is caller-chosen text, so one that is not a short plain name is
 dropped too (`qkey.plain` is a plain name, whatever it holds); user:password and fragments are never exported.
-A path attribute (`url.path`, `http.target`) is templated whole and keeps no query (v7): an ASGI server's path
+A path attribute (`url.path`, `http.target`) is templated whole and keeps no query: an ASGI server's path
 is percent-decoded, so a `?` in it may be one the client encoded (`/x%3Fname=1`): what follows it is path
 text, never query keys. A server span's URL keeps the keys of its `url.query` alone, the query string as the
 client sent it; the instrumentation rebuilds the URL from the decoded path and query, so its own `?` and `&`
