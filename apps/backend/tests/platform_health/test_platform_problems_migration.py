@@ -1,5 +1,5 @@
-"""Migrations 043 and 044 take everything they made back and nothing else, on a database
-in use; 043 leaves the trigger's comment as the model has it, and moves the default no
+"""Migrations 042 and 043 take everything they made back and nothing else, on a database
+in use; 042 leaves the trigger's comment as the model has it, and moves the default no
 form ever read to the one they all used."""
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.integration
 
 KEY = "alert.default_consecutive_failures"
 _VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
-PROBLEMS, OUTSIDE = "043_platform_problems.py", "044_outside_watch.py"
+PROBLEMS, OUTSIDE = "042_platform_problems.py", "043_outside_watch.py"
 
 
 async def _run(db: AsyncSession, step: str, revision: str = PROBLEMS) -> None:

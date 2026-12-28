@@ -14,7 +14,7 @@ still waiting are then not sent, and the scheduler job that watches, which would
 at every run: coming forward again starts from an install with neither.
 
 Revision ID: c3d81f5a9e27
-Revises: 41c7a2e95b08
+Revises: c41d7e92a6b5
 Create Date: 2026-12-27
 
 """
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "c3d81f5a9e27"
-down_revision = "41c7a2e95b08"
+down_revision = "c41d7e92a6b5"
 branch_labels = None
 depends_on = None
 

@@ -7,7 +7,7 @@
     <form id="outside-watch-form" hx-post="{{ action }}" hx-target="#panel-container" hx-swap="none" class="contents">
     {% call panel_content() %}
     <div class="space-y-6">
-        <p class="text-sm text-dark-text-secondary">LuxSwirl calls this address every few minutes, only while it could tell you of an outage. Make a check at a service such as Healthchecks.io, or a heartbeat on another LuxSwirl, and have it tell you when the calls stop.</p>
+        <p class="text-sm text-dark-text-secondary">LuxSwirl calls this address every few minutes, only while it could tell you of an outage. So first have an alert that is on for a check that goes down, sent through a provider that works: until then no call is made, and the page says why. Make a check at a service such as Healthchecks.io, or a heartbeat on another LuxSwirl, and have it tell you when the calls stop.</p>
         <div>
             <label class="label" for="outside-url">Address to call</label>
             {{ input(name='url', id='outside-url', type='password', required=(not watch.configured), placeholder='Unchanged' if watch.configured else 'https://hc-ping.com/your-check', attrs={'maxlength': 2048, 'autocomplete': 'off'}) }}

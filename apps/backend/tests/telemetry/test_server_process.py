@@ -34,6 +34,7 @@ from fixtures.factories import (
     make_check,
     make_notification_provider,
 )
+from fixtures.heartbeats import bearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 pytestmark = pytest.mark.integration
@@ -270,6 +271,44 @@ async def test_the_story_arrives_and_nothing_private_does(
     routes = {span.attributes.get("http.route") for span in collector.spans}
     assert "/api/v1/agent/reports" in routes
     assert not {"/health", "/health/ready"} & routes
+
+
+async def test_the_call_that_says_the_server_is_alive_shows_no_address(
+    worker_db: async_sessionmaker[AsyncSession], collector: Collector, hook: Hook
+) -> None:
+    """The address is a credential: a trace says that a request was made, and how it went."""
+    await _seed(worker_db, hook.port)
+    async with worker_db() as db:
+        admin = await bearer(db, "admin")
+        await db.commit()
+    gone = free_port()
+    async with running(**_sending_to(collector.url)) as server:
+        collector.clear()
+        async with httpx.AsyncClient(base_url=server.url, headers=admin) as client:
+            at = "/api/v1/admin/alerting/outside-watch"
+            went = []
+            for port in (hook.port, gone):
+                url = f"http://127.0.0.1:{port}/{PLANT}/alive?key={PLANT}"
+                saved = await client.put(at, json={"url": url})
+                assert saved.status_code == 200, saved.text
+                called = await client.post(f"{at}/call")
+                went.append(called.json()["data"]["success"])
+            await client.get("/api/v1/admin/alerting")
+        await server.stop()
+    assert went == [True, False]
+    assert "traceparent" not in hook.requests[0]
+    calls = [span for span in collector.spans if span.kind == 3 and span.name == "POST"]
+    assert len(calls) == 2
+    for call in calls:
+        assert call.attributes.keys() <= {
+            "http.method",
+            "http.status_code",
+            "error.type",
+        }
+    sent = collector.everything
+    for private in (PLANT, "/alive", str(gone), admin["Authorization"][7:]):
+        found = sent.find(private.encode())
+        assert found < 0, sent[max(0, found - 200) : found + 60]
 
 
 async def test_a_request_that_follows_another_is_a_trace_of_its_own(

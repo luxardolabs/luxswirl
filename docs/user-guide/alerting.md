@@ -64,7 +64,14 @@ No alert of LuxSwirl's own can say that LuxSwirl is down. Something outside must
 - a check at [Healthchecks.io](https://healthchecks.io), with its period at the interval and its grace at twice that, or
 - a [heartbeat](heartbeats.md) on another LuxSwirl.
 
-A call means "I am running, and could tell you of an outage". It is not made while that is untrue: the database does not answer, alerts are not being decided or sent, the scheduler's passes for silent checks and for LuxSwirl itself do not run, or no alert that is on tells of a check going down through a provider that works. So set the outside watch up once there is such an alert (**Check down**, above); until then the page says why no call is made. The page says why a call is held back.
+A call means "I am running, and could tell you of an outage". None is made while that is untrue, since a call that went out anyway would be false comfort. So it is held back while:
+
+- there is no alert that is on and would tell of a check going down (**Check down**, above, is one) through a provider that is on and works. Set that up first, or the other side soon says that the calls stopped;
+- alerts are not being decided or sent, or have waited too long to be;
+- the scheduler's passes for silent checks and for LuxSwirl itself do not run;
+- the database does not answer.
+
+The page says why a call is held back, and **Call it now** tries the address whatever holds the calls back.
 
 The address is a credential: whoever has it can say that a dead server lives. It is stored encrypted and never shown again, only its host. It is held to the SSRF settings, as a webhook is.
 
