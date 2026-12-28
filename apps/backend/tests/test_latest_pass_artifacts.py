@@ -447,6 +447,44 @@ async def test_two_uploads_at_once_leave_one_passing_run(
         assert await _kept(s, check_id) == {runs[0][0]: 1}
 
 
+async def test_a_failed_runs_upload_is_stored_beside_one_that_hangs(
+    worker_db: Any, client: AsyncClient
+) -> None:
+    """Another agent's upload for the check has replaced the newest run and never ends:
+    this one stops waiting for it, and touches nothing it holds."""
+    async with worker_db() as s:
+        agent, check = await _check(s)
+        for minutes in (9, 5):
+            run, at = uuid4(), utc_now() - timedelta(minutes=minutes)
+            await _result(s, check.id, agent.id, run, at, passed=True)
+            s.add(
+                LatestPassArtifact(
+                    check_id=check.id,
+                    check_result_id=run,
+                    check_result_timestamp=at,
+                    run_passed=True,
+                    artifact_type=CheckArtifactType.TRACE,
+                    content_type="application/zip",
+                    filename="t.zip",
+                    size_bytes=1,
+                    data=b"x",
+                )
+            )
+        failed, now = uuid4(), utc_now()
+        await _result(s, check.id, agent.id, failed, now, passed=False)
+        await s.commit()
+        check_id, agent_id = check.id, agent.id
+    async with worker_db() as hanging:
+        assert await ArtifactCRUD.hold_latest_pass(hanging, check_id)
+        await hanging.execute(
+            delete(LatestPassArtifact).where(LatestPassArtifact.check_id == check_id)
+        )
+        await _upload(client, check_id, agent_id, failed, now, ["trace"])
+        await hanging.rollback()
+    async with worker_db() as s:
+        assert (await _kept(s, check_id))[failed] == 1
+
+
 async def test_a_report_never_waits_for_an_upload(
     worker_db: Any, client: AsyncClient
 ) -> None:

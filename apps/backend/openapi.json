@@ -28060,6 +28060,16 @@
             },
             "description": "Agent or check not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentErrorResponse"
+                }
+              }
+            },
+            "description": "The check is being deleted"
+          },
           "4XX": {
             "content": {
               "application/json": {

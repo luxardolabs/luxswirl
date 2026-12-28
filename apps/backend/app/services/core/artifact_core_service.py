@@ -118,18 +118,19 @@ class ArtifactCoreService:
         if passed is None and ran_at > utc_now() + RESULT_CLOCK_TOLERANCE:
             return ArtifactCoreService._not_kept(data)
 
-        # Without it (another upload holds it past a request's wait) two runs may stay,
-        # until the check's next upload.
-        await ArtifactCRUD.hold_latest_pass(db, data.check_id)
+        # Without it (another upload holds it past a request's wait) nothing stored is
+        # touched, which would wait for that upload again: two runs may stay, until the
+        # check's next upload.
+        alone = await ArtifactCRUD.hold_latest_pass(db, data.check_id)
         # The check's row before any artifact's, the order a delete of it takes them.
         if not await CheckCRUD.hold_existing(db, [data.check_id]):
             raise CheckNotFoundException("unknown", str(data.check_id))
 
-        passes = await ArtifactCoreService._passed_runs(db, data.check_id)
+        passes = await ArtifactCoreService._passed_runs(db, data.check_id, settle=alone)
         if passed:
             passes[run] = ran_at
         newest = max(passes, key=lambda each: (passes[each], each), default=None)
-        if newest is not None:
+        if alone and newest is not None:
             await ArtifactCRUD.delete_passes_but(db, data.check_id, newest)
         if passed and run != newest:
             return ArtifactCoreService._not_kept(data)
@@ -145,15 +146,17 @@ class ArtifactCoreService:
         return ArtifactCoreService._stored(artifact, data.agent_id)
 
     @staticmethod
-    async def _passed_runs(db: AsyncSession, check_id: UUID) -> dict[UUID, datetime]:
+    async def _passed_runs(
+        db: AsyncSession, check_id: UUID, *, settle: bool
+    ) -> dict[UUID, datetime]:
         """The check's passing runs that have artifacts here, result id to timestamp,
-        once the undecided ones whose result came since are settled."""
+        once the undecided ones whose result came since are settled (`settle`)."""
         runs = await ArtifactCRUD.list_latest_runs(
             db, check_id, utc_now() - _UNDECIDED_FOR
         )
         undecided = {run: ran_at for run, ran_at, passed in runs if passed is None}
         settled = await CheckResultCRUD.which_passed(db, check_id, undecided)
-        for outcome in (True, False):
+        for outcome in (True, False) if settle else ():
             await ArtifactCRUD.decide_runs(
                 db,
                 check_id,

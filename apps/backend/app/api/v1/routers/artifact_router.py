@@ -40,6 +40,7 @@ router = APIRouter(route_class=AgentProtocolRoute, tags=["Artifacts"])
             "description": "Agent not approved, or the check is not assigned to it",
         },
         404: {"model": AgentErrorResponse, "description": "Agent or check not found"},
+        409: {"model": AgentErrorResponse, "description": "The check is being deleted"},
     },
     name="api.agent.artifacts.create",
 )
