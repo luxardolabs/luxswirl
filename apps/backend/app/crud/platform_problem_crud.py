@@ -13,11 +13,8 @@ from sqlalchemy.orm import aliased
 
 from app.models.agent_model import Agent
 from app.models.alert_decision_model import AlertDecisionQueue
-from app.models.alert_model import Alert
-from app.models.alert_notification_mapping_model import AlertNotificationMapping
 from app.models.enum_model import (
     AgentApprovalStatus,
-    AlertTriggerType,
     NotificationStatus,
     PlatformProblemKind,
 )
@@ -163,30 +160,21 @@ class PlatformProblemCRUD:
         return rows.all()
 
     @staticmethod
-    async def providers_told_by(
-        db: AsyncSession, triggers: Collection[AlertTriggerType]
-    ) -> Sequence[NotificationProvider]:
-        """The enabled providers that some enabled alert of these triggers is sent
-        through."""
-        # unbounded-reads: at most one row an operator-defined provider
-        rows = await db.scalars(
-            select(NotificationProvider)
-            .where(
-                NotificationProvider.is_enabled.is_(True),
-                NotificationProvider.id.in_(
-                    select(AlertNotificationMapping.notification_provider_id)
-                    .join(Alert, Alert.id == AlertNotificationMapping.alert_id)
-                    .where(
-                        AlertNotificationMapping.is_enabled.is_(True),
-                        Alert.is_enabled.is_(True),
-                        Alert.deleted_at.is_(None),
-                        Alert.trigger_type.in_(triggers),
-                    )
-                ),
-            )
-            .order_by(NotificationProvider.id)
+    async def failing_provider(
+        db: AsyncSession, provider_id: UUID, *, since: datetime | None
+    ) -> PlatformProblem | None:
+        """The provider's own problem, when it goes on and began after `since`, the last
+        time somebody received a notification of the provider's."""
+        query = select(PlatformProblem).where(
+            PlatformProblem.kind == PlatformProblemKind.PROVIDER_FAILING,
+            PlatformProblem.subject_key == str(provider_id),
+            PlatformProblem.opened_at.is_not(None),
+            PlatformProblem.ended_at.is_(None),
         )
-        return rows.all()
+        if since is not None:
+            query = query.where(PlatformProblem.began_at > since)
+        found: PlatformProblem | None = await db.scalar(query)
+        return found
 
     @staticmethod
     async def is_watched(
@@ -233,36 +221,47 @@ class PlatformProblemCRUD:
         after: datetime | None,
         tried_often: int,
     ) -> FailedSends | None:
-        """The provider's sends that failed for good after `after`, with those tried
-        `tried_often` times or more and to be tried again; None when there is none. One
-        that was never tried (a payload no release could read) says nothing of the
-        provider, and neither does one somebody received."""
+        """The provider's sends that failed for good after `after`, with those that
+        failed `tried_often` times or more and are to be tried again, are being tried, or
+        were given up (a snooze, a deleted check); None when there is none. One that was
+        never tried (a payload no release could read) says nothing of the provider, and
+        neither does one somebody received, or one a maintenance window holds back."""
+        waits = (NotificationStatus.PENDING, NotificationStatus.RETRYING)
         failed = and_(
             NotificationLog.notification_provider_id == provider_id,
             NotificationLog.reached.is_not(True),
-            NotificationLog.held_by.is_(None),
+            or_(
+                NotificationLog.held_by.is_(None), NotificationLog.status.not_in(waits)
+            ),
             or_(
                 and_(
                     NotificationLog.status == NotificationStatus.FAILED,
                     NotificationLog.attempts > 0,
                 ),
                 and_(
-                    NotificationLog.status == NotificationStatus.RETRYING,
+                    NotificationLog.status.in_(
+                        (NotificationStatus.RETRYING, NotificationStatus.SUPPRESSED)
+                    ),
                     NotificationLog.attempts >= tried_often,
+                ),
+                and_(
+                    # The attempt under way is counted, and has not failed yet.
+                    NotificationLog.status == NotificationStatus.SENDING,
+                    NotificationLog.attempts > tried_often,
                 ),
             ),
         )
         if after is not None:
             failed = and_(
                 failed,
-                # When one still tried last failed is not kept: it says nothing unless
-                # it was decided after somebody received another.
+                # Of one that did not fail for good, when it last failed is not kept: it
+                # says nothing unless it was decided after somebody received another.
                 case(
                     (
-                        NotificationLog.status == NotificationStatus.RETRYING,
-                        NotificationLog.sent_at > after,
+                        NotificationLog.status == NotificationStatus.FAILED,
+                        after < _ENDED_AT,
                     ),
-                    else_=after < _ENDED_AT,
+                    else_=NotificationLog.sent_at > after,
                 ),
             )
         row = (
@@ -274,7 +273,8 @@ class PlatformProblemCRUD:
             return None
         error: str | None = await db.scalar(
             select(NotificationLog.error_message)
-            .where(failed)
+            # What a suppressed one says is why it was given up.
+            .where(failed, NotificationLog.status != NotificationStatus.SUPPRESSED)
             .order_by(NotificationLog.sent_at.desc())
             .limit(1)
         )

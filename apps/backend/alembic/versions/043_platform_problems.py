@@ -8,8 +8,10 @@ grew; a notification provider's, its last test.
 `alert.default_consecutive_failures` moves from 1 to 3 where it is still 1: nothing read
 it, and each new alert started from 3 whatever it said, so an install goes on as it did.
 
-An earlier release knows none of it: a platform_health alert decides nothing there, and
-a notification of one still waiting is delivered.
+An earlier release knows none of it, and cannot list an alert whose trigger it does not
+know. So the downgrade deletes (softly) each platform_health alert, whose notifications
+still waiting are then not sent, and the scheduler job that watches, which would fail there
+at every run: coming forward again starts from an install with neither.
 
 Revision ID: c3d81f5a9e27
 Revises: 41c7a2e95b08
@@ -201,6 +203,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(
+        "UPDATE alerts SET deleted_at = now() "
+        "WHERE trigger_type = 'platform_health' AND deleted_at IS NULL"
+    )
+    op.execute("DELETE FROM job_configurations WHERE job_key = 'watch_platform'")
     # The default stays: the release before read it no more than it did a 1.
     op.alter_column(
         "alerts",

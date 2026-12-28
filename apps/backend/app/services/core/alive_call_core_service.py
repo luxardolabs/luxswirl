@@ -113,24 +113,16 @@ class AliveCallCoreService:
         if watch is None:
             if not url:
                 raise ValidationException("url is needed: no address is set yet")
-            watch = await OutsideWatchCRUD.add(
-                db,
-                OutsideWatch(
-                    url=url,
-                    interval_minutes=data.interval_minutes or DEFAULT_INTERVAL_MINUTES,
-                    is_enabled=data.is_enabled is not False,
-                ),
-            )
-        else:
-            if url and url != watch.url:
-                watch.url = url
-                watch.last_answered_at = None
-            if data.interval_minutes is not None:
-                watch.interval_minutes = data.interval_minutes
-            if data.is_enabled is not None:
-                watch.is_enabled = data.is_enabled
-            watch.last_called_at = watch.last_error = watch.held_back = None
-            watch = await OutsideWatchCRUD.save(db, watch)
+            watch = await OutsideWatchCRUD.make(db, url, DEFAULT_INTERVAL_MINUTES)
+        if url and url != watch.url:
+            watch.url = url
+            watch.last_answered_at = None
+        if data.interval_minutes is not None:
+            watch.interval_minutes = data.interval_minutes
+        if data.is_enabled is not None:
+            watch.is_enabled = data.is_enabled
+        watch.last_called_at = watch.last_error = watch.held_back = None
+        watch = await OutsideWatchCRUD.save(db, watch)
         logger.info("Outside watch set", extra={"enabled": watch.is_enabled})
         return AliveCallCoreService._state(watch)
 

@@ -14,12 +14,15 @@ from alembic.operations import Operations
 from app.crud.alert_crud import AlertCRUD
 from app.models.agent_model import Agent
 from app.models.alert_model import Alert
+from app.models.enum_model import SchedulerJobCategory, SchedulerTriggerType
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.models.outside_watch_model import OutsideWatch
 from app.models.platform_problem_model import PlatformProblem
+from app.models.scheduler_model import JobConfiguration
 from app.services.core.settings_core_service import SettingsCoreService
 from fixtures.alert_scene import open_wire
+from fixtures.factories import make_alert
 from fixtures.platform import make_platform, platform_alert
 from sqlalchemy import func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,10 +85,23 @@ async def test_down_and_up_again(db: AsyncSession, stored: int, after: int) -> N
 
 async def test_down_and_up_again_with_rows_in_every_table(db: AsyncSession) -> None:
     """An install that used it all goes back a release and comes forward again: it loses
-    the problems and the address, and no agent, provider, alert or log row."""
+    the problems, the address, the alerts about LuxSwirl itself and the job that watches,
+    which the release before cannot list or run, and no agent, provider or log row."""
     platform = await make_platform(db, container_process_limit=1000)
     alert, (provider,) = await platform_alert(db, "mail.example.test")
     provider.last_test_error = "HTTP 401"
+    db.add(make_alert())
+    db.add(
+        JobConfiguration(
+            job_key="watch_platform",
+            function_name="watch_platform",
+            display_name="Watch LuxSwirl Itself",
+            category=SchedulerJobCategory.MONITORING,
+            trigger_type=SchedulerTriggerType.INTERVAL,
+            interval_seconds=60,
+            enabled=True,
+        )
+    )
     db.add(OutsideWatch(url="https://hc.example.test/x", interval_minutes=5))
     for wire in open_wire():
         for held in (900, 900):
@@ -105,6 +121,7 @@ async def test_down_and_up_again_with_rows_in_every_table(db: AsyncSession) -> N
         (Agent, 1),
         (NotificationProvider, 1),
         (Alert, 1),
+        (JobConfiguration, 0),
         (NotificationLog, 1),
         (PlatformProblem, 0),
         (OutsideWatch, 0),
@@ -113,4 +130,7 @@ async def test_down_and_up_again_with_rows_in_every_table(db: AsyncSession) -> N
     kept = await db.get(NotificationLog, log)
     assert kept is not None
     assert kept.platform_problem_id is None
-    assert [each.id for each in await AlertCRUD.list_platform(db)] == [alert_id]
+    assert await AlertCRUD.list_platform(db) == []
+    gone = await AlertCRUD.get_by_id(db, alert_id, include_deleted=True)
+    assert gone is not None
+    assert gone.is_deleted

@@ -19,7 +19,8 @@ What it looks at, and why each line is where it is:
 - An agent's backlog: it is online, and what is on its disk does not get less from its
   oldest on. One that drains after an outage does at every heartbeat; one at its cap
   drops its oldest for each new one, which is no progress.
-- A provider that fails: its last sends failed, and nobody received one since.
+- A provider that fails: its last sends failed, and nobody received one since, nor did a
+  test work.
 - A scheduler job that failed several times in a row, was switched off for it, or is
   long overdue.
 - Alerting stuck: a queue whose oldest row stays, or a loop of this process that ends no
@@ -36,13 +37,17 @@ from app.core import pass_beats
 from app.core.agent_processes import FAR_OVER, far_over
 from app.core.alert_state import OUTAGE_TRIGGERS
 from app.core.clock_lead import FUTURE_REFUSAL_SHOWN_FOR
+from app.core.credential_mask import mask_url_paths
 from app.core.liveness import agent_live
+from app.crud.alert_coverage_crud import AlertCoverageCRUD
+from app.crud.alert_crud import AlertCRUD
 from app.crud.platform_problem_crud import PlatformProblemCRUD
 from app.models.agent_model import Agent
 from app.models.enum_model import PlatformProblemKind, SchedulerExecutionStatus
 from app.models.notification_provider_model import NotificationProvider
 from app.models.scheduler_model import JobConfiguration
 from app.schemas.platform_health_schema import Finding, ProviderSends
+from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 
 # Where an agent's figure is near its limit, and where it is well below it again.
 NEAR_PERCENT, BELOW_PERCENT = 80, 70
@@ -248,7 +253,9 @@ class PlatformHealthCoreService:
     async def sends_of(
         db: AsyncSession, provider: NotificationProvider
     ) -> ProviderSends:
-        """How the provider's sends went last. A test that worked since clears them."""
+        """How the provider's sends went last. It works again once somebody received a
+        notification of its, or a test worked, and for no other reason: a send that was
+        given up, or whose row was purged, says nothing of it."""
         received = await PlatformProblemCRUD.last_received_at(db, provider.id)
         if (
             provider.last_test_at is not None
@@ -265,22 +272,47 @@ class PlatformHealthCoreService:
         failed = await PlatformProblemCRUD.failed_sends(
             db, provider.id, after=received, tried_often=TRIED_OFTEN
         )
-        if failed is None:
-            return ProviderSends(received, test_error=test_error)
-        return ProviderSends(
-            received, failed.sends, failed.first_at, failed.error, test_error
+        # A row an older release stored quotes the address, whose path is a credential.
+        test_error = mask_url_paths(test_error)
+        if failed is not None:
+            return ProviderSends(
+                received,
+                failed.sends,
+                failed.first_at,
+                mask_url_paths(failed.error),
+                test_error,
+            )
+        if provider.provider_type is None:
+            return ProviderSends(received, known="This release does not know its type")
+        problem = await PlatformProblemCRUD.failing_provider(
+            db, provider.id, since=received
         )
+        if problem is not None:
+            return ProviderSends(
+                received, failing_since=problem.began_at, known=problem.detail
+            )
+        return ProviderSends(received, test_error=test_error)
 
     @staticmethod
     async def an_outage_would_be_told(db: AsyncSession) -> bool:
         """Whether an alert that is on would tell of a check that goes down, through a
-        provider that is on and whose last send, or test, did not fail."""
-        for provider in await PlatformProblemCRUD.providers_told_by(
-            db, OUTAGE_TRIGGERS
+        provider that is on and works. The alert must cover a check that is on, where
+        there is one."""
+        checks = await AlertCoverageCRUD.check_facts(db, enabled_only=True)
+        for alert in await AlertCRUD.list_enabled_alerts_by_trigger(
+            db, tuple(OUTAGE_TRIGGERS)
         ):
-            sends = await PlatformHealthCoreService.sends_of(db, provider)
-            if sends.trouble is None:
-                return True
+            if checks and not AlertCoverageCoreService.pairs_among(alert, checks):
+                continue
+            for mapping in await AlertCRUD.list_active_notif_mappings_for_alert(
+                db, alert.id
+            ):
+                provider = mapping.notification_provider
+                if not provider.is_enabled:
+                    continue
+                sends = await PlatformHealthCoreService.sends_of(db, provider)
+                if sends.trouble is None:
+                    return True
         return False
 
     # ── The server's own work ────────────────────────────────────────────────

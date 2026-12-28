@@ -71,10 +71,12 @@ class ProviderSends:
     error: str | None = None
     # Why a test failed that was made since somebody last received a notification.
     test_error: str | None = None
+    # What is known to be wrong with it where no failed send is on record.
+    known: str | None = None
 
     @property
     def failing(self) -> bool:
-        return self.failed > 0
+        return self.failed > 0 or self.known is not None
 
     @property
     def trouble(self) -> str | None:
@@ -85,6 +87,8 @@ class ProviderSends:
 
     def told(self) -> str:
         """That they fail, as every page and answer says it."""
+        if self.known is not None:
+            return self.known
         sends = "send" if self.failed == 1 else f"{self.failed} sends"
         return f"Its last {sends} failed" + (f": {self.error}" if self.error else "")
 

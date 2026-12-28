@@ -510,3 +510,16 @@ async def test_an_address_typed_wrong_is_shown_nowhere(
     assert by_web.status_code < 500
     assert by_api.status_code < 500
     assert [k for k, v in where.items() if "s3cret" in v] == []
+
+
+async def test_two_admins_give_the_first_address_at_once(worker_db: Maker) -> None:
+    async def give(n: int) -> None:
+        async with worker_db() as db:
+            await AliveCallCoreService.configure(
+                db, OutsideWatchUpdate(url=f"http://127.0.0.1:9/{n}")
+            )
+            await asyncio.sleep(0.2)
+            await db.commit()
+
+    done = await asyncio.gather(give(1), give(2), return_exceptions=True)
+    assert [each for each in done if each is not None] == []

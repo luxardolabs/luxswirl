@@ -5,6 +5,7 @@ Outside watch CRUD - the one address told that the server is alive.
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.outside_watch_model import OUTSIDE_WATCH_ID, OutsideWatch
@@ -23,11 +24,20 @@ class OutsideWatchCRUD:
         return found
 
     @staticmethod
-    async def add(db: AsyncSession, watch: OutsideWatch) -> OutsideWatch:
-        db.add(watch)
-        await db.flush()
-        await db.refresh(watch)
-        return watch
+    async def make(db: AsyncSession, url: str, interval_minutes: int) -> OutsideWatch:
+        """Make the one row, held to the end of the transaction; the one another
+        transaction made meanwhile, once that ends, when there is one."""
+        await db.execute(
+            insert(OutsideWatch)
+            .values(id=OUTSIDE_WATCH_ID, url=url, interval_minutes=interval_minutes)
+            .on_conflict_do_nothing()
+        )
+        found = await db.scalars(
+            select(OutsideWatch)
+            .where(OutsideWatch.id == OUTSIDE_WATCH_ID)
+            .with_for_update()
+        )
+        return found.one()
 
     @staticmethod
     async def save(db: AsyncSession, watch: OutsideWatch) -> OutsideWatch:
