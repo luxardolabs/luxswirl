@@ -52,7 +52,10 @@ from app.schemas.admin_check_result_schema import (
 )
 from app.schemas.check_artifact_schema import CheckArtifactContent
 from app.schemas.pagination_schema import build_pagination
-from app.services.core.artifact_core_service import ArtifactCoreService
+from app.services.core.artifact_core_service import (
+    NO_LONGER_KEPT,
+    ArtifactCoreService,
+)
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 
@@ -292,7 +295,9 @@ class AdminCheckResultCoreService:
             else None
         )
         if found is None:
-            raise NotFoundException(f"Result {result_id} has no artifact {artifact_id}")
+            raise NotFoundException(
+                f"Result {result_id} has no artifact {artifact_id}. {NO_LONGER_KEPT}"
+            )
         return found
 
     @staticmethod

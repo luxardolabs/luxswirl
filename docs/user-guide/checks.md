@@ -417,7 +417,7 @@ async def run_check(page):
 
 **Succeeds** when the script runs without exception, returns `status == "success"`, and finishes within the timeout. **Reports** script execution time, captured browser console errors and failed HTTP requests, the returned steps, a final-state **screenshot** (PNG) and a Playwright **trace** (both stored in the DB and viewable in the check detail panel by an editor or an admin — the trace opens in the Playwright Trace Viewer; a viewer is not shown them, since they record the pages the script drove, login forms included, and cannot be masked), and any custom fields. **Common issues:** timeout, element/selector not found, script syntax/runtime error, browser crash (OOM).
 
-**Runs:** the check's panel shows the newest run: its outcome, steps, timings, screenshot and trace. **Run** above them lists the newest 50 in the panel's range, and up to 50 failed ones older than those, each with its outcome, time and duration; choose one to see its own. Screenshots and traces are for editors and admins, who can also open them over the [admin API](admin-api.md) and [MCP](mcp.md).
+**Runs:** the check's panel shows the newest run: its outcome, steps, timings, screenshot and trace. **Run** above them lists the newest 50 in the panel's range, and up to 50 failed ones older than those, each with its outcome, time and duration; choose one to see its own. Every failed run keeps its screenshot and trace, and of the runs that passed only the newest does ([which runs keep them](../guides/synthetic-checks-guide.md#which-runs-keep-their-artifacts)). They are for editors and admins, who can also open them over the [admin API](admin-api.md) and [MCP](mcp.md).
 
 **Example — verify a login flow:**
 
@@ -455,7 +455,7 @@ ______________________________________________________________________
 | Result stored        | no       | yes, as any of its runs                            | no                      |
 | Alerts               | none     | as for any of its runs                             | none                    |
 | Retries              | none     | the check's own; you see the first attempt at once | none                    |
-| Screenshot and trace | not kept | kept with the result                               | not kept                |
+| Screenshot and trace | not kept | as for any of its runs                             | not kept                |
 
 With **Keep Failed Answers** on, a failed run shows the start of the answer too. That of a test, or of a disabled check, is read by whoever asked for the run, or an admin, for an hour, and is stored nowhere else.
 

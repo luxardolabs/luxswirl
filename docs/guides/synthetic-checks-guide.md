@@ -440,6 +440,23 @@ The agent automatically captures:
 1. **Final screenshot** - Screenshot of last page state
 1. **Playwright trace** - Complete execution trace with network, console, etc.
 
+A run given a [secret](../user-guide/secrets.md) records neither.
+
+### Which Runs Keep Their Artifacts
+
+| Run                    | Its artifacts, custom ones included                                    |
+| ---------------------- | ---------------------------------------------------------------------- |
+| Failed                 | Kept until the **Artifacts Retention** setting deletes them (30 days)  |
+| Passed, the newest one | Kept, to compare a failure with, until a newer run passes              |
+| Passed, any other      | Not kept. Its outcome, steps and timings stay with the check's results |
+
+A passing check would otherwise store megabytes at every run. The server decides, so the rule holds for agents of any release.
+
+- **Newest** is by the time the run was made, for the whole check: a check several agents run keeps one run's, whichever agent's is the newest, and a check moved to another agent goes on with the one it had until it passes there.
+- **A result that comes late** (the agent could not send it and sends it again) leaves its run's artifacts in place until the result says how the run ended. From the check's next run on they are kept or let go as any other's.
+- **A check changed to another type** keeps its last passing run's until the retention deletes them. Deleting a check deletes all of them.
+- **The check panel** says so in place of the artifacts of a run that has none, and a link kept from earlier answers that they are no longer kept.
+
 ### Custom Artifacts
 
 Return artifacts in your script:

@@ -56,10 +56,10 @@ async def trace_viewer(
     context, error = await ArtifactsViewService.build_trace_viewer_context(
         db, artifact_id, request, current_user
     )
-    if error or context is None:
-        status_code = 404 if error == "Artifact not found" else 400
+    if error is not None:
+        status_code, message = error
         return Response(
-            content=error or "Error", status_code=status_code, media_type="text/plain"
+            content=message, status_code=status_code, media_type="text/plain"
         )
 
     return templates.TemplateResponse(request, "pages/trace_viewer.html", context)

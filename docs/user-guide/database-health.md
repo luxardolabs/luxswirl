@@ -12,13 +12,13 @@ ______________________________________________________________________
 
 ### Hypertables vs regular tables
 
-|                         | Hypertable (TimescaleDB)         | Regular table (PostgreSQL)            |
-| ----------------------- | -------------------------------- | ------------------------------------- |
-| Data                    | Time-series, partitioned by time | Standard relational                   |
-| Partitioning            | Automatic, into time **chunks**  | None                                  |
-| Compression / retention | Supported (per-chunk)            | Manual                                |
-| Optimized for           | Time-range queries               | General queries                       |
-| Examples                | `check_results`, `agent_metrics` | `checks`, `agents`, `check_artifacts` |
+|                         | Hypertable (TimescaleDB)         | Regular table (PostgreSQL)                  |
+| ----------------------- | -------------------------------- | ------------------------------------------- |
+| Data                    | Time-series, partitioned by time | Standard relational                         |
+| Partitioning            | Automatic, into time **chunks**  | None                                        |
+| Compression / retention | Supported (per-chunk)            | Manual                                      |
+| Optimized for           | Time-range queries               | General queries                             |
+| Examples                | `check_results`, `agent_metrics` | `checks`, `agents`, `latest_pass_artifacts` |
 
 ### Chunks
 
@@ -69,14 +69,14 @@ Agent performance metrics (CPU, memory, queue depth).
 - **Compression:** 85–95% typical.
 - **Retention:** default 30 days (shorter than `check_results` — less critical long-term).
 
-### `check_artifacts` (regular table)
+### `check_artifacts` (hypertable) and `latest_pass_artifacts` (regular table)
 
-Binary artifacts — synthetic-check screenshots and large response bodies.
+The screenshots and Playwright traces of synthetic checks: of every failed run in `check_artifacts`, and of each check's newest passing run in `latest_pass_artifacts`, where a newer run's take their place ([which runs keep them](../guides/synthetic-checks-guide.md#which-runs-keep-their-artifacts)).
 
-- **Structure:** a regular PostgreSQL table (not a hypertable); binary data in a `data` `bytea` column; indexed by `created_at` for cleanup.
-- **Typical size:** highly variable. Screenshots 50–500 KB each; e.g. 10 synthetic checks × 60s × 200 KB ≈ 2.8 GB/day.
-- **Retention:** manual (no TimescaleDB policy) — configured in Settings → Defaults → Database Settings and cleaned by a scheduled daily job.
-- **Growth factors:** number of synthetic checks, screenshot frequency/size, large responses stored as artifacts.
+- **Structure:** binary data in a `data` `bytea` column, one row an artifact.
+- **Typical size:** 0.5–5 MB a run, most of it the trace. `latest_pass_artifacts` holds one run a check and does not grow with time; `check_artifacts` grows with the runs that fail.
+- **Retention:** default 30 days, for both, set in Settings → Defaults → Database Settings.
+- **Growth factors:** synthetic checks that fail often, and how large their pages are.
 
 ### `check_results_hourly` and `check_results_daily` (continuous aggregates)
 
@@ -234,7 +234,7 @@ Storage is increasing rapidly. Likely causes: too many checks (100+ at 60s), sho
 1. **Review check count and intervals** — Checks page, sort by interval; raise intervals for non-critical checks (60s → 300s ≈ 80% less data).
 1. **Enable and verify compression** — the breakdown should show "Compressed" for older hypertables; if "Uncompressed", enabling the policy requires a database migration.
 1. **Reduce retention** — Settings → Database Settings; lower Check Results Retention Days from 90 to 30/60 (less history, less storage).
-1. **Tame synthetic artifacts** — reduce synthetic frequency or stop capturing screenshots you don't need; delete old artifacts.
+1. **Tame synthetic artifacts** — only failed runs add up: fix or disable a synthetic check that keeps failing, or lower Artifacts Retention.
 1. **Monitor the rate** — Data Growth Chart (7 days), compute MB/day, project ahead.
 
 ### Compression not working
@@ -276,16 +276,10 @@ Also confirm the Active Retention Policies section shows a configured duration; 
 
 ### High artifact storage
 
-`check_artifacts` is very large (>1 GB) and growing — synthetic checks storing many large screenshots (10 checks × 60s × 200 KB ≈ 2.8 GB/day).
+`check_artifacts` is very large (>1 GB). Only failed runs of synthetic checks add to it, so one that has failed for days at a short interval is the usual cause. After an upgrade from 2026.12.6 or earlier it also holds what passing runs stored before, until the retention deletes it.
 
-1. **Review synthetic check count** — Checks page, filter Type = Synthetic.
-1. **Reduce frequency** — increase intervals (60s → 300s/600s) to cut artifact generation 80–90%.
-1. **Disable screenshots** if not needed — edit the synthetic script to stop capturing them.
-1. **Manual cleanup:**
-   ```sql
-   DELETE FROM check_artifacts WHERE created_at < NOW() - INTERVAL '7 days';
-   ```
-1. **Configure artifact retention** — Settings → Database Settings (if available).
+1. **Find what fails** — Status page, filter Type = Synthetic and Status = Down; fix, disable or slow down a check that keeps failing.
+1. **Lower the retention** — Settings → Defaults → Database Settings, **Artifacts Retention**. The next daily cleanup deletes what is older, and TimescaleDB gives a whole day's space back at once.
 
 ### Chart not loading
 

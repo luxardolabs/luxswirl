@@ -78,7 +78,12 @@ class AdminCheckResultDetail(AdminCheckResult):
         "`keep_failed_answer` was on, or the end of what a heartbeat's job sent as it "
         "failed; null for any other, and always for a viewer",
     )
-    artifacts: list[AdminResultArtifact] = Field(default_factory=list)
+    artifacts: list[AdminResultArtifact] = Field(
+        default_factory=list,
+        description="What the browser recorded in a synthetic run, for as long as it is "
+        "kept: a failed run's, and of the runs that passed the check's newest one's. "
+        "Always empty for a viewer",
+    )
 
 
 class CheckResultPage(PaginatedResponse[AdminCheckResult]):

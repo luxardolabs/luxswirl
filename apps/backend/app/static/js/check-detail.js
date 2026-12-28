@@ -95,8 +95,24 @@ function openImageModal(src, filename) {
 }
 
 
+// A run's screenshot goes once a newer run of its check passes, and a panel left open
+// can ask for it after that: say so in place of a broken image.
+function sayImageIsGone(img) {
+    const note = document.createElement('p');
+    note.className = 'text-xs text-dark-text-muted p-2';
+    note.textContent = 'This screenshot could not be loaded: a newer run may have replaced it. Choose the run again to see what is kept.';
+    img.replaceWith(note);
+}
+
 // Initialize module with event delegation
 export function init() {
+    // An image's error does not bubble, so it is caught on its way down.
+    document.addEventListener('error', (e) => {
+        if (e.target instanceof HTMLImageElement && e.target.hasAttribute('data-image-modal')) {
+            sayImageIsGone(e.target);
+        }
+    }, true);
+
     // Initialize latency chart interactivity
     initLatencyChart();
 

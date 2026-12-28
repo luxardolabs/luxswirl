@@ -42,6 +42,7 @@ from app.models.enum_model import (
 )
 from app.models.heartbeat_model import Heartbeat
 from app.models.job_model import Job
+from app.models.latest_pass_artifact_model import LatestPassArtifact
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.maintenance_window_model import MaintenanceHold, MaintenanceWindow
 from app.models.mcp_tool_call_model import MCPToolCall
@@ -89,6 +90,7 @@ __all__ = [
     "OutsideWatch",
     "PlatformProblem",
     "Job",
+    "LatestPassArtifact",
     "MaintenanceHold",
     "MaintenanceJob",
     "MaintenanceWindow",

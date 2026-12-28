@@ -14,7 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.content_disposition import content_disposition
 from app.schemas.auth_schema import AuthedUser
-from app.services.core.artifact_core_service import ArtifactCoreService
+from app.services.core.artifact_core_service import (
+    NO_LONGER_KEPT,
+    ArtifactCoreService,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.artifacts")
@@ -37,11 +40,11 @@ class ArtifactsViewService:
     async def build_artifact_download_response(
         db: AsyncSession, artifact_id: UUID
     ) -> Response:
-        """Serve an artifact's bytes inline, or a 404 body if it is gone."""
+        """Serve an artifact's bytes inline, or a 404 that says why it is gone."""
         artifact = await ArtifactCoreService.get_artifact_content(db, artifact_id)
         if artifact is None:
             return Response(
-                content=b"Artifact not found",
+                content=NO_LONGER_KEPT,
                 status_code=404,
                 media_type="text/plain",
             )
@@ -60,18 +63,18 @@ class ArtifactsViewService:
         artifact_id: UUID,
         request: Request,
         current_user: AuthedUser,
-    ) -> tuple[dict[str, Any] | None, str | None]:
+    ) -> tuple[dict[str, Any] | None, tuple[int, str] | None]:
         """
         Build template context for the Playwright trace viewer.
 
-        Returns (context, error). On error, context is None and error is a
-        human-readable string the router can surface as a 4xx response body.
+        Returns (context, error). On error, context is None and error is the 4xx
+        status and the human-readable text the router answers.
         """
         artifact = await ArtifactCoreService.get_artifact(db, artifact_id)
         if artifact is None:
-            return None, "Artifact not found"
+            return None, (404, NO_LONGER_KEPT)
         if artifact.artifact_type != "trace":
-            return None, "This viewer only supports Playwright trace files"
+            return None, (400, "This viewer only supports Playwright trace files")
 
         context = {
             "request": request,

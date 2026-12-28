@@ -24,6 +24,7 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
+from app.models.latest_pass_artifact_model import LatestPassArtifact
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -85,11 +86,14 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 async def _stored_for(db: AsyncSession, check_id: UUID) -> list[UUID]:
-    return list(
-        await db.scalars(
-            select(CheckArtifact.id).where(CheckArtifact.check_id == check_id)
+    """The check's artifacts, whichever of the two tables holds them."""
+    return [
+        artifact_id
+        for model in (CheckArtifact, LatestPassArtifact)
+        for artifact_id in await db.scalars(
+            select(model.id).where(model.check_id == check_id)
         )
-    )
+    ]
 
 
 async def test_the_agent_key_uploads_for_its_own_check(

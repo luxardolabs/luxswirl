@@ -31,6 +31,7 @@ from app.models.check_artifact_model import CheckArtifact
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.job_model import Job
+from app.models.latest_pass_artifact_model import LatestPassArtifact
 from app.models.notification_log_model import NotificationLog
 from app.models.session_model import Session
 from app.models.user_model import User
@@ -39,6 +40,7 @@ from app.models.user_model import User
 _MODELS: dict[str, type[Base]] = {
     "check_results": CheckResult,
     "check_artifacts": CheckArtifact,
+    "latest_pass_artifacts": LatestPassArtifact,
     "checks": Check,
     "agents": Agent,
     "jobs": Job,
@@ -57,6 +59,10 @@ _TABLE_SQL: dict[str, dict[str, TextClause]] = {
     "check_artifacts": {
         "vacuum": text("VACUUM ANALYZE check_artifacts"),
         "vacuum_full": text("VACUUM FULL ANALYZE check_artifacts"),
+    },
+    "latest_pass_artifacts": {
+        "vacuum": text("VACUUM ANALYZE latest_pass_artifacts"),
+        "vacuum_full": text("VACUUM FULL ANALYZE latest_pass_artifacts"),
     },
     "checks": {
         "vacuum": text("VACUUM ANALYZE checks"),

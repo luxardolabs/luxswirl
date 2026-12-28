@@ -2,7 +2,7 @@
 CheckResult CRUD - database queries for check result operations.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -58,6 +58,7 @@ from app.models.enum_model import (
     AssignmentMode,
     CheckHealthStatus,
 )
+from app.models.latest_pass_artifact_model import LatestPassArtifact
 from app.schemas.check_result_schema import KeptAnswer
 from app.schemas.check_schema import SearchText
 
@@ -1126,14 +1127,35 @@ class CheckResultCRUD:
         return result.scalar_one_or_none()
 
     @staticmethod
+    async def which_passed(
+        db: AsyncSession, check_id: UUID, runs: Mapping[UUID, datetime]
+    ) -> dict[UUID, bool]:
+        """Whether each of the check's runs (result id to timestamp) passed; one with
+        no stored result is left out. The timestamps bound the scan, a second either
+        way for a stamp the agent wrote in two forms."""
+        if not runs:
+            return {}
+        slack = timedelta(seconds=1)
+        rows = await db.execute(
+            select(CheckResult.id, CheckResult.success).where(
+                CheckResult.check_id == check_id,
+                CheckResult.id.in_(runs),
+                CheckResult.timestamp >= min(runs.values()) - slack,
+                CheckResult.timestamp <= max(runs.values()) + slack,
+            )
+        )
+        return {row.id: row.success for row in rows}
+
+    @staticmethod
     async def get_artifacts_for_result(
         db: AsyncSession,
         check_id: UUID,
         check_result_id: UUID,
         check_result_timestamp: datetime,
-    ) -> list[CheckArtifact]:
+    ) -> list[CheckArtifact | LatestPassArtifact]:
         """
-        Get the artifacts of `check_id` for one of its check results.
+        Get the artifacts of `check_id` for one of its check results, from both tables
+        that hold them.
 
         check_artifacts is a hypertable partitioned by created_at, so the scan is
         bounded to a ±1-day window around the result's timestamp for chunk
@@ -1141,7 +1163,7 @@ class CheckResultCRUD:
         the window is result-identical, not a behaviour change.
 
         Returns:
-            List of CheckArtifact objects
+            The artifacts, without their bytes, oldest first
         """
         window = timedelta(days=1)
         query = (
@@ -1157,8 +1179,18 @@ class CheckResultCRUD:
             )
             .order_by(CheckArtifact.created_at)
         )
-        result = await db.execute(query)
-        return list(result.scalars().all())
+        latest = await db.scalars(
+            select(LatestPassArtifact)
+            .options(defer(LatestPassArtifact.data, raiseload=True))
+            .where(
+                LatestPassArtifact.check_id == check_id,
+                LatestPassArtifact.check_result_id == check_result_id,
+            )
+        )
+        return sorted(
+            [*latest, *await db.scalars(query)],
+            key=lambda artifact: artifact.created_at,
+        )
 
     # ------------------------------------------------------------------
     # Dashboard queries (from dashboard_view_service)

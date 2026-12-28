@@ -3017,6 +3017,7 @@
             "type": "string"
           },
           "artifacts": {
+            "description": "What the browser recorded in a synthetic run, for as long as it is kept: a failed run's, and of the runs that passed the check's newest one's. Always empty for a viewer",
             "items": {
               "$ref": "#/components/schemas/AdminResultArtifact"
             },

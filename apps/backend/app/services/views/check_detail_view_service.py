@@ -88,6 +88,17 @@ CERTIFICATE_PANEL_DEFAULTS: dict[str, Any] = {
 }
 
 
+# What the panel says of a run that has no screenshot and no trace.
+_NO_RECORDINGS_OF_A_PASS = (
+    "No screenshot or trace is kept for this run. Of the runs that passed, only the "
+    "check's newest keeps them, and a run given a secret records none."
+)
+_NO_RECORDINGS_OF_A_FAILURE = (
+    "This run has no screenshot or trace: the browser could record none, the run was "
+    "given a secret, or they are older than the Artifacts Retention setting."
+)
+
+
 # Every key the synthetic panel reads, with what "not reported" looks like.
 SYNTHETIC_PANEL_DEFAULTS: dict[str, Any] = {
     "status": "unknown",
@@ -745,6 +756,13 @@ class CheckDetailViewService:
                     section = {}
                 if section is not None:
                     _complete_synthetic(section)
+                artifacts = (
+                    []
+                    if masked
+                    else await CheckDetailViewService._run_artifacts(
+                        db, request, check_id, row_shown
+                    )
+                )
                 run = {
                     "id": str(row_shown.id),
                     "timestamp": row_shown.timestamp,
@@ -757,12 +775,13 @@ class CheckDetailViewService:
                     # Not for a viewer: a screenshot or trace records the pages a
                     # check drove, login forms included, and its bytes cannot be
                     # masked, so the artifact routes are an editor's.
-                    "artifacts": (
-                        []
-                        if masked
-                        else await CheckDetailViewService._run_artifacts(
-                            db, request, check_id, row_shown
-                        )
+                    "artifacts": artifacts,
+                    "no_artifacts": (
+                        None
+                        if masked or artifacts
+                        else _NO_RECORDINGS_OF_A_PASS
+                        if row_shown.success
+                        else _NO_RECORDINGS_OF_A_FAILURE
                     ),
                 }
                 runs = CheckDetailViewService._run_options(

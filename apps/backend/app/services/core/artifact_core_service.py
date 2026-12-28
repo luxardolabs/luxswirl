@@ -1,14 +1,24 @@
 """
 Artifact service - business logic for check artifact operations.
+
+What a check recorded is kept for every failed run, and for its newest passing run
+alone: a check passes nearly always, and its recordings are megabytes a run. The server
+holds to that whatever an agent sends, since an agent of any release sends every run's.
 """
 
-from uuid import UUID
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
+from app.core.datetime_utils import utc_now
 from app.core.exceptions import AuthorizationException, CheckNotFoundException
 from app.crud.artifact_crud import ArtifactCRUD
+from app.crud.check_crud import CheckCRUD
+from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_artifact_model import CheckArtifact
+from app.models.latest_pass_artifact_model import LatestPassArtifact
 from app.schemas.check_artifact_schema import (
     CheckArtifactContent,
     CheckArtifactCreate,
@@ -20,6 +30,16 @@ from app.services.core.check_core_service import CheckCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.artifact")
+
+# What the pages say in place of a screenshot or trace that is not there.
+NO_LONGER_KEPT = (
+    "This screenshot or trace is no longer kept. Every failed run keeps its own for as "
+    "long as the Artifacts Retention setting says, and of the runs that passed only "
+    "each check's newest does."
+)
+# How far back a run whose result was not stored with it is still looked up. An agent
+# sends the results it holds within minutes of reaching the server.
+_UNDECIDED_FOR = timedelta(days=7)
 
 
 class ArtifactCoreService:
@@ -33,7 +53,9 @@ class ArtifactCoreService:
         *,
         verified_key_hash: str | None,
     ) -> CheckArtifactResponse:
-        """Store an artifact one of `agent_id`'s check executions produced.
+        """Take an artifact one of `agent_id`'s check executions produced, and keep it
+        when its run is one whose artifacts are kept (`_keep`). One that is not is
+        answered as one a newer run has replaced since: with an id nothing has.
 
         The check must be one the agent may report
         (`AgentAssignmentCoreService.get_reportable_checks`): its manual check,
@@ -51,13 +73,14 @@ class ArtifactCoreService:
                 them.
 
         Returns:
-            The stored artifact's metadata
+            The artifact's metadata
 
         Raises:
             CheckNotFoundException: If the artifact's check does not exist
             AuthorizationException: If the check is not assigned to the agent,
                 or the agent left active meanwhile
             AuthenticationException: If the agent's key changed meanwhile
+            CheckBusyException: If another write is deleting the check
         """
         await ArtifactCoreService._require_check(db, data.check_id)
         if not await AgentAssignmentCoreService.may_report_for_check(
@@ -70,8 +93,84 @@ class ArtifactCoreService:
             raise AuthorizationException(
                 "This check is not assigned to the uploading agent"
             )
+        response = await ArtifactCoreService._keep(db, data)
+        await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
+        return response
+
+    @staticmethod
+    async def _keep(
+        db: AsyncSession, data: CheckArtifactCreate
+    ) -> CheckArtifactResponse:
+        """Store the artifact of a failed run, or of the check's newest passing one,
+        whose older passing runs then lose theirs. Newest is by the results' own
+        timestamps, over every agent that runs the check, so a run told of late takes
+        no newer one's place.
+
+        A run whose result is not stored yet (the agent holds it to send again) is kept
+        undecided until it is, and settled as the check's next artifact comes: a failed
+        one is never lost to this. One stamped too far ahead for its result to be stored
+        is not kept, since nobody could open it."""
+        run = data.check_result_id
+        ran_at = data.check_result_timestamp
+        passed = (
+            await CheckResultCRUD.which_passed(db, data.check_id, {run: ran_at})
+        ).get(run)
+        if passed is False:
+            return ArtifactCoreService._stored(
+                await ArtifactCRUD.add_artifact(
+                    db, ArtifactCoreService._artifact(CheckArtifact, data)
+                ),
+                data.agent_id,
+            )
+        if passed is None and ran_at > utc_now() + RESULT_CLOCK_TOLERANCE:
+            return ArtifactCoreService._not_kept(data)
+
+        # Without it (another upload holds it past a request's wait) two runs may stay,
+        # until the check's next upload.
+        await ArtifactCRUD.hold_latest_pass(db, data.check_id)
+        # The check's row before any artifact's, the order a delete of it takes them.
+        if not await CheckCRUD.hold_existing(db, [data.check_id]):
+            raise CheckNotFoundException("unknown", str(data.check_id))
+
+        passes = await ArtifactCoreService._passed_runs(db, data.check_id)
+        if passed:
+            passes[run] = ran_at
+        newest = max(passes, key=lambda each: (passes[each], each), default=None)
+        if passed and run != newest:
+            return ArtifactCoreService._not_kept(data)
+        artifact = ArtifactCoreService._artifact(LatestPassArtifact, data)
+        artifact.run_passed = passed
+        artifact = await ArtifactCRUD.add_artifact(db, artifact)
+        if newest is not None:
+            await ArtifactCRUD.delete_passes_but(db, data.check_id, newest)
+        return ArtifactCoreService._stored(artifact, data.agent_id)
+
+    @staticmethod
+    async def _passed_runs(db: AsyncSession, check_id: UUID) -> dict[UUID, datetime]:
+        """The check's passing runs that have artifacts here, result id to timestamp,
+        once the undecided ones whose result came since are settled."""
+        runs = await ArtifactCRUD.list_latest_runs(
+            db, check_id, utc_now() - _UNDECIDED_FOR
+        )
+        undecided = {run: ran_at for run, ran_at, passed in runs if passed is None}
+        settled = await CheckResultCRUD.which_passed(db, check_id, undecided)
+        for outcome in (True, False):
+            await ArtifactCRUD.decide_runs(
+                db,
+                check_id,
+                [run for run, passed in settled.items() if passed is outcome],
+                outcome,
+            )
+        return {
+            run: ran_at for run, ran_at, passed in runs if passed or settled.get(run)
+        }
+
+    @staticmethod
+    def _artifact[T: (CheckArtifact, LatestPassArtifact)](
+        model: type[T], data: CheckArtifactCreate
+    ) -> T:
         binary_data = data.get_binary_data()
-        artifact = CheckArtifact(
+        return model(
             check_id=data.check_id,
             check_result_id=data.check_result_id,
             check_result_timestamp=data.check_result_timestamp,
@@ -81,8 +180,11 @@ class ArtifactCoreService:
             size_bytes=len(binary_data),
             data=binary_data,
         )
-        artifact = await ArtifactCRUD.add_artifact(db, artifact)
-        await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
+
+    @staticmethod
+    def _stored(
+        artifact: CheckArtifact | LatestPassArtifact, agent_id: UUID
+    ) -> CheckArtifactResponse:
         logger.info(
             "Created artifact",
             extra={
@@ -96,7 +198,30 @@ class ArtifactCoreService:
         return ArtifactCoreService._metadata(artifact)
 
     @staticmethod
-    def _metadata(artifact: CheckArtifact) -> CheckArtifactResponse:
+    def _not_kept(data: CheckArtifactCreate) -> CheckArtifactResponse:
+        logger.debug(
+            "Artifact not kept",
+            extra={
+                "check_id": str(data.check_id),
+                "check_result_id": str(data.check_result_id),
+            },
+        )
+        return CheckArtifactResponse(
+            id=uuid4(),
+            check_id=data.check_id,
+            check_result_id=data.check_result_id,
+            check_result_timestamp=data.check_result_timestamp,
+            artifact_type=data.artifact_type,
+            content_type=data.content_type,
+            filename=data.filename,
+            size_bytes=len(data.get_binary_data()),
+            created_at=utc_now(),
+        )
+
+    @staticmethod
+    def _metadata(
+        artifact: CheckArtifact | LatestPassArtifact,
+    ) -> CheckArtifactResponse:
         """The artifact's metadata in its API shape (never its bytes)."""
         return CheckArtifactResponse(
             id=artifact.id,

@@ -208,7 +208,7 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "value": 30,
         "type": "int",
         "display_name": "Artifacts Retention (days)",
-        "description": "Keep check artifacts (screenshots, logs) for this many days before deletion.",
+        "description": "Keep what checks record (screenshots, traces) for this many days before deletion. A failed run keeps its own, and of the runs that passed only the check's newest does.",
         "validation": {"min": 1, "max": 365},
     },
     {

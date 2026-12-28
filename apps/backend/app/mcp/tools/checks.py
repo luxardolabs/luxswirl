@@ -206,7 +206,8 @@ TOOLS: list[Tool] = [
             "screenshot comes back as an image; a trace, or an image too large to "
             "take, as the address a signed-in editor opens it at. Use this to see why "
             "a run failed: get_check_results finds the run, get_check_result its "
-            "artifacts."
+            "artifacts. Every failed run keeps its own for the retention, and of the "
+            "runs that passed only the check's newest does, to compare with."
         ),
         inputSchema={
             "type": "object",

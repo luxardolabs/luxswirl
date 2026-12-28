@@ -59,6 +59,7 @@ logger = get_logger("luxswirl.background.db_maintenance")
 CYCLE_TABLES = (
     "check_results",
     "check_artifacts",
+    "latest_pass_artifacts",
     "checks",
     "agents",
     "jobs",
