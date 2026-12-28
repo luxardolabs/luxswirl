@@ -25,8 +25,8 @@ from app.models.notification_log_model import NotificationLog
 from app.models.outside_watch_model import OutsideWatch
 from app.models.platform_problem_model import PlatformProblem
 from app.models.scheduler_model import JobConfiguration
-from app.schemas.outside_watch_schema import OutsideWatchUpdate
 from app.notifications.providers import outside_call
+from app.schemas.outside_watch_schema import OutsideWatchUpdate
 from app.services.core.alive_call_core_service import AliveCallCoreService
 from app.services.core.field_encryption_core_service import (
     FieldEncryptionCoreService,

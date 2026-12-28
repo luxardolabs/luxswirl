@@ -59,7 +59,9 @@ async def admin_alerting_health(
 ) -> DataResponse[AlertingHealth]:
     """Whether anybody would be told of an outage: what is wrong with LuxSwirl itself,
     the providers that fail, the checks no alert covers, what is off or held back."""
-    return DataResponse(data=await AlertingHealthCoreService.read(db, principal.user.role))
+    return DataResponse(
+        data=await AlertingHealthCoreService.read(db, principal.user.role)
+    )
 
 
 @router.post(

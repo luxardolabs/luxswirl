@@ -91,7 +91,10 @@ async def test_an_error_is_said_until_a_heartbeat_is_taken_and_never_again(
     assert tuple(again[each] for each in SAID) == said
     assert tuple(later[each] for each in SAID) == (0, None)
     # The server's refusal was logged as a warning.
-    assert (first["warnings_since_last_heartbeat"], again["warnings_since_last_heartbeat"]) == (0, 1)
+    assert (
+        first["warnings_since_last_heartbeat"],
+        again["warnings_since_last_heartbeat"],
+    ) == (0, 1)
     assert (again["container_memory_mb"], again["container_memory_limit_mb"]) == (
         600,
         1024,

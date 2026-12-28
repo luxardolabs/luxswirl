@@ -163,7 +163,9 @@ def _problem_id(arguments: dict[str, Any]) -> UUID:
 
 
 async def handle_alerting_health(arguments: dict[str, Any]) -> list[TextContent]:
-    return json_response(await AlertingHealthCoreService.read(get_db(), principal().user.role))
+    return json_response(
+        await AlertingHealthCoreService.read(get_db(), principal().user.role)
+    )
 
 
 async def handle_add_starter_alerts(arguments: dict[str, Any]) -> list[TextContent]:
