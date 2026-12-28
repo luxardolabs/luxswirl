@@ -93,8 +93,8 @@ check_last_execution_time = Gauge(
 # HTTP-specific metrics
 check_http_status_code = Gauge(
     "luxswirl_check_http_status_code",
-    "HTTP status code for HTTP checks",
-    ["agent", "check", "target", "code"],
+    "HTTP status code for HTTP and JSON checks",
+    ["agent", "check", "type", "target", "code"],
     registry=registry,
 )
 
@@ -564,7 +564,7 @@ class MetricsCollectorCoreService:
                 _release(series_written)
             written -= earlier
             if code is not None:
-                export(check_http_status_code, (agent_name, name, target, code), 1)
+                export(check_http_status_code, (*labels, code), 1)
 
         # Check-type-specific metrics from metrics JSON field
 

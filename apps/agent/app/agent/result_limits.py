@@ -61,7 +61,7 @@ def sendable(value: object, depth: int = 0) -> Any:
         return value if value.bit_length() <= _MAX_INTEGER_BITS else None
     if isinstance(value, float):
         return value if math.isfinite(value) else None
-    if isinstance(value, dict | list | tuple):
+    if isinstance(value, dict | list | tuple | set | frozenset):
         if depth >= MAX_DEPTH:
             return "[nested too deep]"
         if isinstance(value, dict):
@@ -75,6 +75,9 @@ def sendable(value: object, depth: int = 0) -> Any:
 
 def _text_of(value: object) -> str:
     """What `value` says of itself; its type for one that cannot say."""
+    if isinstance(value, KeyError) and len(value.args) == 1:
+        # It quotes its key again, a form in which no mask would find a secret.
+        value = value.args[0]
     try:
         return str(value)
     # swallowed-exceptions: an object a script returned whose own text fails is named by its type in the result

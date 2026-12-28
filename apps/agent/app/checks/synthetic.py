@@ -12,11 +12,13 @@ import inspect
 import re
 import time
 import traceback
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 from playwright.async_api import BrowserContext, Page
 
+from app.agent.result_limits import sendable
 from app.checks._browser_driver import async_playwright
 from app.checks._process_limit import refusals, why_not_started
 from app.checks._secrets import given_secrets
@@ -58,10 +60,11 @@ def _status_refusal(status: object) -> str | None:
 
 def _listed(errors: object) -> list[object]:
     """What a script gave as its `errors`, as a list. A text is one error: taken apart
-    into its letters, a secret in it would pass every mask."""
+    into its letters, a secret in it would pass every mask. So is a mapping."""
     if errors is None:
         return []
-    return [*errors] if isinstance(errors, list | tuple) else [errors]
+    one = isinstance(errors, str | bytes | Mapping | BaseException)
+    return [errors] if one or not isinstance(errors, Iterable) else [*errors]
 
 
 def _described(error: BaseException) -> str:
@@ -259,6 +262,11 @@ class SyntheticCheck(BaseCheck):
             if not no_process:
                 result_data["errors"].append(f"{_NOT_STARTED}{_described(e)}")
                 result_data["errors"].append(traceback.format_exc())
+        # Masked before they are made one text, which would quote a secret in them again,
+        # in a form no mask looks for.
+        result_data["errors"] = await asyncio.to_thread(
+            given_secrets(cfg).mask.value, sendable(result_data["errors"])
+        )
         if no_process:
             # A script's own error stays beside it, without its traceback.
             result_data["errors"] = [

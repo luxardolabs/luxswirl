@@ -302,7 +302,7 @@ class TCPCheck(BaseCheck):
             return
         try:
             details = certificate_details(der_cert, host)
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             raise HandshakeError("The server's certificate could not be read") from e
         metrics["response"] = {"ssl_certificate": details}
 

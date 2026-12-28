@@ -219,6 +219,6 @@ def _details_of(der_cert: bytes | None, hostname: str) -> dict[str, Any] | None:
     try:
         return certificate_details(der_cert, hostname)
     # swallowed-exceptions: certificate details are enrichment — the result stands without them
-    except ValueError:
+    except ValueError, TypeError:
         logger.debug("Could not read SSL certificate details", exc_info=True)
         return None

@@ -117,7 +117,7 @@ Hovering a bar shows how many minutes ago, the status (✓ Up / ✗ Down), the n
 
 ### SSL certificate (HTTPS checks, and TCP checks with TLS on)
 
-For an HTTP check of an HTTPS address, and a TCP check with **TLS** on, the panel shows the certificate the server presented and how long it is still valid:
+For an HTTP or JSON check of an HTTPS address, and a TCP check with **TLS** on, the panel shows the certificate the server presented and how long it is still valid:
 
 | Badge                      | Condition           |
 | -------------------------- | ------------------- |
@@ -156,7 +156,7 @@ ______________________________________________________________________
 
 **Performance investigation.** Scan the **Latency** column for red/yellow values → open those checks → review the **Performance Chart** for trends → compare **Current** vs **Average** latency for spikes → check the **30-minute status bar** for recent patterns.
 
-**Infrastructure review.** Use the **Type** filter one type at a time → for database checks verify **Connection Latency** → for HTTP checks review **SSL certificates** for upcoming expirations → for DNS checks verify **TTL** values.
+**Infrastructure review.** Use the **Type** filter one type at a time → for database checks verify **Connection Latency** → for HTTP and JSON checks review **SSL certificates** for upcoming expirations → for DNS checks verify **TTL** values.
 
 ______________________________________________________________________
 
