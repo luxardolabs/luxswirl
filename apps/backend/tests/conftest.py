@@ -198,7 +198,7 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/partials/bulk_preview.html": 4,
     "app/templates/web/partials/checks/bulk_oob_response.html": 1,
     "app/templates/web/partials/dashboard_items.html": 27,
-    "app/templates/web/partials/forms/alerts/alert_form.html": 6,
+    "app/templates/web/partials/forms/alerts/alert_form.html": 5,
     "app/templates/web/partials/import_result.html": 6,
     "app/templates/web/partials/job_create_form.html": 4,
     "app/templates/web/partials/job_detail_panel.html": 5,
