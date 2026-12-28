@@ -98,6 +98,11 @@ class ApiPrincipal:
         grants `notifications:read`."""
         return scope_grants(self.scopes, "notifications:read")
 
+    @property
+    def may_read_agents(self) -> bool:
+        """Whether its token grants `agents:read`."""
+        return scope_grants(self.scopes, "agents:read")
+
 
 class ApiWhoAmIResponse(BaseSchema):
     """The user and token behind the calling credential."""

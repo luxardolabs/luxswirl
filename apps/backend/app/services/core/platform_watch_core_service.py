@@ -90,6 +90,9 @@ _UNTOLD_END_WITHIN = _GONE_FOR[PlatformProblemKind.PROVIDER_FAILING] + timedelta
 # How long a problem that is over is kept, for `what_happened` and the page.
 KEPT_FOR = timedelta(days=90)
 
+# Why the end of a problem whose subject is gone is recorded and not sent.
+_NO_LONGER_WATCHED = "Switched off or deleted; no longer watched"
+
 _FRESH = SendDecision(send=True, is_resend=False, resend_count=0)
 
 
@@ -160,7 +163,7 @@ class PlatformWatchCoreService:
         now: datetime,
     ) -> bool:
         """Bring one problem up to what was found of it; False once it is over."""
-        moved = finding is not None and finding.marker != problem.marker
+        moved = finding is not None and finding.moved_on_from(problem.marker)
         if finding is not None:
             problem.marker = finding.marker
         if problem.opened_at is None:
@@ -185,6 +188,9 @@ class PlatformWatchCoreService:
         if now - problem.clear_since < gone_for:
             return True
         problem.ended_at = problem.clear_since
+        problem.is_withdrawn = not await PlatformProblemCRUD.is_watched(
+            db, kind, problem.subject_key
+        )
         return False
 
     # ── Who is told ──────────────────────────────────────────────────────────
@@ -255,6 +261,8 @@ class PlatformWatchCoreService:
             return False
         window = cover.holds_agent(problem.subject_id, now)
         if window is None:
+            if problem.ended_at is None:
+                problem.held_by = None
             return False
         if problem.ended_at is None:
             problem.held_by = window.name
@@ -333,7 +341,10 @@ class PlatformWatchCoreService:
         providers: tuple[UUID, ...],
         now: datetime,
     ) -> PlatformNotice | None:
-        """What the alert says of a problem that is over, once."""
+        """What the alert says of a problem that is over, once. Of one whose subject
+        was switched off or deleted, nothing: nobody made it well."""
+        if problem.is_withdrawn and last is None:
+            return None
         ended_at = problem.ended_at or now
         detail = f"Over after {lasted(problem.began_at, ended_at)}. {problem.detail}"
         is_provider = problem.kind == PlatformProblemKind.PROVIDER_FAILING
@@ -349,6 +360,9 @@ class PlatformWatchCoreService:
             )
         if not tells and last is None:
             return None
+        unsent = None if tells else RECOVERY_NOT_ANNOUNCED
+        if problem.is_withdrawn:
+            unsent = _NO_LONGER_WATCHED
         return PlatformWatchCoreService._notice(
             alert,
             problem,
@@ -356,7 +370,7 @@ class PlatformWatchCoreService:
             _FRESH,
             providers,
             detail,
-            suppressed=not tells,
+            unsent=unsent,
         )
 
     @staticmethod
@@ -368,7 +382,7 @@ class PlatformWatchCoreService:
         providers: tuple[UUID, ...],
         detail: str,
         *,
-        suppressed: bool = False,
+        unsent: str | None = None,
         untold: NotificationLog | None = None,
     ) -> PlatformNotice:
         over = state_key != PLATFORM_PROBLEM
@@ -380,7 +394,7 @@ class PlatformWatchCoreService:
             state_key=state_key,
             decision=decision,
             provider_ids=providers,
-            suppressed=suppressed,
+            unsent=unsent,
             untold=untold,
             context=NotificationContext(
                 check_name=problem.subject_name,
@@ -406,7 +420,7 @@ class PlatformWatchCoreService:
         db: AsyncSession, notice: PlatformNotice, counts: PlatformWatchCounts
     ) -> None:
         """Queue one decided notification, or record an end nobody is told of."""
-        if notice.suppressed:
+        if notice.unsent:
             await AlertCRUD.add_notification_logs(
                 db,
                 [
@@ -417,7 +431,7 @@ class PlatformWatchCoreService:
                         platform_problem_id=notice.problem_id,
                         check_success=True,
                         status=NotificationStatus.SUPPRESSED,
-                        error_message=RECOVERY_NOT_ANNOUNCED,
+                        error_message=notice.unsent,
                         notification_hash=notice.state_key,
                         sent_at=utc_now(),
                     )

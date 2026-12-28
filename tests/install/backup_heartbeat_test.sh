@@ -79,6 +79,28 @@ said "/ping/s3cret-token/fail The backup failed: a command failed" "a directory 
 if KEEP_DAYS=x backup "$work/out"; then fail "KEEP_DAYS=x was taken"; fi
 said "/ping/s3cret-token/fail The backup failed: KEEP_DAYS is a number of days" "an option it refuses"
 
+# The address as an .env can hold it: each is told of a backup that was done, and that failed.
+n=0
+while IFS= read -r line; do
+  n=$((n + 1)); query=; [[ "$line" != *\?create=1* ]] || query='?create=1'
+  printf 'TAG=1\nBACKUP_HEARTBEAT_URL=%b\n' "${line//AT/$at}" > .env
+  backup "$work/out" || fail "a backup failed with the address $line"
+  said "/ping/s3cret-token$query " "a backup done, with the address $line"
+  if DUMP_FAILS=1 backup "$work/out"; then fail "a dump that fails is a backup"; fi
+  said "/ping/s3cret-token/fail$query The backup failed: pg_dump failed" "a dump that fails, with the address $line"
+done <<'LINES'
+"AT"
+'AT'
+AT?create=1
+AT#nightly
+AT # nightly
+"AT" # nightly
+AT\040\040
+AT\r
+LINES
+[ "$n" = 8 ] || fail "$n addresses were tried, not 8"
+printf 'TAG=1\nBACKUP_HEARTBEAT_URL=%s\n' "$at" > .env
+
 # An address that does not answer costs a line, not the backup.
 BACKUP_HEARTBEAT_URL="${at/s3cret-token/gone}" backup "$work/out" || fail "a backup failed for its address"
 said "/ping/gone " "an address given in the environment"

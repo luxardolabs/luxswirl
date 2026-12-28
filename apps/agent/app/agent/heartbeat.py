@@ -72,6 +72,7 @@ STORED_FIGURES = (
     "stored_reports_count",
     "stored_reports_oldest_timestamp",
     "dead_letter_count",
+    "dead_letters_ever",
 )
 
 

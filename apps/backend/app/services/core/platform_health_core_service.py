@@ -16,8 +16,9 @@ What it looks at, and why each line is where it is:
   one.
 - An agent losing results: report batches the server refused for good, or results
   refused as stamped ahead of time, within a day.
-- An agent's backlog: it is online, and the oldest batch on its disk stays the oldest.
-  One that drains after an outage moves on at every pass.
+- An agent's backlog: it is online, and what is on its disk does not get less from its
+  oldest on. One that drains after an outage does at every heartbeat; one at its cap
+  drops its oldest for each new one, which is no progress.
 - A provider that fails: its last sends failed, and nobody received one since.
 - A scheduler job that failed several times in a row, was switched off for it, or is
   long overdue.
@@ -33,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import pass_beats
 from app.core.agent_processes import FAR_OVER, far_over
+from app.core.alert_state import OUTAGE_TRIGGERS
 from app.core.clock_lead import FUTURE_REFUSAL_SHOWN_FOR
 from app.core.liveness import agent_live
 from app.crud.platform_problem_crud import PlatformProblemCRUD
@@ -234,7 +236,7 @@ class PlatformHealthCoreService:
             f"Agent {_name(agent)}",
             f"Reports, and {held:,} older {batches} of its results stay on its disk",
             subject_id=agent.id,
-            marker=str(oldest),
+            marker=f"{held} {oldest}",
             lasting=BACKLOG_LASTS,
             # An agent that is offline sends nothing: that is told as such.
             in_between=not agent_live(agent, now),
@@ -254,25 +256,32 @@ class PlatformHealthCoreService:
             and (received is None or provider.last_test_at > received)
         ):
             received = provider.last_test_at
+        test_error = (
+            provider.last_test_error
+            if provider.last_test_at is not None
+            and (received is None or provider.last_test_at > received)
+            else None
+        )
         failed = await PlatformProblemCRUD.failed_sends(
             db, provider.id, after=received, tried_often=TRIED_OFTEN
         )
         if failed is None:
-            return ProviderSends(received)
-        return ProviderSends(received, failed.sends, failed.first_at, failed.error)
+            return ProviderSends(received, test_error=test_error)
+        return ProviderSends(
+            received, failed.sends, failed.first_at, failed.error, test_error
+        )
 
     @staticmethod
-    async def every_provider_fails(db: AsyncSession) -> bool:
-        """Whether there are providers, and none that an alert is sent through works.
-        One no alert uses tells nobody, however well it works; before any alert uses
-        one, they all count."""
-        providers = await PlatformProblemCRUD.enabled_providers(db)
-        in_use = await PlatformProblemCRUD.provider_ids_in_use(db)
-        judged = [each for each in providers if each.id in in_use] or providers
-        for provider in judged:
-            if not (await PlatformHealthCoreService.sends_of(db, provider)).failing:
-                return False
-        return bool(judged)
+    async def an_outage_would_be_told(db: AsyncSession) -> bool:
+        """Whether an alert that is on would tell of a check that goes down, through a
+        provider that is on and whose last send, or test, did not fail."""
+        for provider in await PlatformProblemCRUD.providers_told_by(
+            db, OUTAGE_TRIGGERS
+        ):
+            sends = await PlatformHealthCoreService.sends_of(db, provider)
+            if sends.trouble is None:
+                return True
+        return False
 
     # ── The server's own work ────────────────────────────────────────────────
 

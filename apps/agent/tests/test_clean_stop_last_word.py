@@ -137,6 +137,7 @@ async def test_a_stop_says_what_is_still_on_disk(
     assert body["stored_reports_count"] == 2
     assert body["stored_reports_oldest_timestamp"] == OLDEST
     assert body["dead_letter_count"] == 1
+    assert body["dead_letters_ever"] == 1
 
 
 async def test_a_stop_with_nothing_on_disk_says_so(

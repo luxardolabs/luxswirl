@@ -5912,6 +5912,18 @@
             "description": "Report batches the agent dead-lettered after a permanent refusal",
             "title": "Dead Letter Count"
           },
+          "dead_letters_ever": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those it ever dead-lettered, the ones it dropped at its cap too",
+            "title": "Dead Letters Ever"
+          },
           "errors_since_last_heartbeat": {
             "default": 0,
             "description": "Errors since last heartbeat",

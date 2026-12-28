@@ -67,11 +67,17 @@ class OutsideWatchCRUD:
         return taken.first() is not None
 
     @staticmethod
-    async def note(db: AsyncSession, **values: datetime | str | None) -> None:
-        """Record how a call went, or why there is none."""
+    async def note(
+        db: AsyncSession,
+        *,
+        called_at: datetime | None = None,
+        **values: datetime | str | None,
+    ) -> None:
+        """Record how a call went, or why there is none; of the call made at
+        `called_at`, only while that is the last."""
+        query = update(OutsideWatch).where(OutsideWatch.id == OUTSIDE_WATCH_ID)
+        if called_at is not None:
+            query = query.where(OutsideWatch.last_called_at == called_at)
         await db.execute(
-            update(OutsideWatch)
-            .where(OutsideWatch.id == OUTSIDE_WATCH_ID)
-            .values(**values)
-            .execution_options(synchronize_session=False)
+            query.values(**values).execution_options(synchronize_session=False)
         )

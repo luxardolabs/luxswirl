@@ -6,7 +6,7 @@ when it was over.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, Index, String, Text, Uuid, text
+from sqlalchemy import Boolean, DateTime, Index, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base_model import Base, LenientStrEnum, UUIDPrimaryKeyMixin
@@ -93,6 +93,14 @@ class PlatformProblem(Base, UUIDPrimaryKeyMixin):
         comment="When it was over (NULL while it goes on)",
     )
 
+    is_withdrawn: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="Over since what it is about was switched off or deleted, not since it was well: no end is told",
+    )
+
     snoozed_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -102,7 +110,7 @@ class PlatformProblem(Base, UUIDPrimaryKeyMixin):
     held_by: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        comment="The maintenance window that last held a notification of it",
+        comment="The maintenance window that holds what there is to tell of it",
     )
 
     def __repr__(self) -> str:

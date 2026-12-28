@@ -46,6 +46,20 @@ class Finding:
     def key(self) -> tuple[PlatformProblemKind, str]:
         return (self.kind, self.subject_key)
 
+    def moved_on_from(self, marker: str | None) -> bool:
+        """Whether there was progress since the problem's `marker`: another row is the
+        oldest of its queue. An agent's backlog ("<batches> <when the oldest was
+        made>") must have got less too."""
+        if self.marker == marker:
+            return False
+        if self.kind != PlatformProblemKind.AGENT_BACKLOG or not (
+            marker and self.marker
+        ):
+            return True
+        was, _, was_oldest = marker.partition(" ")
+        held, _, oldest = self.marker.partition(" ")
+        return oldest != was_oldest and int(held) < int(was)
+
 
 @dataclass(frozen=True, slots=True)
 class ProviderSends:
@@ -55,10 +69,19 @@ class ProviderSends:
     failed: int = 0
     failing_since: datetime | None = None
     error: str | None = None
+    # Why a test failed that was made since somebody last received a notification.
+    test_error: str | None = None
 
     @property
     def failing(self) -> bool:
         return self.failed > 0
+
+    @property
+    def trouble(self) -> str | None:
+        """Why the next send is not to be relied on; None when it is."""
+        if self.failing:
+            return self.told()
+        return f"Its last test failed: {self.test_error}" if self.test_error else None
 
     def told(self) -> str:
         """That they fail, as every page and answer says it."""
@@ -68,7 +91,7 @@ class ProviderSends:
 
 @dataclass(frozen=True, slots=True)
 class PlatformNotice:
-    """One notification to queue, or (`suppressed`) an end to record unsent."""
+    """One notification to queue, or (`unsent`) an end to record unsent."""
 
     alert_id: UUID
     problem_id: UUID
@@ -77,7 +100,8 @@ class PlatformNotice:
     decision: SendDecision
     provider_ids: tuple[UUID, ...]
     context: NotificationContext
-    suppressed: bool = False
+    # Why the end is told to nobody, recorded in place of a notification.
+    unsent: str | None = None
     # The row of an untold start this tells late.
     untold: NotificationLog | None = None
 

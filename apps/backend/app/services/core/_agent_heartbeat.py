@@ -126,7 +126,11 @@ def apply_heartbeat(
         heartbeat.is_shutdown and heartbeat.dead_letter_count is None
     ):
         agent.stored_reports_count = heartbeat.stored_reports_count
-        known, said = agent.dead_letter_count, heartbeat.dead_letter_count
+        known, said = agent.dead_letters_ever, heartbeat.dead_letters_ever
+        if known is None or said is None:
+            # An older agent's heartbeat, or the first that says how many there ever
+            # were: what it holds, which stays the same once it is at its cap.
+            known, said = agent.dead_letter_count, heartbeat.dead_letter_count
         # The first count it ever gives says nothing of when they were refused.
         if known is not None and said is not None and said > known:
             agent.dead_letters_grew_at = received_at
@@ -134,6 +138,7 @@ def apply_heartbeat(
             heartbeat.stored_reports_oldest_timestamp
         )
         agent.dead_letter_count = heartbeat.dead_letter_count
+        agent.dead_letters_ever = heartbeat.dead_letters_ever
 
     # Update resource monitoring fields
     agent.open_file_descriptors = heartbeat.open_file_descriptors

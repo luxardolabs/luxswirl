@@ -23,8 +23,13 @@ unset ENV
 
 why="a command failed"
 die() { why=$*; printf 'backup: %s\n' "$*" >&2; exit 1; }
-# NAME's value in an env file, without the quotes compose allows around it.
-value() { sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"; }
+# NAME's value in an env file, as compose reads it: without the quotes around it, or, with none,
+# without a comment after it and the blanks at its end.
+value() {
+  sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/\r$//' \
+    -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
+    -e 's/[[:blank:]]#.*$//' -e 's/[[:blank:]]*$//'
+}
 db() { docker compose exec -T timescaledb "$@"; }
 sql() { db psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d "$1" -tAc "$2" < /dev/null; }
 # The agent's directory belongs to the agent's user, so a container reads and writes it: the
@@ -142,7 +147,10 @@ heartbeat=${BACKUP_HEARTBEAT_URL:-$(value BACKUP_HEARTBEAT_URL 2>/dev/null || :)
 # An address that cannot be told never fails a backup.
 tell() {
   [ -n "$heartbeat" ] || return 0
-  printf 'url = "%s%s"\n' "${heartbeat%/}" "$1" | \
+  # /fail goes after the path, before a query. A fragment is never sent.
+  local at=${heartbeat%%#*} query=
+  case "$at" in *\?*) query="?${at#*\?}"; at=${at%%\?*};; esac
+  printf 'url = "%s%s%s"\n' "${at%/}" "$1" "$query" | \
     curl --config - -fsS -o /dev/null -m 20 --retry 2 -X POST --data-raw "$2" || \
     echo "backup: BACKUP_HEARTBEAT_URL was not told" >&2
 }

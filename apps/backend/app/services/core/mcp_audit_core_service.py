@@ -81,6 +81,8 @@ _ADDRESSES = frozenset(
     {"connection_string", "connect_to", "nameserver", "target", "url"}
 )
 
+# What a URL, or a host written without its scheme, has and a lone token has not.
+_NAMES_A_PLACE = re.compile(r"://|\.|:\d+\b")
 # What a synthetic script is stored as: its size alone.
 _SCRIPT_SIZE = re.compile(r"<\d+ characters>")
 
@@ -242,6 +244,9 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
     if isinstance(value, str):
         if hidden and value:
             return HIDDEN
+        if name == "url" and value and not _NAMES_A_PLACE.search(value):
+            # What was pasted can be a URL's token alone, which would read as a host.
+            return value if _SCRIPT_SIZE.fullmatch(value) else _sized(value)
         if name in _ADDRESSES:
             return _kept_address(value)
         if value.lstrip()[:1] in ("{", "["):

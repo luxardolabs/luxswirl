@@ -227,7 +227,13 @@ class Agent(UUIDBaseModel):
 
     dead_letters_grew_at: Mapped[datetime | None] = mapped_column(
         nullable=True,
-        comment="When a heartbeat last said that it holds more dead letters than before",
+        comment="When a heartbeat last said that there were more dead letters than before",
+    )
+
+    dead_letters_ever: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        comment="Report batches it ever dead-lettered, those it dropped since among them",
     )
 
     # BIGINT: a report may be stamped as late as the year 9999.

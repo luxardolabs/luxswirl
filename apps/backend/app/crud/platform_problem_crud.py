@@ -17,12 +17,15 @@ from app.models.alert_model import Alert
 from app.models.alert_notification_mapping_model import AlertNotificationMapping
 from app.models.enum_model import (
     AgentApprovalStatus,
+    AlertTriggerType,
     NotificationStatus,
+    PlatformProblemKind,
 )
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.models.platform_problem_model import PlatformProblem
 from app.models.scheduler_model import JobConfiguration
+from app.schemas.platform_health_schema import AGENT_KINDS
 
 # When a delivery ended; one still tried, or from before that was recorded, when it was
 # decided.
@@ -160,25 +163,55 @@ class PlatformProblemCRUD:
         return rows.all()
 
     @staticmethod
-    async def provider_ids_in_use(db: AsyncSession) -> set[UUID]:
-        """The enabled providers some enabled alert is sent through."""
+    async def providers_told_by(
+        db: AsyncSession, triggers: Collection[AlertTriggerType]
+    ) -> Sequence[NotificationProvider]:
+        """The enabled providers that some enabled alert of these triggers is sent
+        through."""
         # unbounded-reads: at most one row an operator-defined provider
         rows = await db.scalars(
-            select(AlertNotificationMapping.notification_provider_id)
-            .join(Alert, Alert.id == AlertNotificationMapping.alert_id)
-            .join(
-                NotificationProvider,
-                NotificationProvider.id
-                == AlertNotificationMapping.notification_provider_id,
-            )
+            select(NotificationProvider)
             .where(
-                AlertNotificationMapping.is_enabled.is_(True),
-                Alert.is_enabled.is_(True),
+                NotificationProvider.is_enabled.is_(True),
+                NotificationProvider.id.in_(
+                    select(AlertNotificationMapping.notification_provider_id)
+                    .join(Alert, Alert.id == AlertNotificationMapping.alert_id)
+                    .where(
+                        AlertNotificationMapping.is_enabled.is_(True),
+                        Alert.is_enabled.is_(True),
+                        Alert.deleted_at.is_(None),
+                        Alert.trigger_type.in_(triggers),
+                    )
+                ),
+            )
+            .order_by(NotificationProvider.id)
+        )
+        return rows.all()
+
+    @staticmethod
+    async def is_watched(
+        db: AsyncSession, kind: PlatformProblemKind | None, subject_key: str
+    ) -> bool:
+        """Whether what a problem is about is still there and switched on: an agent
+        held out or deleted, a provider switched off or a job a person stopped is not."""
+        if kind in AGENT_KINDS:
+            query = select(Agent.id).where(
+                Agent.id == UUID(subject_key),
+                Agent.approval_status == AgentApprovalStatus.ACTIVE,
+            )
+        elif kind == PlatformProblemKind.PROVIDER_FAILING:
+            query = select(NotificationProvider.id).where(
+                NotificationProvider.id == UUID(subject_key),
                 NotificationProvider.is_enabled.is_(True),
             )
-            .distinct()
-        )
-        return set(rows.all())
+        elif kind == PlatformProblemKind.JOB_FAILING:
+            query = select(JobConfiguration.id).where(
+                JobConfiguration.job_key == subject_key,
+                JobConfiguration.enabled.is_(True),
+            )
+        else:
+            return True
+        return await db.scalar(query) is not None
 
     @staticmethod
     async def last_received_at(db: AsyncSession, provider_id: UUID) -> datetime | None:

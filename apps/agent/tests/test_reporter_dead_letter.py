@@ -209,6 +209,8 @@ async def test_the_cap_prunes_the_oldest_dead_letters(tmp_path: Path) -> None:
         await reporter.send_batch([_result(name)])
 
     assert _dead_payloads(tmp_path) == [[_result("second")], [_result("third")]]
+    figures = reporter.get_metrics()
+    assert (figures["dead_letter_count"], figures["dead_letters_ever"]) == (2, 3)
 
 
 async def test_replay_dead_letters_the_refused_batch_and_drains_the_rest(

@@ -76,6 +76,7 @@ from app.schemas.maintenance_cover_schema import (
     maintenance_reason,
 )
 from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
+from app.schemas.platform_health_schema import AGENT_KINDS, PlatformProblemShown
 from app.services.core.admin_notification_core_service import shown_log_entry
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
@@ -192,6 +193,22 @@ def _told_of(outages: Sequence[_Outage], news: NotificationNews) -> _Outage | No
     return next((each for each in outages if each.span.started_at <= decided_on), None)
 
 
+def _named_or_not(
+    problem: PlatformProblemShown, *, notifications: bool = True, agents: bool = True
+) -> PlatformProblemShown:
+    """The problem as a token reads it: one that may not read of providers, or of
+    agents, learns that one is in trouble, and not which or why."""
+    if problem.kind == PlatformProblemKind.PROVIDER_FAILING and not notifications:
+        subject, detail = "A notification provider", "Its last sends failed"
+    elif problem.kind in AGENT_KINDS and not agents:
+        subject, detail = "An agent", "Is in trouble"
+    else:
+        return problem
+    return problem.model_copy(
+        update={"subject": subject, "subject_id": None, "detail": detail}
+    )
+
+
 class InsightCoreService:
     """Reads what happened, how the fleet is, and why an alert would tell."""
 
@@ -212,7 +229,12 @@ class InsightCoreService:
 
     @staticmethod
     async def what_happened(
-        db: AsyncSession, role: UserRole, hours: int, *, limit: int
+        db: AsyncSession,
+        role: UserRole,
+        hours: int,
+        *,
+        limit: int,
+        reads_agents: bool = True,
     ) -> WhatHappened:
         """The outages of the last `hours`, those going on first and then the newest,
         `limit` of them listed, and what alerts sent about each and besides."""
@@ -302,7 +324,10 @@ class InsightCoreService:
                     if each.hold.ended_at is None or each.hold.ended_at >= since
                 ][:MAX_OTHER_NOTICES],
             ),
-            platform_problems=await AlertingHealthCoreService.past_problems(db, since),
+            platform_problems=[
+                _named_or_not(problem, agents=reads_agents)
+                for problem in await AlertingHealthCoreService.past_problems(db, since)
+            ],
         )
 
     @staticmethod
@@ -626,16 +651,7 @@ class InsightCoreService:
             if (problems := InsightCoreService._problems(agent, now))
         ]
         platform = [
-            problem
-            if reads_notifications
-            or problem.kind != PlatformProblemKind.PROVIDER_FAILING
-            else problem.model_copy(
-                update={
-                    "subject": "A notification provider",
-                    "subject_id": None,
-                    "detail": "Its last sends failed",
-                }
-            )
+            _named_or_not(problem, notifications=reads_notifications)
             for problem in await AlertingHealthCoreService.problems(db, now)
         ]
         counts = {
@@ -652,13 +668,7 @@ class InsightCoreService:
         return FleetHealth(
             server_version=settings.app_version,
             healthy=not (
-                down
-                or silent
-                or flapping
-                or slow
-                or degraded
-                or troubled
-                or platform
+                down or silent or flapping or slow or degraded or troubled or platform
             ),
             counts=counts,
             down=[
@@ -979,8 +989,7 @@ class InsightCoreService:
                     db, provider, now=now, log_id=uuid4()
                 )
                 sends = await PlatformHealthCoreService.sends_of(db, provider)
-                if held_by is None and sends.failing:
-                    held_by = sends.told()
+                held_by = held_by or sends.trouble
             else:
                 held_by = "The provider is off"
             found.append(

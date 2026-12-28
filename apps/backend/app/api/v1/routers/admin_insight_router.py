@@ -54,7 +54,11 @@ async def admin_what_happened(
     lasted, whether it is over, and what alerts sent about it."""
     return DataResponse(
         data=await InsightCoreService.what_happened(
-            db, principal.user.role, hours, limit=limit
+            db,
+            principal.user.role,
+            hours,
+            limit=limit,
+            reads_agents=principal.may_read_agents,
         )
     )
 

@@ -107,6 +107,13 @@ def upgrade() -> None:
             comment="When it was over (NULL while it goes on)",
         ),
         sa.Column(
+            "is_withdrawn",
+            sa.Boolean(),
+            nullable=False,
+            server_default="false",
+            comment="Over since what it is about was switched off or deleted, not since it was well: no end is told",
+        ),
+        sa.Column(
             "snoozed_until",
             sa.DateTime(timezone=True),
             nullable=True,
@@ -116,7 +123,7 @@ def upgrade() -> None:
             "held_by",
             sa.String(255),
             nullable=True,
-            comment="The maintenance window that last held a notification of it",
+            comment="The maintenance window that holds what there is to tell of it",
         ),
     )
     op.create_index(
@@ -148,7 +155,16 @@ def upgrade() -> None:
             "dead_letters_grew_at",
             sa.DateTime(timezone=True),
             nullable=True,
-            comment="When a heartbeat last said that it holds more dead letters than before",
+            comment="When a heartbeat last said that there were more dead letters than before",
+        ),
+    )
+    op.add_column(
+        "agents",
+        sa.Column(
+            "dead_letters_ever",
+            sa.BigInteger(),
+            nullable=True,
+            comment="Report batches it ever dead-lettered, those it dropped since among them",
         ),
     )
     for name, comment in _AGENT_FIGURES.items():
@@ -198,6 +214,7 @@ def downgrade() -> None:
     op.drop_column("notification_providers", "last_test_at")
     for name in reversed(_AGENT_FIGURES):
         op.drop_column("agents", name)
+    op.drop_column("agents", "dead_letters_ever")
     op.drop_column("agents", "dead_letters_grew_at")
     op.drop_index(
         "idx_notification_logs_platform_problem", table_name="notification_logs"

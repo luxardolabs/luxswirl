@@ -142,6 +142,15 @@ def prune_dead_letters(conn: sqlite3.Connection, cap: int) -> int:
     return excess
 
 
+def dead_letters_ever(conn: sqlite3.Connection) -> int:
+    """How many batches were ever dead-lettered, those pruned since among them: at the
+    cap the table's count stays the same however many are refused."""
+    row = conn.execute(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'dead_letters'"
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
 def count_dead_letters(conn: sqlite3.Connection) -> int:
     """How many dead letters the table holds."""
     return int(conn.execute("SELECT COUNT(*) FROM dead_letters").fetchone()[0])

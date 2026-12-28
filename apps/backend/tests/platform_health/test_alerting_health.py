@@ -36,6 +36,7 @@ from fixtures.factories import (
     make_notification_provider,
 )
 from fixtures.heartbeats import bearer
+from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
 from fixtures.platform import make_platform, minutes_ago, platform_alert
 from fixtures.web_client import web_client_as
 from sqlalchemy import select
@@ -480,3 +481,34 @@ async def test_the_log_names_what_a_platform_notification_is_about(
     said = [notice.headline for notice in happened.other_notices]
     assert any("PROBLEM: Agent nas: Holds 950" in each for each in said), said
     assert "Agent nas: the problem is over" in said
+
+
+async def test_a_token_that_may_not_read_agents_learns_only_that_one_is_in_trouble(
+    db: AsyncSession,
+) -> None:
+    db.add(
+        PlatformProblem(
+            kind="agent_near_limit",
+            subject_key="k",
+            subject_name="Agent nas",
+            detail="Holds 99",
+            began_at=minutes_ago(9),
+            opened_at=minutes_ago(9),
+        )
+    )
+    await db.flush()
+    narrow = ["checks:read", "notifications:read"]
+    seen = []
+    async with api() as client:
+        for scopes in (["*:read"], narrow):
+            answer = await client.get(
+                f"{ADMIN}/checks/outages", headers=await bearer(db, "viewer", *scopes)
+            )
+            seen.append(answer.text)
+    async with mcp_http() as http:
+        for scopes in (["*:read"], narrow):
+            _, token = await user_with_token(db, "viewer", scopes)
+            seen.append(str(await McpCaller(http, token).ok("what_happened")))
+    assert ["Agent nas" in text for text in seen] == [True, False, True, False]
+    assert ["Holds 99" in text for text in seen] == [True, False, True, False]
+    assert "An agent" in seen[1]

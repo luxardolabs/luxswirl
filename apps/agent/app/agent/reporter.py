@@ -29,6 +29,7 @@ from app.agent.dead_letter import (
     Delivery,
     classify_response,
     count_dead_letters,
+    dead_letters_ever,
     error_detail,
     insert_dead_letter,
     prune_dead_letters,
@@ -1252,18 +1253,24 @@ class Reporter:
 
         self.logger.info("Stored reports processor stopped")
 
-    def _get_metrics_sync(self) -> tuple[int, float | None, int]:
+    def _get_metrics_sync(self) -> tuple[int, float | None, int, int]:
         """Get stored report metrics from SQLite (runs in thread).
 
         Returns:
-            Tuple of (pending count, oldest pending timestamp, dead-letter count).
+            Tuple of (pending count, oldest pending timestamp, dead-letter count, those
+            there ever were).
         """
         conn = self._get_db()
         try:
             row = conn.execute(
                 "SELECT COUNT(*), MIN(created_at) FROM pending_batches"
             ).fetchone()
-            return (row[0], row[1], count_dead_letters(conn))
+            return (
+                row[0],
+                row[1],
+                count_dead_letters(conn),
+                dead_letters_ever(conn),
+            )
         finally:
             conn.close()
 
@@ -1274,13 +1281,14 @@ class Reporter:
         Raises:
             StorageUnavailableError: The store cannot be read, so nobody knows.
         """
-        count, oldest, dead = 0, None, 0
+        count, oldest, dead, ever = 0, None, 0, 0
         if self.enable_local_storage and self._db_initialized:
-            count, oldest, dead = self._storage.run(self._get_metrics_sync)
+            count, oldest, dead, ever = self._storage.run(self._get_metrics_sync)
         return {
             "stored_reports_count": count,
             "stored_reports_oldest_timestamp": oldest or 0.0,
             "dead_letter_count": dead,
+            "dead_letters_ever": ever,
         }
 
     def get_metrics(self) -> dict[str, Any]:

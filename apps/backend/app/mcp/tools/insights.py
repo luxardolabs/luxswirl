@@ -87,7 +87,11 @@ async def handle_what_happened(arguments: dict[str, Any]) -> list[TextContent]:
     )
     return json_response(
         await InsightCoreService.what_happened(
-            get_db(), principal().user.role, hours, limit=limit
+            get_db(),
+            principal().user.role,
+            hours,
+            limit=limit,
+            reads_agents=principal().may_read_agents,
         )
     )
 

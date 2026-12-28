@@ -8,8 +8,8 @@ and whatever listens there tells the owner when the calls stop.
 A call says "I am alive and would tell you if something were wrong", so none is made
 unless that is so (`why_not`): the database answered; this process's alert decision and
 delivery loops ended a pass lately; the scheduler's silence and platform passes
-succeeded lately; nothing waits to be judged or sent for too long; and, where there are
-providers, one that an alert is sent through works at least. It runs on a loop of its own
+succeeded lately; nothing waits to be judged or sent for too long; and an alert that is
+on tells of an outage through a provider that works. It runs on a loop of its own
 (`app/background/alive_call_worker.py`), not as a scheduler job: a dead scheduler must
 stop it.
 
@@ -169,8 +169,10 @@ class AliveCallCoreService:
             if problem.kind == PlatformProblemKind.ALERTING_STUCK
             and problem.opened_at is not None
         ]
-        if await PlatformHealthCoreService.every_provider_fails(db):
-            reasons.append("no notification provider works")
+        if not await PlatformHealthCoreService.an_outage_would_be_told(db):
+            reasons.append(
+                "no alert that is on tells of an outage through a provider that works"
+            )
         return reasons
 
     @staticmethod
@@ -210,19 +212,28 @@ class AliveCallCoreService:
             network = await SettingsCoreService.get_network_protection(db)
             if not await OutsideWatchCRUD.take_turn(db, now):
                 return False
-        await AliveCallCoreService._call_and_note(url, network)
+        await AliveCallCoreService._call_and_note(url, network, now)
         return True
 
     @staticmethod
-    async def _call_and_note(url: str, network: NetworkProtection) -> str | None:
+    async def _call_and_note(
+        url: str, network: NetworkProtection, called_at: datetime
+    ) -> str | None:
+        """Make the call noted as made at `called_at`, and record how it went: unless
+        another was made since, or the address was changed, which this says nothing of."""
         error = await call_outside(url, network)
         async with worker_session() as db:
             if error is None:
                 await OutsideWatchCRUD.note(
-                    db, last_answered_at=utc_now(), last_error=None
+                    db,
+                    called_at=called_at,
+                    last_answered_at=utc_now(),
+                    last_error=None,
                 )
             else:
-                await OutsideWatchCRUD.note(db, last_error=error[:500])
+                await OutsideWatchCRUD.note(
+                    db, called_at=called_at, last_error=error[:500]
+                )
                 logger.warning("Outside watch call failed", extra={"error": error})
         return error
 
@@ -233,14 +244,16 @@ class AliveCallCoreService:
         Raises:
             NotFoundException: None is set.
         """
+        now = utc_now()
         async with worker_session() as db:
             watch = await OutsideWatchCRUD.get(db)
             if watch is None:
                 raise NotFoundException("No outside address is set")
             url = watch.url
             network = await SettingsCoreService.get_network_protection(db)
-            reasons = await AliveCallCoreService.why_not(db, utc_now())
-        error = await AliveCallCoreService._call_and_note(url, network)
+            reasons = await AliveCallCoreService.why_not(db, now)
+            await OutsideWatchCRUD.note(db, last_called_at=now)
+        error = await AliveCallCoreService._call_and_note(url, network, now)
         return OutsideCallResult(
             success=error is None,
             error=error,

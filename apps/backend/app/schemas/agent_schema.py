@@ -455,6 +455,10 @@ class AgentHeartbeat(BaseSchema):
         None,
         description="Report batches the agent dead-lettered after a permanent refusal",
     )
+    dead_letters_ever: ReportedCount | None = Field(
+        None,
+        description="Those it ever dead-lettered, the ones it dropped at its cap too",
+    )
 
     # Resource monitoring: detect subprocess/FD leaks
     open_file_descriptors: ReportedCount | None = Field(

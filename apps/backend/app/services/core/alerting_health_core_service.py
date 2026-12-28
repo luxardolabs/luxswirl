@@ -271,7 +271,7 @@ class AlertingHealthCoreService:
                         db, provider.id
                     ),
                     last_test_at=provider.last_test_at,
-                    last_test_error=provider.last_test_error,
+                    last_test_error=sends.test_error,
                     failing=sends.told() if sends.failing else None,
                     failing_since=sends.failing_since,
                 )
