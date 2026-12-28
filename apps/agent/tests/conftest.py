@@ -24,6 +24,16 @@ def lookups_drained() -> Iterator[None]:
     yield
 
 
+@pytest.fixture(autouse=True)
+def own_check_clients() -> None:
+    """Each test starts with no shared client for check targets.
+
+    One an earlier test opened keeps the certificates it trusted and the event loop
+    it ran on, whatever this test sets up.
+    """
+    http_client._check_clients.clear()
+
+
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """The registration backoff's monotonic clock, set by the test."""
