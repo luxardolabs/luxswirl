@@ -7,7 +7,7 @@ the dashboard rendering view-model assembly via DashboardRender.
 """
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -21,6 +21,12 @@ from app.core.query_params import split_csv
 from app.core.render_cache import RenderCache
 from app.core.target_origin import reads_full_target
 from app.models.enum_model import CheckHealthStatus, CheckType, MaintenanceJobKind
+from app.schemas.admin_status_page_schema import (
+    NO_AGENT,
+    PageFilter,
+    page_filter,
+)
+from app.schemas.agent_schema import AgentOption
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
@@ -35,6 +41,7 @@ from app.schemas.status_page_schema import (
     StatusPageUpdate,
     StatusPageUrls,
 )
+from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.maintenance_window_core_service import (
@@ -72,6 +79,54 @@ def _refusing_deep_json() -> Iterator[None]:
 def _changed(sent: str | None, stored: str | None) -> bool:
     """Whether a form field was edited: a browser sends each line break as CRLF."""
     return (sent or "").replace("\r\n", "\n") != (stored or "").replace("\r\n", "\n")
+
+
+def _filter_text(stored: PageFilter | None) -> tuple[str, str]:
+    """A page's filter as its form's two fields hold it: the agent, and the tags."""
+    if stored is None:
+        return "", ""
+    return str(stored.agent_id or ""), ", ".join(stored.tags)
+
+
+def _posted_filter(agent_id: str, tags: str) -> PageFilter | None:
+    posted = PageFilter.model_validate(
+        {"agent_id": agent_id.strip() or None, "tags": split_csv(tags) or []}
+    )
+    return None if posted.says_nothing else posted
+
+
+def _filter_choices(
+    agents: Sequence[AgentOption], stored: PageFilter | None
+) -> dict[str, Any]:
+    """What the form needs of the page's filter. An agent that is not offered (one
+    deleted since) is offered as it is stored: a save that does not touch it keeps
+    it, and the page does not come to show every agent's checks."""
+    agent_id, tags = _filter_text(stored)
+    offered = [(str(agent.id), agent.agent_name or str(agent.id)) for agent in agents]
+    if agent_id and agent_id not in {value for value, _ in offered}:
+        gone = (
+            "A filter that cannot be read: no check matches"
+            if stored is not None and stored.agent_id == NO_AGENT
+            else "An agent that is not in use"
+        )
+        offered.insert(0, (agent_id, gone))
+    return {
+        "filter_agents": offered,
+        "filter_agent_id": agent_id,
+        "filter_tags": tags,
+        "filter_drawn": f"{agent_id}|{tags}",
+    }
+
+
+def _filter_says(choices: dict[str, Any]) -> str | None:
+    """A page's filter in words, for the editor."""
+    said = []
+    if choices["filter_agent_id"]:
+        name = dict(choices["filter_agents"])[choices["filter_agent_id"]]
+        said.append(f"of the agent {name}")
+    if choices["filter_tags"]:
+        said.append(f"tagged any of {choices['filter_tags']}")
+    return " and ".join(said) or None
 
 
 def _normalize_status_bar_minutes(minutes: int | None) -> int:
@@ -273,11 +328,12 @@ class StatusPagesViewService:
         }
 
     @staticmethod
-    def build_create_form_context(
-        request: Request, current_user: AuthedUser
+    async def build_create_form_context(
+        db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
         """Empty status-page form."""
         return {
+            **_filter_choices(await AgentCoreService.get_admitted_agents(db), None),
             "request": request,
             "current_user": current_user,
             "status_page": None,
@@ -294,6 +350,10 @@ class StatusPagesViewService:
         """Populated status-page form (raises StatusPageNotFoundException if missing)."""
         status_page = await StatusPageCoreService.get_status_page(db, status_page_id)
         return {
+            **_filter_choices(
+                await AgentCoreService.get_admitted_agents(db),
+                page_filter(status_page.config),
+            ),
             "sp_urls": build_status_page_urls(
                 request, status_page.id, status_page.slug
             ),
@@ -332,6 +392,9 @@ class StatusPagesViewService:
             "dashboard_check_ids": set(dashboard_check_ids),
             **context,
             "all_tags": all_tags,
+            "filter_says": _filter_says(
+                _filter_choices(context["all_agents"], page_filter(status_page.config))
+            ),
             "page_title": f"Manage: {status_page.name}",
         }
 
@@ -408,11 +471,16 @@ class StatusPagesViewService:
         description: str,
         is_public: bool,
         status_bar_minutes: int,
+        filter_agent_id: str,
+        filter_tags: str,
     ) -> StatusPageInDB:
         """Create a status page (validates status_bar_minutes)."""
-        config = {
-            "status_bar_minutes": _normalize_status_bar_minutes(status_bar_minutes)
-        }
+        config = await StatusPageCoreService.config_with(
+            db,
+            None,
+            minutes=_normalize_status_bar_minutes(status_bar_minutes),
+            filter=_posted_filter(filter_agent_id, filter_tags),
+        )
         data = StatusPageCreate(
             name=name,
             slug=slug,
@@ -437,16 +505,31 @@ class StatusPagesViewService:
         description: str,
         is_public: bool,
         status_bar_minutes: int,
+        filter_agent_id: str,
+        filter_tags: str,
+        filter_drawn: str | None,
     ) -> StatusPageInDB:
         """Update a status page (merges existing config with new status_bar_minutes).
 
         The form sends every field back, so only those edited are written: text
-        stored before a rule existed stays, and the page still saves.
+        stored before a rule existed stays, and the page still saves. The page's
+        filter is written when it is not what the form was drawn with
+        (`filter_drawn`), so a form older than the filter never clears it.
         """
-        existing_page = await StatusPageCoreService.get_status_page(db, status_page_id)
-        existing_config = (existing_page.config or {}) if existing_page else {}
-        existing_config["status_bar_minutes"] = _normalize_status_bar_minutes(
-            status_bar_minutes
+        # Held until the write: another change of the config is not undone.
+        existing_page = await StatusPageCoreService.get_status_page_for_update(
+            db, status_page_id
+        )
+        edited_filter = filter_drawn not in (None, f"{filter_agent_id}|{filter_tags}")
+        config = await StatusPageCoreService.config_with(
+            db,
+            existing_page.config,
+            minutes=_normalize_status_bar_minutes(status_bar_minutes),
+            filter=(
+                _posted_filter(filter_agent_id, filter_tags)
+                if edited_filter
+                else page_filter(existing_page.config)
+            ),
         )
 
         edited: dict[str, str | None] = {}
@@ -457,7 +540,7 @@ class StatusPagesViewService:
         if _changed(description, existing_page.description):
             edited["description"] = description or None
         data = StatusPageUpdate.model_validate(
-            {**edited, "is_public": is_public, "config": existing_config}
+            {**edited, "is_public": is_public, "config": config}
         )
         updated_page = await StatusPageCoreService.update_status_page(
             db, status_page_id, data

@@ -22,6 +22,8 @@ from app.schemas.admin_status_page_schema import (
     MAX_FILTER_GROUPS,
     MAX_GROUP_CHECKS,
     MAX_JUDGED_CHECKS,
+    PageFilter,
+    page_filter,
 )
 from app.schemas.check_result_schema import (
     CheckUptime,
@@ -383,6 +385,7 @@ class DashboardRender:
         filter: dict[str, Any],
         searched: SearchText | None = None,
         judged: dict[UUID, JudgedHealth] | None = None,
+        page: PageFilter | None = None,
     ) -> FilterGroupMatch:
         """
         The checks a filter group shows: at most MAX_GROUP_CHECKS, cut by the
@@ -398,6 +401,7 @@ class DashboardRender:
             searched: What a search matches, when the caller has read it
             judged: The health read so far past the cuts of the page's groups,
                 which this adds to: at most MAX_JUDGED_CHECKS checks in all
+            page: The page's own filter, which a check must match too
 
         Returns:
             The shown dashboard rows, status included, and what is left out
@@ -406,6 +410,11 @@ class DashboardRender:
         check_type = filter.get("check_type")
         tags = filter.get("tags") or None
         search = filter.get("search")
+        page = page or PageFilter()
+        if page.agent_id is not None:
+            if agent_id and str(agent_id) != str(page.agent_id):
+                return FilterGroupMatch()
+            agent_id = page.agent_id
         status_rows, total = await StatusViewService.get_all_checks_status(
             db=db,
             agent_id=agent_id,
@@ -413,6 +422,7 @@ class DashboardRender:
             tags=tags,
             search=search,
             searched=searched,
+            page_tags=page.tags,
             limit=MAX_GROUP_CHECKS,
         )
         rows = {row.check_id: row.to_dashboard_check() for row in status_rows}
@@ -427,6 +437,7 @@ class DashboardRender:
             tags=tags,
             search=search,
             searched=searched,
+            page_tags=page.tags,
         )
         unread = [i for i in matching if i not in rows and i not in judged]
         unread = unread[: MAX_JUDGED_CHECKS - len(judged)]
@@ -471,9 +482,10 @@ class DashboardRender:
 
     @staticmethod
     async def match_filter_groups(
-        db: AsyncSession, items: list[dict[str, Any]]
+        db: AsyncSession, items: list[dict[str, Any]], page: PageFilter | None
     ) -> dict[int, FilterGroupMatch]:
-        """Each filter group's match, by item index: the page's first
+        """Each filter group's match within the page's own filter, by item index: the
+        page's first
         MAX_FILTER_GROUPS filter groups are resolved, and any past them (a page
         stored before the cap) is marked unresolved, so a render's statements
         stop growing at the cap. The checks' names and targets are read once for
@@ -498,7 +510,7 @@ class DashboardRender:
             # so there is no single predicate to batch them into without
             # de-multiplexing the rows back per group.
             matches[idx] = await DashboardRender.get_checks_matching_filter(
-                db, _filter_of(item), searched, judged
+                db, _filter_of(item), searched, judged, page
             )
         return matches
 
@@ -715,7 +727,9 @@ class DashboardRender:
         all_types = await CheckCoreService.get_distinct_check_types(db)
 
         # Build filter group matches and container group sorted checks
-        matches = await DashboardRender.match_filter_groups(db, status_page.items)
+        matches = await DashboardRender.match_filter_groups(
+            db, status_page.items, page_filter(status_page.config)
+        )
         filter_group_matches: dict[int, FilterGroupMatch] = {}
         container_group_sorted_checks = {}
 
@@ -798,7 +812,9 @@ class DashboardRender:
         )
         named = await DashboardRender.get_check_details_map(db, named_ids)
 
-        matches = await DashboardRender.match_filter_groups(db, status_page.items)
+        matches = await DashboardRender.match_filter_groups(
+            db, status_page.items, page_filter(status_page.config)
+        )
         check_map: dict[str, DashboardCheck] = {}
         items_with_checks: list[tuple[dict[str, Any], list[str], FilterGroupMatch]] = []
         listed = FilterGroupMatch()

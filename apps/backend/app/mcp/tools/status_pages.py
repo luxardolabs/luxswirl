@@ -58,6 +58,9 @@ _ITEMS = (
     "`sort_by` (manual, name, status, latency, uptime) and `sort_direction` (asc, "
     "desc): status desc puts the failing checks first. There is no text or heading "
     "item: a group's name is its heading, and the page's `description` is its text. "
+    "The page's own `filter` (agent_id, tags) holds for every filter group besides the "
+    "group's own, so a page for one site names its agent once; listed groups and "
+    "checks are not filtered. "
     f"At most {MAX_ITEMS} items, {MAX_FILTER_GROUPS} filter groups, "
     f"{MAX_GROUP_CHECKS} checks a group and {MAX_PAGE_CHECKS} named checks a page."
 )
@@ -102,7 +105,7 @@ TOOLS: list[Tool] = [
         description=(
             "One status page: its settings, its items in order and the `url` a person "
             "opens. The health of its checks is on the page itself; to read it here, "
-            "use list_checks with a group's filter and status=down."
+            "use list_checks with a group's filter and the page's, and status=down."
         ),
         inputSchema={
             "type": "object",
@@ -124,7 +127,8 @@ TOOLS: list[Tool] = [
     Tool(
         name="update_status_page",
         description=(
-            "Change a status page's name, slug, description, visibility or "
+            "Change a status page's name, slug, description, visibility, page-wide "
+            "filter (null clears it, and every check is then shown again) or "
             "status-bar window: `changes` is the same body as PATCH "
             "/api/v1/admin/status-pages/{id}, and a field left out is unchanged. Its "
             "items are changed with set_status_page_items. A new slug ends the old "

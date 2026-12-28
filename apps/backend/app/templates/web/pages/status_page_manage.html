@@ -60,6 +60,9 @@
                                 <span class="text-dark-text-secondary mx-2">·</span>
                                 <span class="text-dark-text-secondary">Drag to reorder</span>
                             </p>
+                            {% if filter_says %}
+                            <p class="text-sm text-dark-text-muted mt-1">Dynamic groups show only checks {{ filter_says }} (Settings).</p>
+                            {% endif %}
                         </div>
                     </div>
                 </div>

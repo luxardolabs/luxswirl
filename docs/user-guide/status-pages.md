@@ -49,6 +49,8 @@ Auto-populate with checks matching filter criteria and update themselves as you 
 | Best for        | A curated set of services | Broad categorization by tag/type/agent |
 | Limit           | 1,000 listed checks       | 1,000 shown checks; 10 per page        |
 
+**The whole page's filter** (**Settings** on the Manage screen, or the form of a new page) holds for every dynamic group besides the group's own: name one agent, one or more tags, or both. A page for one site then names its agent once, and a group added later shows that site alone. A check must match both filters; for tags, any one of the page's and any one of the group's. Checks and container groups you add by hand are shown whatever the filter says. If the agent is deleted, the page's dynamic groups show nothing, not every agent's checks, until you change the filter.
+
 ### Page limits
 
 A page holds at most 500 items, a container group lists at most 1,000 checks, a page names at most 10,000 checks in all, and a page holds at most 10 dynamic groups. A dynamic group shows at most 1,000 of the checks its filter matches, and says how many more it leaves out ("and N more checks not shown", and "N not shown" on its header); the checks that are down are the first it shows. The editor and the admin API refuse a change past a limit with a `422` naming it. A page that already holds more than a limit keeps rendering: it can be saved as it stands, reordered or edited down, never grown, and only its first 10 dynamic groups show their checks; each one past them shows a note instead, on the public page and in the editor, until enough dynamic groups are removed.

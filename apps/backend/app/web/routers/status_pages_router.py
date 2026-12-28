@@ -88,7 +88,9 @@ async def create_form(
     return templates.TemplateResponse(
         request,
         "partials/status_page_form.html",
-        StatusPagesViewService.build_create_form_context(request, current_user),
+        await StatusPagesViewService.build_create_form_context(
+            db, request, current_user
+        ),
     )
 
 
@@ -137,10 +139,19 @@ async def create_status_page(
     description: Annotated[str, Form()] = "",
     is_public: Annotated[bool, Form()] = False,
     status_bar_minutes: Annotated[int, Form()] = 30,
+    filter_agent_id: Annotated[str, Form()] = "",
+    filter_tags: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
     """Create a new status page."""
     await StatusPagesViewService.create_status_page(
-        db, name, slug, description, is_public, status_bar_minutes
+        db,
+        name,
+        slug,
+        description,
+        is_public,
+        status_bar_minutes,
+        filter_agent_id,
+        filter_tags,
     )
     return hx_close_panel_and_refresh()
 
@@ -162,10 +173,22 @@ async def update_status_page(
     description: Annotated[str, Form()] = "",
     is_public: Annotated[bool, Form()] = False,
     status_bar_minutes: Annotated[int, Form()] = 30,
+    filter_agent_id: Annotated[str, Form()] = "",
+    filter_tags: Annotated[str, Form()] = "",
+    filter_drawn: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """Update an existing status page."""
     await StatusPagesViewService.update_status_page(
-        db, status_page_id, name, slug, description, is_public, status_bar_minutes
+        db,
+        status_page_id,
+        name,
+        slug,
+        description,
+        is_public,
+        status_bar_minutes,
+        filter_agent_id,
+        filter_tags,
+        filter_drawn,
     )
     return hx_close_panel_and_refresh()
 

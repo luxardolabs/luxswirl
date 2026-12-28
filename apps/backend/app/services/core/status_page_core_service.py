@@ -31,8 +31,10 @@ from app.schemas.admin_status_page_schema import (
     EditorReorder,
     GroupFilter,
     GroupName,
+    PageFilter,
     SortBy,
     SortDirection,
+    page_filter,
 )
 from app.schemas.status_page_schema import (
     StatusPageCreate,
@@ -638,7 +640,7 @@ class StatusPageCoreService:
 
     @staticmethod
     async def require_agents(db: AsyncSession, agent_ids: Iterable[UUID]) -> None:
-        """Refuse a filter group whose agent does not exist.
+        """Refuse a filter whose agent does not exist.
 
         Raises:
             ValidationException: If no agent has one of the ids
@@ -648,6 +650,37 @@ class StatusPageCoreService:
                 await AgentCoreService.get_agent_by_id(db, agent_id)
             except AgentNotFoundException:
                 raise ValidationException(f"No agent has the id {agent_id}") from None
+
+    @staticmethod
+    async def config_with(
+        db: AsyncSession,
+        stored: dict[str, Any] | None,
+        *,
+        minutes: int | None,
+        filter: PageFilter | None,
+    ) -> dict[str, Any]:
+        """A page's config with this window (as it is with None) and this filter (none
+        with None), the rest of it kept.
+
+        Raises:
+            ValidationException: If the filter newly names an agent that does not
+                exist: a page whose agent was deleted since still saves
+        """
+        config = dict(stored or {})
+        if minutes is not None:
+            config["status_bar_minutes"] = minutes
+        held = page_filter(stored)
+        if filter == held:
+            return config
+        if filter is None or filter.says_nothing:
+            config.pop("filter", None)
+            return config
+        if filter.agent_id is not None and (
+            held is None or filter.agent_id != held.agent_id
+        ):
+            await StatusPageCoreService.require_agents(db, [filter.agent_id])
+        config["filter"] = filter.model_dump(mode="json")
+        return config
 
     @staticmethod
     async def reorder_all_items(

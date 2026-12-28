@@ -4733,6 +4733,17 @@
             ],
             "title": "Description"
           },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every filter group shows only the checks that match this and its own filter. Checks listed by hand, alone or in a group, are not filtered. Null for none"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4851,6 +4862,17 @@
             ],
             "title": "Description"
           },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every filter group shows only the checks that match this and its own filter. Checks listed by hand, alone or in a group, are not filtered. Null for none"
+          },
           "is_public": {
             "default": false,
             "title": "Is Public",
@@ -4945,7 +4967,7 @@
       },
       "AdminStatusPageUpdate": {
         "additionalProperties": false,
-        "description": "A change to a page: the fields sent; a field left out is unchanged, and\n`description` sent as null is cleared. Items are replaced on their own\nroute.",
+        "description": "A change to a page: the fields sent; a field left out is unchanged, and\n`description` or `filter` sent as null is cleared. Items are replaced on their own\nroute.",
         "properties": {
           "description": {
             "anyOf": [
@@ -4958,6 +4980,17 @@
               }
             ],
             "title": "Description"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every filter group shows only the checks that match this and its own filter. Checks listed by hand, alone or in a group, are not filtered. Null for none"
           },
           "is_public": {
             "anyOf": [
@@ -14685,6 +14718,37 @@
           }
         },
         "title": "OutsideWatchUpdate",
+        "type": "object"
+      },
+      "PageFilter": {
+        "additionalProperties": false,
+        "description": "What every filter group of a page takes on besides its own filter. A check\nmatches `tags` when it, or its agent, has any of them.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only checks of this agent",
+            "title": "Agent Id"
+          },
+          "tags": {
+            "description": "Only checks that have, or whose agent has, at least one of these",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "title": "PageFilter",
         "type": "object"
       },
       "PingAnswer": {

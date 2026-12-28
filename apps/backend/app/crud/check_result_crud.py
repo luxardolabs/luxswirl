@@ -345,10 +345,11 @@ class CheckResultCRUD:
         search_full_target: bool = False,
         searched: SearchText | None = None,
         placement: Placement | None = None,
+        page_tags: list[str] | None = None,
     ) -> Q:
         """`query`, which joins each check to its agent, held to the checks the
         dashboard lists under these filters: the one rule of what it shows, counts
-        and acts on."""
+        and acts on. `tags` and `page_tags` each ask for any one of theirs."""
         conditions: list[ColumnElement[bool]] = [_in_use()]
 
         if check_ids:
@@ -360,10 +361,10 @@ class CheckResultCRUD:
         if check_type:
             conditions.append(Check.check_type == check_type)
 
-        if tags:
+        for any_of in filter(None, (tags, page_tags)):
             # Overlap (&&): a check matches if its own tags OR its agent's tags
             # share ANY of the requested tags (OR semantics).
-            tag_array = cast(tags, ARRAY(Check.tags.type.item_type))
+            tag_array = cast(any_of, ARRAY(Check.tags.type.item_type))
             conditions.append(
                 or_(
                     Check.tags.op("&&")(tag_array),
@@ -409,6 +410,7 @@ class CheckResultCRUD:
         search_full_target: bool = False,
         searched: SearchText | None = None,
         placement: Placement | None = None,
+        page_tags: list[str] | None = None,
         skip: int = 0,
         limit: int = 1000,
     ) -> tuple[Sequence[Row[Check, Agent]], int]:
@@ -435,6 +437,7 @@ class CheckResultCRUD:
             search_full_target=search_full_target,
             searched=searched,
             placement=placement,
+            page_tags=page_tags,
         )
 
         # Total count
@@ -462,6 +465,7 @@ class CheckResultCRUD:
         search_full_target: bool = False,
         searched: SearchText | None = None,
         placement: Placement | None = None,
+        page_tags: list[str] | None = None,
     ) -> list[UUID]:
         """The id of every check `get_checks_with_agents_filtered` counts, unpaged
         and in the order it lists them."""
@@ -476,6 +480,7 @@ class CheckResultCRUD:
             search_full_target=search_full_target,
             searched=searched,
             placement=placement,
+            page_tags=page_tags,
         )
         result = await db.execute(
             query.order_by(Agent.id, Check.display_name, Check.id)

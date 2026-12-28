@@ -22,6 +22,7 @@ from app.schemas.admin_status_page_schema import (
     StatusPageItem,
     StatusPagePage,
     named_check_ids,
+    page_filter,
 )
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
@@ -75,6 +76,7 @@ def _response(page: StatusPageInDB) -> AdminStatusPage:
         status_bar_minutes=(
             minutes if minutes in ALLOWED_TIME_RANGES else DEFAULT_STATUS_BAR_MINUTES
         ),
+        filter=page_filter(page.config),
         items=page.items,
         created_at=page.created_at,
         updated_at=page.updated_at,
@@ -135,7 +137,9 @@ class AdminStatusPageCoreService:
                 slug=data.slug,
                 description=data.description,
                 is_public=data.is_public,
-                config={"status_bar_minutes": data.status_bar_minutes},
+                config=await StatusPageCoreService.config_with(
+                    db, None, minutes=data.status_bar_minutes, filter=data.filter
+                ),
                 items=_stored_items(data.items),
             ),
         )
@@ -148,9 +152,19 @@ class AdminStatusPageCoreService:
         """Change the fields sent; the page's other config is kept."""
         sent = data.model_dump(exclude_unset=True)
         minutes = sent.pop("status_bar_minutes", None)
-        if minutes is not None:
-            existing = await StatusPageCoreService.get_status_page(db, status_page_id)
-            sent["config"] = {**(existing.config or {}), "status_bar_minutes": minutes}
+        filtered = "filter" in sent
+        sent.pop("filter", None)
+        if minutes is not None or filtered:
+            # Held until the write: another change of the config is not undone.
+            stored = await StatusPageCoreService.get_status_page_for_update(
+                db, status_page_id
+            )
+            sent["config"] = await StatusPageCoreService.config_with(
+                db,
+                stored.config,
+                minutes=minutes,
+                filter=data.filter if filtered else page_filter(stored.config),
+            )
         updated = await StatusPageCoreService.update_status_page(
             db, status_page_id, StatusPageUpdate(**sent)
         )

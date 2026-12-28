@@ -17,6 +17,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ValidationError,
     WithJsonSchema,
     model_validator,
 )
@@ -85,6 +86,40 @@ class GroupFilter(BaseModel):
         ),
     )
     search: PlainText | None = Field(None, max_length=255)
+
+
+class PageFilter(BaseModel):
+    """What every filter group of a page takes on besides its own filter. A check
+    matches `tags` when it, or its agent, has any of them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    agent_id: UUID | None = Field(None, description="Only checks of this agent")
+    tags: list[Tag] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Only checks that have, or whose agent has, at least one of these",
+    )
+
+    @property
+    def says_nothing(self) -> bool:
+        return self.agent_id is None and not self.tags
+
+
+# An agent id no agent has: a filter that cannot be read names it, and so matches no
+# check. A page shows less than it was meant to then, never more.
+NO_AGENT = UUID(int=0)
+
+
+def page_filter(config: dict[str, Any] | None) -> PageFilter | None:
+    """The filter a page's stored config holds; None when it holds none."""
+    if config is None or config.get("filter") is None:
+        return None
+    try:
+        stored = PageFilter.model_validate(config["filter"])
+    except ValidationError:
+        return PageFilter(agent_id=NO_AGENT)
+    return None if stored.says_nothing else stored
 
 
 class CheckItem(BaseModel):
@@ -205,6 +240,12 @@ class AdminStatusPageItems(BaseModel):
     items: ReplacedItems
 
 
+_PAGE_FILTER = (
+    "Every filter group shows only the checks that match this and its own filter. "
+    "Checks listed by hand, alone or in a group, are not filtered. Null for none"
+)
+
+
 class AdminStatusPageCreate(BaseModel):
     """A new status page. Private unless `is_public`: a public page is open to
     anyone, signed in or not."""
@@ -216,12 +257,13 @@ class AdminStatusPageCreate(BaseModel):
     description: NoteText | None = Field(None, max_length=1000)
     is_public: bool = False
     status_bar_minutes: StatusBarMinutes = 30
+    filter: PageFilter | None = Field(None, description=_PAGE_FILTER)
     items: PageItems = Field(default_factory=list)
 
 
 class AdminStatusPageUpdate(BaseModel):
     """A change to a page: the fields sent; a field left out is unchanged, and
-    `description` sent as null is cleared. Items are replaced on their own
+    `description` or `filter` sent as null is cleared. Items are replaced on their own
     route."""
 
     model_config = ConfigDict(extra="forbid")
@@ -231,6 +273,7 @@ class AdminStatusPageUpdate(BaseModel):
     description: NoteText | None = Field(None, max_length=1000)
     is_public: bool | None = None
     status_bar_minutes: StatusBarMinutes | None = None
+    filter: PageFilter | None = Field(None, description=_PAGE_FILTER)
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> Self:
@@ -292,6 +335,7 @@ class AdminStatusPage(BaseModel):
     description: str | None
     is_public: bool
     status_bar_minutes: int
+    filter: PageFilter | None = Field(None, description=_PAGE_FILTER)
     items: list[StoredItem]
     created_at: datetime
     updated_at: datetime
