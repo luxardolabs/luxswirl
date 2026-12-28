@@ -168,6 +168,24 @@ class AlertCoverageCoreService:
         return pairs
 
     @staticmethod
+    def left_out_by_tag(alert: Alert, checks: Iterable[_Covered]) -> set[UUID]:
+        """Which of `checks` the alert would reach but for its own `exclude_tags`."""
+        filters = (
+            AlertCoverageCoreService.filters(alert.trigger_config)
+            if alert.is_global
+            else None
+        )
+        if filters is None or not filters.exclude_tags:
+            return set()
+        reaches = filters.model_copy(update={"exclude_tags": None})
+        return {
+            check.id
+            for check in checks
+            if AlertCoverageCoreService.matches(reaches, check)
+            and not AlertCoverageCoreService.matches(filters, check)
+        }
+
+    @staticmethod
     async def covers(db: AsyncSession, alert: Alert, check_id: UUID) -> bool:
         """Whether the alert covers the check now, enabled or not: the pair not
         switched off, and the check one it reaches."""

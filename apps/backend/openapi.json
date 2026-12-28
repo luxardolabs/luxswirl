@@ -1,6 +1,77 @@
 {
   "components": {
     "schemas": {
+      "AcceptableFinding": {
+        "description": "A finding that may be a choice.",
+        "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many checks it is about, for `expected_count`; null for a missing alert",
+            "title": "Checks"
+          },
+          "finding": {
+            "$ref": "#/components/schemas/AlertingFinding"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding",
+          "says"
+        ],
+        "title": "AcceptableFinding",
+        "type": "object"
+      },
+      "AcceptedFindingShown": {
+        "description": "One left as it is on purpose.",
+        "properties": {
+          "accepted_at": {
+            "format": "date-time",
+            "title": "Accepted At",
+            "type": "string"
+          },
+          "accepted_by": {
+            "title": "Accepted By",
+            "type": "string"
+          },
+          "checks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many checks it is about, for `expected_count`; null for a missing alert",
+            "title": "Checks"
+          },
+          "finding": {
+            "$ref": "#/components/schemas/AlertingFinding"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding",
+          "says",
+          "accepted_by",
+          "accepted_at"
+        ],
+        "title": "AcceptedFindingShown",
+        "type": "object"
+      },
       "ActiveSnooze": {
         "description": "An alert held back for one check.",
         "properties": {
@@ -7765,9 +7836,30 @@
         "title": "AlertTriggerType",
         "type": "string"
       },
+      "AlertingFinding": {
+        "description": "What the Alerting page finds that an install may have chosen, so an editor can\naccept it. What is broken (a provider, a job, an agent) is none of these.",
+        "enum": [
+          "uncovered_checks",
+          "missing_check_down",
+          "missing_agent_offline",
+          "missing_no_data",
+          "missing_certificate",
+          "missing_platform_health"
+        ],
+        "title": "AlertingFinding",
+        "type": "string"
+      },
       "AlertingHealth": {
         "description": "Whether alerting works. A list names at most 100.",
         "properties": {
+          "accepted": {
+            "description": "Findings left as they are on purpose, which `needs_a_look` leaves out. One comes back when it gets worse",
+            "items": {
+              "$ref": "#/components/schemas/AcceptedFindingShown"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
           "agents": {
             "title": "Agents",
             "type": "integer"
@@ -7789,6 +7881,14 @@
               "$ref": "#/components/schemas/NamedAlert"
             },
             "title": "Alerts Without Provider",
+            "type": "array"
+          },
+          "can_be_accepted": {
+            "description": "What in `needs_a_look` may be a choice, for an editor to accept",
+            "items": {
+              "$ref": "#/components/schemas/AcceptableFinding"
+            },
+            "title": "Can Be Accepted",
             "type": "array"
           },
           "database_size_bytes": {
@@ -7815,6 +7915,19 @@
             "description": "The notifications decided in the last 7 days, by what became of them",
             "title": "Last Days",
             "type": "object"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/NamedCheck"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "left_out_count": {
+            "default": 0,
+            "description": "Enabled checks an alert that would tell leaves out by its own `exclude_tags`, and no other covers: left out on purpose, and no finding",
+            "title": "Left Out Count",
+            "type": "integer"
           },
           "missing_alerts": {
             "description": "Kinds of alert there is none of; add_starter_alerts makes them",
@@ -7873,7 +7986,7 @@
             "type": "array"
           },
           "uncovered_count": {
-            "description": "Enabled checks whose outage no enabled alert would tell",
+            "description": "Enabled checks whose outage no enabled alert would tell, but for those in `left_out`",
             "title": "Uncovered Count",
             "type": "integer"
           },
@@ -10855,6 +10968,18 @@
         "title": "CoveredNow",
         "type": "object"
       },
+      "DataResponse_AcceptedFindingShown_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AcceptedFindingShown"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[AcceptedFindingShown]",
+        "type": "object"
+      },
       "DataResponse_AdminAlertDetail_": {
         "properties": {
           "data": {
@@ -12014,6 +12139,27 @@
           "type"
         ],
         "title": "FieldError",
+        "type": "object"
+      },
+      "FindingAccept": {
+        "additionalProperties": false,
+        "description": "Leave a finding as it is.",
+        "properties": {
+          "expected_count": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For uncovered_checks, and needed there: how many were read. Refused with nothing done when it is another number by now",
+            "title": "Expected Count"
+          }
+        },
+        "title": "FindingAccept",
         "type": "object"
       },
       "FlappingCheck": {
@@ -16414,7 +16560,7 @@
                 "type": "null"
               }
             ],
-            "description": "Which to make; every one there is none of when left out",
+            "description": "Which to make; every one there is none of, and that is not accepted as missing, when left out",
             "title": "Alerts"
           },
           "notification_provider_ids": {
@@ -18588,6 +18734,143 @@
           }
         },
         "summary": "Admin Alerting Health",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      }
+    },
+    "/api/v1/admin/alerting/accepted/{finding}": {
+      "delete": {
+        "description": "Show an accepted finding as something to see to again.",
+        "operationId": "admin_take_back_alerting_finding_api_v1_admin_alerting_accepted__finding__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlertingFinding"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Take Back Alerting Finding",
+        "tags": [
+          "Admin API: Alerting"
+        ]
+      },
+      "put": {
+        "description": "Leave a finding that is a choice as it is: alerting is in order without it. It\ncomes back when it gets worse, and what is broken cannot be accepted.",
+        "operationId": "admin_accept_alerting_finding_api_v1_admin_alerting_accepted__finding__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlertingFinding"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindingAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_AcceptedFindingShown_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Accept Alerting Finding",
         "tags": [
           "Admin API: Alerting"
         ]

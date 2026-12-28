@@ -9,14 +9,21 @@ from uuid import UUID
 
 from mcp.types import TextContent, Tool
 
+from app.core.exceptions import ValidationException
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response, text_response
 from app.mcp.tools._base import DESTRUCTIVE, body_schema, principal
 from app.mcp.tools._changes import changes_arg, changes_schema
 from app.mcp.validators import parse_body, validate_int_range, validate_uuid
-from app.schemas.alerting_health_schema import SnoozeProblem, StarterAlertsCreate
+from app.models.enum_model import AlertingFinding
+from app.schemas.alerting_health_schema import (
+    FindingAccept,
+    SnoozeProblem,
+    StarterAlertsCreate,
+)
 from app.schemas.outside_watch_schema import OutsideWatchUpdate
 from app.schemas.platform_alert_schema import PlatformAlertCreate, PlatformAlertUpdate
+from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
 from app.services.core.alerting_health_core_service import AlertingHealthCoreService
 from app.services.core.alive_call_core_service import AliveCallCoreService
 from app.services.core.platform_alert_core_service import PlatformAlertCoreService
@@ -29,6 +36,13 @@ _PROBLEM_ID = {
         "description": "The problem's id, from alerting_health or fleet_health",
     }
 }
+_FINDING = {
+    "finding": {
+        "type": "string",
+        "enum": [finding.value for finding in AlertingFinding],
+        "description": "The finding, from alerting_health",
+    }
+}
 _NOTHING: dict[str, Any] = {"type": "object", "properties": {}}
 
 TOOLS: list[Tool] = [
@@ -39,7 +53,10 @@ TOOLS: list[Tool] = [
             "in words what stands in the way (a provider whose sends fail, an alert "
             "with no provider, checks no alert covers, an agent near its limits, a job "
             "that fails), and in_order is true when nothing does. missing_alerts names "
-            "the kinds of alert there is none of: add_starter_alerts makes them. Use "
+            "the kinds of alert there is none of: add_starter_alerts makes them. "
+            "left_out are checks an alert leaves out by its own exclude_tags, on "
+            "purpose, and no finding; can_be_accepted names what may be a choice too, "
+            "for accept_alerting_finding; accepted is what somebody accepted. Use "
             "this after setting alerting up, and for 'would I be told?'."
         ),
         inputSchema=_NOTHING,
@@ -51,10 +68,40 @@ TOOLS: list[Tool] = [
             "the providers named: check_down (any check, 3 failures in a row), "
             "agent_offline, no_data (a silent check), certificate (30, 14, 7 and 1 "
             "days) and platform_health (LuxSwirl itself). A kind there is an alert of "
-            "already is passed over, so calling it twice is safe. The quickest way to "
+            "already is passed over, so calling it twice is safe, and one accepted as "
+            "missing is made only when `alerts` names it. The quickest way to "
             "be told when anything goes wrong. Ask the person before making them."
         ),
         inputSchema=body_schema(StarterAlertsCreate),
+    ),
+    Tool(
+        name="accept_alerting_finding",
+        description=(
+            "Leave one finding of alerting_health's can_be_accepted as it is, because "
+            "the person chose it: there is no alert of a kind, or some checks are "
+            "covered by none. in_order is then true without it, and it is shown as "
+            "accepted, with who and when. It comes back when it gets worse: another "
+            "check uncovered, or an alert made and deleted again. uncovered_checks "
+            "needs expected_count, its `checks`. What is broken cannot be accepted. "
+            "Ask the person first: nobody is told of what they accept."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                **_FINDING,
+                **body_schema(FindingAccept)["properties"],
+            },
+            "required": ["finding"],
+        },
+    ),
+    Tool(
+        name="take_back_alerting_finding",
+        description="Show an accepted finding as something to see to again.",
+        inputSchema={
+            "type": "object",
+            "properties": _FINDING,
+            "required": ["finding"],
+        },
     ),
     Tool(
         name="snooze_platform_problem",
@@ -162,6 +209,15 @@ def _problem_id(arguments: dict[str, Any]) -> UUID:
     return validate_uuid(arguments.get("problem_id"), "problem_id")
 
 
+def _finding(arguments: dict[str, Any]) -> AlertingFinding:
+    named = arguments.get("finding")
+    if not isinstance(named, str) or named not in list(AlertingFinding):
+        raise ValidationException(
+            f"finding must be one of: {', '.join(AlertingFinding)}"
+        )
+    return AlertingFinding(named)
+
+
 async def handle_alerting_health(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
         await AlertingHealthCoreService.read(get_db(), principal().user.role)
@@ -174,6 +230,30 @@ async def handle_add_starter_alerts(arguments: dict[str, Any]) -> list[TextConte
             get_db(), parse_body(StarterAlertsCreate, arguments)
         )
     )
+
+
+async def handle_accept_alerting_finding(
+    arguments: dict[str, Any],
+) -> list[TextContent]:
+    finding = _finding(arguments)
+    body = {key: value for key, value in arguments.items() if key != "finding"}
+    return json_response(
+        await AlertingChoiceCoreService.accept(
+            get_db(),
+            finding,
+            parse_body(FindingAccept, body),
+            principal().user.username,
+        )
+    )
+
+
+async def handle_take_back_alerting_finding(
+    arguments: dict[str, Any],
+) -> list[TextContent]:
+    await AlertingChoiceCoreService.take_back(
+        get_db(), _finding(arguments), principal().user.username
+    )
+    return text_response("Shown as something to see to again")
 
 
 async def _snooze(arguments: dict[str, Any], minutes: int | None) -> list[TextContent]:
@@ -260,6 +340,8 @@ async def handle_delete_outside_watch(arguments: dict[str, Any]) -> list[TextCon
 HANDLERS = {
     "alerting_health": handle_alerting_health,
     "add_starter_alerts": handle_add_starter_alerts,
+    "accept_alerting_finding": handle_accept_alerting_finding,
+    "take_back_alerting_finding": handle_take_back_alerting_finding,
     "snooze_platform_problem": handle_snooze_platform_problem,
     "unsnooze_platform_problem": handle_unsnooze_platform_problem,
     "list_platform_alerts": handle_list_platform_alerts,

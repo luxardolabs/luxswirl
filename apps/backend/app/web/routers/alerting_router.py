@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from app.db import get_db
+from app.models.enum_model import AlertingFinding
 from app.services.views.alerting_view_service import AlertingViewService
 from app.web.alerting_forms import (
     OutsideWatchFields,
@@ -175,6 +176,42 @@ async def delete_platform_alert(
 ) -> Response:
     await AlertingViewService.delete_platform_alert(db, alert_id)
     return hx_empty_with_toast("Alert deleted", extra_events=_REFRESH)
+
+
+# ── What is left so on purpose ────────────────────────────────────────────────
+
+
+@router.post(
+    "/alerting/accepted/{finding}",
+    response_class=HTMLResponse,
+    name="alerting.accepted.set",
+)
+async def accept_finding(
+    finding: AlertingFinding,
+    current_user: EditorUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    expected_count: int | None = None,
+) -> Response:
+    """Leave a finding as it is, of the number of checks the page showed."""
+    said = await AlertingViewService.accept_finding(
+        db, finding, expected_count, current_user
+    )
+    return hx_empty_with_toast(said, extra_events=_REFRESH)
+
+
+@router.delete(
+    "/alerting/accepted/{finding}",
+    response_class=HTMLResponse,
+    name="alerting.accepted.delete",
+)
+async def take_back_finding(
+    finding: AlertingFinding,
+    current_user: EditorUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> Response:
+    """Show it as something to see to again."""
+    said = await AlertingViewService.take_back_finding(db, finding, current_user)
+    return hx_empty_with_toast(said, extra_events=_REFRESH)
 
 
 # ── A problem ────────────────────────────────────────────────────────────────

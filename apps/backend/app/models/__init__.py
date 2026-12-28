@@ -3,6 +3,7 @@ Models package - SQLAlchemy ORM models.
 """
 
 from app.db.soft_delete import SoftDeleteMixin
+from app.models.accepted_finding_model import AcceptedFinding
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
@@ -87,6 +88,7 @@ __all__ = [
     "AlertDecisionQueue",
     "RefusedFutureResult",
     "NotificationLog",
+    "AcceptedFinding",
     "OutsideWatch",
     "PlatformProblem",
     "Job",

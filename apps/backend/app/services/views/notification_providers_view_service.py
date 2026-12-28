@@ -155,18 +155,15 @@ class NotificationProvidersViewService:
     ) -> dict[str, Any]:
         """Form context for the 'new provider' modal (or type-selector)."""
         available_types = NotificationCoreService.get_available_provider_types()
-        missing = await AlertingHealthCoreService.missing(db)
+        starters = await AlertingHealthCoreService.offered(db)
         return {
             "request": request,
             "current_user": current_user,
             "provider": None,
-            "starters": [
-                {"value": kind.value, **AlertingHealthCoreService.described(kind)}
-                for kind in missing
-            ],
+            "starters": starters,
             # Ticked for an install with no alert at all; one that has some made its
             # choice, and is offered what it lacks.
-            "starters_ticked": len(missing) == len(StarterAlert),
+            "starters_ticked": len(starters) == len(StarterAlert),
             "selected_type": provider_type,
             "available_types": available_types,
             "config_fields": build_provider_config_fields(

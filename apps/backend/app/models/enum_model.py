@@ -464,6 +464,18 @@ class StarterAlert(StrEnum):
     PLATFORM_HEALTH = "platform_health"
 
 
+class AlertingFinding(StrEnum):
+    """What the Alerting page finds that an install may have chosen, so an editor can
+    accept it. What is broken (a provider, a job, an agent) is none of these."""
+
+    UNCOVERED_CHECKS = "uncovered_checks"
+    MISSING_CHECK_DOWN = "missing_check_down"
+    MISSING_AGENT_OFFLINE = "missing_agent_offline"
+    MISSING_NO_DATA = "missing_no_data"
+    MISSING_CERTIFICATE = "missing_certificate"
+    MISSING_PLATFORM_HEALTH = "missing_platform_health"
+
+
 # ============================================================================
 # Scheduler (background-job framework)
 # ============================================================================

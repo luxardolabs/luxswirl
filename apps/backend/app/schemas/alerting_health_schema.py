@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enum_model import StarterAlert
+from app.models.enum_model import AlertingFinding, StarterAlert
 from app.schemas.admin_alert_schema import MAX_PROVIDERS
 from app.schemas.outside_watch_schema import OutsideWatchState
 from app.schemas.platform_health_schema import PlatformProblemShown
@@ -71,6 +71,38 @@ class OpenWindow(BaseModel):
     checks: int
 
 
+class AcceptableFinding(BaseModel):
+    """A finding that may be a choice."""
+
+    finding: AlertingFinding
+    says: str
+    checks: int | None = Field(
+        None,
+        description="How many checks it is about, for `expected_count`; null for a "
+        "missing alert",
+    )
+
+
+class AcceptedFindingShown(AcceptableFinding):
+    """One left as it is on purpose."""
+
+    accepted_by: str
+    accepted_at: datetime
+
+
+class FindingAccept(BaseModel):
+    """Leave a finding as it is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_count: int | None = Field(
+        None,
+        ge=1,
+        description="For uncovered_checks, and needed there: how many were read. "
+        "Refused with nothing done when it is another number by now",
+    )
+
+
 class AlertingHealth(BaseModel):
     """Whether alerting works. A list names at most 100."""
 
@@ -86,11 +118,27 @@ class AlertingHealth(BaseModel):
         description="What is wrong with LuxSwirl itself now"
     )
     uncovered_count: int = Field(
-        description="Enabled checks whose outage no enabled alert would tell"
+        description="Enabled checks whose outage no enabled alert would tell, but for "
+        "those in `left_out`"
     )
     uncovered: list[NamedCheck]
+    left_out_count: int = Field(
+        0,
+        description="Enabled checks an alert that would tell leaves out by its own "
+        "`exclude_tags`, and no other covers: left out on purpose, and no finding",
+    )
+    left_out: list[NamedCheck] = Field(default_factory=list)
     missing_alerts: list[StarterAlert] = Field(
         description="Kinds of alert there is none of; add_starter_alerts makes them"
+    )
+    can_be_accepted: list[AcceptableFinding] = Field(
+        default_factory=list,
+        description="What in `needs_a_look` may be a choice, for an editor to accept",
+    )
+    accepted: list[AcceptedFindingShown] = Field(
+        default_factory=list,
+        description="Findings left as they are on purpose, which `needs_a_look` leaves "
+        "out. One comes back when it gets worse",
     )
     alerts_off: list[NamedAlert]
     alerts_without_provider: list[NamedAlert] = Field(
@@ -125,8 +173,17 @@ class StarterAlertsCreate(BaseModel):
         None,
         min_length=1,
         max_length=len(StarterAlert),
-        description="Which to make; every one there is none of when left out",
+        description="Which to make; every one there is none of, and that is not accepted as missing, when left out",
     )
+
+
+class StarterOffer(BaseModel):
+    """A missing alert as a form offers it."""
+
+    value: StarterAlert
+    name: str
+    description: str
+    accepted: bool = Field(description="There is none on purpose")
 
 
 class StarterAlertsMade(BaseModel):

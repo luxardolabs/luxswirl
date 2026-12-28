@@ -13,6 +13,7 @@ from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.models.platform_problem_model import PlatformProblem
 from app.schemas.platform_health_schema import PlatformWatchCounts
+from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
 from app.services.core.platform_watch_core_service import PlatformWatchCoreService
 from fixtures.factories import (
     make_agent,
@@ -49,6 +50,7 @@ class Platform:
         for notice in notices:
             await PlatformWatchCoreService.record(self.db, notice, counts)
         await deliver_in(self.db)
+        await AlertingChoiceCoreService.settle(self.db)
         return counts
 
     async def problems(self) -> list[PlatformProblem]:

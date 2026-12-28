@@ -13,12 +13,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import ValidationException
 from app.models.enum_model import (
+    AlertingFinding,
     NotificationStatus,
     PlatformProblemKind,
     StarterAlert,
 )
 from app.schemas.alerting_health_schema import (
+    AcceptableFinding,
     AlertingHealth,
+    FindingAccept,
+    NamedCheck,
     ProviderHealth,
     StarterAlertsCreate,
 )
@@ -30,10 +34,8 @@ from app.schemas.platform_alert_schema import (
     PlatformAlertUpdate,
 )
 from app.schemas.platform_health_schema import PlatformProblemShown
-from app.services.core.alerting_health_core_service import (
-    STARTER_NAMES,
-    AlertingHealthCoreService,
-)
+from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
+from app.services.core.alerting_health_core_service import AlertingHealthCoreService
 from app.services.core.alive_call_core_service import (
     DEFAULT_INTERVAL_MINUTES,
     AliveCallCoreService,
@@ -89,7 +91,7 @@ def _size(size: int | None) -> str | None:
 class _PathOf(Protocol):
     """The path of a route by its name, on the site being served."""
 
-    def __call__(self, name: str, **ids: UUID) -> str: ...
+    def __call__(self, name: str, **ids: UUID | AlertingFinding) -> str: ...
 
 
 class AlertingViewService:
@@ -106,7 +108,7 @@ class AlertingViewService:
         platform = await PlatformAlertCoreService.list_alerts(db)
         now = utc_now()
 
-        def u(name: str, **ids: UUID) -> str:
+        def u(name: str, **ids: UUID | AlertingFinding) -> str:
             return request.url_for(name, **{k: str(v) for k, v in ids.items()}).path
 
         return {
@@ -121,15 +123,25 @@ class AlertingViewService:
                 AlertingViewService._provider(provider, u)
                 for provider in health.providers
             ],
-            "uncovered": [
+            "uncovered": AlertingViewService._links(health.uncovered, u),
+            "left_out": AlertingViewService._links(health.left_out, u),
+            "to_accept": [
+                AlertingViewService._to_accept(each, u)
+                for each in health.can_be_accepted
+            ],
+            "accepted": [
                 {
-                    "name": check.check_name,
-                    "href": u("checks.show", check_id=check.check_id),
+                    "says": each.says,
+                    "by": each.accepted_by,
+                    "at": each.accepted_at,
+                    "take_back_url": u(
+                        "alerting.accepted.delete", finding=each.finding
+                    ),
                 }
-                for check in health.uncovered
+                for each in health.accepted
             ],
             "alerts_off": ", ".join(each.alert_name for each in health.alerts_off),
-            "missing": [STARTER_NAMES[kind] for kind in health.missing_alerts],
+            "missing": any(not each.checks for each in health.can_be_accepted),
             "platform_alerts": [
                 AlertingViewService._platform_alert(alert, health, u)
                 for alert in platform.items
@@ -147,6 +159,24 @@ class AlertingViewService:
                 "forget_outside": u("alerting.outside_watch.delete"),
             },
         }
+
+    @staticmethod
+    def _links(checks: Collection[NamedCheck], u: _PathOf) -> list[dict[str, str]]:
+        return [
+            {
+                "name": check.check_name,
+                "href": u("checks.show", check_id=check.check_id),
+            }
+            for check in checks
+        ]
+
+    @staticmethod
+    def _to_accept(found: AcceptableFinding, u: _PathOf) -> dict[str, str]:
+        """A finding that may be a choice, and where to accept what is shown of it."""
+        url = u("alerting.accepted.set", finding=found.finding)
+        if found.checks:
+            url += f"?expected_count={found.checks}"
+        return {"says": found.says, "accept_url": url}
 
     @staticmethod
     def _problem(
@@ -323,7 +353,7 @@ class AlertingViewService:
         return {
             "current_user": current_user,
             "action": request.url_for("alerting.starter_alerts.create").path,
-            "starters": starter_choices(await AlertingHealthCoreService.missing(db)),
+            "starters": await AlertingHealthCoreService.offered(db),
             "providers": providers,
             "ticked": {each["id"] for each in providers if each["is_enabled"]},
         }
@@ -351,6 +381,30 @@ class AlertingViewService:
         )
         count = len(done.made)
         return f"{count} alert{'' if count == 1 else 's'} created"
+
+    # ── What is left so on purpose ───────────────────────────────────────────
+
+    @staticmethod
+    async def accept_finding(
+        db: AsyncSession,
+        finding: AlertingFinding,
+        expected_count: int | None,
+        current_user: AuthedUser,
+    ) -> str:
+        await AlertingChoiceCoreService.accept(
+            db,
+            finding,
+            FindingAccept(expected_count=expected_count),
+            current_user.username,
+        )
+        return "Accepted: it comes back if it gets worse"
+
+    @staticmethod
+    async def take_back_finding(
+        db: AsyncSession, finding: AlertingFinding, current_user: AuthedUser
+    ) -> str:
+        await AlertingChoiceCoreService.take_back(db, finding, current_user.username)
+        return "Taken back: it needs a look again"
 
     # ── A problem ────────────────────────────────────────────────────────────
 
@@ -408,12 +462,3 @@ class AlertingViewService:
     @staticmethod
     async def forget_outside(db: AsyncSession) -> None:
         await AliveCallCoreService.forget(db)
-
-
-def starter_choices(missing: Collection[StarterAlert]) -> list[dict[str, Any]]:
-    """The missing alerts as a form offers them."""
-    return [
-        {"value": kind.value, **AlertingHealthCoreService.described(kind)}
-        for kind in StarterAlert
-        if kind in missing
-    ]

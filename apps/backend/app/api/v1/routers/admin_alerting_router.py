@@ -3,7 +3,7 @@ Admin API alerting router - whether alerting works, the alerts an install lacks,
 address outside that is told the server is alive.
 
 Any token whose scopes grant each family it reads may ask how alerting is; an editor's
-snoozes a problem and makes the missing alerts; the outside address is an admin's.
+snoozes a problem, makes the missing alerts and accepts a finding; the outside address is an admin's.
 """
 
 from typing import Annotated
@@ -17,8 +17,11 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
+from app.models.enum_model import AlertingFinding
 from app.schemas.alerting_health_schema import (
+    AcceptedFindingShown,
     AlertingHealth,
+    FindingAccept,
     SnoozeProblem,
     StarterAlertsCreate,
     StarterAlertsMade,
@@ -30,6 +33,7 @@ from app.schemas.outside_watch_schema import (
     OutsideWatchUpdate,
 )
 from app.schemas.platform_health_schema import PlatformProblemShown
+from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
 from app.services.core.alerting_health_core_service import AlertingHealthCoreService
 from app.services.core.alive_call_core_service import AliveCallCoreService
 
@@ -80,6 +84,46 @@ async def admin_add_starter_alerts(
     """Make the alerts an install should have and has none of: a check down, an agent
     offline, a silent check, a certificate, and LuxSwirl itself."""
     return DataResponse(data=await AlertingHealthCoreService.add_starters(db, data))
+
+
+@router.put(
+    "/accepted/{finding}",
+    response_model=DataResponse[AcceptedFindingShown],
+    name="api.admin.alerting.accepted.set",
+    dependencies=[Depends(require_scopes("checks:read"))],
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_accept_alerting_finding(
+    request: Request,
+    finding: AlertingFinding,
+    data: FindingAccept,
+    principal: ApiEditor,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> DataResponse[AcceptedFindingShown]:
+    """Leave a finding that is a choice as it is: alerting is in order without it. It
+    comes back when it gets worse, and what is broken cannot be accepted."""
+    return DataResponse(
+        data=await AlertingChoiceCoreService.accept(
+            db, finding, data, principal.user.username
+        )
+    )
+
+
+@router.delete(
+    "/accepted/{finding}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    name="api.admin.alerting.accepted.delete",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_take_back_alerting_finding(
+    request: Request,
+    finding: AlertingFinding,
+    principal: ApiEditor,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> Response:
+    """Show an accepted finding as something to see to again."""
+    await AlertingChoiceCoreService.take_back(db, finding, principal.user.username)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

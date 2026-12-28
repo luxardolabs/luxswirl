@@ -17,7 +17,11 @@
     <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
     <div>
         <h2 class="font-semibold text-dark-text-primary">In order</h2>
+        {% if left_out or accepted %}
+        <p class="text-sm text-dark-text-muted">Nothing needs a look{% if accepted %} but what was accepted{% endif %}, and nothing is wrong with LuxSwirl itself.{% if left_out %} {{ health.left_out_count }} {{ 'check is' if health.left_out_count == 1 else 'checks are' }} left out on purpose.{% endif %}</p>
+        {% else %}
         <p class="text-sm text-dark-text-muted">Every enabled check has an alert that would tell somebody, and nothing is wrong with LuxSwirl itself.</p>
+        {% endif %}
     </div>
     {% else %}
     <span class="w-6 h-6 text-yellow-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
@@ -134,18 +138,55 @@
 
     <section class="card p-4" aria-labelledby="alerting-uncovered">
         <h2 id="alerting-uncovered" class="font-semibold mb-3">Not covered</h2>
+        {% if to_accept and can_edit %}
+        <ul class="space-y-3 mb-4">
+            {% for found in to_accept %}
+            <li class="flex items-start justify-between gap-4">
+                <p class="text-sm text-dark-text-primary min-w-0">{{ found.says }}</p>
+                {{ confirm_action_btn(label='Accept', color='gray', hx_post=found.accept_url, title='Leave it so on purpose') }}
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
         {% if health.uncovered_count %}
         <p class="text-sm text-dark-text-secondary mb-2">No alert would tell of an outage of {{ health.uncovered_count }} enabled {{ 'check' if health.uncovered_count == 1 else 'checks' }}:</p>
         <ul class="text-sm max-h-48 overflow-y-auto space-y-1">
             {% for check in uncovered %}<li>{{ link_btn(check.name, hx_get=check.href, hx_target='#panel-container', hx_swap='innerHTML') }}</li>{% endfor %}
         </ul>
-        {% else %}
+        {% elif not left_out %}
         <p class="text-sm text-dark-text-secondary">Every enabled check has an alert that would tell of an outage.</p>
+        {% else %}
+        <p class="text-sm text-dark-text-secondary">Every other enabled check has an alert that would tell of an outage.</p>
         {% endif %}
         {% if alerts_off %}
         <p class="text-sm text-dark-text-secondary mt-3">Switched off: {{ alerts_off }}</p>
         {% endif %}
     </section>
+
+    {% if left_out or accepted %}
+    <section class="card p-4 lg:col-span-2" aria-labelledby="alerting-on-purpose">
+        <h2 id="alerting-on-purpose" class="font-semibold mb-3">Left so on purpose</h2>
+        {% if accepted %}
+        <ul class="space-y-3">
+            {% for found in accepted %}
+            <li class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                    <p class="text-sm text-dark-text-primary">{{ found.says }}</p>
+                    <p class="text-xs text-dark-text-muted">Accepted by {{ found.by }}, {{ found.at | format_datetime(include_date=true) }}. It comes back if it gets worse.</p>
+                </div>
+                {% if can_edit %}{{ confirm_action_btn(label='Take back', color='gray', hx_delete=found.take_back_url, title='Have it need a look again') }}{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% if left_out %}
+        <p class="text-sm text-dark-text-secondary mt-3 mb-2">{{ health.left_out_count }} {{ 'check is' if health.left_out_count == 1 else 'checks are' }} left out by a tag the alerts exclude:</p>
+        <ul class="text-sm max-h-48 overflow-y-auto space-y-1">
+            {% for check in left_out %}<li>{{ link_btn(check.name, hx_get=check.href, hx_target='#panel-container', hx_swap='innerHTML') }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+    </section>
+    {% endif %}
 
     <section class="card p-4" aria-labelledby="alerting-held">
         <h2 id="alerting-held" class="font-semibold mb-3">Held back now</h2>

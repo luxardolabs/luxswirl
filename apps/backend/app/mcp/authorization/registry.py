@@ -71,6 +71,7 @@ REGISTRY: dict[str, ToolGate] = {
     "unsnooze_alert_check": ToolGate(("alerts:write",)),
     "update_alert": ToolGate(("alerts:write",), _EDITOR),
     # --- Alerting itself -----------------------------------------------------
+    "accept_alerting_finding": ToolGate(("alerts:write", "checks:read"), _EDITOR),
     "add_starter_alerts": ToolGate(("alerts:write",), _EDITOR),
     "alerting_health": ToolGate(
         ("alerts:read", "checks:read", "agents:read", "notifications:read")
@@ -83,6 +84,7 @@ REGISTRY: dict[str, ToolGate] = {
     "list_platform_alerts": ToolGate(("alerts:read",)),
     "set_outside_watch": ToolGate(("alerts:admin",), _ADMIN),
     "snooze_platform_problem": ToolGate(("alerts:write",), _EDITOR),
+    "take_back_alerting_finding": ToolGate(("alerts:write",), _EDITOR),
     "unsnooze_platform_problem": ToolGate(("alerts:write",), _EDITOR),
     "update_platform_alert": ToolGate(("alerts:write",), _EDITOR),
     # --- Maintenance windows (they hold alerts' notifications) ----------------

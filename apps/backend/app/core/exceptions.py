@@ -406,6 +406,14 @@ class StaleFormException(LuxSwirlException):
     error_code = "STALE_FORM"
 
 
+class FindingChangedException(LuxSwirlException):
+    """Raised when a finding of the Alerting page is accepted that says something else
+    by now than what was read."""
+
+    status_code = 409
+    error_code = "FINDING_CHANGED"
+
+
 class ValidationException(LuxSwirlException):
     """Raised when validation fails."""
 

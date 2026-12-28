@@ -12,6 +12,7 @@ The scheduler runs `watch_platform` every minute. One pass:
    watches opens, one when it is over, and the alert's own reminders between, by the
    same rules as an outage (`AlertTellingCoreService`): a start that reached nobody is
    told again while the problem lasts, and its end is told only to who heard of it.
+3. What an editor accepted on the Alerting page and is no longer so is forgotten.
 
 A provider that fails is told through the alert's other providers. With no other, nobody
 can be told while it lasts: the Alerting page shows it, the alive call stops, and once it
@@ -60,6 +61,7 @@ from app.schemas.platform_health_schema import (
 )
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
+from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
@@ -509,4 +511,6 @@ async def watch_platform() -> dict[str, int]:
     for notice in notices:
         async with worker_session() as db:
             await PlatformWatchCoreService.record(db, notice, counts)
+    async with worker_session() as db:
+        await AlertingChoiceCoreService.settle(db)
     return counts.as_dict()

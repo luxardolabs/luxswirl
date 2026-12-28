@@ -8,6 +8,7 @@ The **Alerting** page, in the sidebar, answers one question: would anybody be to
 | **Who is told**                  | Each notification provider: when somebody last received something through it, its last test, and whether its sends fail |
 | **Alerts about LuxSwirl itself** | The alerts below, to make, change and delete                                                                            |
 | **Not covered**                  | The enabled checks whose outage no alert would tell of, and the alerts that are switched off                            |
+| **Left so on purpose**           | The checks an alert leaves out by a tag, and the findings somebody accepted, below                                      |
 | **Held back now**                | The snoozes that hold, and the [maintenance windows](maintenance.md) that are open                                      |
 | **The last 7 days**              | How many notifications were sent, failed or held, and the checks most were about                                        |
 
@@ -28,6 +29,19 @@ A notification provider sends nothing until an alert uses it. The form of a new 
 | **LuxSwirl itself**      | What is wrong with LuxSwirl, below                        |
 
 They are ordinary alerts, reminded once a day (the certificate one is not): edit or delete them like any other. A dead agent reports no failure, so **Check down** alone says nothing when a whole site goes dark; **Agent offline** does.
+
+______________________________________________________________________
+
+## Leaving something out on purpose
+
+Alerting is in order when nothing needs a look, and what an install chose to leave out needs none.
+
+- **A check an alert leaves out by its own excluded tags** is counted under **Left so on purpose**, not as a finding: give your development sites a tag, and exclude it in the alert's filters. The alert must be on and have a provider that is on, and no other alert that would tell of the outage may cover the check. An alert that leaves out every check there is covers nothing, and they stay a finding.
+- **Accept**, beside a finding under **Not covered**, says that it is meant to be so: there is no alert of a kind, or some checks have none. An editor or an admin accepts one. The page then shows it with who accepted it and when, and **Take back** undoes it.
+
+An accepted finding comes back when it gets worse: another check is covered by no alert, or an alert that was made since is deleted again. A check that is only switched off for a while stays accepted.
+
+What is broken cannot be accepted: a provider, a job or an agent that fails, an alert that has nobody to tell, or no provider at all. Accepting changes what the page says and nothing else: nobody is told of what was accepted, and the [outside watch](#knowing-that-luxswirl-is-down) is still not called while no alert would tell of an outage.
 
 ______________________________________________________________________
 

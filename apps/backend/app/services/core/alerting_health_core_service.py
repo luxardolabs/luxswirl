@@ -14,12 +14,11 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.alert_state import OUTAGE_TRIGGERS
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
 from app.core.liveness import agent_live
 from app.core.starter_alerts import STARTERS, missing_among
-from app.crud.alert_coverage_crud import AlertCoverageCRUD, CheckFacts
+from app.crud.alert_coverage_crud import CheckFacts
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.crud.monitoring_crud import MonitoringCRUD
@@ -34,10 +33,7 @@ from app.models.enum_model import (
     UserRole,
 )
 from app.models.platform_problem_model import PlatformProblem
-from app.schemas.alert_trigger_config_schema import (
-    normalized_trigger_config,
-    tells_of_a_failure,
-)
+from app.schemas.alert_trigger_config_schema import normalized_trigger_config
 from app.schemas.alerting_health_schema import (
     COUNTED_DAYS,
     MAX_NAMED,
@@ -51,11 +47,16 @@ from app.schemas.alerting_health_schema import (
     ProviderHealth,
     StarterAlertsCreate,
     StarterAlertsMade,
+    StarterOffer,
 )
 from app.schemas.maintenance_cover_schema import maintenance_reason
 from app.schemas.platform_health_schema import Finding, PlatformProblemShown
 from app.services.core.alert_core_service import AlertCoreService
-from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
+from app.services.core.alerting_choice_core_service import (
+    AlertingChoiceCoreService,
+    Choices,
+    no_alert_for,
+)
 from app.services.core.alive_call_core_service import AliveCallCoreService
 from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
@@ -69,8 +70,6 @@ _WORKS_AT_ONCE = (PlatformProblemKind.PROVIDER_FAILING, PlatformProblemKind.JOB_
 # The most providers read: more than any install has.
 _PROVIDERS_READ = 200
 
-STARTER_NAMES = {kind: starter.name for kind, starter in STARTERS.items()}
-
 
 def _named(alert: Alert) -> NamedAlert:
     return NamedAlert(
@@ -78,6 +77,13 @@ def _named(alert: Alert) -> NamedAlert:
         alert_name=alert.name,
         is_platform=alert.trigger_type == AlertTriggerType.PLATFORM_HEALTH,
     )
+
+
+def _named_checks(checks: Sequence[CheckFacts]) -> list[NamedCheck]:
+    return [
+        NamedCheck(check_id=check.id, check_name=check.display_name)
+        for check in checks[:MAX_NAMED]
+    ]
 
 
 def _shown(problem: PlatformProblem) -> PlatformProblemShown:
@@ -183,20 +189,23 @@ class AlertingHealthCoreService:
         telling = await AlertingHealthCRUD.telling_alert_ids(db)
         providers = await AlertingHealthCoreService._providers(db)
         problems = await AlertingHealthCoreService.problems(db, now)
-        uncovered = await AlertingHealthCoreService._uncovered(db, alerts, telling)
+        coverage = await AlertingChoiceCoreService.coverage(db, alerts, telling)
         silent = [
             _named(alert)
             for alert in alerts
             if alert.is_enabled and alert.id not in telling
         ]
         missing = missing_among({alert.trigger_type for alert in alerts})
+        choices = await AlertingChoiceCoreService.choices(
+            db, coverage.uncovered, missing
+        )
         windows = await MaintenanceWindowCoreService.list_windows(
             db, page=1, per_page=MAX_NAMED, state=MaintenanceWindowState.OPEN
         )
         watch = await AliveCallCoreService.state(db)
         agents = await PlatformProblemCRUD.active_agents(db)
         needs = AlertingHealthCoreService._needs_a_look(
-            providers, problems, len(uncovered), silent, missing
+            providers, problems, silent, choices
         )
         if watch.held_back:
             needs.append(f"The outside watch is not called: {watch.held_back}")
@@ -209,12 +218,13 @@ class AlertingHealthCoreService:
             needs_a_look=needs,
             providers=providers,
             problems=problems[:MAX_NAMED],
-            uncovered_count=len(uncovered),
-            uncovered=[
-                NamedCheck(check_id=check.id, check_name=check.display_name)
-                for check in uncovered[:MAX_NAMED]
-            ],
+            uncovered_count=len(coverage.uncovered),
+            uncovered=_named_checks(coverage.uncovered),
+            left_out_count=len(coverage.left_out),
+            left_out=_named_checks(coverage.left_out),
             missing_alerts=missing,
+            can_be_accepted=choices.open,
+            accepted=choices.accepted,
             alerts_off=[_named(alert) for alert in alerts if not alert.is_enabled][
                 :MAX_NAMED
             ],
@@ -282,37 +292,11 @@ class AlertingHealthCoreService:
         return shown
 
     @staticmethod
-    async def _uncovered(
-        db: AsyncSession, alerts: Sequence[Alert], telling: set[UUID]
-    ) -> list[CheckFacts]:
-        """The enabled checks whose outage no alert that is on, and has somebody to
-        tell, covers, by name."""
-        left = {
-            check.id: check
-            for check in await AlertCoverageCRUD.check_facts(db, enabled_only=True)
-        }
-        for alert in alerts:
-            if (
-                not left
-                or not alert.is_enabled
-                or alert.trigger_type not in OUTAGE_TRIGGERS
-                or not tells_of_a_failure(alert.trigger_config)
-                or alert.id not in telling
-            ):
-                continue
-            for check_id in AlertCoverageCoreService.pairs_among(
-                alert, list(left.values())
-            ):
-                del left[check_id]
-        return sorted(left.values(), key=lambda check: check.display_name.lower())
-
-    @staticmethod
     def _needs_a_look(
         providers: Sequence[ProviderHealth],
         problems: Sequence[PlatformProblemShown],
-        uncovered: int,
         silent: Sequence[NamedAlert],
-        missing: Sequence[StarterAlert],
+        choices: Choices,
     ) -> list[str]:
         """What a person should see to, the worst first."""
         needs = []
@@ -328,15 +312,9 @@ class AlertingHealthCoreService:
             f"The alert {alert.alert_name} has no provider that is on, and tells nobody"
             for alert in silent
         ]
-        if uncovered:
-            checks = "1 check is" if uncovered == 1 else f"{uncovered} checks are"
-            needs.append(f"{checks} covered by no alert that would tell of an outage")
-        if missing:
-            names = ", ".join(
-                STARTER_NAMES[kind].lower().replace("luxswirl", "LuxSwirl")
-                for kind in missing
-            )
-            needs.append(f"There is no alert for: {names}")
+        needs += [found.says for found in choices.open if found.checks]
+        if choices.missing:
+            needs.append(no_alert_for(choices.missing))
         return needs
 
     # ── The alerts an install should have ────────────────────────────────────
@@ -347,16 +325,27 @@ class AlertingHealthCoreService:
         return missing_among(await AlertingHealthCRUD.triggers(db))
 
     @staticmethod
-    def described(kind: StarterAlert) -> dict[str, str]:
-        """What a starter alert is called, and what it tells of."""
-        return {"name": STARTERS[kind].name, "description": STARTERS[kind].description}
+    async def offered(db: AsyncSession) -> list[StarterOffer]:
+        """The starter alerts there is none of, as a form offers them."""
+        missing = await AlertingHealthCoreService.missing(db)
+        choices = await AlertingChoiceCoreService.choices(db, (), missing)
+        return [
+            StarterOffer(
+                value=kind,
+                name=STARTERS[kind].name,
+                description=STARTERS[kind].description,
+                accepted=kind not in choices.missing,
+            )
+            for kind in missing
+        ]
 
     @staticmethod
     async def add_starters(
         db: AsyncSession, data: StarterAlertsCreate
     ) -> StarterAlertsMade:
         """Make the alerts asked for that there is none of, sent through these
-        providers. Asking twice makes them once.
+        providers. Asking twice makes them once. One accepted as missing is made only
+        when it is named.
 
         Raises:
             ValidationException: A provider id names none.
@@ -365,7 +354,12 @@ class AlertingHealthCoreService:
         await AlertCoreService.require_providers(db, provider_ids)
         await AlertingHealthCRUD.hold_starters(db)
         lacking = await AlertingHealthCoreService.missing(db)
-        asked = data.alerts or list(StarterAlert)
+        choices = await AlertingChoiceCoreService.choices(db, (), lacking)
+        asked = data.alerts or [
+            kind
+            for kind in StarterAlert
+            if kind not in lacking or kind in choices.missing
+        ]
         made = []
         for kind in StarterAlert:
             if kind not in asked or kind not in lacking:
@@ -389,6 +383,7 @@ class AlertingHealthCoreService:
                 check_ids=(),
             )
             made.append(_named(alert))
+        await AlertingChoiceCoreService.made(db, asked)
         logger.info(
             "Starter alerts made",
             extra={"alerts": [alert.alert_name for alert in made]},
