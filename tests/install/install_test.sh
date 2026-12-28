@@ -150,6 +150,8 @@ sign_up() {
   run_block "${second_block//<paste-your-key-here>/$key}" "$work/luxswirl" 2>&1 | sed "s/$key/<key>/g"
   echo "== approve it, create a check and wait for its result"
   drive check
+  echo "== the addresses an assistant is given open what they name"
+  drive links
 }
 agent_stops() {
   cd "$work/luxswirl"
@@ -289,6 +291,29 @@ operate)
   grep -qx "TAG=$new" .env || fail "the upgrade did not write its version"
   docker compose run --rm luxswirl_server alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the upgrade did not migrate"
   drive survives
+
+  echo "== an upgrade has nginx's site of an earlier release name the port, and leaves an operator's own"
+  site=nginx/conf.d/luxswirl.conf
+  # As that release's setup made it, and with a comment of the operator's.
+  earlier() { sed 's/\(proxy_set_header Host \)\$http_host;/\1$host;/' nginx/luxswirl.conf.example; echo "# an operator's own words"; }
+  earlier > "$site"
+  ./setup.sh > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not run on an earlier release's site"; }
+  drive links
+  grep -q "an operator's own words" "$site" || fail "setup wrote over an operator's comment"
+  earlier | sed 's#^    location / {#    location /mine/ { return 204; }\n&#' > "$site"
+  own=$(cksum < "$site")
+  ./setup.sh > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not run on an operator's own site"; }
+  [ "$own" = "$(cksum < "$site")" ] || fail "setup changed a site with an operator's own directives"
+  # On a loopback port the site may stand behind the operator's own proxy, which nothing is said of.
+  ! grep -q 'without its port' "$work/site.log" || fail "setup spoke of the port on loopback"
+  # On an address of the machine's own (Docker's bridge, so nothing outside reaches it) it is.
+  bridge=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+  ( unset HTTP_PORT; ./setup.sh --port "$bridge:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not move to another address"; }
+  grep -q 'without its port' "$work/site.log" || fail "setup did not say that a site of the operator's own leaves the port out"
+  [ "$own" = "$(cksum < "$site")" ] || fail "setup changed a site with an operator's own directives"
+  cat nginx/luxswirl.conf.example > "$site"
+  ( unset HTTP_PORT; ./setup.sh --port "127.0.0.1:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not move back"; }
+  drive links
 
   echo "== an upgrade nginx could not start after is refused first, and an option can put it right"
   mkdir "$work/pair"; cp nginx/ssl/fullchain.pem nginx/ssl/privkey.pem "$work/pair/"

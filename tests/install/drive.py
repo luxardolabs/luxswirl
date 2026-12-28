@@ -4,7 +4,8 @@ Run by install_test.sh inside the server image (standard library only), against 
 address: `admin <setup token>` prints a registration key; `check` approves the agent, creates a
 check and waits for a successful result; `survives` waits for a result newer than the call, on
 the check already there; `target <host:port>` points that check elsewhere; `agent` prints the one
-agent's id and status. `asks <path>` sends one request claiming to come from another address.
+agent's id and status. `links` makes a status page over MCP and opens the address it is
+answered with. `asks <path>` sends one request claiming to come from another address.
 """
 
 import datetime
@@ -189,6 +190,33 @@ def asks(path: str) -> None:
         sys.exit(f"FAIL  GET {path} answered {status}: {text[:600]}")
 
 
+def links() -> None:
+    """The address an assistant is given is the one people open, its port included, and
+    opens the page."""
+    token = sign_in()
+    slug = f"links-{time.time_ns()}"
+    page = {"name": "create_status_page", "arguments": {"name": slug, "slug": slug}}
+    status, text = call(
+        "POST",
+        "/mcp",
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": page}),
+        **{
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        },
+    )
+    if status != 200:
+        sys.exit(f"FAIL  POST /mcp answered {status}: {text[:600]}")
+    url = json.loads(json.loads(text)["result"]["content"][0]["text"])["url"]
+    site = f"https://{BASE.netloc}".removesuffix(":443")
+    if url != f"{site}/status/{slug}":
+        sys.exit(f"FAIL  the site is {site}, and an assistant was given {url}")
+    status, text = call("GET", urllib.parse.urlsplit(url).path)
+    if status != 200 or slug not in text:
+        sys.exit(f"FAIL  the address given answered {status}")
+
+
 def refused() -> None:
     """A peer that is not the proxy gets no answer at all."""
     try:
@@ -206,5 +234,6 @@ if __name__ == "__main__":
         "refused": refused,
         "asks": asks,
         "target": target,
+        "links": links,
         "agent": agent,
     }[sys.argv[1]](*sys.argv[2:])

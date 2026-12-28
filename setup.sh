@@ -368,6 +368,17 @@ fi
 [ -r "$ssl/fullchain.pem" ] && [ -r "$ssl/privkey.pem" ] || die "$ssl must hold fullchain.pem and privkey.pem, and this user must be able to read them (try sudo)"
 mkdir -p nginx/conf.d
 [ -f nginx/conf.d/luxswirl.conf ] || cp nginx/luxswirl.conf.example nginx/conf.d/luxswirl.conf
+# Up to 2026.12.7 the site sent the server the address a client asked for without its port, so the
+# links an assistant is given had none. A site whose directives are still that template's gets the
+# line as it is now, its comments kept; one with the operator's own is left, and told of at the end.
+directives() { sed 's/#.*//' "$1" | tr -s '[:space:]' ' '; }
+portless=
+case "$(directives nginx/conf.d/luxswirl.conf)" in
+  "$(directives nginx/luxswirl.conf.example | sed 's/ Host \$http_host;/ Host $host;/')")
+    site=$(sed 's/^\([[:space:]]*proxy_set_header[[:space:]]*Host[[:space:]]*\)\$host;/\1$http_host;/' nginx/conf.d/luxswirl.conf)
+    printf '%s\n' "$site" > nginx/conf.d/luxswirl.conf;;
+  *" proxy_set_header Host \$host;"*) portless=1;;
+esac
 # The front's workers read these as another user. The key stays private: nginx reads it as root.
 chmod 755 nginx nginx/conf.d; chmod 644 nginx/conf.d/luxswirl.conf nginx/nginx.conf nginx/proxy.conf.template
 
@@ -608,6 +619,14 @@ if [ "$front" = nginx ] && gateway=$(gateway_of "$network"); then
     if within "$gateway" "$address"; then stale=; fi
   done
   [ -z "$stale" ] || say "" "nginx/conf.d/luxswirl.conf takes a client's address from $(printf '%s' "$stale" | tr '\n' ' '), and a proxy on this machine arrives from $gateway. Until a set_real_ip_from line names that, LuxSwirl sees everybody as one client. Change it, then: docker exec $(docker compose ps --format '{{.Name}}' nginx) nginx -s reload"
+fi
+
+# On a loopback port, or 443, the address people open names no port of this front's.
+if [ "$front" = nginx ] && [ -n "$portless" ]; then
+  case "$(value HTTP_PORT)" in
+    127.*|443|*:443) ;;
+    *) say "" "nginx/conf.d/luxswirl.conf has directives of your own, so setup left it as it is. It gives the server the address people open without its port, and so the links an assistant is given over MCP open nothing. Write proxy_set_header Host \$http_host; in place of proxy_set_header Host \$host; then: docker exec $(docker compose ps --format '{{.Name}}' nginx) nginx -s reload";;
+  esac
 fi
 
 say "" "LuxSwirl $version is running: $url"
