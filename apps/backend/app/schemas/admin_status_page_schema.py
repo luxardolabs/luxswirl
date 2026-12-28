@@ -12,7 +12,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    WithJsonSchema,
+    model_validator,
+)
 
 from app.schemas.base_schema import NoteText, PlainText, StorableText, Tag
 from app.schemas.check_type_schema import AgentCheckType
@@ -237,6 +244,45 @@ class AdminStatusPageUpdate(BaseModel):
         return self
 
 
+_TEXT = {"type": "string"}
+
+StoredItem = Annotated[
+    dict[str, Any],
+    WithJsonSchema(
+        {
+            "title": "StoredItem",
+            "description": (
+                "One item as the page holds it: a check (`check_id`) or a group (`name`, "
+                "with `checks` or `filter`). `order` is its place"
+            ),
+            "type": "object",
+            "properties": {
+                "type": {"type": "string", "description": "`check` or `group`"},
+                "order": {"type": "integer"},
+                "check_id": _TEXT,
+                "name": _TEXT,
+                "collapsed": {"type": "boolean"},
+                "sort_by": _TEXT,
+                "sort_direction": _TEXT,
+                "checks": {"type": "array", "items": _TEXT},
+                "filter": {
+                    "type": "object",
+                    "properties": {
+                        "agent_id": _TEXT,
+                        "check_type": _TEXT,
+                        "tags": {"type": "array", "items": _TEXT},
+                        "search": _TEXT,
+                    },
+                    "additionalProperties": True,
+                },
+            },
+            "additionalProperties": True,
+        }
+    ),
+]
+"""Answered as stored and never judged: an item stored before a rule is still read."""
+
+
 class AdminStatusPage(BaseModel):
     """A status page, with its items as stored, in display order."""
 
@@ -246,7 +292,7 @@ class AdminStatusPage(BaseModel):
     description: str | None
     is_public: bool
     status_bar_minutes: int
-    items: list[dict[str, Any]]
+    items: list[StoredItem]
     created_at: datetime
     updated_at: datetime
 

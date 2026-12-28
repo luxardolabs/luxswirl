@@ -4671,6 +4671,59 @@
           "items": {
             "items": {
               "additionalProperties": true,
+              "description": "One item as the page holds it: a check (`check_id`) or a group (`name`, with `checks` or `filter`). `order` is its place",
+              "properties": {
+                "check_id": {
+                  "type": "string"
+                },
+                "checks": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "collapsed": {
+                  "type": "boolean"
+                },
+                "filter": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "agent_id": {
+                      "type": "string"
+                    },
+                    "check_type": {
+                      "type": "string"
+                    },
+                    "search": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "order": {
+                  "type": "integer"
+                },
+                "sort_by": {
+                  "type": "string"
+                },
+                "sort_direction": {
+                  "type": "string"
+                },
+                "type": {
+                  "description": "`check` or `group`",
+                  "type": "string"
+                }
+              },
+              "title": "StoredItem",
               "type": "object"
             },
             "title": "Items",

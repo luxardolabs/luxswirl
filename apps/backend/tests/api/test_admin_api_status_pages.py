@@ -20,6 +20,7 @@ from app.main import app
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.status_page_model import StatusPage
 from app.models.user_model import User
+from app.schemas.admin_status_page_schema import AdminStatusPage
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.status_page_schema import StatusPageCreate, StatusPageUpdate
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -214,6 +215,43 @@ async def test_a_new_page_is_private_with_its_items_in_order(
             "filter": {"agent_id": str(agent_id), "tags": ["prod"]},
         },
     ]
+
+
+async def test_every_stored_field_is_in_the_contract_and_an_odd_item_is_still_read(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """The spec names each field an item is stored with; an item stored before a rule
+    is answered as it stands."""
+    editor = await _as(db, "editor")
+    agent_id, check_id = await _check(db)
+    whole = {
+        "agent_id": str(agent_id),
+        "check_type": "tcp",
+        "tags": ["prod"],
+        "search": "db",
+    }
+    page = await _create(
+        client,
+        editor,
+        slug="contract",
+        items=[
+            {"type": "check", "check_id": str(check_id)},
+            {"type": "group", "name": "Listed", "checks": [str(check_id)]},
+            {"type": "group", "name": "Filtered", "filter": whole},
+        ],
+    )
+    answered = AdminStatusPage.model_json_schema()["properties"]["items"]["items"]
+    stored = {field for item in page["items"] for field in item}
+    assert stored == set(answered["properties"])
+    assert set(whole) == set(answered["properties"]["filter"]["properties"])
+
+    odd = [{"type": "group", "name": None, "checks": "none", "since": 1}]
+    await db.execute(
+        update(StatusPage).where(StatusPage.id == UUID(page["id"])).values(items=odd)
+    )
+    db.expire_all()
+    read = await client.get(f"{PAGES}/{page['id']}", headers=editor)
+    assert (read.status_code, api_body(read)["items"]) == (200, odd)
 
 
 @pytest.mark.parametrize(
