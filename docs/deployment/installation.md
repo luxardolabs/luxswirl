@@ -799,9 +799,10 @@ sudo docker compose start
 
 Agents keep their results while the server is stopped, and send them when it is back. For a state other than `shut down`, run `sudo docker compose start`, then try again.
 
-**Try it**, beside the running LuxSwirl and without touching it. A copy that was never tried is a hope:
+**Try it**, beside the running LuxSwirl and without touching it:
 
 ```bash
+to=/var/backups/luxswirl-volume
 sudo docker volume create luxswirl_try
 sudo docker run --rm --network none -v luxswirl_try:/db -v "$to:/from:ro" timescale/timescaledb:latest-pg16 \
   tar -C /db -xpf /from/db_data.tar
@@ -814,12 +815,13 @@ sudo docker rm -f luxswirl_try
 sudo docker volume rm luxswirl_try
 ```
 
-The newest result is from just before the copy, and `check_results`, `agent_metrics` and `check_artifacts` are listed. To try an atomic snapshot, mount it and give its directory in place of the volume, on a writable clone: PostgreSQL writes as it starts.
+The newest result is from just before the copy, and `check_results`, `agent_metrics` and `check_artifacts` are listed. To try an atomic snapshot, mount a writable clone of it (PostgreSQL writes as it starts), leave out the two `luxswirl_try` volume steps and the `tar`, and start the container with `-v <the clone's data directory>:/var/lib/postgresql/data`.
 
 **Put it back.** This replaces the database that is there:
 
 ```bash
 cd /opt/luxswirl
+to=/var/backups/luxswirl-volume
 sudo docker compose stop
 sudo docker run --rm --network none -v luxswirl_db_data:/db -v "$to:/from:ro" timescale/timescaledb:latest-pg16 \
   sh -c 'tar -tf /from/db_data.tar > /dev/null && find /db -mindepth 1 -delete && tar -C /db -xpf /from/db_data.tar'
@@ -827,7 +829,7 @@ sudo tar -xpf "$to/files.tar"
 sudo docker compose up -d
 ```
 
-It goes back on the LuxSwirl release (`TAG` in its `.env`) and the PostgreSQL major version (16) it was made with. On a new machine, first clone LuxSwirl and check that release out, as for a backup above, then `sudo tar -xpf "$to/files.tar"` and `sudo ./setup.sh`, and then the commands above.
+It goes back on the LuxSwirl release (`TAG` in its `.env`) and the PostgreSQL major version (16) it was made with. On a new machine, first clone LuxSwirl and check that release out, as for a backup above. There, unpack `files.tar` (`sudo tar -xpf "$to/files.tar"`) and run `sudo ./setup.sh`, then the commands above.
 
 ### Manual installations
 
