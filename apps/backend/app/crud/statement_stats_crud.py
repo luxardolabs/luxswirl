@@ -168,7 +168,8 @@ class StatementStatsCRUD:
         """Drop this database's figures; when, by the database's clock. No rollback
         brings them back."""
         functions = func if support.schema is None else getattr(func, support.schema)
-        at: datetime = await db.scalar(select(func.clock_timestamp()))
+        clock = func.clock_timestamp(type_=DateTime(timezone=True))
+        at = (await db.execute(select(clock))).scalar_one()
         await db.execute(
             select(functions.pg_stat_statements_reset(0, _this_database(), 0))
         )
