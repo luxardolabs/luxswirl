@@ -14,7 +14,11 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.core.config import settings
 from app.core.default_settings import STATEMENTS_COUNTED_SINCE
-from app.crud.statement_stats_crud import StatementStatsCRUD, StatementSupport
+from app.crud.statement_stats_crud import (
+    CountedSince,
+    StatementStatsCRUD,
+    StatementSupport,
+)
 from app.main import app
 from app.models.enum_model import StatementSort
 from app.services.core.auth_core_service import AuthCoreService
@@ -219,6 +223,45 @@ async def test_the_page_asks_for_them(admin: AsyncClient) -> None:
     for path in ("/database-health", "/database-health/refresh"):
         page = await admin.get(path)
         assert f'hx-get="{STATEMENTS}"' in page.text
+
+
+async def test_a_long_statement_opens_whole(
+    admin: AsyncClient, db: AsyncSession
+) -> None:
+    columns = ", ".join(f"one + {n} AS column_{n}" for n in range(20))
+    await _run(db, "CREATE TEMP TABLE long_one AS SELECT 1 AS one")
+    await _run(db, f"SELECT pg_sleep(0.3), {columns} FROM long_one")
+    page = (await admin.get(STATEMENTS, params={"sort": "mean"})).text
+    [shown] = [part for part in page.split("<details>") if "FROM long_one" in part]
+    summary, whole = shown.split("</summary>")
+    assert "SELECT pg_sleep($1), one + $2 AS column_0" in summary
+    assert summary.rstrip().endswith("…")
+    assert "AS column_19 FROM long_one" in whole
+
+
+async def test_the_page_says_what_the_figures_leave_out(
+    admin: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A server that ran out of room, and a role of an operator's own server."""
+    whole = (await admin.get(STATEMENTS)).text
+    notes = ("ran out of room", "pg_read_all_stats", "pg_stat_statements_reset</code>")
+    assert RESET in whole
+    assert not any(note in whole for note in notes)
+
+    support, since = StatementStatsCRUD.support, StatementStatsCRUD.counted_since
+
+    async def _less(db: AsyncSession) -> StatementSupport:
+        return (await support(db))._replace(may_reset=False, reads_all=False)
+
+    async def _dropped(db: AsyncSession, there: StatementSupport) -> CountedSince:
+        return (await since(db, there))._replace(dropped=3)
+
+    monkeypatch.setattr(StatementStatsCRUD, "support", _less)
+    monkeypatch.setattr(StatementStatsCRUD, "counted_since", _dropped)
+    page = (await admin.get(STATEMENTS)).text
+    assert all(note in page for note in notes)
+    assert RESET not in page
+    assert (await admin.post(RESET)).headers["HX-Reswap"] == "none"
 
 
 # ── A database without it ────────────────────────────────────────────────────
