@@ -6478,32 +6478,33 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
                  -e PYTHONPATH=/repo/apps/backend:/repo/apps/backend/tests \
                  -e HYPOTHESIS_STORAGE_DIRECTORY=/out/.hypothesis
 
-# luxarch:test-block asset v24 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-block`.
+# luxarch:test-block asset v23 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-block`.
 # ── Test: THE suite, in the test image, against an isolated stack of real services ───────────────
-# Emitted by `luxarch --emit test-block`; paste below the build core (`luxarch --emit build-core`:
+# Emitted by `luxarch --emit test-block`; paste below the build core (`luxarch --emit build-core`, v4:
 # it builds with the core's `img_*` helpers and TEST_IMAGE, and the repo's BUILD_ARGS, and quotes every
-# value it splices with the core's `sq` / `sqw`), and below the image block when the repo has one. The
-# image block is optional: a repo whose images are built elsewhere carries no deploy lane that could
-# not run there. Enforced by `repo.test_block_wired`.
+# value it splices with the core's `sq` / `sqw`), and below the image block when the repo has one. v3
+# needed the whole image block, so a repo whose images are built elsewhere had to carry a deploy lane
+# that could not run there. Enforced by `repo.test_block_wired`.
 # Settings are `?=` defaults: set them above this block. What the suite can see, and what only
 # `make smoke` sees: --doc FLEET-MAKEFILE-STANDARD §1.
 #
-# Left to each repo, `make test` comes out four ways in four repos (a lint image with
+# Before this block every repo wrote its own `make test`: four repos, four ways (a lint image with
 # the source mounted, the dev image with pytest pip-installed at run time, a repo script, a test
 # image), each with its own readiness loop and coverage wiring, and a coverage pipe under make's
-# /bin/sh that hides pytest's failure. This is the documented practice of the tools instead:
+# /bin/sh that hid pytest's failure. This is the documented practice of the tools instead:
 #   - ISOLATED STACK (Docker Compose): the backing services run in a compose project of their own,
 #     one per run (`-p`), so parallel runs never collide, the suite cannot reach the dev database or
 #     cache at all (it is on another network), and teardown (`down --volumes --remove-orphans`)
 #     removes exactly this run's containers and data, pass or fail, never the dev stack.
-#   - NO INTERNET, NO HOST: the suite runs on a network of the run's own, `<project>-suite`,
+#   - NO INTERNET, NO HOST (v16, v17): the suite runs on a network of the run's own, `<project>-suite`,
 #     created `--internal` (no route out of the docker host) with the bridge's IPv4 address inhibited
-#     (`com.docker.network.bridge.inhibit_ipv4`), so the docker host has no address on it either:
-#     `--internal` alone leaves the host on the gateway address, where a test reaches every port the
-#     host listens on (measured: its sshd). Each container of the run's compose project joins it under its
+#     (`com.docker.network.bridge.inhibit_ipv4`), so the docker host has no address on it either: v16's
+#     `--internal` alone left the host on the gateway address, and a test reached every port the host
+#     listens on (measured: its sshd). Each container of the run's compose project joins it under its
 #     service name, so the suite reaches its services, and only them: a test that loads a page cannot
-#     call a real third-party API, and its result never depends on one. Neither the compose
-#     project's network nor docker's default bridge would do: both have egress. There is no egress opt-in yet: a suite that needs the internet fails.
+#     call a real third-party API, and its result never depends on one. v15 ran the suite on the
+#     compose project's network, which had egress, and a suite with no services on docker's default
+#     bridge, which had it too. There is no egress opt-in yet: a suite that needs the internet fails.
 #     The FAIL line gives the suite's exit code and notes the network has no internet, as where the
 #     suite ran, never as the cause of every failure. TEST_ENV is the suite's environment and nothing else: `-e NAME=value`,
 #     `--env NAME=value` and `--env-file <file>` (or their `=` forms); any other word is refused,
@@ -6514,7 +6515,7 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     the service declares when it is ready. For Postgres, probe over TCP with the real role
 #     (`pg_isready -h 127.0.0.1 -U <user> -d <db>`); over the socket it answers while initdb's
 #     temporary server is still up. `repo.test_stack_parity` checks these are the services prod runs.
-#   - THE TEST SERVER IS MARKED. Once its services are healthy, the run creates the role
+#   - THE TEST SERVER IS MARKED (v10). Once its services are healthy, the run creates the role
 #     `luxarch_test_server_<run token>` (NOLOGIN) on each of TEST_SERVICES running a Postgres server
 #     (a container with no shell is skipped), from inside that server's own container (`compose
 #     exec`, psql over the server's own socket as $POSTGRES_USER, with $POSTGRES_PASSWORD, the
@@ -6543,14 +6544,14 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     from the checkout (PYTHONPYCACHEPREFIX): a committed `.pyc` would stand in for its source. PYTEST_ARGS holding
 #     `--noconftest`, `--confcutdir`, a `@file` of arguments, or a `luxarch_test_db` plugin name is
 #     refused: each would run the suite without the block's conftest or its plugin.
-#   - Ctrl-C (or a SIGTERM) stops the suite, in any step. `--init`'s tini forwards a signal to
-#     its own child only, which is the `sh` running pytest, so without more a 60-second suite runs
-#     to its end after Ctrl-C (measured: 58s). `TINI_KILL_PROCESS_GROUP=1` makes tini signal the whole group. Each
+#   - Ctrl-C (or a SIGTERM) stops the suite, in any step (v3). `--init`'s tini forwards a signal to
+#     its own child only, which is the `sh` running pytest, so v2's Ctrl-C let a 60-second suite run
+#     to its end (measured: 58s). `TINI_KILL_PROCESS_GROUP=1` makes tini signal the whole group. Each
 #     docker step runs in the background while the shell waits on it, so the trap runs at once: it
 #     records the signal, sends SIGTERM to the step's whole process tree, and the run exits 130
 #     (INT) or 143 (TERM) with no later suite started; a SIGTERM sent to make alone reaches the suite
 #     the same way. A suite that exits 128+ by itself is a failed suite, not a stopped run, and its
-#     FAIL line names the signal that killed it (exit 137 is a SIGKILL, often out of memory). A shell
+#     FAIL line names the signal that killed it (v17: exit 137 is a SIGKILL, often out of memory). A shell
 #     started with SIGINT ignored (`make test &` from a script, `nohup`) cannot see a Ctrl-C at all:
 #     stop such a run with SIGTERM.
 #   - LEFTOVERS: every image and container a run makes is labelled `luxarch.test-block=1` with its
@@ -6561,15 +6562,12 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     leftovers that cannot be proved dead, never a run proved alive). Teardown is retried until no network or volume of the run's project
 #     remains, the image goes only then, and a stack that will not come down fails the suite.
 #   - THE TEST IMAGE built from this source, the image's `test` stage (its `--with dev` stage), once
-#     PER RUN under a tag of the run's own: `<TEST_IMAGE>-<run token>`, removed when the run
-#     ends. Under a shared `<repo>:test`, another checkout of the same repo building it between
-#     this run's build and its `docker run` would run this suite in THAT tree's image (measured). The fleet's
+#     PER RUN under a tag of the run's own (v3): `<TEST_IMAGE>-<run token>`, removed when the run
+#     ends. v2 ran the shared `<repo>:test`, so another checkout of the same repo building it between
+#     this run's build and its `docker run` ran this suite in THAT tree's image (measured). The fleet's
 #     pytest config (`luxlint --emit-config pytest`: -ra, strict markers and config, warnings are
-#     errors). A public repo commits it as `test-suite.pytest.ini` beside this makefile: a clone that
-#     cannot pull the luxlint image runs `make test-one` and `make test-fast` by that copy, and `make
-#     test` runs its tests and fails for want of the coverage ratchet. Where the image is there, the
-#     run refuses a copy that differs from what it emits. The source is mounted read-only and pytest writes no cache into it.
-#   - THE RUN'S FILES stay private: the run's directory keeps mktemp's 700, so no other local
+#     errors). The source is mounted read-only and pytest writes no cache into it.
+#   - THE RUN'S FILES stay private (v2): the run's directory keeps mktemp's 700, so no other local
 #     user can reach the config pytest loads (a config can load plugins, in a container holding the
 #     repo and the suite's credentials). Inside it, `cfg/` is 711 and each suite's `out-<suite>/` is
 #     733: the image's non-root user, whatever its uid, can open the config by name and write its
@@ -6577,25 +6575,24 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     path above it, and a narrower out dir (711, 730, 755) fails coverage's write.
 #   - COVERAGE with coverage.py itself, not pytest-cov: `coverage run --branch --parallel-mode` under
 #     the sysmon core (fast branch coverage on Python 3.14), the repo's own coverage config read as
-#     coverage reads it. On workers the block's plugin `luxarch_cov_worker` (written into the
+#     coverage reads it. On workers (v17) the block's plugin `luxarch_cov_worker` (written into the
 #     run's cfg/py/, loaded with `-p`) starts coverage.py in each worker as pytest imports it, before any
 #     conftest, with the same settings; each process writes a data file of its own, and `coverage
 #     combine` makes them one figure for the whole run. Then `coverage report --precision=2` and
 #     `coverage json` judged by `luxlint --coverage-ratchet` against the floor, `[test].coverage_min`
-#     (it only ratchets up). The report has two decimals and the ratchet reads the json's exact totals: at
-#     coverage's default of none, a true 89.5-89.99% prints as `90%`, over a floor of 90, and any printed
+#     (it only ratchets up). v3 reports two decimals and feeds the json's exact totals: at coverage's
+#     default of none, a true 89.5-89.99% printed as `90%` and passed a floor of 90, and any printed
 #     figure can round up onto it. A listed suite's floor file must set `coverage_min` (a ratchet
 #     that runs OFF fails that suite). `coverage` belongs in the dev dependency group.
-#   - WORKERS: the main run is spread over pytest-xdist workers, as many as the suite container's
+#   - WORKERS (v17): the main run is spread over pytest-xdist workers, as many as the suite container's
 #     own caps allow: its CPUs (the cgroup's CPU quota when it has one, `HEAVY_CPUS`; never the host's
 #     core count, which `-n auto` reads), and one worker per TEST_WORKER_MIB (800) of its memory cap (`HEAVY_MEMORY`;
 #     a worker the cap's OOM killer takes fails its test). It prints the count and what set it. Each
 #     worker has a database of its own (`<db>_gw0`, ..., the test-db-bound block's) and a Redis
-#     database of its own: the block's plugin `luxarch_worker_redis` moves every setting of
+#     database of its own (v22): the block's plugin `luxarch_worker_redis` moves every setting of
 #     TEST_ENV that is a Redis URL to the worker's own database number before any conftest or app code
 #     is imported, and the count never passes the databases the test Redis has (16, unless its compose
-#     service starts with `--databases <n>`). A `make test-one` run (`test-affected` runs through it)
-#     starts at most one worker per test file FILES selects (a directory: the test files in it). The migration tests' run stays one process.
+#     service starts with `--databases <n>`). The migration tests' run stays one process.
 #     `TEST_WORKERS` (`<suite>_TEST_WORKERS`) stays `auto`: `repo.test_suite_parallel` reds any other
 #     value, and `luxarch --playbook test-isolation`, "Parallel runs", has the remedy for each
 #     reason a suite was held to one process. pytest-xdist belongs in the dev dependency group beside
@@ -6603,7 +6600,7 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     `--maxprocesses`) are the block's: they are dropped, saying so, and PYTEST_ARGS holding nothing
 #     else is the whole suite (`make test PYTEST_ARGS='-n auto'` judges the floor and runs the
 #     migration tests).
-#   - ELSEWHERE: where this host has a runner (`.luxarch-remote/remote_run.py` in the directory that
+#   - ELSEWHERE (v23): where this host has a runner (`.luxarch-remote/remote_run.py` in the directory that
 #     holds the repositories), the whole suite, and `make test-one` with TEST_REMOTE_FILES files or more,
 #     run on a machine rented for the run: the checkout's files go there as they are, uncommitted ones too
 #     and none that git ignores, with each private image the test services name, and this recipe runs
@@ -6624,8 +6621,8 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     `-f` switches off compose's own file lookup (`compose.override.yaml`, a parent directory's
 #     file), so the stack would read other files. The services run outside the fleet-ci slice
 #     (`docker update` cannot move a container), each under its own cap.
-#   - TEST_ENV is words, each passed to docker as it is (quoted with `sqw`): a word that holds a
-#     quote, a `$`, a backslash or a backtick means only itself, never what a shell would make of it (`-e X="quoted"` sets X to
+#   - TEST_ENV is words, each passed to docker as it is (v3, quoted with `sqw`): a word that holds a
+#     quote, a `$`, a backslash or a backtick no longer means what v2's shell made of it (`-e X="quoted"` now sets X to
 #     `"quoted"` with the quotes, `-e H=$$HOME` sets H to `$HOME`, not the host's home, and
 #     `-e 'J={"a": 1}'` does not parse). `repo.test_block_wired` reds such a word: put that variable
 #     in an `--env-file` that git tracks (`TEST_ENV := --env-file test-suite.env`: the fleet's
@@ -6634,20 +6631,20 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     reads coverage's own report file, never the suite's output (a printed `TOTAL … 100%` or
 #     pytest's `[100%]` would otherwise pass for a measurement), and a report that measured nothing
 #     fails.
-#   - SEVERAL SUITES, for a monorepo whose apps cannot share one pytest run (each its own
+#   - SEVERAL SUITES (v3), for a monorepo whose apps cannot share one pytest run (each its own
 #     package root, dependency lock and image): `TEST_SUITES := backend agent` runs each in turn, in
 #     its own image, stack and coverage floor, and `make test` fails when any one fails (all of them
 #     run, so you see every failure). Empty, the default, is the one suite, exactly as before.
-#   - THE ENV FILE compose interpolates with is one every checkout has: TEST_ENV_FILE defaults to
-#     `test-suite.env`, then `.env.example`, both committed. Not `.env.test` or
-#     `.env.dev`, which the fleet's `.env.*` pattern ignores: the main checkout would use its own while
-#     an issue worktree or a fresh clone fell back to `.env.example`, silently, and its suite died on
-#     compose interpolation. A TEST_ENV_FILE that does
+#   - THE ENV FILE compose interpolates with is one every checkout has (v4): TEST_ENV_FILE defaults to
+#     `test-suite.env`, then `.env.example`, both committed. v3 took the first of `.env.test`,
+#     `.env.dev` and `.env.example`, and the first two are ignored by the fleet's `.env.*` pattern:
+#     the main checkout used its own `.env.test` while an issue worktree or a fresh clone fell back to
+#     `.env.example`, silently, and its suite died on compose interpolation. A TEST_ENV_FILE that does
 #     not exist refuses, naming it; `repo.test_block_wired` reds one git does not track.
 #     Empty (neither file exists), compose gets `--env-file /dev/null`: its implicit `.env` is a
 #     file one checkout has and another does not.
 #   - MIGRATION TESTS run as a second pytest run of the same suite, in the same container, image,
-#     stack and coverage. A migration test builds a database of its own at an older revision
+#     stack and coverage (v5). A migration test builds a database of its own at an older revision
 #     (`CREATE DATABASE` through the server's maintenance database, `alembic upgrade <parent>`, seed,
 #     upgrade) and runs what a migration really runs, `CREATE INDEX CONCURRENTLY` among it: the
 #     test-db-bound block refuses both, by design, so these tests cannot run under it. TEST_MIGRATIONS
@@ -6658,7 +6655,7 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     PYTEST_ARGS narrows the main run only: a path in it would otherwise run outside the block. Coverage
 #     combines both runs, and `make test` fails when either fails. Layout: `luxarch --playbook
 #     test-isolation`, "Migration tests".
-#   - A NARROWED RUN, `make test-fast PYTEST_ARGS='tests/test_orders.py -k refund'`, is `make test`
+#   - A NARROWED RUN, `make test-fast PYTEST_ARGS='tests/test_orders.py -k refund'` (v6), is `make test`
 #     with the same isolation (its own image tag, compose project, labels and reaping, so concurrent
 #     checkouts and agents never share a stack or an image) and no coverage verdict: the ratchet
 #     judges the whole floor, so a narrowed run would always fail it, and the migration tests' own
@@ -6666,7 +6663,7 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     the goals make sets from its own command line (MAKECMDGOALS at origin `default`), inline, with
 #     no variable of its own: a makefile, environment, target- or pattern-specific value, or a
 #     MAKEOVERRIDES word handed to a sub-make keeps the ratchet on, and `make test test-fast` runs it.
-#   - ONE TEST FILE, `make test-one FILES='tests/test_adversarial_x.py [more]'`, is that narrowed
+#   - ONE TEST FILE, `make test-one FILES='tests/test_adversarial_x.py [more]'` (v17), is that narrowed
 #     run with exactly those pytest files or node ids (`tests/test_x.py::test_y`) as its arguments,
 #     and any one-off PYTEST_ARGS after them: the suite's test image, the same network, services,
 #     overlay, caps and isolation, a compose project of its own, no coverage verdict and no migration
@@ -6676,7 +6673,7 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     holds `..`, a symlink or a character outside `A-Za-z0-9._/:[]-`, or is not a file or directory
 #     of this checkout (read from the suite's TEST_WORKDIR, symlinks resolved). With TEST_SUITES it
 #     runs one suite, `SUITE=<name>` (default the first), and refuses a name the list does not hold.
-#   - THE [shared] OVERLAY. A repo declaring `[shared]` keeps 0-byte placeholders in each app
+#   - THE [shared] OVERLAY (v7). A repo declaring `[shared]` keeps 0-byte placeholders in each app
 #     that the real shared code is mounted over; the suite runs from the read-only `/repo` mount, so
 #     it imports the placeholders unless the overlay is mounted there too. TEST_MOUNTS
 #     (`<suite>_TEST_MOUNTS`) is that overlay: `-v <host path>:<path under /repo/<workdir>>[:ro]`
@@ -6698,7 +6695,7 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     them: repeated slashes, `.` parts and a trailing slash dropped (luxlint's map writes
 #     `$(SHARED_HOST)/.` when the whole shared directory is the overlay). Make compares the host paths on this machine, so
 #     a DOCKER_HOST on another machine is outside what the run can check.
-#   - THE TEST MAP. A full `make test` (never `test-fast` or `test-one`) records which test file
+#   - THE TEST MAP (v20). A full `make test` (never `test-fast` or `test-one`) records which test file
 #     starts code in each file of the checkout: the block's plugin `luxarch_test_map` (written into the
 #     run's cfg/py/, loaded with `-p` in the controller, each worker and the migration tests' run) is a
 #     sys.monitoring tool of its own beside coverage.py's sysmon core, which it leaves as it is (the same
@@ -6709,15 +6706,13 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     every suite passed on a checkout `git status` shows clean, at the commit it started on, the
 #     suites' maps are written as one to `<git common dir>/luxarch-test-map.json`, shared by every
 #     worktree. A red run, a dirty tree, a moved HEAD or a process with no free tool id writes none; the
-#     last map stands. The map holds each test's time too, and the next full run hands the tests nobody
-#     has timed, then those of 5 s and more, longest first, to its workers before the rest.
-#   - THE CHANGE'S TESTS, `make test-affected`: the land gate's test leg (the check gate's
+#     last map stands.
+#   - THE CHANGE'S TESTS, `make test-affected` (v20): the land gate's test leg (check-gate v12's
 #     `make land-gate`). The block's selector (Python, stdlib only, run with this machine's python3)
 #     reads the change, `git diff` to HEAD from the merge base with LUXARCH_LAND_BASE (the land
 #     queue's base) or TEST_AFFECTED_BASE, or from the map's commit when that is older (what landed
 #     between them the map never saw), plus what is not committed and untracked files, and the map,
-#     and picks the test files the change can reach: a changed test file, and each test that names a
-#     changed or deleted one; for a changed Python
+#     and picks the test files the change can reach: a changed test file; for a changed Python
 #     source file whose every changed line (old side and new) is inside a function or method body,
 #     the tests the map names for it and for each file that imports it directly (or through a package
 #     `__init__` that re-exports it), and each test file that imports one of them; for a file under a
@@ -6733,10 +6728,10 @@ TEST_ENV      := -e TEST_DATABASE_URL=postgresql+asyncpg://luxswirl_test:luxswir
 #     under `fixtures/`, `migrations/` or a suite's TEST_MIGRATIONS; a pick outside the suites; no
 #     change at all; more than 60% of the suite's test files; no python3; or a base it cannot read.
 #     Documentation (`docs/`, and `*.md`/`*.rst`/`*.txt` at the checkout's top) and the guards'
-#     status files reach only the tests that name them; when nothing can see the change it says so.
-#     What TEST_ALWAYS (`<suite>_TEST_ALWAYS`) lists runs for every change, a docs-only one too. Code a session- or module-scoped fixture runs is mapped to the first test
+#     status files reach only the tests that name them; when nothing can see the change it runs
+#     nothing and says so. Code a session- or module-scoped fixture runs is mapped to the first test
 #     that needed it, so a change there can miss a later test: the land gate is the quick gate, and
-#     the whole suite runs in `make check` (release, and prod-deploy before a deploy).
+#     the whole suite runs in `make check` (release, and prod-deploy v8 before a deploy).
 #   - Each run's project is named from its own `mktemp -d` token, and refuses to run without one (a
 #     PID repeats across containers and CI runners), and everything mounts the makefile's directory
 #     ($(CURDIR)), so `make -C` runs the right suite.
@@ -6758,7 +6753,7 @@ TEST_WORKDIR ?= .
 TEST_COV ?= app
 # Setting: the luxlint key whose `[test].coverage_min` is the suite's floor, from this directory -
 TEST_FLOOR ?= .luxlint.toml
-# Setting: the suites, for a monorepo whose apps each have their own package root. Empty: ONE
+# Setting: the suites, for a monorepo whose apps each have their own package root (v3). Empty: ONE
 # suite, set by the TEST_* settings above. Each name is an image's settings name, as in the image
 # block's IMAGES: its test image is the `test` stage of `<name>_DOCKERFILE` in `<name>_BUILD_CONTEXT`,
 # tagged from `<name>_IMAGE_NAME`. A suite's own settings are `<name>_TEST_SERVICES`, `_TEST_ENV`,
@@ -6773,7 +6768,7 @@ TEST_FLOOR ?= .luxlint.toml
 #   agent_TEST_FLOOR     := apps/agent/.luxlint.toml
 TEST_SUITES ?=
 # Setting: the migration tests' directory, from TEST_WORKDIR (`tests/migrations`), run on their own
-# outside the test-db-bound block; empty: none. A listed suite's is `<suite>_TEST_MIGRATIONS` ---
+# outside the test-db-bound block (v5); empty: none. A listed suite's is `<suite>_TEST_MIGRATIONS` ---
 TEST_MIGRATIONS ?=
 # Setting: the [shared] overlay mounted over the suite's placeholders, `-v <host>:<container>[:ro]`
 # pairs inside /repo/<workdir> (`$(call shared_overlay,/repo/apps/backend/app)`); empty: none -----
@@ -6789,12 +6784,7 @@ TEST_WORKERS ?= auto
 TEST_WORKER_MIB ?= 800
 # Setting: how many test files make `make test-one` a heavy run, one that goes to a rented machine -
 TEST_REMOTE_FILES ?= 10
-# Setting: the tests `make test-affected` runs for every change, as `make test-one` takes them
-# (`tests/test_layers.py`, a node id too): a test that reads the source as text runs none of what it
-# judges, so the map never picks it. A listed suite's is `<suite>_TEST_ALWAYS`. Each must exist
-# (repo.test_block_wired) ----------------------------------------------------------------------------
-TEST_ALWAYS ?=
-# The date the test image's build passes as `--build-arg OS_UPGRADE_DATE`, the image block's:
+# The date the test image's build passes as `--build-arg OS_UPGRADE_DATE` (v17), the image block's:
 # today's UTC date, so a stage that declares `ARG OS_UPGRADE_DATE` above its `apt-get upgrade`
 # (repo.os_packages_refreshed) is tested on the OS packages the day's release ships, not on a
 # cached layer from the day the layer was first built. Defined by the image block when it is above.
@@ -6807,32 +6797,19 @@ PYTEST_ARGS ?=
 # Setting: the branch `make test-affected` reads the change from (the merge base with it to HEAD) when
 # the land queue names none (LUXARCH_LAND_BASE) -----------------------------------------------------
 TEST_AFFECTED_BASE ?= main
-# The check gate's `land-gate` runs this leg in place of `test`.
+# The check gate's `land-gate` (v12) runs this leg in place of `test`.
 override land_test_leg := test-affected
-# The guards' three status files and the LuxPM receipt are committed after the work is done. The suite's
-# container shows each one as `{}`, and a `.git` directory as an empty one (in a linked worktree it is a
-# file, and git answers nothing in the container), so a commit of those files alone changes nothing a test can read and the
-# check gate keeps the suite's pass. Where Python the repo tracks names one, they are shown as they are, and
-# the gate runs the tests that reach them. The gate asks below what else could show them to a test: the
-# images (build context|Dockerfile), the compose services and the mounts.
-override test_state_files = .luxarch-status.json .luxlint-status.json .luxaudit-status.json .luxpm-receipt
-override test_state_names = lux(arch|lint|audit)-status|-status.{0,2}json|luxpm-receipt
-override test_state_mounts = $(foreach f,$(test_state_files),$${hidden:+$$([ -f $(call sq,$(CURDIR)/$(f)) ] && [ ! -L $(call sq,$(CURDIR)/$(f)) ] && printf ' -v %s:/repo/%s:ro' "$$hidden" $(call sq,$(f)))})$${hidden:+$$([ -d ./.git ] && [ ! -L ./.git ] && printf ' -v %s.git:/repo/.git:ro' "$$hidden")}
-override test_state_images = $(foreach s,$(test_suites),$(call img_context,$(call test_suite_image,$(s)))|$(call img_dockerfile,$(call test_suite_image,$(s))))
-override test_state_services = $(sort $(foreach s,$(test_suites),$(call test_suite,$(s),SERVICES)))
-override test_state_compose = $(call sqw,$(TEST_COMPOSE)) --env-file $(call sq,$(or $(TEST_ENV_FILE),/dev/null)) --profile $(call sq,$(TEST_PROFILE))
-override test_state_mounts_from = $(foreach s,$(test_suites),$(call test_suite_mount_srcs,$(s)))
 
 # One-off pytest arguments reach the container through the environment, never spliced into a quoted
 # command line (`-k 'a or b'` would otherwise split it).
 export PYTEST_ARGS
 
-# The block's selector and test map, written by `test` into the run's cfg/ (the container's
+# The block's selector and test map (v20), written by `test` into the run's cfg/ (the container's
 # `map`, this machine's `merge`) and by `test-affected` into a file of its own (`select`), from the
 # environment make gives each recipe. Python, stdlib only, from 3.8; it holds no `$`, so make passes
 # it through as written.
 define test_affected_py
-"""The test block: the test map a full `make test` writes, and the tests a change can reach.
+"""The test block (v20): the test map a full `make test` writes, and the tests a change can reach.
 
   select <checkout> <base> <suite>=<workdir>=<migrations>...   (make test-affected, on this machine)
       Prints ALL (the whole suite), or one `<suite><TAB><test file from its directory>` line for each
@@ -6850,9 +6827,7 @@ import re
 import subprocess
 import sys
 
-# the guards' status files the land queue commits into every batch, and the LuxPM receipt: they hold no
-# code, so what reads one names it, whole or built from its parts (f".{guard}-status.json")
-STATE_NAMES = r"lux(arch|lint|audit)-status|-status.{0,2}json|luxpm-receipt"
+# the guards' status files the land queue commits into every batch, and the LuxPM receipt
 SKIP = {".luxarch-status.json", ".luxlint-status.json", ".luxaudit-status.json", ".luxpm-receipt"}
 # a change here reaches every test in ways no import or name shows
 WHOLE_NAMES = {
@@ -7028,18 +7003,6 @@ def walk(root, workdirs):
     return sorted(seen)
 
 
-def tracked_python(root):
-    """Every Python file git tracks, from the checkout's root: the list the suite's container is hidden the
-    guards' status files by."""
-    named = git(root, "ls-files", "-z", "--full-name", "--", ":(top)*.py", ":(exclude,top).claude/*")
-    prefix = git(root, "rev-parse", "--show-prefix").strip()
-    paths = [p for p in named.split("\0") if p]
-    outside = [p for p in paths if not p.startswith(prefix)]
-    if outside and any(re.search(STATE_NAMES, text_of(git(root, "rev-parse", "--show-toplevel").strip(), p)) for p in outside):
-        raise All("Python outside this makefile's directory names a file the guards write")
-    return [p[len(prefix):] for p in paths if p.startswith(prefix)]
-
-
 def module_parts(path):
     parts = path[: -len(".py")].split("/")
     if parts[-1] == "__init__":
@@ -7104,13 +7067,6 @@ def select(root, changed, suites, tmap, in_bodies):
     for p in changed:
         k = kind(p, suites)
         if k == "skip":
-            for t in (t for t in tracked_python(root) if re.search(STATE_NAMES, text_of(root, t))):
-                if kind(t, suites) == "test":
-                    picked.add(t)
-                elif is_test(t) or tmap is None or not tmap.get(t):
-                    raise All(p + " is named by " + t + ", and nothing shows which tests that reaches")
-                else:
-                    picked.update(tmap[t])
             continue
         if k == "whole":
             raise All(p + " reaches every test in ways no import shows")
@@ -7118,8 +7074,6 @@ def select(root, changed, suites, tmap, in_bodies):
             if not any(not w or p.startswith(w + "/") for w in workdirs):
                 raise All(p + " is a test outside every suite's directory")
             picked.add(p)
-            # a test that finds another by its name fails when that one is renamed or gone
-            picked |= {t for t in tests if t != p and p.rsplit("/", 1)[-1] in text_of(root, t)}
             continue
         if k != "doc" and tmap is None:
             raise All("no test map from a full make test on this commit or an ancestor of it")
@@ -7243,13 +7197,8 @@ def cmd_map(argv):
                 t = test_file(context, workdir) if context else None
                 if t:
                     tests.add(t)
-    times = {}
-    for n in sorted(os.listdir(parts)):
-        if n.startswith("times-") and n.endswith(".json"):
-            with open(os.path.join(parts, n), encoding="utf-8") as f:
-                times.update({k: round(v, 2) for k, v in json.load(f).items()})
     with open(out, "w", encoding="utf-8") as f:
-        json.dump({"files": {k: sorted(v) for k, v in files.items()}, "workdir": workdir, "times": times}, f, sort_keys=True)
+        json.dump({"files": {k: sorted(v) for k, v in files.items()}}, f, sort_keys=True)
     return 0
 
 
@@ -7259,16 +7208,14 @@ def cmd_merge(argv):
     if len(maps) != len(suites):
         print("test map: {} suite(s) and {} map(s): not written".format(len(suites), len(maps)), file=sys.stderr)
         return 1
-    files, times = {}, {}
+    files = {}
     for m in maps:
         with open(m, encoding="utf-8") as f:
-            data = json.load(f)
-        for src, tests in data["files"].items():
-            files[src] = sorted(set(files.get(src, [])) | set(tests))
-        times[data["workdir"] or "."] = data["times"]
+            for src, tests in json.load(f)["files"].items():
+                files[src] = sorted(set(files.get(src, [])) | set(tests))
     tmp = out + ".tmp." + str(os.getpid())
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"commit": commit, "suites": suites, "files": files, "times": times}, f, sort_keys=True)
+        json.dump({"commit": commit, "suites": suites, "files": files}, f, sort_keys=True)
     os.replace(tmp, out)
     return 0
 
@@ -7286,10 +7233,10 @@ if __name__ == "__main__":
 endef
 export LUXARCH_TEST_AFFECTED_PY = $(value test_affected_py)
 
-# The block's test-map plugin, written into the run's cfg/py/ beside luxarch_cov_worker and loaded
+# The block's test-map plugin (v20), written into the run's cfg/py/ beside luxarch_cov_worker and loaded
 # with `-p` in every pytest process of the run. Python, stdlib only; it holds no `$`.
 define test_map_py
-"""The test block: which test file starts code in each file of the checkout, for the test map.
+"""The test block (v20): which test file starts code in each file of the checkout, for the test map.
 
 Active in a full make test (LUXARCH_TEST_MAP), in every pytest process of the run: the controller, each
 worker and the migration tests' run. A sys.monitoring tool of its own, never coverage.py's (coverage
@@ -7302,78 +7249,12 @@ import json
 import os
 import sys
 
-import pytest
-
 _DIR = os.environ.get("LUXARCH_TEST_MAP_DIR", "/tmp/luxarch-map")
 _ROOT = os.environ.get("LUXARCH_TEST_MAP_ROOT", "/repo/")
 _mon = getattr(sys, "monitoring", None)
 _tool = None
 _test = ""
 _seen = set()
-_took = {}
-# a test at least this long, in seconds, is handed out before the shorter ones
-_LONG = 5.0
-
-
-def _last_times():
-    """{test id: seconds} of this suite in the last full run that wrote a map; {} when there is none."""
-    where = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luxarch_test_times.json")
-    workdir = os.path.relpath(os.getcwd(), _ROOT).replace(os.sep, "/")
-    try:
-        with open(where, encoding="utf-8") as f:
-            return dict(json.load(f)["times"][workdir])
-    except (OSError, ValueError, KeyError, TypeError):
-        return {}
-
-
-def pytest_runtest_logreport(report):
-    # the controller sees every worker's report
-    if os.environ.get("LUXARCH_TEST_MAP") and not os.environ.get("PYTEST_XDIST_WORKER"):
-        _took[report.nodeid] = _took.get(report.nodeid, 0) + report.duration
-
-
-@pytest.hookimpl(optionalhook=True)
-def pytest_xdist_make_scheduler(config, log):
-    """pytest-xdist's load scheduling, with the tests nobody has timed and then the longest ones handed
-    out first, so a full machine is not left waiting for a few. The collection keeps its order."""
-    times = _last_times()
-    if not times or config.getoption("dist") != "load":
-        return None
-    from xdist.scheduler import LoadScheduling
-
-    class LongestFirst(LoadScheduling):
-        long = None
-
-        def _order(self):
-            if len(self.pending) < 2 * len(self.nodes):
-                return set()
-            took = {i: times.get(self.collection[i]) for i in self.pending}
-            first = [i for i in self.pending if took[i] is None]
-            first += sorted((i for i in self.pending if (took[i] or 0) >= _LONG), key=lambda i: -took[i])
-            long = set(first)
-            self.pending[:] = first + [i for i in self.pending if i not in long]
-            return long
-
-        def _send_tests(self, receiver, num):
-            if self.long is None:
-                self.long = self._order()
-            if not self.pending or self.pending[0] not in self.long:
-                super()._send_tests(receiver, num)
-                return
-            # one long test at a time, to whichever worker is free. A worker starts a test only once it
-            # holds the next one, so a short one goes with it or behind the long one it already has
-            queued = self.node2pending[receiver]
-            short = next((k for k, i in enumerate(self.pending) if i not in self.long), 0)
-            if queued and queued[-1] in self.long:
-                take = [self.pending.pop(short)]
-            else:
-                take = [self.pending.pop(0)]
-                if not queued and self.pending:
-                    take.append(self.pending.pop(max(short - 1, 0)))
-            queued.extend(take)
-            receiver.send_runtest_some(take)
-
-    return LongestFirst(config, log)
 
 
 def _start(code, offset):
@@ -7407,10 +7288,6 @@ def pytest_runtest_logstart(nodeid, location):
 
 
 def pytest_unconfigure(config):
-    if _took:
-        os.makedirs(_DIR, exist_ok=True)
-        with open(os.path.join(_DIR, "times-" + str(os.getpid()) + ".json"), "w", encoding="utf-8") as f:
-            json.dump(_took, f)
     if _tool is None:
         return
     _mon.set_events(_tool, 0)
@@ -7420,10 +7297,10 @@ def pytest_unconfigure(config):
 endef
 export LUXARCH_TEST_MAP_PY = $(value test_map_py)
 
-# The block's Redis plugin, written into the run's cfg/py/: the worker count asks it how many workers
+# The block's Redis plugin (v22), written into the run's cfg/py/: the worker count asks it how many workers
 # the test Redis has databases for, and each worker loads it with `-p`. Python, stdlib only; no `$`.
 define test_redis_py
-"""The test block: a Redis database of its own for each pytest-xdist worker.
+"""The test block (v22): a Redis database of its own for each pytest-xdist worker.
 
 Every environment setting whose value is a Redis URL (redis://, rediss://, valkey://) names a database
 by the number in its path (none: 0). Worker gwN moves each to that number plus N times the width the
@@ -7530,7 +7407,7 @@ export LUXARCH_TEST_REDIS_PY = $(value test_redis_py)
 # `<suite>_TEST_<X>` when it is set (even to nothing), else TEST_<X>; `test_suite` is its value.
 # `$(call test_suite_image,<suite>)` names its image's settings for the image block's `img_*` helpers
 # (`-`: the first image, or the one image). Every value the recipe splices goes through the image
-# block's `sq`/`sqw`, so a value is one shell word and never runs as a command. A floor is
+# block's `sq`/`sqw` (v17), so a value is one shell word and never runs as a command. A floor is
 # compared as the file it is (`realpath`), so two names of one file are one floor.
 test_suites = $(or $(if $(filter default,$(origin MAKECMDGOALS)),$(if $(filter test,$(MAKECMDGOALS)),,$(if $(filter test-one,$(MAKECMDGOALS)),$(test_one_suite)))),$(strip $(TEST_SUITES)),-)
 test_one_suite = $(if $(strip $(TEST_SUITES)),$(or $(strip $(SUITE)),$(firstword $(TEST_SUITES))),-)
@@ -7538,7 +7415,7 @@ test_suite_var = $(if $(filter -,$(1)),TEST_$(2),$(if $(filter undefined,$(origi
 test_suite = $($(call test_suite_var,$(1),$(2)))
 test_suite_image = $(if $(filter -,$(1)),$(IMAGE_PRIMARY),$(1))
 test_suite_floors = $(foreach s,$(test_suites),$(or $(realpath $(call test_suite,$(s),FLOOR)),$(abspath $(call test_suite,$(s),FLOOR))))
-# The overlay's host paths a suite mounts, and over every suite those measured (OVERLAY_COV 1)
+# The overlay's host paths a suite mounts (v7), and over every suite those measured (OVERLAY_COV 1)
 # and those left out: each left out must be measured, and by one suite. A NARROWED run (`test-fast`,
 # or TEST_SUITES given on the command line or in the environment) may leave out the suite that
 # measures it, so it is not asked whether the overlay is measured; two suites measuring one overlay
@@ -7549,7 +7426,7 @@ test_overlay_unmeasured = $(filter-out $(test_overlay_measured),$(foreach s,$(te
 test_suites_narrowed = $(or $(filter test-fast test-one,$(MAKECMDGOALS)),$(filter command line environment override,$(origin TEST_SUITES)))
 # The run's memory in MiB (guard-run's HEAVY_MEMORY), which the test services and the suite share.
 test_cap_mib = $(if $(value guard_caps_at),$(guard_cap_mib))
-# Each run's labels (LEFTOVERS, below), written as literal words in every command that sets them,
+# Each run's labels (LEFTOVERS, below), written as literal words in every command that sets them (v21),
 # each value quoted: a dry run (`make -n`) prints the image build as it runs, so the gitleaks block
 # reads the context it sends. A shell variable of flags would hide the build's word count. It is the
 # block's own shell text (a define, as each code macro here), spliced as code, never as a value.
@@ -7603,7 +7480,7 @@ test-reap: ## Remove what a dead `make test` of THIS checkout on this host left 
 	[ -z "$$gone" ] || printf 'test-reap: removed what a dead run of this checkout left%s:%s\n' "$${force:+ (FORCE)}" "$$gone"; \
 	[ -z "$$kept" ] || printf 'test-reap: leftovers from other runs, left alone:%s (their own checkout'"'"'s make test-reap removes a dead run'"'"'s; FORCE=1 there also what cannot be proved dead)\n' "$$kept"
 
-# How the run stops. Every docker step runs in the background and the shell WAITS for it, so a
+# How the run stops (v3). Every docker step runs in the background and the shell WAITS for it, so a
 # signal runs the trap at once, whatever the step does with its own copy; the trap records it in a
 # sticky file and sends SIGTERM to the step's whole process tree (`docker compose` runs its plugin as
 # a child, which the CLI does not pass a SIGTERM to), and nothing starts after it: the run exits 130
@@ -7624,7 +7501,7 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	  for f in $$files; do t=$${f%%::*}; bad=; case "$$f" in (-*|/*|*[!]A-Za-z0-9._/:[-]*) bad=1;; esac; case "/$$t/" in (*/../*|*/./*) bad=1;; esac; \
 	    if [ -z "$$bad" ]; then if [ -e "$$wdir/$$t" ] && [ ! -L "$$wdir/$$t" ]; then d=$$wdir/$$t; [ -d "$$d" ] || d=$$(dirname -- "$$d"); d=$$(CDPATH= cd -P -- "$$d" 2>/dev/null && pwd -P) || d=; case "$$d/" in ("$$top"/*) ;; (*) bad=1;; esac; else bad=1; fi; fi; \
 	    [ -z "$$bad" ] || { printf 'REFUSING: FILES holds %s: each is a test file or directory of this checkout, from the suite'"'"'s directory (%s), or its node id (tests/test_x.py::test_y), with no option, no .. and no symlink\n' "$$f" $(call sq,$(call test_suite,$(firstword $(test_suites)),WORKDIR)); exit 2; }; done; \
-	  PYTEST_ARGS="$$files$${PYTEST_ARGS:+ $$PYTEST_ARGS}"; export PYTEST_ARGS; else files=; fi; \
+	  PYTEST_ARGS="$$files$${PYTEST_ARGS:+ $$PYTEST_ARGS}"; export PYTEST_ARGS; fi; \
 	ow=; nw=; set -- $${PYTEST_ARGS:-}; while [ $$# -gt 0 ]; do case "$$1" in (-n|--numprocesses|--maxprocesses) ow="$$ow $$1 $${2:-}"; shift; [ $$# -eq 0 ] || shift;; (-n?*|--numprocesses=*|--maxprocesses=*) ow="$$ow $$1"; shift;; (*) nw=1; shift;; esac; done; \
 	[ -z "$$ow" ] || { if [ -n "$$nw" ]; then printf 'PYTEST_ARGS:%s sets workers, which the block sizes itself from the suite container'"'"'s caps (TEST_WORKERS): not used\n' "$$ow"; else printf 'PYTEST_ARGS:%s sets workers only, which the block sizes itself from the suite container'"'"'s caps (TEST_WORKERS): not used, and this is the whole suite\n' "$$ow"; PYTEST_ARGS=; fi; }; \
 	away=; stay=$(call sq,$(filter test-fast,$(MAKECMDGOALS))$(findstring command,$(origin TEST_SUITES))$(findstring environment,$(origin TEST_SUITES))); \
@@ -7651,7 +7528,7 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	[ -n $(call sq,$(strip $(test_suites_narrowed))) ] || [ -z $(call sq,$(strip $(test_overlay_unmeasured))) ] || { printf 'REFUSING: no suite measures the overlay %s, and every suite mounting it leaves it out of its coverage: set <suite>_TEST_OVERLAY_COV := 1 on the suite holding its tests\n' $(call sq,$(strip $(test_overlay_unmeasured))); rm -rf "$$D"; exit 2; }; \
 	[ $(words $(test_overlay_measured)) = $(words $(sort $(test_overlay_measured))) ] || { printf 'REFUSING: two suites measure one overlay (%s): it counts in one ratchet, so set <suite>_TEST_OVERLAY_COV := 1 on one suite only\n' $(call sq,$(strip $(test_overlay_measured))); rm -rf "$$D"; exit 2; }; \
 	case "$${PYTEST_ARGS:-}" in (*noconftest*|*confcutdir*|*luxarch_test_db*|@*|*[[:space:]=]@*) printf 'REFUSING: PYTEST_ARGS is %s: --noconftest, --confcutdir, a @file of arguments or a luxarch_test_db plugin name runs the suite without the test-db-bound block'"'"'s conftest or plugin, which judge where it connects\n' "$$PYTEST_ARGS"; rm -rf "$$D"; exit 2;; esac; \
-	stop="$$D/stop"; kid=; insuite=; nolint=; fast=$(if $(filter default,$(origin MAKECMDGOALS)),$(if $(filter test,$(MAKECMDGOALS)),,$(if $(filter test-fast test-one,$(MAKECMDGOALS)),1))); \
+	stop="$$D/stop"; kid=; insuite=; fast=$(if $(filter default,$(origin MAKECMDGOALS)),$(if $(filter test,$(MAKECMDGOALS)),,$(if $(filter test-fast test-one,$(MAKECMDGOALS)),1))); \
 	kids() { p=$$1; if command -v pgrep >/dev/null 2>&1; then pgrep -P "$$p"; else set +f; for f in /proc/[0-9]*/stat; do read -r l < "$$f" 2>/dev/null || continue; set -- $${l##*)}; [ "$${2:-}" = "$$p" ] && { c=$${f#/proc/}; echo "$${c%/stat}"; }; done; set -f; fi; }; \
 	tree() { for c in $$(kids "$$1"); do tree "$$c"; done; kill -TERM "$$1" 2>/dev/null; }; \
 	trap 'trap "" HUP INT TERM; rm -rf "$$D"' EXIT; \
@@ -7664,18 +7541,13 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	bgin() { f=$$1; shift; "$$@" < "$$f" & kid=$$!; while wait "$$kid"; r=$$?; kill -0 "$$kid" 2>/dev/null; do :; done; kid=; halt; return "$$r"; }; \
 	run=t$$(printf '%s' $(call sq,$(notdir $(CURDIR))) | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')-test-$$tok; \
 	mkdir "$$D/cfg" && chmod 711 "$$D/cfg" || exit 2; \
-	bg docker run --rm --init $(guard_caps) $(test_labels) --label "luxarch.test-block.checkout=$$co" -v $(call sq,$(CURDIR)):/repo $(call sq,$(LUXLINT)) --emit-config pytest > "$$D/cfg/pytest.ini" || { [ -f $(call sq,$(CURDIR)/test-suite.pytest.ini) ] && ! docker image inspect $(call sq,$(LUXLINT)) >/dev/null 2>&1 || exit 2; nolint=1; \
-	  cp $(call sq,$(CURDIR)/test-suite.pytest.ini) "$$D/cfg/pytest.ini" || exit 2; echo "test: the luxlint image cannot be pulled, so pytest reads the committed test-suite.pytest.ini"; }; \
-	[ -n "$$nolint" ] || [ ! -f $(call sq,$(CURDIR)/test-suite.pytest.ini) ] || cmp -s $(call sq,$(CURDIR)/test-suite.pytest.ini) "$$D/cfg/pytest.ini" \
-	  || { printf 'REFUSING: test-suite.pytest.ini is not the canonical pytest config, so a clone without the luxlint image would test by other settings. Write it again from the luxlint image and commit it: %s --emit-config pytest > test-suite.pytest.ini\n' $(call sq,$(LUXLINT)); exit 2; }; \
+	bg docker run --rm --init $(guard_caps) $(test_labels) --label "luxarch.test-block.checkout=$$co" -v $(call sq,$(CURDIR)):/repo $(call sq,$(LUXLINT)) --emit-config pytest > "$$D/cfg/pytest.ini" || exit 2; \
 	chmod 644 "$$D/cfg/pytest.ini"; mkdir "$$D/cfg/py" && chmod 755 "$$D/cfg/py" || exit 2; failed=; \
-	printf '%s\n' '"""The test block: how many pytest-xdist workers the caps of this container allow, as pytest words."""' 'import os' 'import sys' 'from importlib.util import find_spec' '' '' 'def _words(path):' '    try:' '        with open(path, encoding="ascii") as f:' '            return f.read().split()' '    except OSError:' '        return []' '' '' 'def _files(words):' '    found = set()' '    for word in words.split():' '        path = os.path.normpath(word.split("::", 1)[0])' '        if not os.path.isdir(path):' '            found.add(path)' '        for d, _, names in os.walk(path):' '            found.update(os.path.join(d, x) for x in names if x.endswith(".py") and (x.startswith("test_") or x.endswith("_test.py")))' '    return len(found)' '' '' 'def _workers(want, mib=800, words=""):' '    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1' '    why = [f"{n} CPUs"]' '    q = _words("/sys/fs/cgroup/cpu.max") or _words("/sys/fs/cgroup/cpu/cpu.cfs_quota_us") + _words("/sys/fs/cgroup/cpu/cpu.cfs_period_us")' '    if len(q) == 2 and q[0].isdigit() and q[1].isdigit() and int(q[1]) > 0:' '        c = max(-(-int(q[0]) // int(q[1])), 1)' '        why.append(f"a CPU quota of {c}")' '        n = min(n, c)' '    m = _words("/sys/fs/cgroup/memory.max") or _words("/sys/fs/cgroup/memory/memory.limit_in_bytes")' '    if m and m[0].isdigit() and int(m[0]) < 1 << 60:' '        k = max(int(m[0]) // (mib << 20), 1)' '        why.append(f"a memory cap for {k} at {mib} MiB each")' '        n = min(n, k)' '    if want != "auto":' '        why.append(f"TEST_WORKERS {want}")' '        n = min(n, int(want))' '    if words:' '        t = _files(words)' '        why.append(f"{t} test file" if t == 1 else f"{t} test files")' '        n = min(n, t)' '    return max(n, 1), ", ".join(why)' '' '' 'def main():' '    n, why = _workers(os.environ.get("LUXARCH_TEST_WORKERS", "auto"), int(os.environ.get("LUXARCH_TEST_WORKER_MIB", "800")), os.environ.get("LUXARCH_TEST_FILES", ""))' '    if n > 1:' '        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "py"))' '        from luxarch_worker_redis import fit' '' '        n, more = fit(os.environ, n)' '        why += more' '    xdist = find_spec("xdist") is not None' '    if n > 1 and not xdist:' '        print(f"FAIL  the suite runs on {n} pytest-xdist workers ({why}), and the test image has no pytest-xdist: add it to the dev dependency group", file=sys.stderr)' '        return 4' '    many = "s" if n > 1 else ""' '    print(f"suite: {n} worker{many} ({why})", file=sys.stderr)' '    print(f"-n {n} -p luxarch_worker_redis -p luxarch_cov_worker" if n > 1 else "-n 0" if xdist else "")' '    return 0' '' '' 'if __name__ == "__main__":' '    sys.exit(main())' > "$$D/cfg/luxarch_workers.py" && chmod 644 "$$D/cfg/luxarch_workers.py" || exit 2; \
+	printf '%s\n' '"""The test block (v17): how many pytest-xdist workers the caps of this container allow, as pytest words."""' 'import os' 'import sys' 'from importlib.util import find_spec' '' '' 'def _words(path):' '    try:' '        with open(path, encoding="ascii") as f:' '            return f.read().split()' '    except OSError:' '        return []' '' '' 'def _workers(want, mib=800):' '    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1' '    why = [f"{n} CPUs"]' '    q = _words("/sys/fs/cgroup/cpu.max") or _words("/sys/fs/cgroup/cpu/cpu.cfs_quota_us") + _words("/sys/fs/cgroup/cpu/cpu.cfs_period_us")' '    if len(q) == 2 and q[0].isdigit() and q[1].isdigit() and int(q[1]) > 0:' '        c = max(-(-int(q[0]) // int(q[1])), 1)' '        why.append(f"a CPU quota of {c}")' '        n = min(n, c)' '    m = _words("/sys/fs/cgroup/memory.max") or _words("/sys/fs/cgroup/memory/memory.limit_in_bytes")' '    if m and m[0].isdigit() and int(m[0]) < 1 << 60:' '        k = max(int(m[0]) // (mib << 20), 1)' '        why.append(f"a memory cap for {k} at {mib} MiB each")' '        n = min(n, k)' '    if want != "auto":' '        why.append(f"TEST_WORKERS {want}")' '        n = min(n, int(want))' '    return max(n, 1), ", ".join(why)' '' '' 'def main():' '    n, why = _workers(os.environ.get("LUXARCH_TEST_WORKERS", "auto"), int(os.environ.get("LUXARCH_TEST_WORKER_MIB", "800")))' '    if n > 1:' '        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "py"))' '        from luxarch_worker_redis import fit' '' '        n, more = fit(os.environ, n)' '        why += more' '    xdist = find_spec("xdist") is not None' '    if n > 1 and not xdist:' '        print(f"FAIL  the suite runs on {n} pytest-xdist workers ({why}), and the test image has no pytest-xdist: add it to the dev dependency group", file=sys.stderr)' '        return 4' '    many = "s" if n > 1 else ""' '    print(f"suite: {n} worker{many} ({why})", file=sys.stderr)' '    print(f"-n {n} -p luxarch_worker_redis -p luxarch_cov_worker" if n > 1 else "-n 0" if xdist else "")' '    return 0' '' '' 'if __name__ == "__main__":' '    sys.exit(main())' > "$$D/cfg/luxarch_workers.py" && chmod 644 "$$D/cfg/luxarch_workers.py" || exit 2; \
 	printf '%s\n' "$$LUXARCH_TEST_AFFECTED_PY" > "$$D/cfg/luxarch_affected.py" && chmod 644 "$$D/cfg/luxarch_affected.py" || exit 2; \
-	printf '%s\n' '"""The test block: coverage.py in each pytest-xdist worker, from its first import, as coverage run measures the controller."""' 'import os' '' 'import coverage' 'import pytest' '' '_cov = None' 'if os.environ.get("PYTEST_XDIST_WORKER") and coverage.Coverage.current() is None:' '    _omit = [w for w in os.environ.get("LUXARCH_TEST_OMIT", "").split(",") if w]' '    _cov = coverage.Coverage(branch=True, source=os.environ["LUXARCH_TEST_COV"].split(","), omit=_omit or None, data_suffix=True)' '    _cov.start()' '' '' '@pytest.hookimpl(trylast=True)' 'def pytest_unconfigure(config):' '    if _cov is not None:' '        _cov.stop()' '        _cov.save()' > "$$D/cfg/py/luxarch_cov_worker.py" && chmod 644 "$$D/cfg/py/luxarch_cov_worker.py" || exit 2; \
+	printf '%s\n' '"""The test block (v17): coverage.py in each pytest-xdist worker, from its first import, as coverage run measures the controller."""' 'import os' '' 'import coverage' 'import pytest' '' '_cov = None' 'if os.environ.get("PYTEST_XDIST_WORKER") and coverage.Coverage.current() is None:' '    _omit = [w for w in os.environ.get("LUXARCH_TEST_OMIT", "").split(",") if w]' '    _cov = coverage.Coverage(branch=True, source=os.environ["LUXARCH_TEST_COV"].split(","), omit=_omit or None, data_suffix=True)' '    _cov.start()' '' '' '@pytest.hookimpl(trylast=True)' 'def pytest_unconfigure(config):' '    if _cov is not None:' '        _cov.stop()' '        _cov.save()' > "$$D/cfg/py/luxarch_cov_worker.py" && chmod 644 "$$D/cfg/py/luxarch_cov_worker.py" || exit 2; \
 	printf '%s\n' "$$LUXARCH_TEST_MAP_PY" > "$$D/cfg/py/luxarch_test_map.py" && chmod 644 "$$D/cfg/py/luxarch_test_map.py" || exit 2; \
 	printf '%s\n' "$$LUXARCH_TEST_REDIS_PY" > "$$D/cfg/py/luxarch_worker_redis.py" && chmod 644 "$$D/cfg/py/luxarch_worker_redis.py" || exit 2; \
-	[ -n "$$fast" ] || ! tm=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || [ ! -f "$$tm/luxarch-test-map.json" ] \
-	  || { cp "$$tm/luxarch-test-map.json" "$$D/cfg/py/luxarch_test_times.json" && chmod 644 "$$D/cfg/py/luxarch_test_times.json"; } || exit 2; \
 	$(foreach s,$(test_suites),insuite=1; ( \
 	  p="$$run"$(if $(filter -,$(s)),,-$$(printf '%s' $(call sq,$(s)) | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')); out="$$D/$$p"; \
 	  img=$(call sq,$(call img_test,$(call test_suite_image,$(s))))-"$$tok"; \
@@ -7711,7 +7583,7 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	    [ -z "$$nopkg" ] || { printf 'REFUSING: %s measures its overlay, and coverage walks a package only through directories holding an __init__.py, so it would never report the code under%s: give each one an __init__.py\n' $(call sq,$(call test_suite_var,$(s),OVERLAY_COV)) "$$nopkg"; exit 2; }; fi; \
 	    mnt="$$mnt -v $$src:$$dst$${opt:+:$$opt}"; [ -n "$$own" ] || omit="$$omit,$$dst,$$dst/*"; shift 2; done; omit=$${omit#,}; \
 	  $(if $(filter -,$(s)),,printf '── suite %s (%s)\n' $(call sq,$(s)) $(call sq,$(call test_suite,$(s),WORKDIR));) \
-	  bg docker build --load --target test $(test_labels) --label "luxarch.test-block.checkout=$$co" --label "luxarch.test-block.project=$$p" $(call sqw,$(BUILD_ARGS)) --build-arg BUILD_COMMIT=test --build-arg BUILD_TIMESTAMP=1970-01-01T00:00:00Z --build-arg $(call sq,OS_UPGRADE_DATE=$(OS_UPGRADE_DATE)) -f $(call sq,$(call img_dockerfile,$(call test_suite_image,$(s)))) -t "$$img" $(call sq,$(call img_context,$(call test_suite_image,$(s)))) >/dev/null \
+	  bg docker build --load --target test $(test_labels) --label "luxarch.test-block.checkout=$$co" --label "luxarch.test-block.project=$$p" $(call sqw,$(BUILD_ARGS)) --build-arg $(call sq,OS_UPGRADE_DATE=$(OS_UPGRADE_DATE)) -f $(call sq,$(call img_dockerfile,$(call test_suite_image,$(s)))) -t "$$img" $(call sq,$(call img_context,$(call test_suite_image,$(s)))) >/dev/null \
 	    || { unready; printf 'FAIL  the test image did not build: the test stage of %s\n' $(call sq,$(call img_dockerfile,$(call test_suite_image,$(s)))); exit 1; }; \
 	  nx=; for w in $(call sqw,$(call test_suite,$(s),ENV)); do v=; if [ -n "$$nx" ]; then v=$$w; else case "$$w" in (-e|--env|--env-file) nx=$$w; continue;; (--env-file=*) nx=--env-file; v=$${w#*=};; (--env=*) nx=--env; v=$${w#*=};; (-e?*) nx=-e; v=$${w#-e};; \
 	    (*) printf 'REFUSING: %s holds %s: TEST_ENV is the suite'"'"'s environment and nothing else: -e NAME=value and --env-file <file> (or their = forms). Any other docker option could join another network or reach the host and undo the suite'"'"'s isolation\n' $(call sq,$(call test_suite_var,$(s),ENV)) "$$w"; exit 2;; esac; fi; \
@@ -7743,10 +7615,9 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	    for cid in $$(dc ps -q); do sv=$$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$$cid" 2>/dev/null); \
 	      [ -n "$$sv" ] && docker network connect --alias "$$sv" "$$p-suite" "$$cid" >/dev/null \
 	        || { printf 'FAIL  %s (%s) could not join the suite network %s, so the suite cannot reach it\n' "$${sv:-a container}" "$$cid" "$$p-suite"; exit 1; }; done; fi; \
-	  hidden=; git grep -qIE $(call sq,$(test_state_names)) -- ':(top)*.py' ':(exclude,top).claude/*' >/dev/null 2>&1 || { [ $$? != 1 ] || { hidden=$$D/state; printf '{}\n' > "$$hidden" && chmod 644 "$$hidden" && mkdir "$$hidden.git" && chmod 755 "$$hidden.git"; }; } || exit 2; \
-	  bg docker run --rm --init $(if $(test_cap_mib),$(call guard_caps_at,$${smib}),$(guard_caps)) $(test_labels) --label "luxarch.test-block.checkout=$$co" -e TINI_KILL_PROCESS_GROUP=1 --network "$$p-suite" $(call sqw,$(call test_suite,$(s),ENV)) -e PYTEST_ADDOPTS="$${PYTEST_ARGS:-}" -e LUXARCH_TEST_RUN="$$tok" -e LUXARCH_TEST_MIGRATIONS="$$mig" -e LUXARCH_TEST_FAST="$$fast" -e LUXARCH_TEST_WORKERS="$$wk" -e LUXARCH_TEST_WORKER_MIB="$$wm" -e LUXARCH_TEST_FILES="$$files" \
+	  bg docker run --rm --init $(if $(test_cap_mib),$(call guard_caps_at,$${smib}),$(guard_caps)) $(test_labels) --label "luxarch.test-block.checkout=$$co" -e TINI_KILL_PROCESS_GROUP=1 --network "$$p-suite" $(call sqw,$(call test_suite,$(s),ENV)) -e PYTEST_ADDOPTS="$${PYTEST_ARGS:-}" -e LUXARCH_TEST_RUN="$$tok" -e LUXARCH_TEST_MIGRATIONS="$$mig" -e LUXARCH_TEST_FAST="$$fast" -e LUXARCH_TEST_WORKERS="$$wk" -e LUXARCH_TEST_WORKER_MIB="$$wm" \
 	    -e LUXARCH_TEST_COV=$(call sq,$(call test_suite,$(s),COV)) -e LUXARCH_TEST_OMIT="$$omit" -e COVERAGE_CORE=sysmon -e LUXARCH_TEST_MAP="$$tmap" -e COVERAGE_FILE=/tmp/luxarch-coverage/.coverage -e PYTHONDONTWRITEBYTECODE=1 \
-	    -v $(call sq,$(CURDIR)):/repo:ro$(test_state_mounts) $$mnt -v "$$D/cfg":/cfg:ro -v "$$out":/out -w /repo/$(call sq,$(call test_suite,$(s),WORKDIR)) "$$img" \
+	    -v $(call sq,$(CURDIR)):/repo:ro $$mnt -v "$$D/cfg":/cfg:ro -v "$$out":/out -w /repo/$(call sq,$(call test_suite,$(s),WORKDIR)) "$$img" \
 	    sh -c 'm=$${LUXARCH_TEST_MIGRATIONS:-}; o=$${LUXARCH_TEST_OMIT:-}; unset LUXARCH_TEST_DB_REFUSALS LUXARCH_TEST_DB_TARGET; p=; if [ -e luxarch_test_db ]; then PYTHONPATH="$$PWD/luxarch_test_db/children$${PYTHONPATH:+:$$PYTHONPATH}"; PYTHONPYCACHEPREFIX=/tmp/luxarch-pycache; export PYTHONPATH PYTHONPYCACHEPREFIX; p=1; fi; mkdir -p /tmp/luxarch-coverage || exit 2; w=$$(python /cfg/luxarch_workers.py) || exit 2; LUXARCH_TEST_DB_SCOPE=suite PYTHONPATH="$${PYTHONPATH:+$$PYTHONPATH:}/cfg/py" python -m coverage run --branch --parallel-mode --source="$$LUXARCH_TEST_COV" $${o:+"--omit=$$o"} -m pytest -c /cfg/pytest.ini --rootdir=. -p no:cacheprovider -p luxarch_test_map $${p:+-p luxarch_test_db.identity -p luxarch_test_db.bound} $${m:+"--ignore=$$m"} $$w; s=$$?; if [ -n "$$m" ] && [ -z "$${LUXARCH_TEST_FAST:-}" ]; then PYTEST_ADDOPTS= LUXARCH_TEST_DB_SCOPE=server PYTHONPATH="$${PYTHONPATH:+$$PYTHONPATH:}/cfg/py" python -m coverage run --branch --parallel-mode --source="$$LUXARCH_TEST_COV" $${o:+"--omit=$$o"} -m pytest -c /cfg/pytest.ini --rootdir=. -p no:cacheprovider -p luxarch_test_map $${p:+-p luxarch_test_db.identity} --confcutdir="$$m" "$$m"; ms=$$?; [ "$$ms" = 0 ] || echo "FAIL  the migration tests in $$m failed (exit $$ms)"; [ "$$s" != 0 ] || s=$$ms; fi; python -m coverage combine -q; python -m coverage report --show-missing --precision=2 > /out/coverage.txt; echo $$? > /out/coverage.rc; python -m coverage json -q -o - > /out/coverage.json; [ -z "$${LUXARCH_TEST_MAP:-}" ] || [ "$$s" != 0 ] || python /cfg/luxarch_affected.py map /tmp/luxarch-map /out/test-map.json "$${PWD#/repo}" || echo "test map: not written for this suite; the next make test-affected runs the whole suite"; cat /out/coverage.txt; exit $$s'; \
 	  rc=$$?; \
 	  [ "$$rc" = 0 ] || { if [ "$$rc" -gt 128 ]; then echo "FAIL  the suite was killed by signal $$((rc - 128)) (exit $$rc: exit 137 is often out of memory), so it did not finish."; else echo "FAIL  the suite failed (exit $$rc): the failures are above. (The suite runs on a network with no internet access.)"; fi; exit 1; }; \
@@ -7754,7 +7625,6 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	  [ "$$(cat "$$out/coverage.rc" 2>/dev/null)" = 0 ] || { printf 'FAIL  coverage measured nothing (coverage report: %s): check %s names the package the suite imports\n' "$$(tail -n 1 "$$out/coverage.txt" 2>/dev/null)" $(call sq,$(call test_suite_var,$(s),COV)); exit 1; }; \
 	  [ -f $(call sq,$(abspath $(call test_suite,$(s),FLOOR))) ] || { printf 'FAIL  the coverage floor %s (%s) does not exist: put [test].coverage_min there\n' $(call sq,$(call test_suite,$(s),FLOOR)) $(call sq,$(call test_suite_var,$(s),FLOOR)); exit 1; }; \
 	  cat "$$out/coverage.txt" "$$out/coverage.json" > "$$out/ratchet.in" 2>/dev/null; \
-	  [ -z "$$nolint" ] || { echo "FAIL  the coverage ratchet did not run: the luxlint image cannot be pulled, so this run has no coverage verdict (the tests above ran; make test-fast runs them with none)"; exit 1; }; \
 	  bgin "$$out/ratchet.in" docker run --rm -i --init $(if $(test_cap_mib),$(call guard_caps_at,$${smib}),$(guard_caps)) $(test_labels) --label "luxarch.test-block.checkout=$$co" -v $(call sq,$(CURDIR)):/repo $(call sq,$(LUXLINT)) --coverage-ratchet --config /repo/$(call sq,$(call test_suite,$(s),FLOOR)) > "$$out/ratchet.txt"; crc=$$?; \
 	  sed -n '/coverage ratchet/,$$p' "$$out/ratchet.txt"; \
 	  $(if $(filter -,$(s)),,! grep -q 'coverage ratchet OFF' "$$out/ratchet.txt" || { printf 'FAIL  suite %s has no floor: %s (%s) sets no [test].coverage_min\n' $(call sq,$(s)) $(call sq,$(call test_suite,$(s),FLOOR)) $(call sq,$(call test_suite_var,$(s),FLOOR)); exit 1; };) \
@@ -7765,15 +7635,15 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	  python3 "$$D/cfg/luxarch_affected.py" merge "$$tm/luxarch-test-map.json" "$$mapc" $(call sq,$(foreach s,$(test_suites),$(s)=$(call test_suite,$(s),WORKDIR))) $(foreach s,$(test_suites),"$$D/$$run"$(if $(filter -,$(s)),,-$$(printf '%s' $(call sq,$(s)) | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-'))/test-map.json) \
 	    && echo "test map: written for $$mapc, for make test-affected" || echo "test map: not written; the next make test-affected runs the whole suite"; fi
 
-# THE NARROWED RUN: `make test` with the same isolation and no coverage verdict. The recipe is
+# THE NARROWED RUN (v6): `make test` with the same isolation and no coverage verdict. The recipe is
 # `test`'s own: it reads this goal from make's command line.
 test-fast: test ## One-off narrowed run, isolated like `make test`, no coverage verdict: make test-fast PYTEST_ARGS='tests/test_x.py -k y'
 
-# THE ATTACKER'S RUN: `make test-fast` with exactly the test files (and node ids) FILES names
+# THE ATTACKER'S RUN (v17): `make test-fast` with exactly the test files (and node ids) FILES names
 # as its pytest arguments. The recipe is `test`'s own: it reads this goal from make's command line.
 test-one: test ## Only the named test files, isolated like `make test`, no coverage verdict: make test-one FILES='tests/test_x.py' [SUITE=<name>]
 
-# THE CHANGE'S TESTS: the land gate's test leg. The selector (above) reads the change and the test
+# THE CHANGE'S TESTS (v20): the land gate's test leg. The selector (above) reads the change and the test
 # map; each suite's picks run through `make test-one` (no coverage verdict), the whole `make test` runs
 # when the selector says ALL, and nothing runs when no test can see the change.
 test-affected: ## The tests the change can reach (the land gate's test leg): make test-one on each suite's picks, or the whole make test
@@ -7785,11 +7655,9 @@ test-affected: ## The tests the change can reach (the land gate's test leg): mak
 	else echo 'test-affected: this machine has no python3 to select with'; fi; \
 	case "$$sel" in \
 	  (ALL) echo 'test-affected: the whole suite (make test), as the selector cannot read the change'"'"'s reach (above)'; $(MAKE) --no-print-directory test; exit $$?;; \
-	  ('') echo 'test-affected: no test can see this change (make test runs them all; what TEST_ALWAYS lists runs)';; esac; \
+	  ('') echo 'test-affected: no test can see this change, so none runs (make test runs them all)'; exit 0;; esac; \
 	rc=0; for s in $(call sqw,$(or $(strip $(TEST_SUITES)),-)); do \
-	  files=$$(printf '%s\n' "$$sel" | awk -F '\t' -v s="$$s" '$$1 == s { printf "%s ", $$2 }'); \
-	  always=; case "$$s" in $(foreach s,$(or $(strip $(TEST_SUITES)),-),($(call sq,$(s))) always=$(call sq,$(strip $(call test_suite,$(s),ALWAYS)));;) esac; \
-	  for t in $$always; do case " $$files" in (*" $${t%%::*} "*) ;; (*) files="$$files$$t ";; esac; done; [ -n "$$files" ] || continue; \
+	  files=$$(printf '%s\n' "$$sel" | awk -F '\t' -v s="$$s" '$$1 == s { printf "%s ", $$2 }'); [ -n "$$files" ] || continue; \
 	  printf 'test-affected:%s %s\n' "$$([ "$$s" = - ] || printf ' suite %s:' "$$s")" "$$files"; \
 	  if [ "$$s" = - ]; then $(MAKE) --no-print-directory test-one FILES="$$files" || rc=1; else $(MAKE) --no-print-directory test-one FILES="$$files" SUITE="$$s" || rc=1; fi; \
 	done; exit $$rc
