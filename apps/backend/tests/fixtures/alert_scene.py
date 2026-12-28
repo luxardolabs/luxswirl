@@ -13,6 +13,7 @@ import httpx
 from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.notifications.providers.base import NotificationContext
@@ -28,7 +29,7 @@ from fixtures.factories import (
     make_notification_provider,
 )
 from fixtures.outbox import deliver_in
-from sqlalchemy import update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # Where the scene's own provider, and the one `second_provider` adds, post to.
@@ -171,6 +172,22 @@ class Scene:
         for row in list(self.db.identity_map.values()):
             if isinstance(row, NotificationLog):
                 self.db.expire(row)
+
+    async def age_results(self, minutes: int) -> None:
+        """As if every result had been measured `minutes` earlier. Each is written
+        again: an update cannot take a row to the chunk of another day."""
+        table = CheckResult.__table__
+        await self.db.flush()
+        rows = [dict(row) for row in (await self.db.execute(select(table))).mappings()]
+        await self.db.execute(delete(table))
+        for row in list(self.db.identity_map.values()):
+            if isinstance(row, CheckResult):
+                self.db.expunge(row)
+        if rows:
+            by = timedelta(minutes=minutes)
+            await self.db.execute(
+                insert(table), [row | {"timestamp": row["timestamp"] - by} for row in rows]
+            )
 
 
 async def make_scene(

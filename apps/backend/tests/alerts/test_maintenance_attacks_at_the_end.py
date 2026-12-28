@@ -200,11 +200,7 @@ async def test_no_data_recovery_lost_when_the_agent_goes_offline_inside(
     assert wire.told() == ["down"]
     if how == "offline_at_end":
         # An hour later: agent dies; its results are an hour old.
-        await db.execute(
-            update(CheckResult).values(
-                timestamp=CheckResult.timestamp - timedelta(minutes=45)
-            )
-        )
+        await scene.age_results(45)
         await scene.age_log(45)
         agent.last_seen = utc_now() - timedelta(minutes=45)
         await db.flush()

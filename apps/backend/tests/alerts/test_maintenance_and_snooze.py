@@ -254,7 +254,8 @@ async def test_a_silence_over_inside_is_told_once_the_snooze_is_over(
         assert mapping.snoozed_until is not None
     await close_window(db, window)
     if silent_again:
-        await _age_results(db, 30)
+        await scene.age_results(30)
+        db.expire_all()
     for _ in range(3):
         await SilenceAlertCoreService.evaluate(db)
         await release_in(db)
@@ -267,10 +268,12 @@ async def test_a_silence_over_inside_is_told_once_the_snooze_is_over(
     assert await holds(db, still=True) == []
 
 
-async def _age_results(db: AsyncSession, minutes: int) -> None:
-    await db.execute(
-        update(CheckResult).values(
-            timestamp=CheckResult.timestamp - timedelta(minutes=minutes)
-        )
-    )
-    db.expire_all()
+async def test_results_age_into_the_day_before(db: AsyncSession, wire: Wire) -> None:
+    """What the scene ages crosses midnight whatever the hour the suite runs at."""
+    scene = await _silence_scene(db)
+    midnight = utc_now().replace(hour=0, minute=0, second=0, microsecond=0)
+    await scene.store(scene.agents[0], midnight, True)
+    await scene.age_results(30)
+    assert list(await db.scalars(select(CheckResult.timestamp))) == [
+        midnight - timedelta(minutes=30)
+    ]
