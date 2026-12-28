@@ -173,6 +173,40 @@ again() {
   drive survives
 }
 
+# TimescaleDB's own account of the database, a line for each hypertable, chunk, aggregate and policy.
+query() { ( cd "$work/luxswirl" && docker compose exec -T timescaledb psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl -tA "$@" ); }
+timescale() { query < "$repo/tests/install/timescale.sql"; }
+# A backup, with what TimescaleDB held as it was made in $work/held: its jobs go on meanwhile, so
+# the list is read on both sides of the backup, which is made again when they differ.
+backs_up() {
+  # A new install has no compressed chunk yet, nor an aggregate with rows in it.
+  query -c "SELECT compress_chunk(c) FROM show_chunks('check_results') c" </dev/null >/dev/null
+  query -c "SELECT format('CALL refresh_continuous_aggregate(%L, NULL, NULL);', format('%I.%I', view_schema, view_name)) FROM timescaledb_information.continuous_aggregates" </dev/null > "$work/refresh.sql"
+  query < "$work/refresh.sql"
+  for _ in 1 2 3; do
+    rm -rf "$1"
+    timescale > "$work/held"
+    ( cd "$work/luxswirl" && ./backup.sh "$1" )
+    timescale > "$work/held.after"
+    if cmp -s "$work/held" "$work/held.after"; then break; fi
+  done
+  cmp "$work/held" "$work/held.after" || fail "TimescaleDB's jobs changed the database under three backups"
+  for kind in hypertable dimension chunk aggregate compression policy; do
+    grep -q "^$kind " "$work/held" || fail "the database holds no $kind to compare a restore with"
+  done
+  grep -q '^chunk .*"is_compressed": true' "$work/held" || fail "the database holds no compressed chunk to compare a restore with"
+}
+# After a restore: all of $work/held, and nothing else but chunks made since, for new rows.
+held_still() {
+  timescale > "$work/restored"
+  changed=$(diff "$work/held" "$work/restored" | grep '^[<>]' | grep -v '^> chunk ' || :)
+  [ -z "$changed" ] || fail "the restore changed what TimescaleDB holds (< before the backup, > after the restore):
+$(cut -c1-400 <<< "$changed")"
+  # The table itself holds no row: each is in a chunk, the newest result's too.
+  [ "$(query -c "SELECT count(*) FROM timescaledb_information.chunks WHERE format('%I.%I', chunk_schema, chunk_name)::regclass = (SELECT tableoid FROM check_results ORDER BY timestamp DESC LIMIT 1)" </dev/null)" = 1 ] || fail "the newest result is in no chunk"
+  echo "restored as it was: $(cut -d' ' -f1 "$work/held" | sort | uniq -c | awk '{ printf "%s%s %s", sep, $1, $2; sep = ", " }')"
+}
+
 # The address the server takes each client for, read from its access log.
 clients() {
   echo "== the server sees each client's address, and believes its front alone about it"
@@ -209,12 +243,13 @@ readme)
   agent_stops
   echo "== back up, restore, and find the check still there"
   echo "# an operator's own line" >> "$work/luxswirl/nginx/conf.d/luxswirl.conf"
-  ( cd "$work/luxswirl" && ./backup.sh "$work/backups" )
+  backs_up "$work/backups"
   [ -z "$(find "$work/backups" -type f -perm /077)" ] || fail "other users can read a backup"
   sed -i '$d' "$work/luxswirl/nginx/conf.d/luxswirl.conf"
   ( cd "$work/luxswirl" && ./backup.sh restore "$work"/backups/luxswirl-* )
   grep -q "an operator's own line" "$work/luxswirl/nginx/conf.d/luxswirl.conf" || fail "the backup left out nginx's site"
   drive survives
+  held_still
   again
   clients
   echo "PASS  the README installs LuxSwirl, its first check reports, and a backup restores"
