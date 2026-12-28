@@ -55,7 +55,7 @@ jsonschema = "^4.17.3"
 # Metrics
 prometheus-client = "^0.26.0"
 
-# OpenTelemetry: app/core/telemetry.py (luxarch --emit telemetry) and app/core/metrics_export.py
+# OpenTelemetry: app/core/telemetry.py (luxarch --emit telemetry) and app/core/otlp_metrics.py
 # send traces and metrics as OTLP over HTTP, once an operator names a collector.
 opentelemetry-api = "^1.46.2"
 opentelemetry-sdk = "^1.46.2"
