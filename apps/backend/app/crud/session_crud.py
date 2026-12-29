@@ -5,7 +5,7 @@ Session CRUD - database queries for user sessions.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
@@ -23,6 +23,19 @@ class SessionCRUD:
         await db.flush()
         await db.refresh(session)
         return session
+
+    @staticmethod
+    async def stamp(db: AsyncSession, session_id: UUID, at: datetime) -> bool:
+        """Record the session's last activity; whether the session is still there. Its
+        row is then held to the transaction's end, so nobody ends it before that."""
+        stamped = await db.scalar(
+            update(Session)
+            .where(Session.id == session_id)
+            .values(last_activity_at=at)
+            .returning(Session.id)
+            .execution_options(synchronize_session=False)
+        )
+        return stamped is not None
 
     @staticmethod
     async def delete_session(db: AsyncSession, session: Session) -> None:

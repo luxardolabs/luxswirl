@@ -403,9 +403,13 @@ def _refuse_unknown_arguments(
 
 async def _run(handler: ToolHandler, arguments: dict[str, Any]) -> ToolAnswer:
     """Run a handler in a transaction of its own: committed on success, before the
-    result leaves; rolled back whole on any failure."""
+    result leaves; rolled back whole on any failure, and when the token or its user's
+    role ended while it ran."""
     try:
         async with worker_session() as db:
+            principal = get_principal()
+            if principal is not None:
+                ApiTokenCoreService.hold_to_token(db, principal)
             set_db(db)
             return await handler(arguments)
     except (ToolError, MCPValidationError) as exc:

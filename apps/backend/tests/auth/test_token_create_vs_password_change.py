@@ -1,10 +1,10 @@
 """A token create racing a password change, on two real sessions: whichever
 commits first, no working token is left. The request runs what POST
-/profile/api-tokens runs (get_current_user_web, which stamps the session
-row, then ProfileViewService.create_api_token); the change runs in another
-session. A change that ends the session first leaves the create's stamp
-matching no row, so it rolls back; a create that writes first is waited for,
-and its token revoked.
+/profile/api-tokens runs (get_current_user_web, then
+ProfileViewService.create_api_token, then the commit `get_db` makes, which
+stamps the session row); the change runs in another session. A change that
+ends the session first leaves the create's stamp matching no row, so it rolls
+back; a create that writes first is waited for, and its token revoked.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import asyncio
 
 import pytest
 from app.core.security import get_current_user_web
+from app.db.commit_conditions import commit
 from app.main import app
 from app.models.enum_model import ApiTokenAccess
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -83,7 +84,7 @@ async def test_change_commits_between_admission_and_insert(worker_db) -> None:
                 req, _request(), admitted, "race-c", None, ApiTokenAccess.FULL
             )
             plaintext = ctx["created_token"]
-            await req.commit()
+            await commit(req)
         except Exception as exc:  # what the real get_db would see
             outcome = f"{type(exc).__name__}: {exc}"
             await req.rollback()
@@ -94,7 +95,7 @@ async def test_change_commits_between_admission_and_insert(worker_db) -> None:
 
 
 async def test_change_in_flight_when_insert_flushes(worker_db) -> None:
-    """The change has deleted the session (uncommitted) when the create flushes."""
+    """The change has deleted the session (uncommitted) when the create commits."""
     uid, cookie = await _seed(worker_db, "va7-inflight")
     req = worker_db()
     cp = worker_db()
@@ -108,7 +109,7 @@ async def test_change_in_flight_when_insert_flushes(worker_db) -> None:
             ctx = await ProfileViewService.create_api_token(
                 req, _request(), admitted, "race-b", None, ApiTokenAccess.FULL
             )
-            await req.commit()
+            await commit(req)
             return ctx["created_token"]
 
         task = asyncio.create_task(create())
@@ -146,7 +147,7 @@ async def test_insert_flushed_before_change_deletes(worker_db) -> None:
         task = asyncio.create_task(change())
         await asyncio.sleep(0.5)
         blocked = not task.done()
-        await req.commit()
+        await commit(req)
         await task
     finally:
         await req.close()

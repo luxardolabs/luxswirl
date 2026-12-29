@@ -17,9 +17,14 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import ApiTokenLimitException, NotFoundException
+from app.core.exceptions import (
+    ApiTokenEndedException,
+    ApiTokenLimitException,
+    NotFoundException,
+)
 from app.crud.api_token_crud import ApiTokenCRUD
 from app.crud.user_crud import UserCRUD
+from app.db import require_at_commit, settle
 from app.models.api_token_model import ApiToken
 from app.models.enum_model import ApiTokenAccess, UserRole
 from app.schemas.api_token_schema import (
@@ -126,6 +131,7 @@ class ApiTokenCoreService:
             )
         if token.revoked_at is not None:
             return
+        await settle(db, token.user_id)
         await ApiTokenCRUD.mark_revoked(db, token, utc_now())
         logger.info(
             "SECURITY AUDIT: API token revoked",
@@ -140,6 +146,7 @@ class ApiTokenCoreService:
     @staticmethod
     async def revoke_all_for_user(db: AsyncSession, user_id: UUID, reason: str) -> int:
         """Revoke every token of `user_id` (a password change or reset)."""
+        await settle(db, user_id)
         count = await ApiTokenCRUD.revoke_all_for_user(db, user_id, utc_now())
         if count:
             logger.info(
@@ -177,6 +184,23 @@ class ApiTokenCoreService:
             token_expires_at=token.expires_at,
             scopes=tuple(token.scopes),
         )
+
+    @staticmethod
+    def hold_to_token(db: AsyncSession, principal: ApiPrincipal) -> None:
+        """Have `db`, which does what `principal` asks, commit only while its token
+        still signs the same user in with the same role. The call may wait long after
+        it was let in, on a row another holds.
+
+        Raises, as `db` commits:
+            ApiTokenEndedException: it does not
+        """
+
+        async def still_holds(db: AsyncSession) -> None:
+            role = await ApiTokenCRUD.live_role(db, principal.token_id, utc_now())
+            if role != principal.user.role:
+                raise ApiTokenEndedException
+
+        require_at_commit(db, principal.user.id, still_holds)
 
     @staticmethod
     async def is_live(db: AsyncSession, token_id: UUID, user_id: UUID) -> bool:

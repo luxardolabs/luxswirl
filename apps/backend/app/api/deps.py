@@ -409,13 +409,16 @@ _ADMIN_CALLS_SURFACE = "admin-api-token-calls"
 
 async def require_api_user(
     request: Request,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     authorization: Annotated[str | None, Header()] = None,
 ) -> ApiPrincipal:
     """The user whose unrevoked, unexpired API token authenticated this request.
 
     Authenticated in a session of its own, as `/mcp` does: it stamps the token's
     last use, and in the route's transaction that would hold the token's row for
-    as long as the route takes, so the token's next request would wait on it.
+    as long as the route takes, so the token's next request would wait on it. The
+    route's own transaction is judged by the token again as it commits (`db`, which
+    takes no connection here).
 
     The request is marked for its audit row (`app/api/audit_middleware.py`), so
     every authenticated call is recorded, whatever its route answers. One past
@@ -424,8 +427,8 @@ async def require_api_user(
     token = bearer_value(authorization)
     principal = None
     if token:
-        async with worker_session() as db:
-            principal = await ApiTokenCoreService.authenticate(db, token)
+        async with worker_session() as own:
+            principal = await ApiTokenCoreService.authenticate(own, token)
     if principal is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -440,6 +443,7 @@ async def require_api_user(
             headers={"Retry-After": str(wait)},
         )
     mark_authenticated(request, principal)
+    ApiTokenCoreService.hold_to_token(db, principal)
     return principal
 
 

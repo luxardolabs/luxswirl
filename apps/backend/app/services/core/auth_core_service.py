@@ -15,12 +15,14 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     LoginBusyException,
     NotFoundException,
+    SessionEndedException,
     UserNotFoundException,
     ValidationException,
 )
 from app.core.storable_text import storable_text
 from app.crud.session_crud import SessionCRUD
 from app.crud.user_crud import UserCRUD
+from app.db import require_at_commit, settle
 from app.models.session_model import Session
 from app.models.user_model import User
 from app.schemas.auth_schema import CurrentUserResponse, SessionResponse
@@ -389,6 +391,10 @@ class AuthCoreService:
         """
         Verify session token and return session if valid.
 
+        `db` then commits only while the session is still there, and stamps its last
+        activity as it does: a password change or reset, a disable or a new role
+        deletes it, and a request already past this check writes nothing.
+
         Args:
             db: Database session
             token: Plain session token
@@ -412,15 +418,14 @@ class AuthCoreService:
             )
             return None
 
-        # Update last activity
-        session.last_activity_at = utc_now()
+        session_id = session.id
 
+        async def still_there(db: AsyncSession) -> None:
+            if not await SessionCRUD.stamp(db, session_id, utc_now()):
+                raise SessionEndedException
+
+        require_at_commit(db, session.user_id, still_there)
         return session
-
-    async def has_ended(self, db: AsyncSession, token: str) -> bool:
-        """Whether `token` signs nobody in now. Writes nothing."""
-        session = await SessionCRUD.get_by_token_hash(db, self.hash_token(token))
-        return session is None or not session.is_valid
 
     async def logout(self, db: AsyncSession, token: str) -> bool:
         """
@@ -440,6 +445,7 @@ class AuthCoreService:
 
         if session:
             user_id = session.user_id
+            await settle(db, user_id)
             await SessionCRUD.delete_session(db, session)
             logger.info(
                 "User logged out",
@@ -539,6 +545,9 @@ class AuthCoreService:
         # The user row first: a sign-in in flight holds it until its session is
         # committed, so the purge waits for that session and ends it as well.
         await UserCRUD.lock_row(db, user_id)
+        # Before the delete, which would leave nothing to judge: a request whose own
+        # session ended while it waited for that row ends no other, and changes nothing.
+        await settle(db, user_id)
         count = await SessionCRUD.delete_active_for_user(db, user_id)
 
         logger.info(

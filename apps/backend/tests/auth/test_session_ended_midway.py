@@ -19,15 +19,13 @@ import pytest
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.crud.session_crud import SessionCRUD
-from app.main import app, stale_row_handler
+from app.main import app
 from app.models.notification_provider_model import NotificationProvider
 from app.models.user_model import User
 from app.services.core.auth_core_service import AuthCoreService
-from fastapi import Request
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import func, select, update
-from sqlalchemy.orm.exc import StaleDataError
 
 pytestmark = pytest.mark.integration
 
@@ -185,28 +183,3 @@ async def test_two_sessions_changing_the_password_at_once(worker_db: Any) -> Non
     async with worker_db() as s:
         stored = await s.scalar(select(User.password_hash).where(User.id == user_id))
     assert AuthCoreService.verify_password(NEW, stored)
-
-
-async def test_another_row_gone_stays_a_server_error(worker_db: Any) -> None:
-    """Only the request's own session reads as signed out: any other row gone from
-    under a write is still unexpected."""
-    user_id = await _user(worker_db)
-    async with await _signed_in(worker_db, user_id) as client:
-        name = settings.security.session_cookie_name
-        cookie = f"{name}={client.cookies[name]}"
-    request = Request(
-        {
-            "type": "http",
-            "app": app,
-            "method": "POST",
-            "path": "/",
-            "query_string": b"",
-            "headers": [(b"cookie", cookie.encode())],
-        }
-    )
-
-    kept = await stale_row_handler(request, StaleDataError("another row"))
-    await _end_sessions(worker_db, user_id)
-    ended = await stale_row_handler(request, StaleDataError("its session"))
-
-    assert (kept.status_code, ended.status_code) == (500, 303)

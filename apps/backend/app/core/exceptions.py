@@ -449,6 +449,27 @@ class AuthenticationException(LuxSwirlException):
     error_code = "AUTHENTICATION_FAILED"
 
 
+class SessionEndedException(AuthenticationException):
+    """Raised as a web request commits when its session ended while it ran: the
+    visitor is sent to sign in, and nothing the request did is kept."""
+
+    def __init__(self) -> None:
+        super().__init__("Your session ended: sign in again")
+
+
+class ApiTokenEndedException(AuthenticationException):
+    """Raised as an API or MCP call commits when what let it in changed while it ran:
+    its token was revoked or expired, or its user was disabled or given another role."""
+
+    headers = {"WWW-Authenticate": "Bearer"}
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The API token was revoked or its user changed while the call ran, "
+            "so nothing was changed"
+        )
+
+
 class RecoverySecretRefusedException(AuthenticationException):
     """An agent's recovery secret (or the agent it names) is refused: marked
     with the agent protocol's refusal header, which tells the agent it can

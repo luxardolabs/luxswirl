@@ -12,6 +12,7 @@ import pytest_asyncio
 from app.core.config import settings
 from app.core.exceptions import LoginBusyException
 from app.core.rate_limit import limiter
+from app.db import settle
 from app.main import app
 from app.services.core.auth_core_service import AuthCoreService
 from fixtures.factories import make_user
@@ -153,8 +154,9 @@ async def test_a_sign_in_waits_for_a_request_on_the_held_session_only_so_long(
             cookies={settings.security.session_cookie_name: held},
         ) as browser,
     ):
-        assert await AuthCoreService().verify_session(running, held) is not None
-        await running.flush()
+        session = await AuthCoreService().verify_session(running, held)
+        assert session is not None
+        await settle(running, session.user_id)  # the row held, as a commit holds it
         busy = await browser.post("/login", data=form)
         await running.commit()
         after = await browser.post("/login", data=form)

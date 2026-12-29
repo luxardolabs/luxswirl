@@ -19,7 +19,6 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm.exc import StaleDataError
 from starlette.routing import Route
 
 from app.api import api_router
@@ -63,7 +62,11 @@ from app.core.agent_refusals import AgentRefusalMarkMiddleware
 from app.core.config import settings
 from app.core.default_settings import MIN_RETENTION_DAYS
 from app.core.display_settings import update_display_settings
-from app.core.exceptions import LuxSwirlException, value_error_message
+from app.core.exceptions import (
+    LuxSwirlException,
+    SessionEndedException,
+    value_error_message,
+)
 from app.core.form_charset import require_utf8_form_body
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
@@ -461,14 +464,13 @@ async def value_error_handler(request: Request, exc: ValueError) -> Response:
     )
 
 
-@app.exception_handler(StaleDataError)
-async def stale_row_handler(request: Request, exc: Exception) -> Response:
-    """A row a request meant to write is gone. When it is the request's own session,
-    ended while it ran, the visitor is signed out; any other is unexpected."""
-    signed_out = await signed_out_meanwhile(request)
-    if signed_out is None:
-        return await unexpected_exception_handler(request, exc)
-    return await http_exception_handler(request, signed_out)
+@app.exception_handler(SessionEndedException)
+async def session_ended_handler(
+    request: Request, exc: SessionEndedException
+) -> Response:
+    """A request whose session ended while it ran wrote nothing: the visitor is signed
+    out."""
+    return await http_exception_handler(request, await signed_out_meanwhile(request))
 
 
 @app.exception_handler(SQLAlchemyError)

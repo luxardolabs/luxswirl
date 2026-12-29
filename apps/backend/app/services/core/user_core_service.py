@@ -15,6 +15,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.crud.user_crud import UserCRUD
+from app.db import settle
 from app.models.enum_model import UserRole
 from app.models.user_model import User
 from app.schemas.user_schema import (
@@ -217,6 +218,8 @@ class UserCoreService:
         user = await UserCRUD.get_by_id_for_update(db, user_id)
         if not user:
             raise UserNotFoundException(user_id)
+        # A change to one's own account can end or alter what let the request in.
+        await settle(db, user_id)
 
         # Track if role is changing (security: invalidate sessions on privilege escalation)
         original_role = user.role

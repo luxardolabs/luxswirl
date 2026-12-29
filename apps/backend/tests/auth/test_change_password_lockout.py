@@ -20,8 +20,9 @@ import asyncio
 import pytest
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import LoginBusyException
+from app.core.exceptions import LoginBusyException, SessionEndedException
 from app.core.rate_limit import limiter
+from app.db.commit_conditions import commit
 from app.main import app
 from app.models.session_model import Session
 from app.models.user_model import User
@@ -31,7 +32,6 @@ from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm.exc import StaleDataError
 
 pytestmark = pytest.mark.integration
 
@@ -273,18 +273,17 @@ async def test_the_web_forms_commit_the_count_and_suspend_the_session(
 
 async def _request(auth: AuthCoreService, s, token: str, uid, current: str) -> str:
     """One change-password request as the app runs it: the auth dependency's
-    verify_session dirties the session row, then the change, then the commit.
+    verify_session, then the change, then the commit (`get_db`'s own).
     Returns the outcome, or the SQLSTATE of a database error."""
     try:
         assert await auth.verify_session(s, token) is not None
         outcome = await _change(auth, s, uid, current) or "changed"
-        await s.commit()
+        await commit(s)
     except DBAPIError as exc:
         await s.rollback()
         return f"db-error:{getattr(exc.orig, 'sqlstate', '')}"
-    except StaleDataError:
-        # The guess's own session was ended by the owner's change: its
-        # last-activity write finds no row. Not a lock cycle.
+    except SessionEndedException:
+        # The guess's own session was ended by the owner's change. Not a lock cycle.
         await s.rollback()
         return "session-ended"
     return outcome

@@ -9,6 +9,8 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.api_token_model import ApiToken
+from app.models.enum_model import UserRole
+from app.models.user_model import User
 
 # The first key of the two-key advisory lock that keeps one user's token creates
 # one at a time (the second is the user id's hashtext); any constant no other
@@ -86,6 +88,22 @@ class ApiTokenCRUD:
             .where(or_(ApiToken.expires_at.is_(None), ApiToken.expires_at > now))
         )
         return live is not None
+
+    @staticmethod
+    async def live_role(
+        db: AsyncSession, token_id: UUID, now: datetime
+    ) -> UserRole | None:
+        """The role the token acts with as stored now; None when it signs nobody in
+        (`ApiTokenCoreService.authenticate`). Columns, not rows: a session keeps the
+        values of a row it has already loaded."""
+        role: UserRole | None = await db.scalar(
+            select(User.role)
+            .join(ApiToken, ApiToken.user_id == User.id)
+            .where(ApiToken.id == token_id, ApiToken.revoked_at.is_(None))
+            .where(or_(ApiToken.expires_at.is_(None), ApiToken.expires_at > now))
+            .where(User.is_active.is_(True), User.must_change_password.is_(False))
+        )
+        return role
 
     @staticmethod
     async def count_live_for_user(

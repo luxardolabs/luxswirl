@@ -2,6 +2,7 @@
 Database package - session management and initialization.
 """
 
+from app.db.commit_conditions import require_at_commit, settle
 from app.db.database import (
     check_db_health,
     close_db,
@@ -22,4 +23,6 @@ __all__ = [
     "close_db",
     "check_db_health",
     "worker_session",
+    "require_at_commit",
+    "settle",
 ]

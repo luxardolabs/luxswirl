@@ -299,20 +299,10 @@ async def _unauthenticated_web_redirect(
     )
 
 
-async def signed_out_meanwhile(request: Request) -> HTTPException | None:
-    """The answer to a web request whose session ended while it ran (a password change
-    or reset deletes the user's sessions), or None while it still signs the user in.
-
-    Every signed-in request stamps its session as it commits. With the session's row
-    gone, that write fails and takes the request's others with it, so nothing a form
-    held open past its session asks for is written; the caller has only to say so.
-    """
-    token = request.cookies.get(settings.security.session_cookie_name)
-    if not token:
-        return None
+async def signed_out_meanwhile(request: Request) -> HTTPException:
+    """The answer to a web request whose session ended while it ran
+    (`SessionEndedException`): the one a signed-out visitor gets."""
     async with worker_session() as db:
-        if not await AuthCoreService().has_ended(db, token):
-            return None
         return await _unauthenticated_web_redirect(request, db)
 
 
