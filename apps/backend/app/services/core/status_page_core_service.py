@@ -110,7 +110,7 @@ def _repeated_checks(items: list[dict[str, Any]]) -> int:
 def _stored_filter(filter: dict[str, Any]) -> dict[str, Any]:
     """A group filter in the form the admin API stores it, or ValueError when it
     is not one."""
-    return GroupFilter.model_validate(filter).model_dump(mode="json", exclude_none=True)
+    return GroupFilter.model_validate(filter).stored()
 
 
 def _filter_agents(filter: dict[str, Any]) -> list[UUID]:

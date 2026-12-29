@@ -33,7 +33,7 @@ A static, hand-picked list of checks. Add one, name it, and choose its **Sort** 
 
 ### Dynamic groups (filter-based)
 
-Auto-populate with checks matching filter criteria and update themselves as you add/remove/retag checks. Same name and sort options, plus **filter criteria**: **Agent ID**, **Tags** (comma-separated), **Type**. A check must match each criterion given; for **Tags**, one that has, or whose agent has, **any** of those listed, so a second tag adds checks rather than narrowing the group. To show only some of a tag's checks, give those a tag of their own.
+Auto-populate with checks matching filter criteria and update themselves as you add/remove/retag checks. Same name and sort options, plus **filter criteria**: **Agent ID**, **Tags** (comma-separated), **Type**. A check must match each criterion given; for **Tags**, one that has, or whose agent has, **any** of those listed, so a second tag adds checks rather than narrowing the group. **Without tags** leaves checks out: one that has, or whose agent has, any of those listed is not shown, whatever else it matches. `web` without `dev` shows the web checks of everything but development, and without the tag of another site's agent it shows none of that site's.
 
 ```
 "All Production Checks"   → Tags: production            Sort: Status (desc)   # failing first

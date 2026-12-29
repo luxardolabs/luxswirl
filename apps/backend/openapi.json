@@ -12690,7 +12690,7 @@
       },
       "GroupFilter": {
         "additionalProperties": false,
-        "description": "The checks a filter group shows: those matching every field set. A check\nmatches `tags` when it, or its agent, has any of them.",
+        "description": "The checks a filter group shows: those matching every field set. A check\nmatches `tags` when it, or its agent, has any of them, and is left out when it, or\nits agent, has any of `exclude_tags`.",
         "properties": {
           "agent_id": {
             "anyOf": [
@@ -12725,6 +12725,16 @@
                 "type": "null"
               }
             ]
+          },
+          "exclude_tags": {
+            "description": "None of these: a check that has one, or whose agent has one, is left out, whatever `tags` it has",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Exclude Tags",
+            "type": "array"
           },
           "search": {
             "anyOf": [

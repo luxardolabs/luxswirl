@@ -397,7 +397,8 @@ class DashboardRender:
 
         Args:
             db: Database session
-            filter: Filter configuration dict with agent_id, check_type, tags, search
+            filter: Filter configuration dict with agent_id, check_type, tags,
+                exclude_tags, search
             searched: What a search matches, when the caller has read it
             judged: The health read so far past the cuts of the page's groups,
                 which this adds to: at most MAX_JUDGED_CHECKS checks in all
@@ -409,6 +410,7 @@ class DashboardRender:
         agent_id = filter.get("agent_id")
         check_type = filter.get("check_type")
         tags = filter.get("tags") or None
+        exclude_tags = filter.get("exclude_tags") or None
         search = filter.get("search")
         page = page or PageFilter()
         if page.agent_id is not None:
@@ -420,6 +422,7 @@ class DashboardRender:
             agent_id=agent_id,
             check_type=check_type,
             tags=tags,
+            exclude_tags=exclude_tags,
             search=search,
             searched=searched,
             page_tags=page.tags,
@@ -435,6 +438,7 @@ class DashboardRender:
             agent_id=agent_id,
             check_type=check_type,
             tags=tags,
+            exclude_tags=exclude_tags,
             search=search,
             searched=searched,
             page_tags=page.tags,

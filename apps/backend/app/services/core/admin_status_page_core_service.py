@@ -60,7 +60,7 @@ def _stored_items(items: list[StatusPageItem]) -> list[dict[str, Any]]:
         if item.checks is not None:
             group["checks"] = [str(c) for c in dict.fromkeys(item.checks)]
         elif item.filter is not None:
-            group["filter"] = item.filter.model_dump(mode="json", exclude_none=True)
+            group["filter"] = item.filter.stored()
         stored.append(group)
     return stored
 

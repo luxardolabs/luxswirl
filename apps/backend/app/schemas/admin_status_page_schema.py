@@ -78,7 +78,8 @@ _REQUIRED = ("name", "slug", "is_public", "status_bar_minutes")
 
 class GroupFilter(BaseModel):
     """The checks a filter group shows: those matching every field set. A check
-    matches `tags` when it, or its agent, has any of them."""
+    matches `tags` when it, or its agent, has any of them, and is left out when it, or
+    its agent, has any of `exclude_tags`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -91,7 +92,19 @@ class GroupFilter(BaseModel):
             "Any of these: a check matches when it, or its agent, has at least one"
         ),
     )
+    exclude_tags: list[Tag] = Field(
+        default_factory=list,
+        max_length=50,
+        description="None of these: a check that has one, or whose agent has one, is "
+        "left out, whatever `tags` it has",
+    )
     search: PlainText | None = Field(None, max_length=255)
+
+    def stored(self) -> dict[str, Any]:
+        """The filter as a page keeps it. `exclude_tags` is in it only when it leaves
+        something out, so a page without any reads the same in a release before it."""
+        nothing = None if self.exclude_tags else {"exclude_tags"}
+        return self.model_dump(mode="json", exclude_none=True, exclude=nothing)
 
 
 def _not_blank(value: str) -> str:

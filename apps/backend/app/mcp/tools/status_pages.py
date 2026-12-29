@@ -45,9 +45,10 @@ _ITEMS = (
     '- a filter group, {"type": "group", "name": "Network", "filter": {"tags": '
     '["net"]}, "sort_by": "status", "sort_direction": "desc"}: it shows the checks '
     "that match when the page is opened, so a check tagged later appears by itself. "
-    "`filter` takes tags, check_type, agent_id and search, and a check must match "
+    "`filter` takes tags, exclude_tags, check_type, agent_id and search, and a check must match "
     "each one given; for tags it (or its agent) needs any one of those listed, not "
-    "all, so more tags show more checks. `name` is the title people read; it need "
+    "all, so more tags show more checks; exclude_tags leaves out a check that has (or "
+    "whose agent has) any one of them. `name` is the title people read; it need "
     "not be the tag.\n"
     '- a listed group, {"type": "group", "name": "Core", "checks": ["<check id>", '
     "...]}: exactly those checks.\n"

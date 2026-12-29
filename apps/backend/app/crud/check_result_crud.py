@@ -24,6 +24,7 @@ from sqlalchemy import (
     desc,
     func,
     literal,
+    not_,
     or_,
     select,
     table,
@@ -362,6 +363,7 @@ class CheckResultCRUD:
         check_ids: list[UUID] | None = None,
         *,
         search_full_target: bool = False,
+        exclude_tags: list[str] | None = None,
         searched: SearchText | None = None,
         placement: Placement | None = None,
         page_tags: list[str] | None = None,
@@ -389,6 +391,14 @@ class CheckResultCRUD:
                     Check.tags.op("&&")(tag_array),
                     Agent.tags.op("&&")(tag_array),
                 )
+            )
+
+        if exclude_tags:
+            left_out = cast(exclude_tags, ARRAY(Check.tags.type.item_type))
+            # A check, or an agent, with no tags at all has none of these.
+            conditions.extend(
+                not_(func.coalesce(tags_of.bool_op("&&")(left_out), False))
+                for tags_of in (Check.tags, Agent.tags)
             )
 
         if search:
@@ -427,6 +437,7 @@ class CheckResultCRUD:
         check_ids: list[UUID] | None = None,
         *,
         search_full_target: bool = False,
+        exclude_tags: list[str] | None = None,
         searched: SearchText | None = None,
         placement: Placement | None = None,
         page_tags: list[str] | None = None,
@@ -454,6 +465,7 @@ class CheckResultCRUD:
             search,
             check_ids,
             search_full_target=search_full_target,
+            exclude_tags=exclude_tags,
             searched=searched,
             placement=placement,
             page_tags=page_tags,
@@ -482,6 +494,7 @@ class CheckResultCRUD:
         search: str | None = None,
         *,
         search_full_target: bool = False,
+        exclude_tags: list[str] | None = None,
         searched: SearchText | None = None,
         placement: Placement | None = None,
         page_tags: list[str] | None = None,
@@ -497,6 +510,7 @@ class CheckResultCRUD:
             tags,
             search,
             search_full_target=search_full_target,
+            exclude_tags=exclude_tags,
             searched=searched,
             placement=placement,
             page_tags=page_tags,

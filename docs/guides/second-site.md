@@ -65,7 +65,7 @@ ping the site's router
 
 ## 5. Keep status pages apart
 
-A dynamic group shows the checks of **every** agent its filter matches. A second site whose checks carry the same tags appears in the first site's groups, on public pages too. Before you tag the new checks, give each group of an existing page its agent, or a tag only that site has. Then make the new site's page the same way ([Status pages](../user-guide/status-pages.md)).
+A dynamic group shows the checks of **every** agent its filter matches. A second site whose checks carry the same tags appears in the first site's groups, on public pages too. Before you tag the new checks, give each group of an existing page its agent, or have it leave out the new site's tag (**Without tags**, `exclude_tags`). Then make the new site's page the same way ([Status pages](../user-guide/status-pages.md)).
 
 ## 6. See what your alerts cover
 

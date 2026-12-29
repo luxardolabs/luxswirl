@@ -223,6 +223,7 @@ class StatusViewService:
         *,
         search_full_target: bool = False,
         page_tags: list[str] | None = None,
+        exclude_tags: list[str] | None = None,
     ) -> tuple[list[StatusRow], int]:
         """
         Get status of all checks with filtering.
@@ -243,6 +244,7 @@ class StatusViewService:
             search_full_target: Match the search on the whole target, for a reader
                 who is shown it, else on its scheme, host and port
             page_tags: A status page's own tags: a check has one of them too
+            exclude_tags: Leave out what has, or whose agent has, any of these
 
         Returns:
             Tuple of (status rows, total count)
@@ -259,6 +261,7 @@ class StatusViewService:
             tags=tags,
             search=search,
             search_full_target=search_full_target,
+            exclude_tags=exclude_tags,
             searched=searched,
             page_tags=page_tags,
             check_ids=check_ids,

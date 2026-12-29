@@ -474,6 +474,7 @@ function initializeFilterInputs() {
 
     const isTextFilter = (el) =>
         el.classList.contains('filter-tags-input') ||
+        el.classList.contains('filter-exclude-tags-input') ||
         el.classList.contains('filter-search-input');
 
     // One timer per group, so typing in another group does not cancel this
@@ -512,6 +513,7 @@ function updateGroupFilters(itemIndex) {
     const agentSelect = document.querySelector(`.filter-agent-select[data-item-index="${itemIndex}"]`);
     const typeSelect = document.querySelector(`.filter-type-select[data-item-index="${itemIndex}"]`);
     const tagsInput = document.querySelector(`.filter-tags-input[data-item-index="${itemIndex}"]`);
+    const excludeTagsInput = document.querySelector(`.filter-exclude-tags-input[data-item-index="${itemIndex}"]`);
     const searchInput = document.querySelector(`.filter-search-input[data-item-index="${itemIndex}"]`);
 
     // This save sends every field of the group, typed text included.
@@ -523,6 +525,9 @@ function updateGroupFilters(itemIndex) {
     if (typeSelect && typeSelect.value) filterConfig.check_type = typeSelect.value;
     if (tagsInput && tagsInput.value.trim()) {
         filterConfig.tags = tagsInput.value.split(',').map(t => t.trim()).filter(t => t);
+    }
+    if (excludeTagsInput && excludeTagsInput.value.trim()) {
+        filterConfig.exclude_tags = excludeTagsInput.value.split(',').map(t => t.trim()).filter(t => t);
     }
     if (searchInput && searchInput.value.trim()) filterConfig.search = searchInput.value.trim();
 

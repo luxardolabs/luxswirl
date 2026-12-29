@@ -734,6 +734,7 @@ class CheckResultCoreService:
         check_ids: list[UUID] | None = None,
         *,
         search_full_target: bool = False,
+        exclude_tags: list[str] | None = None,
         searched: SearchText | None = None,
         page_tags: list[str] | None = None,
         skip: int = 0,
@@ -752,6 +753,7 @@ class CheckResultCoreService:
             tags=tags,
             search=search,
             search_full_target=search_full_target,
+            exclude_tags=exclude_tags,
             searched=searched,
             page_tags=page_tags,
             check_ids=check_ids,
@@ -778,6 +780,7 @@ class CheckResultCoreService:
         search: str | None = None,
         *,
         search_full_target: bool = False,
+        exclude_tags: list[str] | None = None,
         searched: SearchText | None = None,
         page_tags: list[str] | None = None,
     ) -> list[UUID]:
@@ -790,6 +793,7 @@ class CheckResultCoreService:
             tags=tags,
             search=search,
             search_full_target=search_full_target,
+            exclude_tags=exclude_tags,
             searched=searched,
             page_tags=page_tags,
             placement=(

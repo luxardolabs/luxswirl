@@ -42,7 +42,7 @@
                     <!-- Filter and Sort controls row (dynamic groups) -->
                     <div class="flex items-center gap-3 mb-2">
                         <!-- Filter controls -->
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
+                        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 flex-1">
                             {# JS-driven filters: no form name, addressed by class + data-item-index. #}
                             {% set item_index = loop.index0 %}
                             {% call select(class='input text-xs filter-agent-select',
@@ -63,6 +63,9 @@
                             {% endcall %}
                             {{ input(class='input text-xs filter-tags-input', placeholder='Tags',
                                      value=(item.filter.tags|join(', ') if item.filter.get('tags') else ''),
+                                     attrs={'data-item-index': item_index}) }}
+                            {{ input(class='input text-xs filter-exclude-tags-input', placeholder='Without tags',
+                                     value=(item.filter.exclude_tags|join(', ') if item.filter.get('exclude_tags') else ''),
                                      attrs={'data-item-index': item_index}) }}
                             {{ input(class='input text-xs filter-search-input', placeholder='Search...',
                                      value=item.filter.get('search', ''),
