@@ -275,6 +275,8 @@ cat .env | grep DATABASE
 # The password in DATABASE__URL must be POSTGRES_PASSWORD, and the one the database was created with
 ```
 
+For the user `luxswirl_app`, the [server's own role](../deployment/server.md#the-servers-database-role), run `./setup.sh`: it makes that role where there is none, and gives it the password in `DATABASE__APP_URL`.
+
 #### 3. Port 9000 already in use
 
 `./setup.sh --port 9443`, or any free port.
@@ -290,7 +292,7 @@ The server names the setting it lacks. `./setup.sh` adds what `.env` is missing;
 
 # Migrations run at deploy, never on the server's own start. Apply them in a
 # one-off container of the server image, then start the server again:
-FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose run --rm luxswirl_migrate
 docker compose up -d luxswirl_server
 ```
 

@@ -190,13 +190,14 @@ CORS credentials/methods/headers are also configurable (`SERVER__CORS_CREDENTIAL
 
 ### Database (`DATABASE__`)
 
-| Env Variable              | Default                                                          | Purpose                                                                                                   |
-| ------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `DATABASE__URL`           | `postgresql+asyncpg://luxswirl:luxswirl@localhost:5432/luxswirl` | Database connection URL (async driver); special characters in the password percent-encoded (`@` is `%40`) |
-| `DATABASE__ECHO`          | `false`                                                          | Echo SQL statements (debug)                                                                               |
-| `DATABASE__POOL_SIZE`     | `20`                                                             | Connection pool size (1–100)                                                                              |
-| `DATABASE__MAX_OVERFLOW`  | `10`                                                             | Max overflow connections (0–50)                                                                           |
-| `DATABASE__POOL_PRE_PING` | `true`                                                           | Verify connections before use                                                                             |
+| Env Variable              | Default                                                          | Purpose                                                                                                                                                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE__URL`           | `postgresql+asyncpg://luxswirl:luxswirl@localhost:5432/luxswirl` | Database connection URL (async driver); special characters in the password percent-encoded (`@` is `%40`)                                                                                                                                  |
+| `DATABASE__APP_URL`       | empty                                                            | The server's own role, no superuser, at the same address: `luxswirl_migrate` makes it as `DATABASE__URL`, and `compose.yml` has the server sign in there ([The server's database role](../deployment/server.md#the-servers-database-role)) |
+| `DATABASE__ECHO`          | `false`                                                          | Echo SQL statements (debug)                                                                                                                                                                                                                |
+| `DATABASE__POOL_SIZE`     | `20`                                                             | Connection pool size (1–100)                                                                                                                                                                                                               |
+| `DATABASE__MAX_OVERFLOW`  | `10`                                                             | Max overflow connections (0–50)                                                                                                                                                                                                            |
+| `DATABASE__POOL_PRE_PING` | `true`                                                           | Verify connections before use                                                                                                                                                                                                              |
 
 ### Security (`SECURITY__`)
 

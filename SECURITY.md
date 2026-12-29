@@ -218,9 +218,15 @@ The agent encrypts its credentials and its checks cache under a random key gener
 
 ______________________________________________________________________
 
+## Database Access
+
+In an install made with `setup.sh`, the server signs in to its database as a role that is no superuser. It owns LuxSwirl's tables and nothing else: it can run no program and read no file on the database's machine (`COPY ... TO PROGRAM`, `pg_read_file`), create no role or database, and load no extension. The superuser's password is in `.env` and in the `luxswirl_migrate` container, which runs only while a release's migrations do, and not in the server's. The role can read and change everything LuxSwirl stores, so this limits what a compromised server can reach, not what it holds. An install whose `.env` names a database or a role of its own keeps it: give it one that is no superuser ([The server's database role](docs/deployment/server.md#the-servers-database-role)).
+
+______________________________________________________________________
+
 ## Database Migrations
 
-Schema is managed by Alembic. A deploy applies the migrations once, in a one-off container of the new server image, before the server starts on it (`docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head`; the repository's `make dev-deploy` and `make prod-deploy` do it themselves). The server's own start never migrates, so two replicas starting together never race a migration.
+Schema is managed by Alembic. A deploy applies the migrations once, in a one-off container of the new server image, before the server starts on it (`docker compose run --rm luxswirl_migrate`; the repository's `make dev-deploy` and `make prod-deploy` do it themselves). The server's own start never migrates, so two replicas starting together never race a migration.
 
 **For new deployments:** the one-off `run` populates the empty database from the baseline migration; the server's start then sets up the TimescaleDB-specific parts (hypertables, compression, retention).
 

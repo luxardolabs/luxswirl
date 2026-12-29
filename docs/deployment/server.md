@@ -46,15 +46,16 @@ To create the first admin unattended, set `INITIAL_ADMIN_USERNAME` and `INITIAL_
 
 ### Database Configuration
 
-The database is configured with a **single** connection URL — there are no separate host/port/name/user/password variables. `POSTGRES_PASSWORD` is consumed by the TimescaleDB container and is typically interpolated into `DATABASE__URL`.
+`setup.sh` writes two connection URLs. `DATABASE__URL` is the database's superuser, `luxswirl`, whose password is `POSTGRES_PASSWORD`: it is used to make the server's own role and hand it LuxSwirl's tables, before each release's migrations. `DATABASE__APP_URL` is that role, `luxswirl_app`: the migrations and the server sign in as it, and the server's container is given neither the superuser's address nor its password. See [The server's database role](#the-servers-database-role).
 
-| Variable                 | Required | Default       | Description                                                                               |
-| ------------------------ | -------- | ------------- | ----------------------------------------------------------------------------------------- |
-| `DATABASE__URL`          | **Yes**  | local default | SQLAlchemy/asyncpg DSN, e.g. `postgresql+asyncpg://luxswirl:PW@timescaledb:5432/luxswirl` |
-| `DATABASE__ECHO`         | No       | `false`       | Log SQL queries (debug)                                                                   |
-| `DATABASE__POOL_SIZE`    | No       | `20`          | Connection pool size                                                                      |
-| `DATABASE__MAX_OVERFLOW` | No       | `10`          | Max overflow connections                                                                  |
-| `POSTGRES_PASSWORD`      | **Yes**  | -             | Password for the TimescaleDB container (sync with `DATABASE__URL`)                        |
+| Variable                 | Required | Default       | Description                                                                                                                                      |
+| ------------------------ | -------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE__URL`          | **Yes**  | local default | The database's superuser, e.g. `postgresql+asyncpg://luxswirl:PW@timescaledb:5432/luxswirl`                                                      |
+| `DATABASE__APP_URL`      | No       | -             | The server's own role, e.g. `postgresql+asyncpg://luxswirl_app:PW2@timescaledb:5432/luxswirl`. Without it the server signs in at `DATABASE__URL` |
+| `DATABASE__ECHO`         | No       | `false`       | Log SQL queries (debug)                                                                                                                          |
+| `DATABASE__POOL_SIZE`    | No       | `20`          | Connection pool size                                                                                                                             |
+| `DATABASE__MAX_OVERFLOW` | No       | `10`          | Max overflow connections                                                                                                                         |
+| `POSTGRES_PASSWORD`      | **Yes**  | -             | Password for the TimescaleDB container (sync with `DATABASE__URL`)                                                                               |
 
 **A TimescaleDB container started without `compose.yml`** needs 1 GB of shared memory. PostgreSQL sorts and joins in `/dev/shm`, which Docker limits to 64 MB by default, and past that a query fails with `could not resize shared memory segment`. `compose.yml` sets it. With `docker run`, add `--shm-size=1g`; on Kubernetes, mount a memory volume there:
 
@@ -368,7 +369,7 @@ docker compose --env-file .env.prod --profile nginx down     # the database volu
 git pull
 sed -i 's/^TAG=.*/TAG='"$(cat VERSION)"'/' .env.prod
 docker compose --env-file .env.prod pull
-docker compose --env-file .env.prod run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose --env-file .env.prod run --rm luxswirl_migrate
 docker compose --env-file .env.prod --profile nginx up -d
 ```
 
@@ -399,12 +400,28 @@ chmod 600 .env.prod && mv .env.prod env.prod.old
 `setup.sh` applies a release's migrations before it starts the server. The server never migrates itself: it refuses to start on a database its migrations have not reached, and names the command:
 
 ```bash
-FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+docker compose run --rm luxswirl_migrate
 ```
 
 Each migration is a transaction of its own, run while the release before still answers. One that finds a table in use gives way to the requests and tries again, for up to 5 minutes, and a second run started meanwhile waits as long for the first. If one fails, those before it stay: correct what it names and run the same command, or `setup.sh`, again, and it goes on from there. Do not leave it there: until it is done, the older server runs on a database it does not wholly know, and may not start on it again. To give the upgrade up instead, restore the backup `setup.sh` made before it began.
 
 A database a newer release migrated is another matter: the older server says `Database is ahead of this build` and goes on, but a column it reads may be gone (a release before 2027.01.0 ends there with `column job_configurations.average_duration does not exist`), and its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. Go back with the newer release's `downgrade`, or a backup: [Upgrading](installation.md#upgrading).
+
+### The server's database role
+
+The server's role owns LuxSwirl's tables, so it does all that the server does: migrations, TimescaleDB's policies, `VACUUM`, the retention settings and the [statement figures](../user-guide/database-health.md#slowest-statements). It is no superuser: a statement smuggled into the server runs no program and reads no file on the database's machine, and touches no other database or role there.
+
+`./setup.sh` makes it, on a new install and in an upgrade. It leaves an address of your own alone:
+
+- **`DATABASE__URL` names a database or a role of your own.** Nothing changes, and the server signs in there. To have a role made there too, let `DATABASE__URL` name a superuser and add `DATABASE__APP_URL`, the same address with another role and password. It is made when `luxswirl_migrate` runs, which `./setup.sh` does. A hosted PostgreSQL that gives you no superuser needs no second role.
+- **An address the server is given in `compose.override.yml`** has to stand there under `environment:`. One in an `env_file:` is passed over for `.env`'s.
+- **An install set up by hand, with `.env.prod`**, goes on as the superuser until `.env.prod` has the line. Add it before the `luxswirl_migrate` step of the upgrade:
+
+```bash
+echo "DATABASE__APP_URL=postgresql+asyncpg://luxswirl_app:$(openssl rand -hex 24)@timescaledb:5432/luxswirl" >> .env.prod
+```
+
+To change the role's password, change it in `DATABASE__APP_URL` and run `./setup.sh`. A tool of your own that reads the database as `luxswirl` goes on working.
 
 ## Troubleshooting
 
@@ -424,7 +441,8 @@ docker compose logs luxswirl_server
    ERROR: could not connect to server
    ```
 
-   - Verify `DATABASE__URL` (host, port, credentials, db name)
+   - Verify `DATABASE__APP_URL`, or `DATABASE__URL` where there is none (host, port, credentials, db name)
+   - `password authentication failed for user "luxswirl_app"`: the database has no such role yet, or another password for it. Run `./setup.sh`, which sets both right
    - Check database is running: `docker compose ps timescaledb`
    - Check database health: `docker compose exec timescaledb pg_isready`
 
