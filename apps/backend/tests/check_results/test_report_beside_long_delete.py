@@ -19,6 +19,7 @@ from app.core.datetime_utils import utc_now
 from app.core.rate_limit import limiter
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
+from app.db.database import AsyncSessionLocal, engine
 from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
@@ -26,6 +27,7 @@ from app.services.core.agent_core_service import AgentCoreService
 from fixtures.factories import make_check
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 pytestmark = pytest.mark.integration
 
@@ -213,3 +215,62 @@ async def test_an_ask_for_runs_waits_for_nobody_when_none_waits(
     assert unused is None
     assert after.status_code == 200
     assert await _used(worker_db, agent_id) is not None
+
+
+@asynccontextmanager
+async def _pool_of(size: int) -> AsyncIterator[None]:
+    """The app's sessions on a pool that holds `size` connections and no more."""
+    small = create_async_engine(
+        engine.url,
+        pool_size=size,
+        max_overflow=0,
+        pool_timeout=20,
+        # The app's own, which bounds a request's wait for a lock.
+        connect_args={"server_settings": {"statement_timeout": "5000"}},
+    )
+    usual = AsyncSessionLocal.kw["bind"]
+    AsyncSessionLocal.configure(bind=small)
+    try:
+        yield
+    finally:
+        AsyncSessionLocal.configure(bind=usual)
+        await small.dispose()
+
+
+async def test_agents_requests_beside_a_delete_leave_a_full_pool_working(
+    worker_db: Any, _as_deployed: None
+) -> None:
+    """Each request holds one connection and never waits for a second, so those that wait
+    for the deleted agent end busy, and another agent's then have their turn."""
+    leaving, key, check_id = await _agent(worker_db)
+    staying, its_key, its_check = await _agent(worker_db)
+    beat = {
+        "agent_id": str(staying),
+        "timestamp": utc_now().isoformat(),
+        "agent_run_id": str(uuid4()),
+        "hostname": "busy.test",
+        "status": "online",
+        "uptime_seconds": 5,
+    }
+
+    async with _deleting(worker_db, leaving, "agent"), _pool_of(2):
+        waiting = [
+            asyncio.create_task(
+                _send(key, "POST", "/reports", json=_report(leaving, check_id))
+            )
+            for _ in range(4)
+        ]
+        await asyncio.sleep(0.3)
+        others = await asyncio.gather(
+            *(
+                _send(its_key, "POST", "/reports", json=_report(staying, its_check))
+                for _ in range(4)
+            ),
+            *(_send(its_key, "POST", "/heartbeat", json=beat) for _ in range(2)),
+            *(_send(its_key, "GET", f"/checks?agent_id={staying}") for _ in range(2)),
+        )
+        held = await asyncio.gather(*waiting)
+
+    assert [answer.status_code for answer, _ in held] == [503] * 4
+    assert {answer.status_code for answer, _ in others} <= {200, 202}
+    assert await _stored(worker_db) == 4

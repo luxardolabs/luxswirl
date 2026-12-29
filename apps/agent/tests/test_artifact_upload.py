@@ -164,3 +164,49 @@ async def test_an_artifact_answered_busy_is_sent_again_a_few_times(
     assert len(bodies) == sent
     assert len(set(bodies)) == 1
     assert "artifacts" not in result
+
+
+@pytest.mark.parametrize(
+    ("busy", "sent"),
+    [
+        # Held throughout: the tries of the first, and none of the rest.
+        (range(1, 99), ["0", "0", "0"]),
+        # Held twice, for a moment: all are sent.
+        ((1, 3), ["0", "0", "1", "1", "2", "3"]),
+    ],
+    ids=["held-throughout", "held-for-a-moment"],
+)
+async def test_the_artifacts_of_one_result_share_the_tries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, busy: Any, sent: list[str]
+) -> None:
+    monkeypatch.setattr(result_processor, "BUSY_RETRY_DELAYS", (0.0, 0.0))
+    names: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        names.append(json.loads(request.content)["filename"])
+        if len(names) in busy:
+            return _busy(503)
+        return httpx.Response(201, json={"data": {}})
+
+    monkeypatch.setattr(
+        http_client,
+        "_server_client",
+        httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    config: dict[str, Any] = {
+        "agent_id": "agent-1",
+        "server_url": "https://server.example",
+        "report_storage_path": str(tmp_path),
+    }
+    processor = ResultProcessor(
+        config=config, reporter=Reporter(config), result_queue=asyncio.Queue()
+    )
+    processor.start()
+    result = _result()
+    result["artifacts"] = [
+        {**result["artifacts"][0], "filename": str(n)} for n in range(4)
+    ]
+
+    await processor.upload_artifacts(result)
+
+    assert names == sent

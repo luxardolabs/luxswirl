@@ -11,6 +11,7 @@ Handles processing check results from the queue including:
 import asyncio
 import base64
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -30,9 +31,14 @@ logger = get_logger("luxswirl.agent.result_processor")
 ARTIFACT_MAX_BYTES = 7 * 1024 * 1024
 
 # The seconds before each further try at an artifact the server answered busy: another
-# write held the agent (503) or the check (409). Few and short, since the results that
-# come meanwhile wait for it.
+# write held the agent (503) or the check (409). Few and short, and the same few for all
+# the artifacts of a result, since the results that come meanwhile wait for them.
 BUSY_RETRY_DELAYS: tuple[float, ...] = (1.0, 3.0)
+
+
+def _is_busy(response: httpx.Response) -> bool:
+    """Whether the server itself answered that another write held what it needs."""
+    return response.status_code in (409, 503) and is_servers_error(response)
 
 
 class ResultProcessor:
@@ -185,6 +191,7 @@ class ResultProcessor:
             check_result_timestamp = datetime.fromtimestamp(timestamp, UTC).isoformat()
 
             # Upload each artifact
+            waits = iter(BUSY_RETRY_DELAYS)
             for artifact in artifacts:
                 if len(artifact["data"]) > ARTIFACT_MAX_BYTES:
                     # The proxy refuses it: encoding and sending it would only
@@ -216,7 +223,7 @@ class ResultProcessor:
 
                     # Upload to server
                     response = await self._post_artifact(
-                        artifact_url, artifact_data, headers
+                        artifact_url, artifact_data, headers, waits
                     )
 
                     if response.status_code == 201:
@@ -237,6 +244,9 @@ class ResultProcessor:
                                 "response_text": response.text,
                             },
                         )
+                        if _is_busy(response):
+                            # Each other one would be held up as long.
+                            break
 
                 # swallowed-exceptions: one malformed result must not stop the processor draining the queue
                 except Exception:
@@ -264,20 +274,22 @@ class ResultProcessor:
                 )
 
     async def _post_artifact(
-        self, url: str, artifact: dict[str, Any], headers: dict[str, str]
+        self,
+        url: str,
+        artifact: dict[str, Any],
+        headers: dict[str, str],
+        waits: Iterator[float],
     ) -> httpx.Response:
-        """Send an artifact, again while the server answers that it is busy, at most
-        `BUSY_RETRY_DELAYS`; not while the agent stops. The last answer."""
-        for delay in BUSY_RETRY_DELAYS:
+        """Send an artifact, again after each of `waits` while the server answers that
+        it is busy; not while the agent stops. The last answer."""
+        while True:
             response = await server_client().post(url, json=artifact, headers=headers)
-            if (
-                response.status_code not in (409, 503)
-                or not is_servers_error(response)
-                or self._stopped()
-            ):
+            if not _is_busy(response) or self._stopped():
+                return response
+            delay = next(waits, None)
+            if delay is None:
                 return response
             await asyncio.sleep(delay)
-        return await server_client().post(url, json=artifact, headers=headers)
 
     def start(self) -> None:
         """Start the result processor."""
