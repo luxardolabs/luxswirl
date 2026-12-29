@@ -32,8 +32,8 @@ SECRET = "hunter2-Sup3r-Secret"
 def _row(arguments: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """The row a call leaves, held to what every row keeps to, and its text."""
     kept = masked_arguments(arguments)
-    text = json.dumps(kept)
-    assert len(text) <= ROW_LENGTH
+    text = json.dumps(kept, ensure_ascii=False)
+    assert len(text.encode()) <= ROW_LENGTH
     assert masked_arguments(kept) == kept
     return kept, text
 
@@ -49,18 +49,18 @@ def _written(check_id: UUID, n: int) -> str:
 def test_copies_of_one_check_do_not_hide_another(ways: int) -> None:
     decoy = UUID("abcdefab-cdef-7bcd-afab-cdefabcdefab")
     hidden = uuid4()
-    sent = [_written(decoy, n % ways) for n in range(2000)] + [str(hidden)]
+    sent = [_written(decoy, n % ways) for n in range(4000)] + [str(hidden)]
     # Both are acted on, once each.
     assert AdminBulkChecks(check_ids=sent).ids == [decoy, hidden]
 
     kept, _ = _row({"check_ids": sent})
 
-    assert kept["check_ids"] == [sent[0], str(hidden), "<not kept: 1999 repeats>"]
+    assert kept["check_ids"] == [sent[0], str(hidden), "<not kept: 3999 repeats>"]
 
 
 def test_a_large_first_entry_does_not_hide_the_next() -> None:
-    padding = {"name": "decoy", "description": ["x " * 1000] * 60, "n": ["y"] * 30_000}
-    padding["query"] = [f"{n} " * 500 for n in range(60)]
+    padding: dict[str, Any] = {"name": "decoy", "n": ["y"] * 30_000}
+    padding["query"] = [f"{n} " * 500 for n in range(200)]
     checks = [padding, {"name": "hidden-check", "target": "https://203.0.113.9"}]
 
     kept, _ = _row({"checks": checks})
@@ -74,7 +74,7 @@ def test_every_entry_that_does_not_fit_keeps_what_names_it() -> None:
     checks = [
         {
             "description": "word " * 700,
-            "query": "word " * 700,
+            **{f"note{m}": "word " * 700 for m in range(30)},
             "name": f"check-{n}",
             "target": f"https://user:{SECRET}@203.0.113.{n}/{SECRET}",
         }
@@ -84,20 +84,21 @@ def test_every_entry_that_does_not_fit_keeps_what_names_it() -> None:
     kept, text = _row({"checks": checks, "agent_id": "a" * 36})
 
     assert kept["agent_id"] == "a" * 36
-    assert len(kept["checks"]) == 200
-    for n, entry in enumerate(kept["checks"]):
+    *entries, _ = kept["checks"]
+    assert len(entries) == 200
+    for n, entry in enumerate(entries):
         assert (entry["name"], entry["target"]) == (
             f"check-{n}",
             f"https://203.0.113.{n}",
         )
-    assert "<not kept: 2 entries, " in text
+    assert "<not kept: parts of 200 entries; sha256 " in text
     assert SECRET not in text
 
 
 @pytest.mark.parametrize("padding", ["shorter", "longer"])
 def test_a_long_list_beside_the_ids_does_not_take_their_room(padding: str) -> None:
-    ids = [str(uuid4()) for _ in range(1600)]
-    tags = [f"tag-{n}" for n in range(4000 if padding == "shorter" else 20_000)]
+    ids = [str(uuid4()) for _ in range(3600)]
+    tags = [f"tag-{n}" for n in range(9000 if padding == "shorter" else 30_000)]
 
     kept, _ = _row({"check_ids": ids, "changes": {"add_tags": tags}})
 
@@ -106,7 +107,7 @@ def test_a_long_list_beside_the_ids_does_not_take_their_room(padding: str) -> No
 
 
 def test_an_entrys_selector_is_kept_in_part() -> None:
-    names = [f"agent-{n}" for n in range(9000)]
+    names = [f"agent-{n}" for n in range(14_000)]
     entry = {"name": "one", "agent_selector": {"agent_ids": names, "tags": ["dmz"]}}
 
     kept, _ = _row({"checks": [entry]})
@@ -124,17 +125,17 @@ def test_a_list_cut_short_can_be_proven() -> None:
     kept, _ = _row({"check_ids": [*ids, ids[0]]})
 
     *shown, note = kept["check_ids"]
-    # As `LC_ALL=C sort -u ids.txt | sha256sum` makes it.
-    digest = sha256("".join(f"{i}\n" for i in sorted(ids)).encode()).hexdigest()
+    # As `LC_ALL=C sort -u ids.txt | sha256sum` begins it.
+    digest = sha256("".join(f"{i}\n" for i in sorted(ids)).encode()).hexdigest()[:32]
     assert len(shown) > 1000
     assert note.startswith(f"<not kept: 1 repeat; {10_000 - len(shown)} entries, ")
-    assert note.endswith(f"; sha256 of the list {digest}>")
+    assert note.endswith(f"; sha256 {digest}>")
     assert list_digest(ids[::-1]) == digest != list_digest(ids[1:])
 
 
 def test_a_digest_is_of_what_is_shown_never_of_a_secret() -> None:
     """One of the list as sent would let a weak secret in it be guessed at."""
-    texts = [f"n{n} password={SECRET}{n}" for n in range(9000)]
+    texts = [f"n{n} password={SECRET}{n}" for n in range(14_000)]
 
     kept, text = _row({"checks": texts})
 
@@ -142,7 +143,7 @@ def test_a_digest_is_of_what_is_shown_never_of_a_secret() -> None:
     note = kept["checks"][-1]
     assert is_not_kept_note(note)
     assert list_digest(texts) not in note
-    assert list_digest([f"n{n} password=***" for n in range(9000)]) in note
+    assert list_digest([f"n{n} password=***" for n in range(14_000)]) in note
 
 
 @pytest.mark.parametrize(
@@ -155,8 +156,8 @@ def test_a_digest_is_of_what_is_shown_never_of_a_secret() -> None:
     ],
 )
 def test_a_secret_written_as_a_note_stays_hidden(arguments: dict[str, Any]) -> None:
-    secret = "5e" * 32
-    note = f"<not kept: 1 entry, 9 characters; sha256 of the list {secret}>"
+    secret = "5e" * 16
+    note = f"<not kept: 1 entry, 9 characters; sha256 {secret}>"
     assert is_not_kept_note(note)
     sent = json.loads(json.dumps(arguments).replace("NOTE", note))
 
@@ -164,7 +165,7 @@ def test_a_secret_written_as_a_note_stays_hidden(arguments: dict[str, Any]) -> N
 
 
 def test_an_entry_of_the_callers_own_is_not_taken_for_the_note() -> None:
-    others = {f"k{n}": "a longer value" for n in range(9999)}
+    others = {f"k{n}": "a longer value" for n in range(14_000)}
 
     kept, _ = _row({"checks": {"not_kept": "mine", **others}})
 
@@ -173,12 +174,112 @@ def test_an_entry_of_the_callers_own_is_not_taken_for_the_note() -> None:
 
 
 def test_a_large_provider_config_reads_back_with_its_note() -> None:
-    config = {"port": 25, **{f"field{n}": "v" for n in range(9000)}}
+    config = {"port": 25, **{f"field{n}": "v" for n in range(14_000)}}
 
     kept, _ = _row({"config": config})
 
     assert is_not_kept_note(kept["config"]["not_kept"])
     assert kept["config"]["port"] == 25
+
+
+GRIN = "\N{GRINNING FACE}"
+
+
+@pytest.mark.parametrize("char", ["x", '"', "\x01", "\N{SNOWMAN}", GRIN])
+def test_long_names_do_not_hide_an_entry(char: str) -> None:
+    """However many bytes a name's characters take, each entry keeps the start of it."""
+    checks = [
+        {
+            "name": f"{n:03}" + char * 250,
+            "target": f"https://host-{n}.example.com",
+            "description": char * 900,
+        }
+        for n in range(400)
+    ]
+    checks[-1]["name"] = "HIDDEN" + char * 249
+
+    kept, _ = _row({"checks": checks})
+
+    *entries, note = kept["checks"]
+    assert [entry["name"][:3] for entry in entries] == [
+        *(f"{n:03}" for n in range(399)),
+        "HID",
+    ]
+    assert entries[-1]["name"].endswith("... <255 characters>")
+    assert list_digest(checks) in note
+
+
+@pytest.mark.parametrize("groups", [220, 500])
+def test_each_list_inside_an_entry_is_counted_and_proven(groups: int) -> None:
+    """The largest page a call can write: a check put in one group of it is proven to
+    have been there, under the group's own name."""
+    ids = [str(uuid4()) for _ in range(40)]
+    items = [
+        {"type": "group", "name": f"{n:03}" + GRIN * 97, "checks": ids[:30]}
+        for n in range(groups)
+    ]
+    items[-1]["checks"] = [*ids[:29], ids[-1]]
+
+    kept, _ = _row({"status_page_id": str(uuid4()), "items": items})
+
+    *entries, note = kept["items"]
+    assert len(entries) == groups
+    assert list_digest(items) in note
+    for sent, entry in zip(items, entries, strict=True):
+        assert entry["name"][:3] == sent["name"][:3]
+        assert (
+            f"30 entries, 1200 characters; sha256 {list_digest(sent['checks'])}>"
+            in (entry["checks"][-1])
+        )
+
+
+def test_repeats_go_at_every_depth_before_anything_else() -> None:
+    one, other = str(uuid4()), str(uuid4())
+    items = [
+        {"type": "group", "name": f"g{n}", "checks": [one] * 100 + [other]}
+        for n in range(200)
+    ]
+
+    kept, _ = _row({"items": items})
+
+    assert kept["items"] == [
+        item | {"checks": [one, other, "<not kept: 99 repeats>"]} for item in items
+    ]
+
+
+def test_an_entry_dressed_in_every_naming_field_hides_no_other() -> None:
+    names = ("name", "hostname", "slug", "id", "target", "url", "connection_string")
+    checks = [{name: f"{n}-{name}" + "x" * 300 for name in names} for n in range(700)]
+
+    kept, _ = _row({"checks": checks})
+
+    *entries, note = kept["checks"]
+    assert len(entries) == 700
+    assert all(e["name"].startswith(f"{n}-name") for n, e in enumerate(entries))
+    assert note.startswith("<not kept: parts of 700 entries; sha256 ")
+
+
+def test_no_argument_of_the_call_is_dropped_for_another() -> None:
+    deep: Any = [f"{n}" for n in range(40)]
+    for _ in range(3):
+        deep = {f"k{n}": deep for n in range(12)}
+    checks = [str(uuid4()) for _ in range(9000)]
+
+    kept, _ = _row({"changes": deep, "check_ids": checks})
+
+    assert list_digest(checks) in kept["check_ids"][-1]
+
+
+def test_a_number_json_has_not_loses_no_row() -> None:
+    kept, _ = _row({"checks": [{"timeout_seconds": float("nan")}], "n": float("inf")})
+
+    assert kept == {"checks": [{"timeout_seconds": "nan"}], "n": "inf"}
+
+
+def test_a_number_written_out_at_length_is_counted_as_stored() -> None:
+    kept, _ = _row({"checks": [n * 1e300 for n in range(1, 9000)]})
+
+    assert is_not_kept_note(kept["checks"][-1])
 
 
 def _anything(rng: random.Random, depth: int) -> Any:
@@ -214,8 +315,8 @@ def test_any_shape_is_bounded_and_reads_back(seed: int) -> None:
     ids=["ids", "entries", "lists", "names"],
 )  # fmt: skip
 def test_a_whole_request_is_cut_in_little_time(arguments: dict[str, Any]) -> None:
-    began = time.perf_counter()
+    began = time.process_time()
     within_row(arguments)
 
     # Far past what it takes, and far under what a pass for each entry would.
-    assert time.perf_counter() - began < 10
+    assert time.process_time() - began < 10

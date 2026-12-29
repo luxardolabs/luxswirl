@@ -43,7 +43,7 @@ def _import(count: int) -> dict[str, Any]:
 
 
 def _length(arguments: dict[str, Any]) -> int:
-    return len(json.dumps(arguments))
+    return len(json.dumps(arguments, ensure_ascii=False).encode())
 
 
 @pytest.mark.unit
@@ -54,10 +54,11 @@ def test_a_long_list_the_tool_names_is_kept_in_part() -> None:
     # What is small beside the list is all there, and the name of every entry.
     assert kept["agent_id"] == "0199aaaa-0000-7000-8000-000000000001"
     assert kept["mode"] == "skip"
-    names = [entry["name"] for entry in kept["checks"]]
+    *entries, note = kept["checks"]
+    names = [entry["name"] for entry in entries]
     assert names == [f"check-{n}" for n in range(280)]
-    assert any("not_kept" in entry for entry in kept["checks"])
-    assert _length(kept) > budget.ROW_LENGTH // 2
+    assert "<3500 characters>" in entries[0]["description"]
+    assert budget.is_not_kept_note(note)
 
 
 @pytest.mark.unit
@@ -79,9 +80,9 @@ def test_a_row_that_fits_is_kept_whole() -> None:
         {"checks": {f"name-{n}": "v" * 50 for n in range(12_000)}},
         {f"name{n}": n for n in range(60_000)},
         {"headers": {f"X-H{n}": "v" for n in range(60_000)}},
-        {"checks": [[["x" * 3000] * 300]]},
+        {"checks": [[[f"{n}" + "x" * 3000 for n in range(300)]]]},
         {"left_out": [f"headers.X-{n}" for n in range(40_000)]},
-        {"tags": ["\N{SNOWMAN}" * 4000] * 80},
+        {"tags": [f"{n}" + "\N{SNOWMAN}" * 4000 for n in range(80)]},
         {"n" * 4000 + str(n): n for n in range(200)},
     ],
     ids=["import", "names", "top", "headers", "nested", "left-out", "wide", "keys"],
@@ -116,7 +117,9 @@ async def test_the_stored_row_is_within_the_budget(db: AsyncSession, role: str) 
         await McpCaller(http, token).call("import_checks", **_import(250))
 
     row = (await db.scalars(select(MCPToolCall))).one()
-    stored = await db.scalar(select(func.length(cast(MCPToolCall.arguments, Text))))
+    stored = await db.scalar(
+        select(func.octet_length(cast(MCPToolCall.arguments, Text)))
+    )
     shown = await MCPAuditCoreService.get_call(db, row.id)
 
     assert stored is not None and stored <= budget.ROW_LENGTH

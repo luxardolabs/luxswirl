@@ -217,27 +217,28 @@ The agent reads the Email type's fields (`list_notification_provider_types`), cr
 
 If the server stops while a call's audit row is still waiting to be written, the row is written anyway, with its arguments counted (`arguments_not_kept`) rather than kept.
 
-The token is checked again once the whole request has arrived, so a token revoked, or a user demoted or disabled, while a client holds its request open does not act with the rights it had.
+The token is checked again once the whole request has arrived, so a token revoked, or a user demoted or disabled, while a client holds its request open does not act with the rights it had. It is checked once more as the call's changes are saved: a call that was still waiting then (for another change to the same agent, say) changes nothing and fails with `The API token was revoked or its user changed while the call ran, so nothing was changed`.
 
 A call with no accepted token gets `401` with a `WWW-Authenticate: Bearer` challenge. It says whether no token was sent or the one sent is not accepted; an unknown, a revoked and an expired token read the same. A registration key is told it is one.
 
 ## Audit log
 
-Every call is recorded, whether it succeeded, failed or was refused, a prompt taken (`prompt:triage_outage`) and a resource read (`resource:check`) among them: the tool, the user and token, the arguments with every credential masked, keys included (a check's address by its scheme, host and port alone and any other URL by its scheme and host, a string over 4 KiB cut with its length noted, a call over 64 KiB kept in part, as below, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
+Every call is recorded, whether it succeeded, failed or was refused, a prompt taken (`prompt:triage_outage`) and a resource read (`resource:check`) among them: the tool, the user and token, the arguments with every credential masked, keys included (a check's address by its scheme, host and port alone and any other URL by its scheme and host, a string over 4 KiB cut with its length noted, a call over 128 KiB kept in part, as below, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
 
 | Where                                                  | Who        | What it shows                                                                                                                                                                         |
 | ------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Settings** → **API Activity** → **MCP tool calls**   | Admins     | Every user's calls, filtered by window (1, 7, 30 or 90 days), tool, user, token and outcome (succeeded, failed, denied). The details button opens a call's masked arguments and error |
 | **My Account** → **API Activity** → **MCP tool calls** | Every user | The calls made with their own tokens, never anyone else's                                                                                                                             |
 
-Of a call whose arguments pass 64 KiB, the row keeps what says which check, agent or page each entry is (its name, id and target) before the rest of it, and a `<not kept: ...>` note stands where something was left out:
+A call whose arguments pass 128 KiB is kept in part. Repeats go first, then long texts, then lists inside an entry, so what says which check, agent or page each entry is (its name, id and target) goes last, cut to its first 64 bytes if it must be. About 1,500 entries of an import are named; the rest are counted. A text cut short ends with its length (`... <255 characters>`), and a `<not kept: ...>` note stands where something was left out:
 
-| The note says                     | Which means                                                                                                      |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `1999 repeats`                    | The list named entries more than once: each is shown once                                                        |
-| `8400 entries, 336000 characters` | That many more entries, each different, did not fit                                                              |
-| `sha256 of the list 5f2c...`      | The digest of the whole list, as the log masks it, repeats aside: a list that gives the same one is the one sent |
+| The note says                     | Which means                                                                                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `1999 repeats`                    | The list named entries more than once: each is shown once                                                                                                                                                          |
+| `8400 entries, 336000 characters` | That many more entries, each different, did not fit                                                                                                                                                                |
+| `parts of 220 entries`            | That many entries are shown without all they held                                                                                                                                                                  |
+| `sha256 5f2c...`                  | The digest of the whole list, as the log masks it, repeats aside: a list that gives the same one is the one sent. A list inside an entry has its own, unless the call is so long that only the list around it does |
 
-To check a list of ids against a digest, write them one a line in lower case and run `LC_ALL=C sort -u ids.txt | sha256sum`.
+To check a list of ids against a digest, write them one a line in lower case and run `LC_ALL=C sort -u ids.txt | sha256sum`: its first 32 digits are the digest.
 
 The tool's response is not kept, only whether it succeeded.

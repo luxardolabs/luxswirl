@@ -12,6 +12,7 @@ retention are pruned by the job purge task.
 import asyncio
 import ipaddress
 import json
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -20,7 +21,12 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit_row_budget import NOT_KEPT, is_not_kept_note, within_row
+from app.core.audit_row_budget import (
+    NOT_KEPT,
+    is_not_kept_note,
+    split_cut,
+    within_row,
+)
 from app.core.credential_mask import (
     KeyNames,
     mask_credentials,
@@ -188,14 +194,16 @@ def _kept_address(text: str) -> str:
     since a path can be a token no credential pattern knows."""
     if len(text) > MASKED_LENGTH or _SCRIPT_SIZE.fullmatch(text):
         return _kept(text)  # its size alone
-    origin = target_origin(storable_text(text))
-    return _cut(mask_credentials(origin), len(text))
+    # One already cut is read without its note, which is no part of an address.
+    address, note = split_cut(text)
+    origin = mask_credentials(target_origin(storable_text(address)))
+    return origin + note if note else _cut(origin, len(text))
 
 
 def _kept_header(name: str) -> str:
     """A header's name as a row keeps it: by its size alone when it is none, since a
     whole line typed as the name holds the value."""
-    if is_header_name(name) or _SCRIPT_SIZE.fullmatch(name):
+    if is_header_name(split_cut(name)[0]) or _SCRIPT_SIZE.fullmatch(name):
         return _kept(name)
     return f"<{len(name)} characters>"
 
@@ -272,6 +280,9 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
         if value.lstrip()[:1] in ("{", "["):
             return _kept_document(value)
         return _kept(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        # JSON has no such number, and the column would refuse the whole row.
+        value = str(value)
     # A number or flag under a key naming a secret is hidden as a string is: a
     # digits-only key or PIN sent as a JSON number is still the secret.
     return HIDDEN if hidden and value is not None else value
