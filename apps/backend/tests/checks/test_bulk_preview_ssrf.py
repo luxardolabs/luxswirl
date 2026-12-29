@@ -21,6 +21,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -594,6 +595,87 @@ async def test_a_cancel_mid_connection_closes_the_socket(scheme: str) -> None:
             async with asyncio.timeout(0.2):
                 await client.get(f"{scheme}://127.0.0.1:{port}/")
         await asyncio.wait_for(hung_up.wait(), timeout=2)
+
+
+@pytest.mark.parametrize("scheme", ["https", "http"])
+async def test_a_cancel_between_the_connect_and_what_follows_closes_the_socket(
+    scheme: str,
+) -> None:
+    """The request is cancelled as its TCP connection has just opened: the cancel lands
+    where the TLS handshake, or the request, is about to begin. A handshake not begun
+    is closed at once; a plain connection given to httpcore's pool before its first
+    request is closed with the client, which a preview and a notification each make
+    for themselves."""
+    hung_up = asyncio.Event()
+
+    async def wait(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(reader.read(), timeout=3)
+            hung_up.set()
+        writer.close()
+
+    server = await asyncio.start_server(wait, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    steps: list[str] = []
+
+    async def cancel_once_connected(step: str, _: dict[str, Any]) -> None:
+        steps.append(step)
+        if step == "connection.connect_tcp.complete":
+            sending.cancel()
+
+    transport = VettedTransport(verify=True, allowed=lambda _host: ["127.0.0.1"])
+    async with server, AsyncClient(transport=transport, timeout=30) as client:
+        sending = asyncio.create_task(
+            client.get(
+                f"{scheme}://127.0.0.1:{port}/",
+                extensions={"trace": cancel_once_connected},
+            )
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await sending
+        if scheme == "https":
+            await asyncio.wait_for(hung_up.wait(), timeout=2)
+        await client.aclose()
+        await asyncio.wait_for(hung_up.wait(), timeout=2)
+    assert "connection.connect_tcp.complete" in steps
+    assert "http11.receive_response_headers.started" not in steps
+
+
+def _open_sockets() -> set[str]:
+    """The sockets this process holds."""
+    held = set()
+    for fd in Path("/proc/self/fd").iterdir():
+        # The listing's own descriptor is gone by now.
+        with contextlib.suppress(FileNotFoundError):
+            held.add(str(fd.readlink()))
+    return {name for name in held if name.startswith("socket:")}
+
+
+async def test_a_cancel_while_the_connection_opens_leaves_no_socket() -> None:
+    """A listener whose queue is full answers no more connects, as a black-holed route
+    does; the control is the connect that is still waiting when the cancel comes."""
+    with contextlib.ExitStack() as opened:
+        listener = opened.enter_context(socket.create_server(("127.0.0.1", 0)))
+        listener.listen(0)
+        for _ in range(4):
+            filler = opened.enter_context(socket.socket())
+            filler.setblocking(False)
+            filler.connect_ex(listener.getsockname())
+        before = _open_sockets()
+        waiting: list[set[str]] = []
+        transport = VettedTransport(verify=True, allowed=lambda _host: ["127.0.0.1"])
+        async with AsyncClient(transport=transport, timeout=30) as client:
+            asked = asyncio.create_task(
+                client.get(f"http://127.0.0.1:{listener.getsockname()[1]}/")
+            )
+            await asyncio.sleep(0.5)
+            waiting.append(_open_sockets() - before)
+            asked.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asked
+            after = _open_sockets() - before
+        assert len(waiting[0]) == 1
+        assert after == set()
 
 
 async def test_a_url_naming_many_hosts_is_not_looked_up(
