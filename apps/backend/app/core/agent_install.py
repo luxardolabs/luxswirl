@@ -86,12 +86,16 @@ def server_address(text: str) -> str:
         ValueError: It is no such address. The message quotes nothing of it.
     """
     try:
-        return str(Origin.parse(text.strip()))
+        origin = Origin.parse(text.strip())
     except ValueError:
+        origin = None
+    # An origin is a database's too, where a check's secret may go.
+    if origin is None or origin.scheme not in ("http", "https"):
         raise ValueError(
             "server_url is the server's address alone: http:// or https://, a host and "
             "a port, with no path and no user"
-        ) from None
+        )
+    return str(origin)
 
 
 def refused_over_http(server_url: str) -> bool:

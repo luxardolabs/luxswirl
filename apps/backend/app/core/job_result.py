@@ -23,6 +23,12 @@ _LABEL = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?")
 _MAX_HOSTNAME = 253
 # A number as a resolver reads one in an IPv4 address: decimal, octal or hexadecimal.
 _NUMBER = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
+# A label no name of another machine has: what the hosts file of a system, or of a
+# container, calls the machine it is on (`ip6-localhost`, `localhost6`), or everybody.
+_READER_ITSELF = re.compile(
+    r"(?:ip6-)?(?:localhost|loopback)[46]?"
+    r"|ip6-(?:localnet|mcastprefix|allnodes|allrouters|allhosts)"
+)
 # An IPv6 zone: an interface's name or number. `ipaddress` takes any text for one.
 _ZONE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _PORT_RANGES = re.compile(
@@ -97,14 +103,20 @@ def _hostname(value: object) -> str | None:
 
     Whoever holds an address writes its reverse name. One in any form of an address
     (`10.0.0.7`, `10.7`, `167772167`, `0x0a.0.0.7`: a resolver takes a name whose last
-    label is a number for one) would send a check to that address, and `localhost` to
-    the agent itself: neither is a name."""
+    label is a number for one) would send a check to that address, and `localhost`, by
+    any of its names, to the agent itself: neither is a name."""
     if not isinstance(value, str) or not 0 < len(value) <= _MAX_HOSTNAME:
         return None
     labels = value.split(".")
     if not all(_LABEL.fullmatch(label) for label in labels):
         return None
-    if _NUMBER.fullmatch(labels[-1]) or "localhost" in map(str.lower, labels):
+    if _NUMBER.fullmatch(labels[-1]):
+        return None
+    lowered = [label.lower() for label in labels]
+    if any(map(_READER_ITSELF.fullmatch, lowered)):
+        return None
+    # The machine a container runs on, as Docker names it inside.
+    if lowered[-2:] == ["docker", "internal"]:
         return None
     return value
 

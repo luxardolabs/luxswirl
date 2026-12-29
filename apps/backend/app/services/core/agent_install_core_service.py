@@ -41,17 +41,18 @@ class AgentInstallCoreService:
         reached_at: str, *, server_url: str | None = None, agent_name: str | None = None
     ) -> AgentInstall:
         """How to install an agent that reports to `server_url`, or to `reached_at`, the
-        address the caller reached this server at.
+        address the caller reached this server at. A blank `server_url` is none.
 
         Raises:
             ValidationException: `server_url` is no server's address
         """
+        given = (server_url or "").strip()
         try:
-            address = server_address(server_url or reached_at)
+            address = server_address(given or reached_at)
         except ValueError as e:
             raise ValidationException(str(e)) from e
         warnings = []
-        if server_url is None:
+        if not given:
             warnings.append(
                 "server_url is the address this call was made to. Name another when the "
                 "new machine reaches the server by a different one."

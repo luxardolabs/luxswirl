@@ -92,6 +92,9 @@ def test_a_name_stays_one_value(name: str) -> None:
         "https://user:hunter2@swirl.example.com",
         'https://a"\n  evil: yes',
         "ftp://swirl.example.com",
+        "postgres://db.example.com",
+        "mysql://10.0.0.5",
+        "mariadb://a.example.com:9000",
     ],
 )
 def test_what_is_no_servers_address_is_refused(text: str) -> None:
@@ -199,3 +202,19 @@ async def test_the_port_the_front_passes_on_is_named(
     named = await told(name, server_url=f"https://{name}:9000")
     assert named["server_url"] == f"https://{name}:9000"
     assert not [w for w in named["warnings"] if "port 443" in w]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("blank", ["", "  "])
+async def test_a_blank_address_is_none_given(
+    db: AsyncSession, client: AsyncClient, blank: str
+) -> None:
+    _, token = await make_mcp_token(db, "viewer", ["agents:read"])
+    headers = {"Authorization": f"Bearer {token}"}
+    path = "/api/v1/admin/agents/install"
+
+    none = await client.get(path, headers=headers)
+    given = await client.get(path, params={"server_url": blank}, headers=headers)
+    assert given.status_code == 200, given.text
+    assert api_body(given) == api_body(none)
+    assert await _install(db, server_url=blank) == await _install(db)

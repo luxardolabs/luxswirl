@@ -34,6 +34,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
         "LocalHost.localdomain",
         "localhost.example.com",
         "db.localhost",
+        "localhost4",
+        "localhost6",
+        "localhost6.localdomain6",
+        "ip6-localhost",
+        "IP6-Loopback.example.com",
+        "ip6-allnodes",
+        "loopback",
+        "host.docker.internal",
     ],
 )
 def test_no_form_of_an_address_is_a_name(name: str) -> None:
@@ -43,7 +51,17 @@ def test_no_form_of_an_address_is_a_name(name: str) -> None:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "name", ["7.example.com", "nas7", "0xbeef.lan", "10-0-0-7.lan", "WIN_PC", "a.b"]
+    "name",
+    [
+        "7.example.com",
+        "nas7",
+        "0xbeef.lan",
+        "10-0-0-7.lan",
+        "WIN_PC",
+        "a.b",
+        "nas.localdomain",
+        "ip6-gw.lan",
+    ],
 )
 def test_a_name_with_figures_in_it_stays_one(name: str) -> None:
     (host,) = scan_hosts([{"ip": "10.0.0.5", "hostname": name}])
