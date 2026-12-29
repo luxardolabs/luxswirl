@@ -35,14 +35,14 @@ It reads the outages of the last 7 days, or of as many as you ask for, up to 31.
 
 **What counts as a schedule**
 
-| Rule              | What it means                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Enough repeats    | At least 4 outages at one time of the period, each in a period of its own. Two outages a day apart, or three, are not named                                                                                        |
-| Close to the time | They begin within the check's own interval of each other, plus 2 minutes for a period of a few hours and up to 10 minutes for a day or longer. A check that runs every 5 minutes notices a failure that much later |
-| Still going on    | Since the first one, at most 3 periods in 10 passed without it. A job of the working days counts as daily; one that stopped soon does not count                                                                    |
-| Not chance        | So many at one time would come to fewer than one in ten thousand checks that fail as often at any time. A flapping check is not named; one that also fails now and then is, with `other_outages` beside it         |
+| Rule              | What it means                                                                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enough repeats    | At least 4 outages at one time of the period, each in a period of its own. Two outages a day apart, or three, are not named                                                                                                            |
+| Close to the time | They begin within the check's own interval of each other, plus 2 minutes for a period of a few hours and up to 10 minutes for a day or longer. A check that runs every 5 minutes notices a failure that much later                     |
+| Still going on    | Since the first one, at most 3 periods in 10 passed without it. Of a daily one that never came on a Saturday or a Sunday, only the working days are counted (`missed` still counts its weekends). One that stopped soon does not count |
+| Not chance        | So many at one time would come to fewer than one in two thousand checks that fail as often at any of their runs. A flapping check is not named; one that also fails now and then is, with `other_outages` beside it                    |
 
-The periods looked for are 1, 2, 3, 4, 6, 8, 12 and 24 hours and a week, with up to six times in each, and then the outages' own usual gap when it is an hour or more, such as every 5 hours. A weekly schedule needs four weeks: ask for 31 days. A monthly one is not found, nor is a period under an hour, or one shorter than about eight times the check's interval.
+The periods looked for are 1, 2, 3, 4, 6, 8, 12 and 24 hours and a week, with up to six times in each, and then the outages' own usual gap when it is an hour or more, such as every 5 hours. A weekly schedule needs four weeks: ask for 31 days. So does one of a check that runs once an hour or less often: a week holds too few of its runs to tell a schedule with a miss or two from chance. A monthly one is not found, nor is a period under an hour, or one shorter than about eight times the check's interval.
 
 **Whose clock.** Times are told by the time zone asked for (`time_zone`), else by the one set under **Settings**, and each answer names it. That clock is followed through a change to or from daylight saving time, so a job that runs at 02:30 local time stays one schedule. One that only UTC's clock keeps is told in UTC. A gap no clock keeps, such as every 5 hours, has no times of day.
 

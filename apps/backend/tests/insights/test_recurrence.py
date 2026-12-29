@@ -209,3 +209,58 @@ def test_an_outage_stamped_ahead_of_now() -> None:
     schedule = _find(starts)
     assert schedule is not None
     assert (schedule.times(), schedule.missed) == (["12:01"], 0)
+
+
+def _failing_runs(
+    every: timedelta, share: float, days: int, seed: object
+) -> list[datetime]:
+    """When outages began of a check that runs so often and fails at that share of its
+    runs, whichever they are."""
+    chance = _chances((every, share, seed))
+    at, up, starts = NOW - days * DAY + next(chance) * every, True, []
+    while at < NOW:
+        fails = next(chance) < share
+        if fails and up:
+            starts.append(at)
+        up = not fails
+        at += every
+    return starts
+
+
+@pytest.mark.parametrize("share", [0.01, 0.05, 0.1, 0.3, 0.6])
+@pytest.mark.parametrize("minutes", [5, 10, 30, 120, 360])
+def test_a_check_that_fails_at_any_of_its_runs_keeps_no_schedule(
+    minutes: int, share: float
+) -> None:
+    """Its outages can only begin when it runs, so they fall on the same minutes of
+    every hour, and that is no schedule."""
+    every = minutes * MIN
+    named = [
+        schedule
+        for seed in range(25)
+        if (schedule := _find(_failing_runs(every, share, 7, seed), interval=every))
+    ]
+    assert named == []
+
+
+@pytest.mark.parametrize("asked", range(14))
+def test_a_working_day_job_is_daily_whichever_day_it_is_asked_about(
+    asked: int,
+) -> None:
+    now = NOW + asked * DAY
+    starts = [
+        start
+        for back in range(1, 32)
+        if (start := _at("09:05", back, now=now)).weekday() < 5
+    ]
+    # One of them did not come.
+    del starts[3]
+    schedule = _find(starts, now=now)
+    assert schedule is not None
+    assert (schedule.period, schedule.times()) == (DAY, ["09:05"])
+
+
+def test_two_nights_of_a_week_missed() -> None:
+    schedule = _find([_at("02:30", day) for day in (0, 1, 3, 4, 6)])
+    assert schedule is not None
+    assert (schedule.times(), schedule.missed) == (["02:30"], 2)

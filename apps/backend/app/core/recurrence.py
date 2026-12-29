@@ -9,9 +9,11 @@ A schedule is a period and the moments of it at which outages begin. The rule, w
   shorter than eight times that is too short to tell from chance, and is not looked for.
 - **Enough repeats.** A moment counts from `MIN_REPEATS` outages, in different periods,
   and only when it was missed in at most three periods of ten since the first: one that
-  has stopped soon is no schedule, and a job of the working days still is one.
-- **Not chance.** Of a check that fails as often at any time, so many outages at one
-  moment would come less than once in ten thousand such checks (`_by_chance`): a check
+  has stopped soon is no schedule. Of a daily one that never came on a Saturday or a
+  Sunday only the working days are counted, whichever day it is asked about.
+- **Not chance.** Of a check that fails as often at any of its runs, so many outages at
+  one moment would come less than once in two thousand such checks (`_by_chance`). An
+  outage begins only when the check runs, so runs are counted and not minutes. A check
   that fails now and then beside its schedule still has one, and a flapping check none.
   The moments are at most six and fill at most a quarter of the period: outages at more
   than that keep no schedule worth the name.
@@ -25,13 +27,15 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
-from math import comb, exp
+from math import comb
 from statistics import median
 
 _MINUTE = 60
 _HOUR = 60 * _MINUTE
 _DAY = 24 * _HOUR
 _WEEK = 7 * _DAY
+# Which day of the week it is, from Monday on.
+_SATURDAY = 5
 
 # The fewest outages at one moment of a period, and at a period of the outages' own.
 MIN_REPEATS = 4
@@ -39,7 +43,7 @@ _MIN_OWN_REPEATS = 5
 # The least share of the periods since the first in which the outage came.
 _KEPT = 0.7
 # How likely a moment may be where outages come at any time.
-_CHANCE = 1e-4
+_CHANCE = 5e-4
 # The most of a check's periods in which an outage may come to a moment by chance: in
 # more, telling the two apart is not worth looking.
 _CROWDED = 0.35
@@ -121,6 +125,17 @@ def _by_chance(rate: float, hits: int, due: int, places: float) -> float:
     return tail * places
 
 
+def _due(cycles: set[int], last: int, period: int, phase: int) -> list[int]:
+    """In how many periods from the first of `cycles` to `last` an outage was due: in
+    all of them, or, of a daily one that never came on a Saturday or a Sunday, on the
+    working days."""
+    every = range(min(cycles), last + 1)
+    if period != _DAY:
+        return [len(every)]
+    worked = {cycle for cycle in every if (cycle + phase // _DAY) % 7 < _SATURDAY}
+    return [len(every), len(worked)] if cycles <= worked else [len(every)]
+
+
 def _best(
     points: Sequence[tuple[int, int, int]], width: int
 ) -> tuple[int, dict[int, int]]:
@@ -172,7 +187,9 @@ def _fit(
     most = min(_MAX_MOMENTS, int(period * _FILLED // width))
     # How often one of so many outages comes to a given moment wherever they fall.
     seen_for = max(now, *starts) - min(starts) + width
-    rate = 1 - exp(-len(starts) * width / seen_for)
+    # Each began at a run of the check, of which so many fall within the width.
+    runs = width // interval + 1
+    rate = len(starts) * runs * interval / seen_for
     if rate > _CROWDED:
         return None
     points = sorted(
@@ -193,16 +210,20 @@ def _fit(
         points = [point for point in points if point[2] not in found]
         # The last period whose moment is past, or the last outage's when it is later.
         last = max((now - phase - width) // period, *cycles)
-        due = last - min(cycles) + 1
-        chance = _by_chance(rate, len(cycles), due, period / width)
-        if len(cycles) < due * _KEPT or chance > _CHANCE:
+        due = _due(cycles, last, period, phase)
+        # As many moments were looked at as the check has runs in a period.
+        if not any(
+            len(cycles) >= each * _KEPT
+            and _by_chance(rate, len(cycles), each, period / interval) <= _CHANCE
+            for each in due
+        ):
             continue
         if len(moments) == most:
             # They begin at more moments than a schedule has.
             return None
         moments.append(phase % period)
         members |= found.keys()
-        missed += due - len(cycles)
+        missed += due[0] - len(cycles)
     if not moments:
         return None
     return sorted(moments), frozenset(members), missed

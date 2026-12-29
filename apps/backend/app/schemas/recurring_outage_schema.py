@@ -51,7 +51,8 @@ class RecurringOutage(BaseModel):
     )
     outages: int = Field(description="How many began on the schedule")
     missed: int = Field(
-        description="How many times since the first one was due and did not come"
+        description="How many times since the first one was due and did not come, the "
+        "weekends of a daily one that comes on working days alone among them"
     )
     other_outages: int = Field(description="How many began at other times")
     typical_duration_seconds: int | None = Field(
