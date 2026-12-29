@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from alembic.script import ScriptDirectory
 from app.crud.schema_revision_crud import (
     SchemaRevisionCRUD,
     SchemaRevisionUnreadableError,
@@ -68,7 +69,11 @@ async def test_a_role_that_cannot_read_the_table_is_not_told_no_migration_ran(
 def _older_release_alembic(tmp_path: Path) -> Path:
     """An older release's migrations: this build's, less its newest revision."""
     scripts = revision_service.MIGRATIONS
-    newest = sorted((scripts / "versions").glob("[0-9]*.py"))[-1].name
+    # The head by its links: a file's number is not always its place among them.
+    versions = ScriptDirectory(str(scripts))
+    head = versions.get_revision(versions.get_current_head())
+    assert head is not None
+    newest = Path(head.path).name
     shutil.copytree(
         scripts,
         tmp_path / "alembic",
