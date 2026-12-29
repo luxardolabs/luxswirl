@@ -1859,9 +1859,9 @@ volumes:
   hold; files > "$work/files"
 
   echo "== a disk that fills up while the database is copied: LuxSwirl is back on PostgreSQL 16"
-  # Looked at, it has room. Then something else takes it, but for 250 MB.
+  # Looked at, it has room. Then something else takes it, but for 130 MB.
   # shellcheck disable=SC2016  # for the stand-in's shell
-  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from "*) docker exec '"$keeper"' sh -c "dd if=/dev/zero of=/v/ballast bs=1M count=\$((\$(df -Pm /v | tail -n 1 | tr -s " " | cut -d" " -f4) - 250)) 2>/dev/null";; esac'
+  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from "*) docker exec '"$keeper"' sh -c "dd if=/dev/zero of=/v/ballast bs=1M count=\$((\$(df -Pm /v | tail -n 1 | tr -s " " | cut -d" " -f4) - 130)) 2>/dev/null";; esac'
   if PATH="$work/roomy:$PATH" new ./setup.sh > "$work/full.log" 2>&1; then fail "a move went on with no room left"; fi
   grep -q 'No space left on device' "$work/full.log" || { tail "$work/full.log"; fail "the disk did not fill up, or setup did not say so"; }
   still_sixteen "a disk that filled up"

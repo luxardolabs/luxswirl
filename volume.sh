@@ -109,7 +109,7 @@ find_volume() {
     # shellcheck disable=SC2016  # for the container's shell
     major=$(docker run "${once[@]}" "$image" sh -c 'echo "$PG_MAJOR"')
     at="$major/docker"
-    found=$(docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c "[ -e /db/$major/restoring ] || cat /db/$at/PG_VERSION 2> /dev/null || cat /db/PG_VERSION 2> /dev/null || :")
+    found=$(docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c "[ -e /db/$major/restoring ] || cat /db/$at/PG_VERSION 2> /dev/null || find /db -maxdepth 5 \\( -name base -o -name pg_wal -o -path /db/$major \\) -prune -o -name PG_VERSION -print | sort | head -n 1 | xargs -r cat")
     [ -z "$found" ] || [ "$found" = "$major" ] || die "this install's database is of PostgreSQL $found, and this release runs on $major. Run ./setup.sh first, which moves it. Nothing was changed"
   }
 }

@@ -51,6 +51,7 @@ INSERT INTO own.after VALUES (1, 'x');
 CREATE TABLE own.many AS SELECT i AS id, i * 1.1::float8 AS f, i * 0.3::float4 AS r, now() + i * interval '1 hour' AS at, i * interval '1 day 1 hour' AS every,
   i::money AS cash, decode(md5(i::text), 'hex') AS b, ARRAY[i, NULL, 3] AS a, jsonb_build_object('i', i) AS j, NULL::text AS nothing, '192.0.2.1'::inet AS ip,
   int4range(i, i + 5) AS span, to_tsvector('english', 'cats and dogs') AS words FROM generate_series(1, 5000) i;
+ALTER TABLE own.many ADD CONSTRAINT late CHECK (id > 10) NOT VALID;
 CREATE TABLE own.words (w text COLLATE own.de PRIMARY KEY);
 INSERT INTO own.words VALUES ('ä'), ('Z');
 CREATE TABLE own.pairs (p own.pair, ps own.pair[]);

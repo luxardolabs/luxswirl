@@ -870,8 +870,10 @@ The database is then as it was at that backup: what was recorded since is gone.
 - **Before anything is changed** it looks at what it finds, and stops, with LuxSwirl running on, where the move could not be made. It says what to do. Then it backs up.
 - **Room**: the new database is written beside the old one, which stays. That takes as much again as the database has now, and 1 GB, where Docker keeps the volume (`/var/lib/docker` on most machines), beside what the backup takes.
 - **LuxSwirl is down** while the database is copied. 5 GB, 17 million results, took one to three minutes on a fast disk, and a slow one may take four times that; `setup.sh` says what to expect. Agents keep their results and send them afterwards.
-- **The two are compared** before LuxSwirl starts on the new one: the rows of every table, TimescaleDB's chunks, compression, aggregates and policies, roles and rights.
-- **Cut off**, by Ctrl-C, a lost connection or an error, LuxSwirl starts again on PostgreSQL 16, as it was. After a power cut it is down: run `./setup.sh` again. Never start it with `docker compose up` in between. That starts no empty database, but it does not start yours either.
+- **The two are compared** before LuxSwirl starts on the new one, and it does not where anything differs. Of every table, each chunk's too: how many rows it has, and a sum over all that they hold. Of all else: its definition, owner and rights, as `pg_dump` writes them, with roles, settings, sequences, large objects, and TimescaleDB's chunks, compression, aggregates and policies. What differs is named, and never printed, since it can hold a login.
+- **Not compared**: the rows of a materialized view, which PostgreSQL works out again from its tables; what an extension of your own, TimescaleDB aside, keeps in tables of its own; and parentheses and casts to text in a definition, which PostgreSQL writes another way once it has read it back.
+- **Not taken along**: replication slots, and whatever reads from them; and a subscription of your own is there, but off. `setup.sh` names each before it stops anything.
+- **Cut off**, by Ctrl-C, a lost connection or an error, LuxSwirl starts again on PostgreSQL 16, as it was. After a power cut it is down: run `./setup.sh` again. Until that is done, start nothing by hand: `docker compose up` serves no empty database, but it does not start yours either, and what the old containers record while the database is copied would not be in the copy. The move stops where it finds that they ran.
 
 **Once you are sure of the new one**, a week later perhaps, remove the old:
 
@@ -879,7 +881,7 @@ The database is then as it was at that backup: what was recorded since is gone.
 sudo ./database.sh remove-old
 ```
 
-Until then, `./setup.sh` reminds you of it at each run. Without the old one there is no going back to a release on PostgreSQL 16 but with a backup.
+Until then, `./setup.sh` reminds you of it at each run. Without the old one there is no going back to a release on PostgreSQL 16 but with a backup. Only PostgreSQL's own files go: what else lies there stays, and is named. Cut off, the removal is finished by the next run of `./setup.sh` or `./database.sh`. It never deletes a database that is in use, and one that was used again since the move only by the word it prints.
 
 **What stops the move**, and what to do:
 
@@ -887,9 +889,14 @@ Until then, `./setup.sh` reminds you of it at each run. Without the old one ther
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | your `compose.override.yml` mounts the database at `/var/lib/postgresql/data` | Change that target to `/var/lib/postgresql`. The same disk or directory then holds the new database, in `18/docker`. A volume with `driver_opts` needs no change |
 | the image is PostgreSQL 16                                                    | Take `image:` out of your `compose.override.yml`, or name a TimescaleDB image of PostgreSQL 18                                                                   |
+| `PGDATA` is set to a directory of your own                                    | Take `PGDATA` out of your `compose.override.yml`, and mount what holds the database at `/var/lib/postgresql`. The database is found in its directory, and moved  |
 | there is not enough room                                                      | Make room, or move Docker's volumes to a larger disk                                                                                                             |
+| the database runs as a user (`user:`) who cannot write at the volume's top    | Name the user its files are of, or take `user:` out                                                                                                              |
+| an extension that the new image does not have                                 | Drop it, or name an image of PostgreSQL 18 that has it                                                                                                           |
 | TimescaleDB is older than 2.23, the first for PostgreSQL 18                   | Run the three commands it prints, which bring it to a newer version on PostgreSQL 16                                                                             |
 | a tablespace of your own, or a database that takes no connections             | What it says. LuxSwirl makes neither, but a restore that was cut off leaves the second                                                                           |
+| the new database is not as the old one, and what differs                      | LuxSwirl runs on the old one again. If what is named is your own and can go, drop it, and run `./setup.sh` again. If not, please report it                        |
+| something was started while the database was being moved                      | Start nothing until it is done, and run `./setup.sh` again                                                                                                       |
 
 **An install with `.env.prod`, set up by hand**, moves the database first and is then upgraded as [Update Server](server.md#update-server) says:
 
@@ -910,7 +917,12 @@ sudo git checkout v<old version>
 sudo ./setup.sh
 ```
 
-If you come back to a newer release later, `./setup.sh` finds two databases that both went on, and asks which one to keep. After `./database.sh remove-old` there is no old database, and the older release does not start on this volume. Give it a new one, and restore the backup the upgrade made:
+If you come back to a newer release later, `./setup.sh` finds two databases that both went on, says when each was last written, and asks which one to keep:
+
+- `./database.sh move-again` keeps what was recorded on PostgreSQL 16. The other is set aside in the volume, until `./database.sh remove-old set-aside`.
+- `./database.sh remove-old recorded-on-16` keeps what was recorded on PostgreSQL 18, and deletes the other for good. Stop the older release first: a database in use is never deleted.
+
+After `./database.sh remove-old` there is no old database, and the older release does not start on this volume. Give it a new one, and restore the backup the upgrade made:
 
 ```bash
 sudo docker compose down

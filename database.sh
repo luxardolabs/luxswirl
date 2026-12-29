@@ -110,8 +110,8 @@ other_databases() { in_volume "find . -maxdepth 5 \\( -name base -o -name pg_wal
 # and used on the older PostgreSQL again since). Refuses what it cannot move, and what would start
 # LuxSwirl without the database it had. The older one is $old_major's, in $old_at of the volume.
 judge() {
-  local db ran='' was='' others moved_from
-  old_major=- old_at=.
+  local db ran='' was='' others older moved_from at
+  old_major=- old_at=. besides=
   # A compose that was cut off leaves the container it was making beside the one it was to replace.
   # It never ran, and holds nothing.
   # shellcheck disable=SC2046  # a list of ids
@@ -145,15 +145,18 @@ judge() {
   fi
   if in_volume "[ -e $major/restoring ]"; then die "a restore of this volume was cut off, and its database is not whole. Run the same ./volume.sh restore again"; fi
   # The older one: the one that ran, the one the move was made from, the one where every release on
-  # 16 has it, or the only one.
+  # 16 has it, or the only one of an older PostgreSQL. Another is left where it is, and named.
   if [ -n "$others" ]; then
+    older=$(while read -r at; do [ "$(in_volume "cat '$at/PG_VERSION'")" -ge "$major" ] || echo "$at"; done <<< "$others")
     moved_from=$(in_volume "sed -n 2p $place/moved-from 2> /dev/null || :")
     if grep -Fqx -e "${was:- }" <<< "$others"; then old_at=$was
     elif grep -Fqx -e "${moved_from:- }" <<< "$others"; then old_at=$moved_from
     elif grep -Fqx . <<< "$others"; then old_at=.
+    elif [ -n "$older" ] && [ "$(wc -l <<< "$older")" = 1 ]; then old_at=$older
     elif [ "$(wc -l <<< "$others")" = 1 ]; then old_at=$others
-    else die "the volume ($source) holds more than one database, in $(tr '\n' ' ' <<< "$others"), and none is where a release before this one has it. Leave LuxSwirl's own there alone, then run this again. Nothing was changed"
+    else die "the volume ($source) holds more than one database, in ${others//$'\n'/, }, and none is where a release before this one has it. Leave LuxSwirl's own there alone, then run this again. Nothing was changed"
     fi
+    besides=$(grep -Fvx -e "$old_at" <<< "$others" || :)
     case "$old_at" in *[!A-Za-z0-9._/-]*) die "the database is in a directory of the volume ($source) whose name this cannot take: $old_at. Give it one of letters, digits, '.', '_' and '-', then run this again. Nothing was changed";; esac
     old_major=$(in_volume "cat $old_at/PG_VERSION")
     [ "$old_major" -lt "$major" ] || die "the volume ($source) holds a database of PostgreSQL $old_major in $old_at, and PostgreSQL $major here keeps its own in $place, so LuxSwirl would start without it. Give the service PGDATA=$home/$old_at in compose.override.yml, then run this again. Nothing was changed"
@@ -293,14 +296,12 @@ each_database() {
 find_template1() {
   local db held
   db=$(service timescaledb) template1=
-  # A role's own settings and rights are looked for on the server; what it holds, in a dump's list.
+  # What it holds is in a dump's list, and what was set on the database itself on the server.
   held=$(docker exec -e PGDATABASE=template1 "$db" sh -c 'pg_dump -U "$1" -Fc | pg_restore -l' sh "$user" 2> /dev/null < /dev/null) || die "the database template1 could not be read. Nothing was changed"
-  # shellcheck disable=SC2001  # a line's own beginning
   held=$(grep -vE '^;|^[0-9]+; [0-9]+ [0-9]+ (EXTENSION - timescaledb|COMMENT - EXTENSION timescaledb|TABLE DATA _timescaledb_[a-z]+ [a-z_]+|SEQUENCE SET _timescaledb_[a-z]+ [a-z_]+) ' <<< "$held" || :)
-  held+=$(ask template1 "SELECT 'its own' FROM pg_database d WHERE datname = 'template1' AND (EXISTS (SELECT 1 FROM pg_db_role_setting WHERE setdatabase = d.oid) OR datconnlimit <> -1 OR NOT datistemplate
-    OR datacl IS NOT NULL AND (SELECT array_agg(a::text ORDER BY a::text) FROM unnest(datacl) a) <> (SELECT array_agg(a::text ORDER BY a::text) FROM unnest(acldefault('d', datdba) || '{}') a)
-       AND EXISTS (SELECT a FROM unnest(datacl) a EXCEPT SELECT unnest(ARRAY[makeaclitem(0, datdba, 'CONNECT', false), makeaclitem(datdba, datdba, 'CREATE,TEMPORARY,CONNECT', false)]))
-    OR datacl IS NOT NULL AND cardinality(datacl) < 2)")
+  held+=$(ask template1 "SELECT 'its own' FROM pg_database d, quote_ident(pg_get_userbyid(datdba)) AS owner WHERE datname = 'template1' AND (datconnlimit <> -1 OR NOT datistemplate
+    OR EXISTS (SELECT 1 FROM pg_db_role_setting WHERE setdatabase = d.oid)
+    OR (SELECT array_agg(a::text ORDER BY a::text) FROM unnest(datacl) a) IS DISTINCT FROM (SELECT array_agg(a ORDER BY a) FROM unnest(ARRAY['=c/' || owner, owner || '=CTc/' || owner]) a))")
   [ -z "$held" ] || template1=template1
 }
 judge_move() {
@@ -345,7 +346,10 @@ Nothing was changed"
   [ -z "$slots" ] || leaves+=("subscriptions ($slots) are there, but off: ALTER SUBSCRIPTION ... SET (slot_name = ...), then ENABLE")
 }
 # What setup.sh, or a move by hand, says before anything stops.
-say_leaves() { [ "${#leaves[@]}" = 0 ] || { say "Not taken along:"; printf '  %s\n' "${leaves[@]}"; }; }
+say_leaves() {
+  [ -z "$besides" ] || say "The volume holds another database too, in ${besides//$'\n'/, } ($source), beside LuxSwirl's in $old_at. It stays there as it is."
+  [ "${#leaves[@]}" = 0 ] || { say "Not taken along:"; printf '  %s\n' "${leaves[@]}"; }
+}
 # On a fast disk: 5 GB, 17 million results, took from 77 to 141 seconds.
 minutes() { echo "$((size / 1024 / 2000 + 1))"; }
 
