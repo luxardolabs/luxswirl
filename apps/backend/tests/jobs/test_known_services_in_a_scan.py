@@ -285,3 +285,16 @@ async def test_two_dns_servers_of_one_name_are_both_checked(
     assert (await _create(db, job, "dns"))["created"] == 2
     asked = {check.nameserver for check in (await _made(db, job.agent_id)).values()}
     assert asked == {"10.1.0.53", "10.1.0.54"}
+
+
+@pytest.mark.parametrize("port", [53, 8006])
+async def test_a_quick_button_makes_no_second_check(
+    db: AsyncSession, job: Job, port: int
+) -> None:
+    """The panel marks what its job's agent has; the button may name another agent."""
+    db.add(make_check(agent_id=job.agent_id, display_name=f"tcp_box_lan_{port}"))
+    await db.flush()
+    (host,) = build_scan_view(_result(HOST), set())["scan_hosts"]
+    button = next(each for each in host["quick_checks"] if each["port"] == port)
+    await _press(db, job, "quick-create-check", **button["vals"])
+    assert set(await _made(db, job.agent_id)) == {f"tcp_box_lan_{port}"}

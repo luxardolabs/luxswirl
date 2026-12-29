@@ -98,7 +98,7 @@ Some ports say what answers on them, and the panel, the API and MCP name it (`se
 | 1883, 8883 | MQTT, MQTT over TLS   | TCP                                                                     |
 | 53         | DNS                   | DNS, asking the host itself for `example.com`: edit it for another name |
 
-The name is a guess from the port alone. Proxmox makes its own certificate unless it was given one, so set **Verify SSL** to No for its checks, or they fail. A scan tries only the ports you give it: add these to **Ports** to have them found. A TCP check made from an earlier scan, before the service was known, still counts as its check.
+The name is a guess from the port alone. Proxmox makes its own certificate unless it was given one, so set **Verify SSL** to No for its checks, or they fail. A scan tries only the ports you give it: add these to **Ports** to have them found. A TCP check made from an earlier scan, before the service was known, still counts as its check. A DNS check is named for the server's address, so two servers that share a name get one each; an earlier TCP check under that name counts for both.
 
 ______________________________________________________________________
 

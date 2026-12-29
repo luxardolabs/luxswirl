@@ -520,19 +520,26 @@ class StatusPagesViewService:
         existing_page = await StatusPageCoreService.get_status_page_for_update(
             db, status_page_id
         )
-        edited_filter = filter_drawn not in (
-            None,
-            f"{filter_agent_id or ''}|{filter_tags}",
-        )
+        stored = page_filter(existing_page.config)
+        if filter_drawn is None:
+            wanted = stored
+        else:
+            # Each half as it is stored, unless this form changed it.
+            drawn_agent, _, drawn_tags = filter_drawn.partition("|")
+            stored_agent, stored_tags = _filter_text(stored)
+            agent_id = (
+                filter_agent_id
+                if str(filter_agent_id or "") != drawn_agent
+                else (UUID(stored_agent) if stored_agent else None)
+            )
+            wanted = _posted_filter(
+                agent_id, filter_tags if filter_tags != drawn_tags else stored_tags
+            )
         config = await StatusPageCoreService.config_with(
             db,
             existing_page.config,
             minutes=_normalize_status_bar_minutes(status_bar_minutes),
-            filter=(
-                _posted_filter(filter_agent_id, filter_tags)
-                if edited_filter
-                else page_filter(existing_page.config)
-            ),
+            filter=wanted,
         )
 
         edited: dict[str, str | None] = {}

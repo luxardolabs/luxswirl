@@ -77,6 +77,8 @@ class QuickCheckParams:
     expected_status: int | None = None
     verify_ssl: bool = True
     nameserver: str | None = None
+    # Other names a check of the same port may have been made under.
+    also: frozenset[str] = frozenset()
 
 
 class HostCheck(NamedTuple):
@@ -496,7 +498,8 @@ class JobToCheckCoreService:
         existing_checks = await CheckCoreService.list_checks_for_agent(
             db, params.agent_id
         )
-        if any(check.display_name == params.display_name for check in existing_checks):
+        names = {params.display_name, *params.also}
+        if any(check.display_name in names for check in existing_checks):
             return False, "Check already exists"
 
         check_data = CheckCreate(

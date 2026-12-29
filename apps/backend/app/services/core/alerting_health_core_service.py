@@ -374,7 +374,6 @@ class AlertingHealthCoreService:
                 check_ids=(),
             )
             made.append(_named(alert))
-        await AlertingChoiceCoreService.settle(db)
         logger.info(
             "Starter alerts made",
             extra={"alerts": [alert.alert_name for alert in made]},

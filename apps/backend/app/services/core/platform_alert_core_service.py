@@ -27,7 +27,6 @@ from app.schemas.platform_alert_schema import (
     PlatformAlertUpdate,
 )
 from app.services.core.alert_core_service import AlertCoreService
-from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.platform_alert")
@@ -115,7 +114,6 @@ class PlatformAlertCoreService:
             provider_ids=provider_ids,
             check_ids=(),
         )
-        await AlertingChoiceCoreService.settle(db)
         logger.info("Created platform alert", extra={"alert_id": str(alert.id)})
         return await PlatformAlertCoreService._response(db, alert)
 

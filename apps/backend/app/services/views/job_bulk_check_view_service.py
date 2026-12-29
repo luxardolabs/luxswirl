@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.query_params import split_csv
 from app.schemas.check_schema import BulkCheckCreateSummary
 from app.services.core.job_to_check_core_service import (
     BulkCheckParams,
@@ -202,5 +203,6 @@ class JobBulkCheckViewService:
             expected_status=expected_status,
             verify_ssl=verify_ssl,
             nameserver=form_data.get("nameserver"),
+            also=frozenset(split_csv(form_data.get("names")) or ()),
         )
         return await JobToCheckCoreService.create_single_check(db, params)

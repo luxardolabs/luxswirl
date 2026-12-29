@@ -117,12 +117,14 @@ def test_quick_checks_are_one_per_open_port_then_ping():
         "target": "https://nas.lan:443",
         "display_name": "http_nas_lan_443",
         "port": "443",
+        "names": "http_nas_lan_443",
     }
     assert buttons[1]["vals"] == {
         "check_type": "tcp",
         "target": "nas.lan:9999",
         "display_name": "tcp_nas_lan_9999",
         "port": "9999",
+        "names": "tcp_nas_lan_9999",
     }
     assert buttons[2]["vals"]["target"] == "nas.lan:22"
     assert buttons[3]["title"] == "Create TCP check for database port 5432"

@@ -267,6 +267,13 @@ async def test_the_editors_form_sets_it_and_a_stale_one_never_widens_the_page(
     )
     assert (page.config or {})["filter"] == held
 
+    # Nor does one that sets a tag drop the agent it never showed.
+    tagged = {"filter_agent_id": "", "filter_tags": "web", "filter_drawn": "|"}
+    assert await _post(db, page, **tagged) == 200
+    assert (page.config or {})["filter"] == {**held, "tags": ["web"]}
+    page.config = {**(page.config or {}), "filter": held}
+    await db.flush()
+
     edited = {"filter_agent_id": str(sites.home.id), "filter_tags": ""}
     assert await _post(db, page, **edited, filter_drawn=drawn) == 200
     assert (page.config or {})["filter"] == {"agent_id": str(sites.home.id), "tags": []}

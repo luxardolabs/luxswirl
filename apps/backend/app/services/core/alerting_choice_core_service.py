@@ -9,8 +9,9 @@ Two things keep a choice from being shown for ever as something to see to:
   alert of a kind, or some checks have none. What is broken cannot be accepted.
 
 An accepted finding comes back when it says something worse: a check more than those
-accepted. What got better in between is not accepted any more, which the watch's pass
-sees to (`settle`): an alert made and deleted again is missing as it was at first.
+accepted. What got better in between is not accepted any more, once the watch's pass has
+seen it (`settle`, each minute): an alert made, and deleted after that, is missing as it
+was at first.
 
 Nothing here is read by the call that says the server is alive: that is held back while
 no alert would tell of an outage, accepted or not.
@@ -226,8 +227,8 @@ class AlertingChoiceCoreService:
     async def settle(db: AsyncSession) -> None:
         """Forget what was accepted and is no longer so, so that it is a finding should
         it be so again. A check that is only switched off stays accepted. Run by the
-        watch's pass, and as an alert is made or changed, which the pass may never see
-        when it is undone at once."""
+        watch's pass alone: a change undone before the next one left what was accepted as
+        it was."""
         rows = await AcceptedFindingCRUD.all(db, lock=True)
         if not rows:
             return

@@ -39,7 +39,7 @@ Alerting is in order when nothing needs a look, and what an install chose to lea
 - **A check an alert leaves out by its own excluded tags** is counted under **Left so on purpose**, not as a finding: give your development sites a tag, and exclude it in the alert's filters. The alert must be on and have a provider that is on, and no other alert that would tell of the outage may cover the check. An alert that leaves out every check there is covers nothing, and they stay a finding.
 - **Accept**, beside a finding under **Not covered**, says that it is meant to be so: there is no alert of a kind, or some checks have none. An editor or an admin accepts one. The page then shows it with who accepted it and when, and **Take back** undoes it.
 
-An accepted finding comes back when it gets worse: another check is covered by no alert, or an alert that was made since is deleted again. A check that is only switched off for a while stays accepted.
+An accepted finding comes back when it gets worse: another check is covered by no alert, or an alert that was made since is deleted again. LuxSwirl looks once a minute, so a change undone within that minute changes nothing. A check that is only switched off for a while stays accepted.
 
 What is broken cannot be accepted: a provider, a job or an agent that fails, an alert that has nobody to tell, or no provider at all. Accepting changes what the page says and nothing else: nobody is told of what was accepted, and the [outside watch](#knowing-that-luxswirl-is-down) is still not called while no alert would tell of an outage.
 

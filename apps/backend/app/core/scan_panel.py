@@ -148,7 +148,13 @@ def quick_checks(
                     port_check_names(target, port, host.get("ip"))
                 ),
                 "title": _port_title(kind, port, vals["check_type"]),
-                "vals": {**vals, "port": str(port)},
+                # The older names too: the button may be pressed for another agent, or
+                # from a panel drawn before that check was made.
+                "vals": {
+                    **vals,
+                    "port": str(port),
+                    "names": ",".join(port_check_names(target, port, host.get("ip"))),
+                },
             }
         )
     ping = check_name("ping", target)
