@@ -123,16 +123,17 @@ async def test_the_two_orders(db: AsyncSession) -> None:
 KEPT_AS_TYPED = {
     f"CREATE ROLE statement_probe PASSWORD '{SECRET}'": "CREATE ROLE",
     f"CREATE ROLE statement_probe -- why\rPASSWORD 'x\n{SECRET}'": "CREATE ROLE",
+    f"DO $$ BEGIN PERFORM '{SECRET}'; END $$": "DO",
+}
+# Those it takes the constants out of: from PostgreSQL 18 on a SET, and any statement it
+# plans, two of which make a table here.
+TAKEN_OUT = {
     f"ALTER ROLE CURRENT_USER SET my.jwt_secret TO {SECRET}": "ALTER ROLE",
     f"SET my.token TO {SECRET}": "SET",
     f'SET my.token TO "{SECRET}"': "SET",
     f"SET my.pin TO {PIN}": "SET",
     f"SET my.pin = {PIN}": "SET",
     f"/* SELECT */ SET my.token = {SECRET}": "SET",
-    f"DO $$ BEGIN PERFORM '{SECRET}'; END $$": "DO",
-}
-# Two that make a table of a statement it plans, whose constants it takes out.
-TAKEN_OUT = {
     f"CREATE TEMP TABLE made AS SELECT '{SECRET}' AS a, {PIN} AS b": "CREATE TABLE",
     f"SELECT '{SECRET}' AS a, {PIN} AS b INTO TEMP made": (
         "SELECT $1 AS a, $2 AS b INTO TEMP made"

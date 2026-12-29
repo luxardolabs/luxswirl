@@ -94,6 +94,27 @@ _TABLE_SQL: dict[str, dict[str, TextClause]] = {
     },
 }
 
+# TimescaleDB takes a hypertable's VACUUM to each of its chunks. From this version on
+# PostgreSQL takes it to a table's children too, which they are, so each would be gone
+# through, and by VACUUM FULL rewritten and locked, twice. ONLY, new with it, leaves them
+# to TimescaleDB.
+_VACUUMS_CHILDREN_FROM = 180_000
+_SERVER_VERSION = text("SHOW server_version_num")
+_HYPERTABLE_SQL: dict[str, dict[str, TextClause]] = {
+    "check_results": {
+        "vacuum": text("VACUUM ANALYZE ONLY check_results"),
+        "vacuum_full": text("VACUUM FULL ANALYZE ONLY check_results"),
+    },
+    "check_artifacts": {
+        "vacuum": text("VACUUM ANALYZE ONLY check_artifacts"),
+        "vacuum_full": text("VACUUM FULL ANALYZE ONLY check_artifacts"),
+    },
+    "agent_metrics": {
+        "vacuum": text("VACUUM ANALYZE ONLY agent_metrics"),
+        "vacuum_full": text("VACUUM FULL ANALYZE ONLY agent_metrics"),
+    },
+}
+
 # The continuous aggregates init_db() creates, refreshed by name (a literal each).
 _REFRESH_SQL: dict[str, TextClause] = {
     "check_results_5min": text(
@@ -241,8 +262,12 @@ class DatabaseMaintenanceCRUD:
         """
         _require_maintained(table)
         sql, params = _size_query(table)
-        vacuum_sql = _TABLE_SQL[table]["vacuum_full" if full else "vacuum"]
         async with _maintenance_connection() as conn:
+            version = int((await conn.execute(_SERVER_VERSION)).scalar_one())
+            statements = _TABLE_SQL[table]
+            if version >= _VACUUMS_CHILDREN_FROM:
+                statements = _HYPERTABLE_SQL.get(table, statements)
+            vacuum_sql = statements["vacuum_full" if full else "vacuum"]
             before = (await conn.execute(sql, params)).scalar()
             if full:
                 await conn.execute(_SHORT_LOCK_WAIT)

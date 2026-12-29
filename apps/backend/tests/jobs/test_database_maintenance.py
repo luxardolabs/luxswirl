@@ -33,7 +33,7 @@ from app.services.core.database_maintenance_core_service import (
     needs_vacuum,
 )
 from fixtures._db_url import WORKER_DATABASE_URL
-from fixtures.factories import make_agent, make_check
+from fixtures.factories import make_agent, make_check, make_check_result
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -167,6 +167,32 @@ async def test_vacuum_reports_sizes(app_engine) -> None:
     assert result.error is None
     assert result.size_before_bytes is not None
     assert result.size_after_bytes is not None
+
+
+async def test_a_vacuum_goes_through_each_chunk_once(worker_db, app_engine) -> None:
+    """TimescaleDB takes a VACUUM to every chunk, and from version 18 on PostgreSQL does
+    so too: a hypertable named plainly is gone through twice, its chunks locked twice."""
+    async with worker_db() as s:
+        agent = make_agent()
+        s.add(agent)
+        await s.flush()
+        check = make_check(agent_id=agent.id)
+        s.add(check)
+        await s.flush()
+        s.add(make_check_result(check_id=check.id, agent_id=agent.id))
+        await s.commit()
+    times = text(
+        "SELECT vacuum_count, analyze_count FROM pg_stat_all_tables "
+        "WHERE relid = (SELECT tableoid FROM check_results LIMIT 1)"
+    )
+    async with worker_db() as s:
+        before = (await s.execute(times)).one()
+    done = await DatabaseMaintenanceCoreService.vacuum("check_results", full=False)
+    assert done.error is None
+    async with worker_db() as s:
+        after = (await s.execute(times)).one()
+
+    assert (after[0] - before[0], after[1] - before[1]) == (1, 1)
 
 
 async def test_measure_bloat_counts_the_rows(worker_db, app_engine) -> None:
